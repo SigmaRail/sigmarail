@@ -2,7 +2,7 @@
 
 #807: a market exit and a stop whose cancel was still pending both filled at the open. Live, the
 sale is held, the cancel is requested, and the sale is sent on the confirmed cancel. If the stop
-fills first there is no sale (``nothing_held``). With no confirmed cancel by 09:25 ET the sale
+fills first there is no sale (``stop_filled_first``). With no confirmed cancel by 09:25 ET the sale
 isn't sent (``cancel_unconfirmed``) and, if the cancel confirms later, the stop is placed again
 (ADR 0099, amended). A trim waits the same way for its stop's confirmed shrink (ADR 0028 rule 6,
 as amended for the #896 redesign). The broker is ``tests.v3_fake_broker``; ``AlgorithmImports``
@@ -88,7 +88,7 @@ def test_a_stop_that_fills_first_means_no_sale(live):
     broker.fill(7)
 
     assert algorithm._decisions[0]["order_ids"] == [] and broker.sales() == []
-    assert _trace(algorithm)["outcome"] == "nothing_held"
+    assert _trace(algorithm)["outcome"] == "stop_filled_first"
     broker.check()
 
 

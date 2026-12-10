@@ -58,7 +58,7 @@ import math
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from sigmarail_spec.document import StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.lang import Ref, is_unknown
@@ -325,29 +325,34 @@ class StrategyRuntime:
     def _check_restored(self, context: DecisionContext) -> None:
         """ADR 0012: the broker is authoritative; the stored state may differ from it only by
         fills of the orders it recorded as pending. Anything else halts the deployment."""
-        problems = []
-        for symbol in sorted(set(context.positions) | set(self.book.positions)):
-            broker = context.position(symbol).quantity
-            stored = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
-            delta = broker - stored
-            if not delta:
-                continue
-            order = self.book.orders.get(symbol)
-            pending = order.pending_quantity if order is not None else 0
-            if pending and delta * pending > 0 and abs(delta) <= abs(pending):
-                continue  # the recorded order filled, wholly or partly, while the deployment was down
-            held = self.book.positions.get(symbol)
-            if held is not None and held.stop is not None and delta < 0 and broker >= 0:
-                # The position's resting protective stop sold it, wholly or partly, while the
-                # deployment was down (ADR 0028 rule 3); the reconcile below records the sale.
-                continue
-            problems.append(f"{symbol}: the broker holds {broker} shares, the stored state {stored}"
-                            + (f" with {pending} pending" if pending else " and no pending order"))
+        problems = [problem for symbol in sorted(set(context.positions) | set(self.book.positions))
+                    if (problem := self.unexplained_shares(symbol, context.position(symbol).quantity)) is not None]
         if problems:
             raise ReconciliationError(
                 "the stored state does not match the broker, so the deployment stops instead of guessing "
                 "(ADR 0012); a split or a trade outside the strategy while it was down needs a decision: "
                 + "; ".join(problems))
+
+    def unexplained_shares(self, symbol: str, broker: int, fills: Iterable[Fill] = ()) -> str | None:
+        """ADR 0012: what's wrong when the broker's ``broker`` shares of ``symbol`` differ from the
+        book's after ``fills`` (those since the last decision), beyond what the book's pending
+        order or the position's protective stop can explain; None when nothing is."""
+        stored = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+        moved = sum(int(f.quantity) for f in fills if f.symbol == symbol)
+        delta = broker - stored - moved
+        if not delta:
+            return None
+        order = self.book.orders.get(symbol)
+        pending = order.pending_quantity if order is not None else 0
+        if pending and delta * pending > 0 and abs(delta) <= abs(pending):
+            return None  # the recorded order filled, wholly or partly, while the deployment was down
+        held = self.book.positions.get(symbol)
+        if held is not None and held.stop is not None and delta < 0 and broker >= 0:
+            # The position's resting protective stop sold it, wholly or partly, while the
+            # deployment was down (ADR 0028 rule 3); the reconcile records the sale.
+            return None
+        return (f"{symbol}: the broker holds {broker} shares, the stored state {stored + moved}"
+                + (f" with {pending} pending" if pending else " and no pending order"))
 
     # ----- the hook ---------------------------------------------------------------------
 

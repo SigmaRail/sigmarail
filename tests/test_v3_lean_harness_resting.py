@@ -423,7 +423,9 @@ def test_a_position_that_filled_while_down_gets_its_stop_at_the_first_pass(harne
     """The entry filled while no process could place its stop: the first minute places it."""
     algorithm = _restored(harness)
     algorithm._protection_pass()
-    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 95.0, True, "v3:attach_stop:protect-AAA"))]
+    ((kind, (symbol, quantity, stop, asynchronous, tag)),) = algorithm.placed
+    assert (kind, symbol, quantity, stop, asynchronous) == ("StopMarketOrder", "sym-AAA", -100, 95.0, True)
+    assert tag.startswith("v3:attach_stop:AAA:")  # its client order id, saved before it is sent
     order_id = algorithm.placed and 1
     assert algorithm._orders[order_id]["order_type"] == harness.PROTECTIVE_STOP
     assert algorithm._orders[order_id]["restored"] == "placed"
@@ -452,7 +454,9 @@ def test_a_fill_of_an_earlier_processs_entry_still_places_its_attached_stop(harn
         OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=1.0)), Message="")
     algorithm._ticker_of = lambda symbol: "AAA"
     algorithm.OnOrderEvent(event)
-    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 95.0, True, "v3:attach_stop:protect-AAA"))]
+    ((kind, (symbol, quantity, stop, asynchronous, tag)),) = algorithm.placed
+    assert (kind, symbol, quantity, stop, asynchronous) == ("StopMarketOrder", "sym-AAA", -100, 95.0, True)
+    assert tag.startswith("v3:attach_stop:AAA:")  # its client order id, saved before it is sent
 
 
 def _slipped_fill(harness, algorithm, order_type, quantity, slippage, bar, **prices):
@@ -668,7 +672,9 @@ def test_live_the_stop_of_an_entry_of_unknown_type_is_placed_at_its_attached_sto
     """Live, the broker fills the stop: no fill model judges it on the entry's bar (rule 4 is
     the backtest's). The earlier process's entry gets its attached stop for the shares held."""
     algorithm = _earlier_processs_entry_filled(harness, DailyBar(99, 101, 95, 99))
-    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 96.0, True, "v3:attach_stop:protect-AAA"))]
+    ((kind, (symbol, quantity, stop, asynchronous, tag)),) = algorithm.placed
+    assert (kind, symbol, quantity, stop, asynchronous) == ("StopMarketOrder", "sym-AAA", -100, 96.0, True)
+    assert tag.startswith("v3:attach_stop:AAA:")  # its client order id, saved before it is sent
     assert algorithm._orders[1]["entry_bar_fill"] is None
 
 

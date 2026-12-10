@@ -49,6 +49,10 @@ class FakeBroker:
         self.pending_cancel: set[int] = set()
         self.pending_update: dict[int, tuple[int, float]] = {}
         self.refuse: set[str] = set()  # order kinds refused at submission
+        self.reject_message = ""  # the message a broker rejection carries
+        self.cancel_refused: dict[int, str] = {}  # cancels the broker refused: LEAN raises no event
+        self.prices: dict[str, float] = {}  # last prices
+        self.halts: list[str] = []  # the algorithm's ``Quit`` calls
         self.next_id = first_id
         self.symbols = {t: Sym(t) for t in ("AAA", "BBB", "SATS")}
         self._wire()
@@ -72,7 +76,8 @@ class FakeBroker:
             GetPreviousTradingDay=lambda t: datetime(2025, 6, 3, 0, 0))
         securities = {"SPY": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))}
         for symbol in self.symbols.values():
-            securities[symbol] = types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))
+            securities[symbol] = types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours),
+                                                       Price=self.prices.get(symbol.Value, 0.0))
         algorithm.Securities = securities
         algorithm.Transactions = types.SimpleNamespace(
             GetOpenOrders=lambda: list(self.local.values()),
@@ -80,11 +85,23 @@ class FakeBroker:
             GetOrderById=lambda order_id: self.local.get(order_id),
             GetOrderTicket=lambda order_id: types.SimpleNamespace(
                 QuantityFilled=self.filled.get(order_id, 0),
+                CancelRequest=types.SimpleNamespace(Response=types.SimpleNamespace(
+                    IsError=order_id in self.cancel_refused, ErrorMessage=self.cancel_refused.get(order_id, ""))),
+                UpdateRequests=[],
                 Update=lambda fields, order_id=order_id: self._update_request(order_id, fields)))
         algorithm.MarketOnOpenOrder = lambda symbol, quantity, asynchronous, tag: self._submit(
             symbol, quantity, "moo", None, tag)
         algorithm.StopMarketOrder = lambda symbol, quantity, stop, asynchronous, tag: self._submit(
             symbol, quantity, "stop" if tag.startswith(STOP_TAG) else "stop_day", stop, tag)
+        algorithm.MarketOrder = lambda symbol, quantity, asynchronous, tag: self._submit(
+            symbol, quantity, "market", None, tag)
+        algorithm.MarketOnCloseOrder = lambda symbol, quantity, asynchronous, tag: self._submit(
+            symbol, quantity, "moc", None, tag)
+        algorithm.Quit = lambda message="": self.halts.append(message)
+
+    def price(self, ticker, value):
+        self.prices[ticker] = value
+        self.algorithm.Securities[self.symbols[ticker]].Price = value
 
     def rest(self, order_id, ticker, quantity, stop, tag):
         """An order already resting at the broker, known to this process under ``order_id``."""
@@ -130,6 +147,7 @@ class FakeBroker:
 
     def _cancel_request(self, order_id, tag=""):
         self.cancels.append(order_id)
+        self.cancel_refused.pop(order_id, None)
         if order_id in self.orders:
             self.pending_cancel.add(order_id)
 
@@ -188,9 +206,14 @@ class FakeBroker:
         self.pending_update.pop(order_id)
         self._event(order_id, self.harness.OrderStatus.Submitted, message="Brokerage failed to update order")
 
-    def reject(self, order_id):
+    def refuse_cancel(self, order_id, message="order is not cancelable"):
+        """The broker refuses the cancel: LEAN answers the request with an error, and no event."""
+        self.pending_cancel.discard(order_id)
+        self.cancel_refused[order_id] = message
+
+    def reject(self, order_id, message=None):
         self._close(order_id)
-        self._event(order_id, self.harness.OrderStatus.Invalid)
+        self._event(order_id, self.harness.OrderStatus.Invalid, message=self.reject_message if message is None else message)
 
     def fill(self, order_id, quantity=None, price=45.0):
         """Fill ``quantity`` shares (unsigned; all that rests by default), within what is held."""
@@ -203,7 +226,8 @@ class FakeBroker:
                 return  # nothing to sell: a real broker refuses a short; left resting
         held.quantity -= signed
         self.filled[order_id] = self.filled.get(order_id, 0) + signed
-        if order_id in self.pending_update and abs(self.pending_update[order_id][0]) <= abs(self.filled[order_id]):
+        refused = order_id in self.pending_update and abs(self.pending_update[order_id][0]) <= abs(self.filled[order_id])
+        if refused:
             del self.pending_update[order_id]  # a resize below what has filled: the broker refuses it
         self.positions[held.ticker] = self.positions.get(held.ticker, 0) + signed
         done = held.quantity == 0
@@ -211,6 +235,8 @@ class FakeBroker:
             self._close(order_id)
         status = self.harness.OrderStatus.Filled if done else self.harness.OrderStatus.PartiallyFilled
         self._event(order_id, status, fill=signed, price=price)
+        if refused and not done:
+            self._event(order_id, self.harness.OrderStatus.PartiallyFilled, message="Brokerage failed to update order")
 
     # ----- what the broker holds ----------------------------------------------------------------
 

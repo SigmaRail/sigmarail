@@ -1,22 +1,26 @@
-"""Live stop protection, one state per ticker (#896 redesign; ADR 0028 rule 6 as amended).
+"""Live stop protection (ADR 0028 rule 6 as amended 2026-12-10, #899; #896 redesign).
 
-The holistic review's violations each get a test here, then the threading of LEAN live, then a
-property test: random sequences of decisions, fills, rejections, the broker's own cancels, lost
-and late confirmations, the 09:25 deadline and restarts, with both invariants checked against
-the fake broker after every step (``tests.v3_fake_broker``). ``AlgorithmImports`` is stubbed.
+The holistic review's violations and each point of the amendment get a test here, then the
+threading of LEAN live, then a property test: random sequences of decisions, fills, rejections,
+the broker's own cancels, refused and lost changes, passed stops, the 09:25 deadline and
+restarts, with the invariant checked against the fake broker after every step
+(``tests.v3_fake_broker``). ``AlgorithmImports`` is stubbed.
 """
 
 from __future__ import annotations
 
 import random
 import threading
-from datetime import datetime, timedelta
+import json
+import types
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from sigmarail_lab.v3.decision import OrderIntent
+from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, Protection, Waiting
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
-from tests.test_v3_lean_live_restart import _restarted, _stop_id, _Store
+from tests.test_v3_lean_live_restart import HELD_KEY, _held_then_down, _restarted, _stop_id, _Store
 
 BUY = OrderIntent("AAA", 5, "moo", "v3:add", attach_stop=44.0)
 
@@ -54,23 +58,50 @@ def test_v1_a_stop_rejected_after_it_was_accepted_is_placed_again(harness):  # n
     broker.check()
 
 
-def test_v2_a_trim_is_not_sent_while_the_full_stop_rests_and_a_refused_shrink_is_asked_again(harness):  # noqa: F811
+def test_v2_a_trim_waits_and_a_refused_replace_sends_nothing_and_alerts(harness):  # noqa: F811
     algorithm = _restarted(harness, decide=lambda context: [OrderIntent("AAA", -4, "moo", "v3:trim")])
     broker = algorithm.broker
     algorithm._decide_session()
-    assert broker.updates[-1] == (31, -6, 45.0) and broker.sales() == []
+    assert broker.updates[-1] == (31, -6, 45.0) and broker.sales() == []  # replaced, not cancelled
 
     broker.fail_update(31)  # LEAN's copy already shows 6; the broker still has 10
+    algorithm.Time += timedelta(minutes=1)
     algorithm._protection_pass()
-    assert broker.sales() == []  # still not sent: the stop is counted at 10
+
+    # ADR 0028 rule 6: the sale isn't sent, the stop keeps its size, the next decision decides again.
+    assert broker.sales() == [] and broker.stops() == [(31, 10, 45.0)] and len(broker.updates) == 1
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "change_rejected"
+    assert any("refused the stop's change" in alert for alert in algorithm.alerts)
     broker.check()
 
-    algorithm.Time += timedelta(minutes=1)
-    algorithm._protection_pass()  # asked again
-    assert broker.updates[-1] == (31, -6, 45.0)
-    broker.confirm_update(31)
 
-    assert broker.sales() == [(broker.next_id, 4, "moo")] and broker.stops() == [(31, 6, 45.0)]
+def test_a_cancel_the_broker_refuses_with_no_event_is_found_at_the_next_minute(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    algorithm._decide_session()
+    broker.refuse_cancel(31)  # LEAN answers the request with an error and raises no event
+
+    algorithm.Time += timedelta(minutes=1)
+    algorithm._protection_pass()
+
+    assert broker.sales() == [] and broker.stops() == [(31, 10, 45.0)]
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "change_rejected"
+    assert any("not cancelable" in alert for alert in algorithm.alerts)
+    broker.check()
+
+
+def test_a_stop_that_partly_fills_before_its_replace_leaves_the_sale_sized_from_what_is_held(harness):  # noqa: F811
+    algorithm = _restarted(harness, decide=lambda context: [OrderIntent("AAA", -4, "moo", "v3:trim")])
+    broker = algorithm.broker
+    algorithm._decide_session()
+
+    broker.fill(31, 7)  # 3 held now; the replace to 6 is refused, below what has filled
+    assert broker.cancels == [31] and broker.sales() == []  # the rest of the stop goes first
+    broker.confirm_cancel(31)
+
+    # The smaller of the decided 4 and the 3 held, not already selling.
+    assert [(s, k) for _, s, k in broker.sales()] == [(3, "moo")] and broker.stops() == []
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "sent"
     broker.check()
 
 
@@ -106,13 +137,127 @@ def test_v4_a_restart_after_the_deadline_keeps_the_resting_stop_and_replaces_it_
     broker.check()
 
 
-def test_v7_shares_the_book_doesnt_know_keep_their_resting_stop(harness):  # noqa: F811
+def test_v7_shares_the_book_cant_explain_halt_the_deployment_with_no_stop_action(harness):  # noqa: F811
     algorithm = _restarted(harness)
-    algorithm._runtime.book.positions.clear()  # no runtime position, the broker holds 10
+    broker = algorithm.broker
+    algorithm._runtime.unexplained_shares = lambda ticker, held, fills: (
+        f"{ticker}: the broker holds {held} shares, the stored state 0" if ticker == "AAA" else None)
 
+    algorithm._protection_pass()  # seen once: a fill may reach the portfolio before its event
+    assert broker.halts == []
+    broker.broker_cancel(31)  # no stop is placed for shares nobody can explain
+    assert broker.stops() == []
+
+    algorithm.Time += timedelta(minutes=1)
+    algorithm._protection_pass()  # seen again: ADR 0012, the deployment stops instead of guessing
+
+    assert broker.halts == ["AAA: the broker holds 10 shares, the stored state 0"]
+    assert broker.stops() == [] and broker.cancels == []
+
+
+def test_a_restored_stop_the_market_has_passed_becomes_a_market_sale(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    broker.price("AAA", 44.0)  # below the rules' stop at 45
+    broker.refuse.add("stop")
+
+    broker.broker_cancel(31)
+
+    assert [(s, k) for _, s, k in broker.sales()] == [(10, "market")] and broker.stops() == []
+    assert any("stop_restored_triggered" in alert for alert in algorithm.alerts)
+    broker.check()
+
+
+def test_a_restored_stop_the_broker_rejects_as_passed_becomes_a_market_sale(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    broker.broker_cancel(31)
+    stop = _stop_id(broker)
+
+    broker.reject(stop, "stop price must be less than the current price")
+
+    assert [(s, k) for _, s, k in broker.sales()] == [(10, "market")] and broker.stops() == []
+    broker.check()
+
+
+def test_a_stop_refused_for_another_reason_alerts_every_time(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    broker.price("AAA", 50.0)
+    broker.refuse.add("stop")
+    broker.broker_cancel(31)
+    for _ in range(2):
+        algorithm.Time += timedelta(minutes=1)
+        algorithm._protection_pass()
+
+    assert sum("protective stop at 45.0 was refused" in alert for alert in algorithm.alerts) == 3
+    assert broker.sales() == []
+
+
+def test_an_entry_filled_at_the_close_gets_its_stop_from_the_next_session(harness):  # noqa: F811
+    algorithm = _restarted(harness, held=0, at=(16, 0))
+    broker = algorithm.broker
+    broker.orders.clear()
+    broker.local.clear()
+    broker.rest(40, "AAA", 5, None, "v3:add")
+    algorithm._orders[40] = {"order_id": 40, "symbol": "AAA", "quantity": 5, "order_type": "moc", "tag": "v3:add",
+                             "submitted_for": "2025-06-04", "status": "pending", "fill_price": None,
+                             "fill_quantity": 0, "fees": 0.0, "events": [], "attach_stop": 44.0}
+    algorithm._rerecord_session = lambda: None
+    for security in algorithm.Securities.values():
+        security.Exchange.Hours.GetNextMarketClose = lambda t, extended: datetime(t.year, t.month, t.day, 16, 0)
+
+    broker.fill(40)  # at the 4th's close
+    algorithm._protection_pass()
+    assert broker.stops() == []
+
+    algorithm.Time = datetime(2025, 6, 5, 9, 31)
+    algorithm._protection_pass()
+    assert [(s, p) for _, s, p in broker.stops()] == [(5, 44.0)]
+    broker.check()
+
+
+def test_a_sale_saved_as_sending_is_never_sent_again_after_a_restart(harness):  # noqa: F811
+    broker, store = _held_then_down(harness)
+    broker.confirm_cancel(31)
+    saved = json.loads(store[HELD_KEY])
+    saved["held"]["AAA"][0]["client_id"] = "d1-1"  # the process stopped as it sent it
+    store[HELD_KEY] = json.dumps(saved)
+    restarted = _restarted(harness, broker=broker, store=store, at=(9, 10))
+    outcomes = []
+    restarted._resolve_held = lambda waiting, outcome, order_id=None: outcomes.append(outcome)
+
+    restarted._protection_pass()
+
+    assert outcomes == ["sent_before_restart"] and broker.sales() == []
+    assert [(s, p) for _, s, p in broker.stops()] == [(10, 45.0)]  # nothing selling: the stop is back
+    broker.check()
+
+
+def test_an_untagged_open_order_after_a_restart_is_a_working_sale_with_an_alert(harness):  # noqa: F811
+    """Upstream's Alpaca brokerage restores open orders with no tag: such a sell stop can't be
+    told from a sale, so it is counted as one, never sold beside, and reported once."""
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    broker.orders[31].tag = broker.local[31].Tag = ""
+
+    algorithm._decide_session()
     algorithm._protection_pass()
 
-    assert algorithm.broker.cancels == [] and algorithm.broker.stops() == [(31, 10, 45.0)]
+    assert broker.sales() == [] and broker.cancels == [] and broker.stops() == [(31, 10, 45.0)]
+    assert sum("has no tag" in alert for alert in algorithm.alerts) == 1
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "already_selling"
+
+
+@pytest.mark.parametrize(("deadline", "before", "at"), [
+    (BEFORE_OPEN_DEADLINE, (9, 24, 59), (9, 25, 0)), (AT_CLOSE_DEADLINE, (15, 48, 29), (15, 48, 30))])
+def test_a_held_sale_expires_at_its_deadline_to_the_second(deadline, before, at):
+    now = [datetime(2025, 6, 4, *before)]
+    protection = Protection(types.SimpleNamespace(now=lambda: now[0]), deadline=deadline)
+    waiting = Waiting(None, date(2025, 6, 4), {})
+    assert not protection._expired(waiting)
+    now[0] = datetime(2025, 6, 4, *at)
+    assert protection._expired(waiting)
 
 
 def test_a_buy_that_fills_gets_its_attached_stop(harness):  # noqa: F811
@@ -138,6 +283,9 @@ def test_more_bought_while_a_stop_rests_resizes_it(harness):  # noqa: F811
     broker.fill(buy)
     assert broker.updates[-1] == (31, -15, 44.0)
     broker.check()
+    algorithm.Time += timedelta(minutes=3)
+    algorithm._protection_pass()
+    assert len(broker.updates) == 1  # one change in flight: nothing more asked until it is answered
     broker.confirm_update(31)
 
     assert broker.stops() == [(31, 15, 44.0)]
@@ -220,10 +368,11 @@ class World:
     def step(self):
         rng, broker, algorithm = self.rng, self.broker, self.algorithm
         actions = ["minute", "minute", "decide", "confirm", "confirm", "fill", "fill", "reject", "drop",
-                   "lose", "fail_update", "restart", "next_day", "refuse"]
+                   "lose", "fail_update", "refuse_cancel", "restart", "next_day", "refuse", "price"]
         action = rng.choice(actions)
         self.log.append(action)
-        if algorithm is None and action not in ("restart", "confirm", "fill", "drop", "lose", "next_day"):
+        if algorithm is None and action not in ("restart", "confirm", "fill", "drop", "lose", "next_day",
+                                                "refuse_cancel"):
             action = "restart"
         if action == "minute":
             hour, minute = self.time
@@ -274,6 +423,13 @@ class World:
         elif action == "fail_update":
             if broker.pending_update:
                 broker.fail_update(rng.choice(sorted(broker.pending_update)))
+        elif action == "refuse_cancel":
+            if broker.pending_cancel:
+                broker.refuse_cancel(rng.choice(sorted(broker.pending_cancel)))
+        elif action == "price":
+            broker.prices["AAA"] = rng.choice([0.0, 43.0, 50.0])
+            if algorithm is not None:
+                broker.price("AAA", broker.prices["AAA"])
         elif action == "restart":
             if algorithm is not None:
                 broker.down()
@@ -293,14 +449,14 @@ class World:
                 self.refusing = True
 
     def check(self):
-        """No oversell always; protection whenever nothing is in flight (no cancel or resize
-        the broker hasn't answered, no refused stop not yet retried, a process running)."""
+        """No oversell always; protection whenever nothing is in flight (no change the broker
+        or the protection is still waiting on, no refused stop not yet retried, a process running)."""
         broker = self.broker
         in_flight = bool(broker.pending_cancel or broker.pending_update)
-        # A stop the broker refused is placed again at the next minute's pass (not in a loop).
-        # So is a resize the broker refused: asked again, from the confirmed size, a minute on.
+        # A stop the broker refused is placed again at the next minute's pass (not in a loop). A
+        # change asked for is the one change in flight until it is answered or times out.
         protection = self.algorithm._live_protection() if self.algorithm is not None else None
-        refused = protection is not None and bool(protection.refused or protection.requested)
+        refused = protection is not None and bool(protection.refused or protection.changes or protection.unsure)
         broker.check(priced=not (in_flight or refused or self.refusing or self.fresh or self.algorithm is None))
 
     def settle(self):
@@ -311,11 +467,13 @@ class World:
         if self.algorithm is None:
             self.algorithm = _restarted(self.harness, broker=self.broker, store=self.store, decide=self._decide,
                                         day=self.day, at=self.time)
-        for minute in range(30):
+        protection = self.algorithm._live_protection()
+        for minute in range(60):
             self.time = (self.time[0] + (self.time[1] + 1) // 60, (self.time[1] + 1) % 60)
             self.algorithm.Time = self._now()
             self.algorithm._protection_pass()
-            if not (self.broker.pending_cancel or self.broker.pending_update):
+            if not (self.broker.pending_cancel or self.broker.pending_update or protection.changes
+                    or protection.unsure or protection.refused):
                 break  # nothing more asked for
             for order_id in sorted(self.broker.pending_cancel):
                 if order_id in self.broker.pending_cancel:

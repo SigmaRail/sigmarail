@@ -1,25 +1,28 @@
-"""Live stop protection: one state per ticker, one idempotent reconcile (ADR 0028 rule 6 as
-amended; #896 redesign).
+"""Live stop protection: one reconcile per ticker (ADR 0028 rule 6 as amended 2026-12-10, #899).
 
-The broker's open orders and the shares held are the truth, read at every pass:
+**The invariant, after each reconcile.** For each ticker whose position has a stop from the
+rules, ``stop quantity = held - working sales``, with ``0 <= working sales <= held``. ``held`` is
+the broker's shares; working sales are sell orders sent and not finished, those the broker hasn't
+acknowledged yet included (LEAN lists an order as open from its submission).
 
-* ``h``: shares held; ``w``: working sales (open sell orders that are not protective stops);
-* ``s``: the resting protective stops' quantity (a stop whose cancel is pending still rests);
-* ``p``: the stop price the position should have (:meth:`Desk.stop_price`).
+**Every sale waits for the stop to change.** A trim first replaces the stop's quantity with
+``held - working - trim``; a closing sale first cancels it. The sale is held until the broker
+confirms the change, then sent for the smaller of its decided quantity and ``held - other
+working sales``. A stop's size and price are what the broker last confirmed, kept in its record:
+LEAN changes its own copy of an order when an update is asked for.
 
-Two invariants hold after every reconcile, for a ticker with a known stop price:
-**protection** ``s + w >= h`` (held shares are covered by a stop or a sale), and **no
-oversell** ``s + w <= h``. A sale that would break the second waits (CANCELLING) until the
-broker confirms the stop's shrink or cancel; that is the only state kept across restarts.
+**One change per ticker in flight,** a replace (Alpaca's PATCH) or a cancel, never
+cancel-and-place. The reconcile leaves a ticker with a change or a held sale in flight alone;
+otherwise it places a missing stop, or replaces a wrong-sized one, at the rules' price. A restored
+stop the market has already passed becomes a market sale (``stop_restored_triggered``).
 
-States, read off the truth: PROTECTED (a stop rests for ``h - w``), CANCELLING (sales wait for
-the stop to shrink), SELLING (``w >= h``, no stop), BARE (``h - w > s``, nothing waiting: fixed
-by the same reconcile at once).
+**Restarts.** Held sales and changes in flight are persisted, with the client order ids (LEAN
+tags) of what was sent, saved before sending. Everything else is rebuilt from the broker and the
+book. Shares the book can't explain halt the deployment (ADR 0012).
 
-Threading: LEAN live runs scheduled events on its real-time thread and ``OnOrderEvent`` on the
-broker's thread inside the transaction handler's lock, which order submission also takes. So
-events are queued and drained by whoever holds :attr:`Protection.lock`; an event never waits for
-the lock (:meth:`Protection.post`), and a holder drains what arrived before it lets go.
+**Threading.** LEAN live runs scheduled events on its real-time thread and ``OnOrderEvent`` on
+the broker's thread inside the transaction handler's lock. Events are queued and drained by
+whoever holds :attr:`Protection.lock`; an event never waits for the lock.
 """
 
 from __future__ import annotations
@@ -32,60 +35,85 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
-#: ADR 0099 (amended): a sale waiting on its stop is sent by 09:25 ET or not at all.
-DEADLINE = (9, 25)
-#: A shrink or cancel request not confirmed within this long is asked for again.
-REQUEST_RETRY = timedelta(minutes=1)
-
-
-@dataclass
-class Request:
-    """A stop's resize or cancel the broker hasn't confirmed. LEAN changes its own copy of the
-    order when the update is asked for, so until the broker confirms, the stop is counted at
-    ``before``, the size it rests at there."""
-
-    ticker: str
-    target: int  # 0: a cancel
-    at: datetime
-    before: int
-    price: float | None = None
+#: ADR 0099 (amended): before the open, a held sale is sent by 09:25 ET or not at all.
+BEFORE_OPEN_DEADLINE = (9, 25, 0)
+#: ADR 0098 rule 5: at the close, by 15:48:30 ET.
+AT_CLOSE_DEADLINE = (15, 48, 30)
+#: A placement the broker refused is tried again after this long.
+PLACE_RETRY = timedelta(minutes=1)
+#: A change with no answer for this long is dropped with an alert; the stop's size is then
+#: unknown and is asserted again by a replace (#896 plan: a lost answer must not block a ticker).
+CHANGE_TIMEOUT = timedelta(minutes=10)
+STOP_TAG = "v3:attach_stop:"
 
 
 @dataclass(frozen=True)
 class OpenOrder:
-    """An open broker order, as LEAN's ``GetOpenOrders()`` has it."""
+    """An open order. A protective stop's quantity and price are its confirmed ones."""
 
     order_id: int
     ticker: str
-    quantity: int  # signed: a sale is negative
-    is_stop: bool  # a protective stop (tag ``v3:attach_stop:``)
+    quantity: int  # signed, what still rests: a sale is negative
+    is_stop: bool
     stop_price: float | None = None
+    tag: str = ""
+    #: The broker has acknowledged it. LEAN refuses, with no event, to change an order it hasn't.
+    acknowledged: bool = True
 
 
 @dataclass
 class Waiting:
-    """A decision's sale waiting for the stop to shrink. ``trace`` is the decision record's."""
+    """A decision's sale held for its stop's change. ``trace`` is the decision record's."""
 
     intent: Any  # OrderIntent
     session: date
     trace: dict[str, Any]
+    client_id: str | None = None  # saved before the sale is sent
+    stop_filled: bool = False
 
     def to_json(self) -> dict[str, Any]:
-        return {"intent": self.intent.to_dict(), "session": self.session.isoformat(), "trace": self.trace}
+        return {"intent": self.intent.to_dict(), "session": self.session.isoformat(), "trace": self.trace,
+                "client_id": self.client_id, "stop_filled": self.stop_filled}
+
+
+@dataclass
+class Change:
+    """The one stop change in flight for a ticker: a replace to ``target`` at ``price``, or a
+    cancel (``target`` 0)."""
+
+    order_id: int
+    tag: str  # the stop's client order id, which survives a restart
+    target: int
+    price: float | None
+    at: datetime
+    for_sale: bool = False
+
+    def to_json(self) -> dict[str, Any]:
+        return {"tag": self.tag, "target": self.target, "price": self.price, "at": self.at.isoformat(),
+                "for_sale": self.for_sale}
 
 
 class Desk(Protocol):
-    """The algorithm, as protection sees it."""
+    """The algorithm and the broker, as protection sees them."""
 
-    def tickers(self) -> Iterable[str]: ...  # every ticker that may hold shares
+    def tickers(self) -> Iterable[str]: ...
     def held(self, ticker: str) -> int: ...
     def open_orders(self) -> list[OpenOrder]: ...
-    def stop_price(self, ticker: str) -> float | None: ...
-    def place_stop(self, ticker: str, quantity: int, price: float) -> int | None: ...
-    def update_stop(self, order_id: int, quantity: int, price: float) -> None: ...
+    def stop_price(self, ticker: str) -> float | None: ...  # the rules' stop; None: none
+    def stop_due(self, ticker: str) -> bool: ...  # the rules' session for the stop has begun
+    def unexplained(self, ticker: str, held: int) -> str | None: ...  # ADR 0012
+    def new_client_id(self, ticker: str) -> str: ...
+    def place_stop(self, ticker: str, quantity: int, price: float, client_id: str) -> int | None: ...
+    def replace_stop(self, order_id: int, quantity: int, price: float) -> None: ...
     def cancel(self, order_id: int, reason: str) -> None: ...
+    def change_refused(self, order_id: int) -> str | None: ...  # a refusal that raised no event
+    def confirmed(self, order_id: int, quantity: int, price: float) -> None: ...  # the stop's new size
     def send_sale(self, waiting: Waiting, quantity: int) -> int | None: ...  # None: refused
+    def market_sale(self, ticker: str, quantity: int, client_id: str) -> int | None: ...
+    def passed(self, ticker: str, price: float, message: str) -> bool: ...  # the market is through it
     def resolved(self, waiting: Waiting, outcome: str, order_id: int | None = None) -> None: ...
+    def note(self, ticker: str, outcome: str, **facts: Any) -> None: ...
+    def halt(self, message: str) -> None: ...
     def now(self) -> datetime: ...
     def load(self) -> str | None: ...
     def save(self, payload: str) -> None: ...
@@ -96,24 +124,27 @@ class Desk(Protocol):
 @dataclass
 class Protection:
     desk: Desk
-    #: The decision time rule: a waiting sale expires at :data:`DEADLINE` of its session
-    #: (``before_open``), or only when its session ends (None).
-    deadline: tuple[int, int] | None = DEADLINE
-    cancelling: dict[str, list[Waiting]] = field(default_factory=dict)
-    #: In memory only: the resizes and cancels the broker hasn't confirmed, by order id.
-    requested: dict[int, Request] = field(default_factory=dict)
-    #: Tickers whose stop placement was refused, and when: retried at the next minute's pass.
+    #: The held sales' deadline in their session, (hour, minute, second).
+    deadline: tuple[int, int, int] = BEFORE_OPEN_DEADLINE
+    held_sales: dict[str, list[Waiting]] = field(default_factory=dict)
+    changes: dict[str, Change] = field(default_factory=dict)
+    #: Client ids saved before an order is sent and dropped once LEAN has it: one left after a
+    #: restart was being sent when the last process stopped.
+    placing: dict[str, str] = field(default_factory=dict)
+    #: In memory: tickers whose placement was refused, and when.
     refused: dict[str, datetime] = field(default_factory=dict)
-    alerted: dict[str, date] = field(default_factory=dict)
-    #: Stops whose size at the broker this process knows: placed here, or resized here and
-    #: confirmed. An adopted stop may still take a resize an earlier process asked for, which
-    #: LEAN never shows; its size is asserted again before a sale is sent beside it.
-    trusted: set[int] = field(default_factory=set)
+    #: Stops this process placed to restore protection: order id -> (ticker, price).
+    restoring: dict[int, tuple[str, float]] = field(default_factory=dict)
+    #: Stops whose size at the broker isn't known (a change that got no answer).
+    unsure: set[int] = field(default_factory=set)
+    #: Tickers with shares the book can't explain, as seen at the last minute's pass.
+    suspect: dict[str, str] = field(default_factory=dict)
+    halted: bool = False
     loaded: bool = False
     lock: Any = field(default_factory=threading.RLock)
     _events: deque = field(default_factory=deque)
     _dirty: set = field(default_factory=set)
-    _owner: int | None = None  # the thread holding the lock for a pass
+    _owner: int | None = None
 
     # ----- serialised entry points -----------------------------------------------------------
 
@@ -133,7 +164,7 @@ class Protection:
 
     def post(self, handle: Callable[[], str | None]) -> None:
         """An order event: queue it, and handle it now only if the lock is free. ``handle``
-        updates the order records and returns the ticker to reconcile."""
+        records it and returns the ticker to reconcile."""
         self._events.append(handle)
         self._kick()
 
@@ -160,195 +191,260 @@ class Protection:
             while self._dirty and not self._events:
                 self.reconcile(self._dirty.pop())
 
-    # ----- requests and events -------------------------------------------------------------
+    # ----- the decision's sales --------------------------------------------------------------
+
+    def guarded(self, ticker: str) -> bool:
+        """Whether a sale of ``ticker`` must be held: a stop rests, or a change or held sales
+        are in flight."""
+        return (ticker in self.held_sales or ticker in self.changes
+                or any(o.ticker == ticker and o.is_stop for o in self.desk.open_orders()))
 
     def hold(self, intent: Any, session: date, trace: dict[str, Any]) -> None:
-        """A decision's sale of a guarded ticker waits here; reconcile sends it when it can."""
         waiting = Waiting(intent, session, trace)
         if self._expired(waiting):
             self.desk.resolved(waiting, "after_deadline")  # the stop keeps the position
             return
-        self.cancelling.setdefault(intent.symbol, []).append(waiting)
+        self.held_sales.setdefault(intent.symbol, []).append(waiting)
         self._save()
 
-    def guarded(self, ticker: str) -> bool:
-        """Whether a sale of ``ticker`` must go through :meth:`hold`: a stop rests or sales wait."""
-        return ticker in self.cancelling or any(o.ticker == ticker and o.is_stop for o in self.desk.open_orders())
+    # ----- the broker's answers --------------------------------------------------------------
 
-    def on_event(self, order_id: int, status: str) -> None:
-        """``status`` is LEAN's: an update the broker accepted, or an order that ended, is no
-        longer waited on. A fill leaves a resize asked for, which still applies to the rest."""
-        request = self.requested.get(order_id)
-        if status in ("canceled", "filled", "rejected"):
-            self.trusted.discard(order_id)
-        if request is None:
-            return
-        if status in ("canceled", "filled", "rejected") or (status == "update_submitted" and request.target > 0):
-            del self.requested[order_id]
-            if status == "update_submitted":
-                self.trusted.add(order_id)
+    def on_event(self, order_id: int, ticker: str, kind: str, message: str = "", is_stop: bool = False) -> None:
+        """``kind``: ``update_confirmed``, ``canceled``, ``filled``, ``partially_filled``,
+        ``update_failed``, ``cancel_failed``, ``rejected`` or ``other``. ``is_stop``: the order is
+        a protective stop."""
+        change = self.changes.get(ticker)
+        mine = change is not None and change.order_id == order_id
+        if kind in ("filled", "partially_filled") and (is_stop or mine):
+            for waiting in self.held_sales.get(ticker, ()):
+                waiting.stop_filled = True  # ADR 0028 rule 6: ``stop_filled_first`` if nothing is left
+            if ticker in self.held_sales:
+                self._save()
+        if kind in ("canceled", "filled", "rejected"):
+            self.unsure.discard(order_id)
+        if mine and kind == "update_confirmed" and change.target > 0:
+            self.desk.confirmed(order_id, change.target, float(change.price or 0.0))
+            self.unsure.discard(order_id)
+            self._end_change(ticker)
+        elif mine and kind in ("canceled", "filled"):
+            self._end_change(ticker)
+        elif mine and kind in ("update_failed", "cancel_failed", "rejected"):
+            self._change_refused(ticker, message or kind)
+        restore = self.restoring.pop(order_id, None) if kind in ("rejected", "canceled", "filled") else None
+        if restore is not None and kind == "rejected":
+            self._restore_refused(ticker, restore[1], message)
 
-    def on_refused(self, ticker: str) -> None:
+    def _change_refused(self, ticker: str, message: str) -> None:
+        """The broker refused the ticker's change. ADR 0028 rule 6: the held sales aren't sent,
+        the stop keeps its size, and the next decision decides again; a stop that filled
+        meanwhile instead leaves the sales to be sized again from the new held shares."""
+        self._end_change(ticker)
+        waiting = self.held_sales.get(ticker)
+        if waiting and not any(w.stop_filled for w in waiting):
+            del self.held_sales[ticker]
+            self._save()
+            for entry in waiting:
+                self.desk.resolved(entry, "change_rejected")
+            self.desk.alert(f"{ticker}: the broker refused the stop's change ({message}); the held sale isn't sent")
+        elif not waiting:
+            self.desk.alert(f"{ticker}: the broker refused the stop's change ({message})")
+
+    def _end_change(self, ticker: str) -> None:
+        self.changes.pop(ticker, None)
+        self._save()
+
+    def _restore_refused(self, ticker: str, price: float, message: str) -> None:
         self.refused[ticker] = self.desk.now()
+        if not self.desk.passed(ticker, price, message):
+            self.desk.alert(f"{ticker}: the protective stop at {price} was refused ({message}); "
+                            "tried again in a minute")
+            return
+        # The rules' stop has been hit: the position is sold at market.
+        held, working = self._position(ticker)
+        shares = held - working
+        if shares <= 0:
+            return
+        client_id = self.desk.new_client_id(ticker)
+        self.placing[client_id] = ticker
+        self._save()
+        order_id = self.desk.market_sale(ticker, shares, client_id)
+        self._sent(client_id)
+        self.desk.note(ticker, "stop_restored_triggered", stop=price, quantity=shares, order_id=order_id)
+        if order_id is None:
+            self.desk.alert(f"{ticker}: the market sale for its passed stop at {price} was refused")
 
     # ----- the reconcile ---------------------------------------------------------------------
 
     def reconcile_all(self, *, minute: bool = False) -> None:
         self._load()
-        for ticker in list(self.cancelling):
-            self._expire(ticker)
         orders = self.desk.open_orders()
+        tickers = set(self.desk.tickers()) | {o.ticker for o in orders} | set(self.held_sales) | set(self.changes)
         if minute:
             now = self.desk.now()
-            self.refused = {t: at for t, at in self.refused.items() if now - at < REQUEST_RETRY}
-            open_ids = {o.order_id for o in orders}
-            for order_id, request in list(self.requested.items()):
-                if order_id not in open_ids:
-                    del self.requested[order_id]  # it ended at the broker
-                elif now - request.at >= REQUEST_RETRY:
-                    # Not confirmed in a minute: forgotten, and reconcile asks again for what is
-                    # still needed, from the stop's confirmed size and today's shares.
-                    del self.requested[order_id]
-        tickers = set(self.desk.tickers()) | {o.ticker for o in orders} | set(self.cancelling)
+            self.refused = {t: at for t, at in self.refused.items() if now - at < PLACE_RETRY}
+            for ticker, change in list(self.changes.items()):
+                refused = self.desk.change_refused(change.order_id)
+                if refused is not None:
+                    self._change_refused(ticker, refused)  # LEAN raised no event for it
+                elif now - change.at >= CHANGE_TIMEOUT:
+                    self.desk.alert(f"{ticker}: no answer to the stop's change in {CHANGE_TIMEOUT}; its size "
+                                    "is asserted again")
+                    self.unsure.add(change.order_id)
+                    self._end_change(ticker)
+            self._check_shares(sorted(tickers))
         for ticker in sorted(tickers):
             self.reconcile(ticker)
+
+    def _check_shares(self, tickers: list[str]) -> None:
+        """ADR 0012: shares the book can't explain halt the deployment. Seen at two minute
+        passes in a row, since a fill can reach the portfolio before its event is handled."""
+        for ticker in tickers:
+            problem = self.desk.unexplained(ticker, self.desk.held(ticker))
+            if problem is None:
+                self.suspect.pop(ticker, None)
+            elif self.suspect.get(ticker) == problem and not self.halted:
+                self.halted = True
+                self.desk.halt(problem)
+            else:
+                self.suspect[ticker] = problem
+
+    def _position(self, ticker: str) -> tuple[int, int]:
+        orders = [o for o in self.desk.open_orders() if o.ticker == ticker]
+        return self.desk.held(ticker), sum(-o.quantity for o in orders if not o.is_stop and o.quantity < 0)
 
     def reconcile(self, ticker: str) -> None:
         self._load()
         self._expire(ticker)
+        if self.halted or ticker in self.suspect or ticker in self.changes:
+            return  # unknown shares get no stop action; one change at a time
         held = self.desk.held(ticker)
         orders = [o for o in self.desk.open_orders() if o.ticker == ticker]
         stops = sorted((o for o in orders if o.is_stop), key=lambda o: o.order_id)
+        if any(not o.acknowledged for o in stops):
+            return  # a placement in flight: changed once the broker has it
         working = sum(-o.quantity for o in orders if not o.is_stop and o.quantity < 0)
-        resting = sum(self._size(o) for o in stops)
-        free = held - working
-        waiting = self.cancelling.get(ticker)
+        waiting = self.held_sales.get(ticker)
         if waiting:
             need = sum(-int(w.intent.quantity) for w in waiting)
-            target = max(free - need, 0)
-            pending = [o for o in stops if o.order_id in self.requested]
-            unsure = [o for o in stops if o.order_id not in self.trusted]
-            if resting > target or pending or unsure:
-                self._shrink(stops, target)
+            target = max(held - working - need, 0)
+            if stops and not self._at(stops, target):
+                self._change_toward(ticker, stops, target, None, for_sale=True)
                 return
-            self._send(ticker, waiting, free - resting, working)
+            self._send(ticker, waiting, held, working)
             return
         price = self.desk.stop_price(ticker)
-        if free <= 0:
-            for stop in stops:
-                self._want(stop, 0, None, "no shares left unsold")
-            return
         if price is None:
-            if not stops and held > 0 and self.alerted.get(ticker) != self.desk.now().date():
-                self.alerted[ticker] = self.desk.now().date()
-                self.desk.alert(f"{ticker}: {held} shares held with no stop price known; no stop placed")
+            return  # no stop from the rules
+        desired = held - working
+        if desired <= 0:
+            if stops:
+                self._change(ticker, stops[0], 0, None, "no shares left unsold")
             return
+        if not self.desk.stop_due(ticker):
+            return  # the rules' session for it hasn't begun (an entry filled at the close: D+1)
         if not stops:
             if ticker in self.refused:
-                return  # retried at the next minute's pass
-            placed = self.desk.place_stop(ticker, free, price)
-            if placed is not None:
-                self.trusted.add(placed)
-            else:
-                self.on_refused(ticker)
-                self.desk.alert(f"{ticker}: the protective stop was refused; tried again in a minute")
+                return
+            self._place(ticker, desired, price)
             return
-        keep, extra = stops[0], stops[1:]
-        for stop in extra:
-            self._want(stop, 0, None, "one protective stop per position")
-        if (-keep.quantity != free or keep.stop_price is None or abs(keep.stop_price - price) > 1e-9
-                or keep.order_id not in self.trusted or keep.order_id in self.requested):
-            # Resized and moved to the position's, or an adopted stop's size asserted once.
-            self._want(keep, free, price)
+        if not self._at(stops, desired, price):
+            self._change_toward(ticker, stops, desired, price)
 
     # ----- pieces -----------------------------------------------------------------------------
 
-    def _size(self, stop: OpenOrder) -> int:
-        """The most shares a stop may guard at the broker: an unconfirmed resize may yet land."""
-        request = self.requested.get(stop.order_id)
-        return max(-stop.quantity, request.before) if request is not None else -stop.quantity
+    def _at(self, stops: list[OpenOrder], target: int, price: float | None = None) -> bool:
+        """Whether one stop rests for ``target`` (none for 0), its size known, at ``price``."""
+        if target <= 0:
+            return not stops
+        if len(stops) != 1:
+            return False
+        (stop,) = stops
+        if stop.order_id in self.unsure or -stop.quantity != target:
+            return False
+        return price is None or (stop.stop_price is not None and abs(stop.stop_price - price) < 1e-9)
 
-    def _shrink(self, stops: list[OpenOrder], target: int) -> None:
-        """Ask for the stops to cover no more than ``target``: the first is resized to it, the
-        rest cancelled. A stop this process can't be sure of is asserted at its share."""
-        left = target
-        for stop in stops:
-            size = -stop.quantity
-            if left <= 0:
-                self._want(stop, 0, None, "a sale closes the position (ADR 0028 rule 6)")
-            elif size > left or stop.order_id not in self.trusted or stop.order_id in self.requested:
-                keep = min(size, left)
-                self._want(stop, keep, stop.stop_price)
-                left -= keep
-            else:
-                left -= size
-
-    def _want(self, stop: OpenOrder, target: int, price: float | None, reason: str = "") -> None:
-        """Ask for ``stop`` to guard ``target`` shares at ``price`` (0: its cancel), unless the
-        same is already asked for. A different ask replaces it."""
-        request = self.requested.get(stop.order_id)
-        if request is not None and request.target == target and (
-                target == 0 or price is None or request.price is None or abs(request.price - price) < 1e-9):
+    def _change_toward(self, ticker: str, stops: list[OpenOrder], target: int, price: float | None,
+                       for_sale: bool = False) -> None:
+        """The next one change toward one stop for ``target`` shares: an extra stop cancelled
+        first, then the stop replaced (or cancelled for 0)."""
+        if target <= 0 or len(stops) > 1:
+            stop = stops[-1]
+            self._change(ticker, stop, 0, None, "a sale closes the position (ADR 0028 rule 6)"
+                         if target <= 0 else "one protective stop per position", for_sale)
             return
-        before = max(-stop.quantity, request.before, request.target) if request is not None else -stop.quantity
-        self._ask(stop.order_id, Request(stop.ticker, target, self.desk.now(), before, price), reason)
+        (stop,) = stops
+        self._change(ticker, stop, target, price if price is not None else stop.stop_price, "", for_sale)
 
-    def _ask(self, order_id: int, request: Request, reason: str = "") -> None:
-        request.at = self.desk.now()
-        self.requested[order_id] = request
-        if request.target <= 0:
-            self.desk.cancel(order_id, reason or "a sale closes the position (ADR 0028 rule 6)")
+    def _change(self, ticker: str, stop: OpenOrder, target: int, price: float | None, reason: str,
+                for_sale: bool = False) -> None:
+        change = Change(stop.order_id, stop.tag, target, price, self.desk.now(), for_sale)
+        self.changes[ticker] = change
+        self._save()  # in flight before it is sent
+        if target <= 0:
+            self.desk.cancel(stop.order_id, reason)
         else:
-            price = request.price
-            if price is None:
-                price = next((o.stop_price for o in self.desk.open_orders() if o.order_id == order_id), None)
-            self.desk.update_stop(order_id, request.target, float(price or 0.0))
+            self.desk.replace_stop(stop.order_id, target, float(price or 0.0))
 
-    def _send(self, ticker: str, waiting: list[Waiting], sellable: int, working: int) -> None:
-        """The stop no longer covers the waiting sales' shares: send them, together no more
-        than is held and not already selling."""
-        del self.cancelling[ticker]
-        self._save()  # off the record before it is sent: a restart never sends it twice
+    def _place(self, ticker: str, quantity: int, price: float) -> None:
+        client_id = self.desk.new_client_id(ticker)
+        self.placing[client_id] = ticker
+        self._save()  # the client id before the order
+        order_id = self.desk.place_stop(ticker, quantity, price, client_id)
+        self._sent(client_id)
+        if order_id is None:
+            self._restore_refused(ticker, price, "refused at submission")
+            return
+        self.restoring[order_id] = (ticker, price)
+
+    def _sent(self, client_id: str) -> None:
+        self.placing.pop(client_id, None)
+        self._save()
+
+    def _send(self, ticker: str, waiting: list[Waiting], held: int, working: int) -> None:
+        """The stop no longer covers the held sales' shares: each is sent for the smaller of its
+        quantity and the held shares not already selling, its client id saved first."""
         for entry in waiting:
-            shares = min(-int(entry.intent.quantity), sellable)
+            shares = min(-int(entry.intent.quantity), held - working)
             if shares <= 0:
-                self.desk.resolved(entry, "sent_before_restart" if working > 0 else "nothing_held")
+                self._drop(ticker, entry)
+                self.desk.resolved(entry, "stop_filled_first" if entry.stop_filled
+                                   else "already_selling" if working > 0 else "nothing_held")
                 continue
+            entry.client_id = self.desk.new_client_id(ticker)
+            self._save()  # a restart finds it sent, and never sends it again
             order_id = self.desk.send_sale(entry, shares)
+            self._drop(ticker, entry)
             if order_id is None:
                 self.desk.resolved(entry, "sale_refused")
                 continue
-            sellable -= shares
+            working += shares
             self.desk.resolved(entry, "sent", order_id)
         self.reconcile(ticker)  # a refused or smaller sale leaves shares the stop must cover
+
+    def _drop(self, ticker: str, entry: Waiting) -> None:
+        left = [w for w in self.held_sales.get(ticker, []) if w is not entry]
+        if left:
+            self.held_sales[ticker] = left
+        else:
+            self.held_sales.pop(ticker, None)
+        self._save()
 
     def _expired(self, waiting: Waiting) -> bool:
         now = self.desk.now()
         if waiting.session != now.date():
             return True
-        return self.deadline is not None and (now.hour, now.minute) >= self.deadline
+        return (now.hour, now.minute, now.second) >= self.deadline
 
     def _expire(self, ticker: str) -> None:
-        waiting = self.cancelling.get(ticker)
+        waiting = self.held_sales.get(ticker)
         if not waiting:
             return
         expired = [w for w in waiting if self._expired(w)]
-        if not expired:
-            return
         for entry in expired:
+            self._drop(ticker, entry)
             self.desk.resolved(entry, "cancel_unconfirmed")  # the stop keeps the position
-        left = [w for w in waiting if w not in expired]
-        if left:
-            self.cancelling[ticker] = left
-        else:
-            del self.cancelling[ticker]
-            # Nothing waits on the stop now: what was asked for it is forgotten, and reconcile
-            # sets it for the held shares again. A cancel the broker confirms later is met by a
-            # new stop, as any cancel is.
-            self.requested = {i: r for i, r in self.requested.items() if r.ticker != ticker}
-        self._save()
 
-    # ----- persistence: only the waiting sales ----------------------------------------------
+    # ----- persistence: held sales and changes in flight --------------------------------------
 
     def _load(self) -> None:
         if self.loaded:
@@ -357,14 +453,54 @@ class Protection:
         raw = self.desk.load()
         if not raw:
             return
-        for ticker, entries in (json.loads(raw).get("cancelling") or {}).items():
-            self.cancelling[ticker] = [
-                Waiting(self.desk.intent_from(e["intent"]), date.fromisoformat(e["session"]), e["trace"])
-                for e in entries]
+        data = json.loads(raw)
+        orders = self.desk.open_orders()
+        by_tag = {o.tag: o for o in orders if o.tag}
+        for ticker, entries in (data.get("held") or {}).items():
+            for e in entries:
+                waiting = Waiting(self.desk.intent_from(e["intent"]), date.fromisoformat(e["session"]), e["trace"],
+                                  e.get("client_id"), bool(e.get("stop_filled")))
+                if waiting.client_id is not None:
+                    # Saved as sending when the last process stopped: never sent again.
+                    sent = next((o for tag, o in by_tag.items() if waiting.client_id in tag), None)
+                    self.desk.resolved(waiting, "sent_before_restart", sent.order_id if sent else None)
+                    continue
+                self.held_sales.setdefault(ticker, []).append(waiting)
+        for ticker, c in (data.get("changes") or {}).items():
+            stop = by_tag.get(c["tag"])
+            if stop is None:
+                continue  # the stop is gone: the change ended
+            change = Change(stop.order_id, c["tag"], c["target"], c.get("price"),
+                            datetime.fromisoformat(c["at"]), bool(c.get("for_sale")))
+            if change.target > 0:
+                # A replace is never sent again at its saved size, which shares sold since may have
+                # made too large: the stop's size is unknown, and the reconcile asks for today's.
+                self.unsure.add(stop.order_id)
+                continue
+            if not change.for_sale or any(not self._expired(w) for w in self.held_sales.get(ticker, ())):
+                # A cancel is asked again by this process, whose LEAN then hears the broker's
+                # answer: the same change, so still one in flight.
+                self._change(ticker, stop, 0, None, "asked again after a restart", change.for_sale)
+            else:
+                # Its sale has expired: no reason to ask again. Its answer may still come; it is
+                # waited for until the timeout, the stop keeping the position meanwhile.
+                self.changes[ticker] = change
+        for client_id, ticker in (data.get("placing") or {}).items():
+            if not any(client_id in tag for tag in by_tag):
+                # Being sent when the last process stopped, and not at the broker: the
+                # reconcile protects the ticker from what the broker holds.
+                self.desk.alert(f"{ticker}: an order sent as the last process stopped ({client_id}) "
+                                "isn't open at the broker")
+        self._save()
 
     def _save(self) -> None:
-        payload = {"cancelling": {t: [w.to_json() for w in ws] for t, ws in sorted(self.cancelling.items())}}
+        payload = {
+            "held": {t: [w.to_json() for w in ws] for t, ws in sorted(self.held_sales.items())},
+            "changes": {t: c.to_json() for t, c in sorted(self.changes.items())},
+            "placing": dict(sorted(self.placing.items())),
+        }
         self.desk.save(json.dumps(payload, sort_keys=True, default=str))
 
 
-__all__ = ["DEADLINE", "Desk", "OpenOrder", "Protection", "Request", "Waiting"]
+__all__ = ["AT_CLOSE_DEADLINE", "BEFORE_OPEN_DEADLINE", "STOP_TAG", "Change", "Desk", "OpenOrder", "Protection",
+           "Waiting"]
