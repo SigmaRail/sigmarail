@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import { PromotePanel } from "./PromotePanel";
@@ -45,6 +45,14 @@ describe("Deploy says first whether a run can be deployed (#869)", () => {
     // No account fields and no start button for a run that can't be deployed.
     expect(screen.queryByText("Brokerage account")).toBeNull();
     expect(screen.queryByRole("button", { name: /Start paper/ })).toBeNull();
+  });
+
+  it("stacks the runs in one list and dates each, so same-named runs tell apart (#869 review)", async () => {
+    renderPanel({ ...RUN, run_timestamp: "2026-12-09 23:58:00" }, false);
+    const list = await screen.findByTestId("deploy-runs");
+    expect(list.className).not.toMatch(/overflow-x-auto/);
+    await waitFor(() => expect(list).toHaveTextContent(/ran 2026-12-(09|10) \d\d:58/));
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/text-warn/));
   });
 
   it("with the runtime controls off, says paper deployment isn't turned on and asks for no account", async () => {

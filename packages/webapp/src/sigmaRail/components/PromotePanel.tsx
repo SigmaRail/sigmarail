@@ -25,7 +25,7 @@ import type {
 } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 import { deployVerdict } from "../lib/deployVerdict";
-import { runHeadline, runStrategyName, runTiming } from "../lib/runListWords";
+import { runHeadline, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -414,16 +414,17 @@ export function PromotePanel({
         />
       </header>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="flex max-h-48 w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
+      {/* On a phone the runs stack in a list about half the screen tall, not one sideways row (#869). */}
+      <aside data-testid="deploy-runs" className="flex max-h-[45vh] w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
         <div className="border-b px-3 py-2.5">
           <h2 className="text-sm font-semibold">Backtest runs</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Choose a run to see whether it can be deployed.</p>
         </div>
-        <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden p-2 lg:block lg:space-y-1 lg:overflow-x-hidden lg:overflow-y-auto">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden p-2">
           {runsQuery.isLoading ? (
             <div className="px-3 py-6 text-sm text-muted-foreground">Loading runs…</div>
           ) : runs.length === 0 ? (
-            <div className="min-w-48 px-3 py-6 text-center text-sm text-muted-foreground lg:min-w-0">
+            <div className="px-3 py-6 text-center text-sm text-muted-foreground">
               No completed runs yet.
             </div>
           ) : (
@@ -437,12 +438,14 @@ export function PromotePanel({
                   setSelectedRunId(run.run_id);
                 }}
                 variant={run.run_id === selectedRunId ? "secondary" : "ghost"}
-                className="h-auto min-w-48 shrink-0 justify-start rounded-md border px-3 py-2.5 text-left lg:w-full lg:min-w-0 lg:rounded-none lg:border-x-0 lg:border-t-0"
+                className="h-auto w-full min-w-0 justify-start rounded-none border-x-0 border-t-0 border-b px-3 py-2.5 text-left"
               >
                 <div className="w-full min-w-0">
                   <div className="truncate text-[12px] font-medium text-ink">{runStrategyName(run)}</div>
                   <div className="mt-0.5 truncate text-[10px] text-ink-muted">
-                    {[runTiming(run.schedule), runHeadline(run)].filter(Boolean).join(" · ")}
+                    {[runTimeLabel(run.run_timestamp) && `ran ${runTimeLabel(run.run_timestamp)}`, runTiming(run.schedule), runHeadline(run)]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </div>
                 </div>
               </Button>
@@ -471,7 +474,7 @@ export function PromotePanel({
                       ? "border-accent/40 bg-accent-soft text-ink"
                       : verdict.kind === "checking"
                         ? "border-line bg-surface-sunk text-ink-muted"
-                        : "border-warn/40 bg-warn-soft text-ink"
+                        : "border-warn/40 bg-warn-soft text-warn"
                   }`}
                 >
                   {verdict.text}
@@ -669,8 +672,9 @@ export function PromotePanel({
           <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
           <p className="mt-0.5 text-[11px] text-ink-muted">Deployments registered from this workspace.</p>
 
-          <div className="mt-3 flex min-h-0 flex-1 gap-0 rounded border border-line bg-surface">
-            <div className="w-72 shrink-0 overflow-y-auto border-r border-line">
+          {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
+          <div data-testid="paper-deployments" className="mt-3 flex min-h-0 flex-1 flex-col gap-0 rounded border border-line bg-surface md:flex-row">
+            <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
               {deploymentsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading…</div>
               ) : deployments.length === 0 ? (
@@ -689,7 +693,7 @@ export function PromotePanel({
                 ))
               )}
             </div>
-            <div className="min-w-0 flex-1 overflow-y-auto p-4">
+            <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
               {!selectedDeploymentId ? (
                 <p className="text-[12px] text-ink-muted">Select a deployment.</p>
               ) : statusQuery.isLoading ? (

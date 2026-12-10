@@ -134,7 +134,7 @@ export function MultiRunCompareView({
       </div>
 
       {!comparable ? (
-        <p role="note" data-testid="compare-not-comparable" className="rounded border border-warn/40 bg-warn-soft px-3 py-2 text-[12px] text-ink">
+        <p role="note" data-testid="compare-not-comparable" className="rounded border border-warn/40 bg-warn-soft px-3 py-2 text-[12px] text-warn">
           These runs can't be ranked against each other: {reasons.join(" and ")}. No result is marked best.
         </p>
       ) : null}
