@@ -41,12 +41,26 @@ BEFORE_OPEN_DEADLINE = (9, 25, 0)
 AT_CLOSE_DEADLINE = (15, 48, 30)
 #: A placement the broker refused is tried again after this long.
 PLACE_RETRY = timedelta(minutes=1)
-#: A change, or a stop's placement, the broker hasn't answered this long is reported at every
-#: minute's pass. It is never sent again blind (ADR 0028 rule 6: one change in flight).
-ANSWER_LATE = timedelta(minutes=1)
+#: ADR 0028 rule 6, "a change with no answer": after this long, the stop order is read from the
+#: broker; until the brokerage can, the ticker is alerted at every minute's pass. A change is
+#: never sent again blind.
+ANSWER_READ = timedelta(minutes=5)
+#: A stop the broker hasn't acknowledged this long is alerted at every minute's pass.
+UNACKED_LATE = timedelta(minutes=1)
 STOP_TAG = "v3:attach_stop:"
 #: Between a stop's tag and a replace's own client id.
 REPLACE_MARK = "~r"
+
+
+@dataclass(frozen=True)
+class BrokerOrder:
+    """A stop order as the broker holds it, read directly (#900 item 5)."""
+
+    open: bool  # still resting (not filled, cancelled or expired)
+    tag: str  # its client order id: a replace the broker applied carries the replace's own
+    quantity: int  # signed, what still rests
+    stop_price: float | None
+    filled_at: datetime | None = None  # its last fill, if any
 
 
 @dataclass(frozen=True)
@@ -96,6 +110,8 @@ class Change:
     #: when only the broker's events and open orders can answer it.
     request: Any = None
     from_tag: str | None = None
+    #: When its five minutes started: asked, or this process's restart (ADR 0028 rule 6).
+    clock: datetime | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {"tag": self.tag, "target": self.target, "price": self.price, "at": self.at.isoformat(),
@@ -116,6 +132,7 @@ class Desk(Protocol):
     def replace_stop(self, order_id: int, quantity: int, price: float, tag: str) -> Any: ...  # the request
     def cancel(self, order_id: int, reason: str) -> Any: ...  # the request
     def change_refused(self, order_id: int, request: Any) -> str | None: ...  # that request's refusal, if any
+    def read_order(self, order_id: int) -> BrokerOrder | None: ...  # None: unknown (until #900 item 5)
     def confirmed(self, order_id: int, quantity: int, price: float, tag: str) -> None: ...  # the stop's new size
     def send_sale(self, waiting: Waiting, quantity: int) -> int | None: ...  # None: refused
     def market_sale(self, ticker: str, quantity: int, client_id: str) -> int | None: ...
@@ -226,13 +243,19 @@ class Protection:
 
     # ----- the broker's answers --------------------------------------------------------------
 
-    def on_event(self, order_id: int, ticker: str, kind: str, message: str = "", is_stop: bool = False) -> None:
+    def on_event(self, order_id: int, ticker: str, kind: str, message: str = "", is_stop: bool = False,
+                 tag: str | None = None) -> None:
         """``kind``: ``update_confirmed``, ``canceled``, ``filled``, ``partially_filled``,
         ``update_failed``, ``cancel_failed``, ``rejected`` or ``other``. ``is_stop``: the order is
-        a protective stop."""
+        a protective stop. ``tag``: the client order id the brokerage reports for the answered
+        request (#900 item 4), when it does."""
         self._load()  # an answer to a change an earlier process asked for is that change's
         change = self.changes.get(ticker)
         mine = change is not None and change.order_id == order_id
+        if mine and tag is not None and kind == "update_confirmed" and tag != change.tag:
+            # ADR 0028 rule 6: a late answer to a change already counted as refused is matched
+            # by its client id and changes nothing by itself; the reconcile reads the broker.
+            mine = False
         if kind in ("canceled", "filled") and (is_stop or mine):
             self.refused.pop(ticker, None)  # a stop that ended is a new fact: protection is restored at once
         if kind in ("filled", "partially_filled") and (is_stop or mine):
@@ -275,6 +298,32 @@ class Protection:
             self.rejecting[ticker] = message
         elif not waiting:
             self.desk.alert(f"{ticker}: the broker refused the stop's change ({message})")
+
+    def _read(self, ticker: str, change: Change) -> None:
+        """ADR 0028 rule 6, five minutes with no answer: the stop order is read from the broker.
+        A fill since the change comes first; then the change shown counts as confirmed;
+        otherwise as refused. Unknown until the brokerage can read it: an alert, and no other
+        change for the ticker."""
+        order = self.desk.read_order(change.order_id)
+        what = "replace" if change.target else "cancel"
+        if order is None:
+            self.desk.alert(f"{ticker}: no answer since {change.at:%Y-%m-%d %H:%M:%S} to the stop's {what}; "
+                            "no other change is sent")
+            return
+        if order.filled_at is not None and order.filled_at >= change.at:
+            for waiting in self.held_sales.get(ticker, ()):
+                waiting.stop_filled = True  # stop_filled_first, as for a fill reported by an event
+            if ticker in self.held_sales:
+                self._save()
+        if change.target <= 0 and not order.open:
+            self._end_change(ticker)  # the stop is gone: the cancel (or a fill) answered it
+        elif change.target > 0 and order.open and order.tag == change.tag:
+            self.desk.confirmed(change.order_id, change.target, float(change.price or 0.0), change.tag)
+            self._end_change(ticker)
+        elif change.target > 0 and not order.open:
+            self._end_change(ticker)  # the stop is gone: the reconcile goes on from what the broker shows
+        else:
+            self._change_refused(ticker, f"no answer in {ANSWER_READ}, and the broker doesn't show the {what}")
 
     def _reject_held(self, ticker: str) -> None:
         """ADR 0028 rule 6: the change was refused for a reason other than a stop fill: the held
@@ -327,9 +376,8 @@ class Protection:
                 refused = self.desk.change_refused(change.order_id, change.request)
                 if refused is not None:
                     self._change_refused(ticker, refused)  # LEAN raised no event for it
-                elif now - change.at >= ANSWER_LATE:
-                    self.desk.alert(f"{ticker}: no answer since {change.at:%Y-%m-%d %H:%M:%S} to the stop's "
-                                    f"{'replace' if change.target else 'cancel'}; no other change is sent")
+                elif now - (change.clock or change.at) >= ANSWER_READ:
+                    self._read(ticker, change)
             # A refusal heard since the last pass, if no stop fill came with it (rule 6).
             for ticker in list(self.rejecting):
                 self._reject_held(ticker)
@@ -337,7 +385,7 @@ class Protection:
             for order in orders:
                 if order.is_stop and not order.acknowledged:
                     since = self.unacked.setdefault(order.order_id, now)
-                    if now - since >= ANSWER_LATE:
+                    if now - since >= UNACKED_LATE:
                         self.desk.alert(f"{order.ticker}: the broker hasn't acknowledged stop {order.order_id} "
                                         f"since {since:%H:%M:%S}; its ticker waits")
             self.unacked = {i: t for i, t in self.unacked.items() if i not in acknowledged and
@@ -561,10 +609,11 @@ class Protection:
             if stop is None:
                 continue  # the stop is gone: the change ended
             # Still in flight: never sent again (its answer may yet come to this process, which
-            # LEAN then reports for the order), and no other change is sent meanwhile.
+            # LEAN then reports for the order), and no other change is sent meanwhile. Its five
+            # minutes run from the restart (ADR 0028 rule 6).
             self.changes[ticker] = Change(stop.order_id, c["tag"], c["target"], c.get("price"),
                                           datetime.fromisoformat(c["at"]), bool(c.get("for_sale")),
-                                          from_tag=from_tag)
+                                          from_tag=from_tag, clock=self.desk.now())
         for client_id, ticker in (data.get("placing") or {}).items():
             if not any(client_id in tag for tag in by_tag):
                 # Being sent when the last process stopped, and not at the broker: the
@@ -582,5 +631,15 @@ class Protection:
         self.desk.save(json.dumps(payload, sort_keys=True, default=str))
 
 
-__all__ = ["ANSWER_LATE", "AT_CLOSE_DEADLINE", "BEFORE_OPEN_DEADLINE", "STOP_TAG", "Change", "Desk", "OpenOrder", "Protection",
-           "Waiting"]
+__all__ = [
+    "ANSWER_READ",
+    "AT_CLOSE_DEADLINE",
+    "BEFORE_OPEN_DEADLINE",
+    "STOP_TAG",
+    "BrokerOrder",
+    "Change",
+    "Desk",
+    "OpenOrder",
+    "Protection",
+    "Waiting",
+]

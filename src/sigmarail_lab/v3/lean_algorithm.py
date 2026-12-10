@@ -479,6 +479,11 @@ class _LeanDesk:
             return None
         return str(getattr(response, "ErrorMessage", "") or "refused")
 
+    def read_order(self, order_id):
+        """The stop order as the broker holds it (ADR 0028 rule 6, five minutes with no answer).
+        Unknown (None) until the brokerage reports orders as Alpaca holds them (#900 item 5):
+        LEAN's own copy keeps changes the broker refused, so it can't stand in."""
+
     def confirmed(self, order_id, quantity, price, tag):
         record = self.algorithm._orders.get(order_id)
         if record is not None:

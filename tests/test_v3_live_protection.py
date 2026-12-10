@@ -372,6 +372,14 @@ class World:
             broker.rest(32, "SATS", -sats, TICKERS["SATS"], "v3:attach_stop:4")
             broker.next_id = 32
         broker.acks = rng.random() < 0.5
+        # Half the worlds have a brokerage that reads an order as the broker holds it (#900
+        # item 5); the others answer "unknown", as today's.
+        self.reads = rng.random() < 0.5
+        self._wire_reads(self.algorithm)
+
+    def _wire_reads(self, algorithm):
+        if self.reads:
+            algorithm._live_protection().desk.read_order = lambda order_id: self.broker.read(order_id)
 
     def _start(self):
         return (9, 0) if self.mode == "before_open" else (15, 40)
@@ -389,6 +397,8 @@ class World:
         self.fresh = True
         self.external = dict.fromkeys(self.external, 0)  # the new process sees them afresh
         self.suspect_from = {}
+        if broker is not None:
+            self._wire_reads(algorithm)
         return algorithm
 
     def _decide(self, context):
@@ -425,6 +435,7 @@ class World:
 
     def step(self):
         rng, broker, algorithm = self.rng, self.broker, self.algorithm
+        broker.time = self._now()
         actions = ["minute", "minute", "decide", "confirm", "confirm", "fill", "fill", "reject", "drop", "lose",
                    "fail_update", "refuse_cancel", "restart", "next_day", "refuse", "price", "ack", "external"]
         action = rng.choice(actions)
@@ -568,9 +579,10 @@ class World:
         assert not self.external, f"shares from outside {sorted(self.external)}, and no halt"
         assert not (broker.pending_cancel or broker.pending_update), "never settled"
         # A change whose answer never reached a process (lost by the broker, or given while no
-        # process ran) stays in flight: rule 6 has no lapse for it. Its ticker gets no other
-        # change and is alerted at every minute's pass.
+        # process ran) is read from the broker after five minutes (ADR 0028 rule 6); until the
+        # brokerage can, it stays in flight, its ticker alerted at every minute's pass.
         unanswered = set(protection.changes)
+        assert not (self.reads and unanswered), f"{sorted(unanswered)}: read from the broker, still in flight"
         for ticker in unanswered:
             assert any(ticker in a and "no answer since" in a for a in self.algorithm.alerts[-4:]), \
                 f"{ticker}: a change with no answer, not alerted"
@@ -627,9 +639,11 @@ def test_a_a_replace_with_no_answer_is_never_asked_again_and_its_late_answer_is_
     for minute in range(1, answer_at):
         algorithm.Time = datetime(2025, 6, 4, 9, 0) + timedelta(minutes=minute)
         algorithm._protection_pass()
-        # Review A: never a second change while the first is unanswered; an alert each minute.
+        # Review A: never a second change while the first is unanswered; after five minutes, with
+        # the order unknown to the brokerage (#900), an alert at every minute (ADR 0028 rule 6).
         assert broker.updates == [(31, -6, 45.0)] and broker.second_changes == 0
-        assert "AAA: no answer since 2025-06-04 09:00:00 to the stop's replace" in algorithm.alerts[-1]
+        alerted = "AAA: no answer since 2025-06-04 09:00:00 to the stop's replace" in (algorithm.alerts or [""])[-1]
+        assert alerted == (minute >= 5)
 
     broker.confirm_update(31)  # the answer comes at last, to the one request asked
     algorithm.Time += timedelta(minutes=1)
@@ -749,3 +763,124 @@ def test_minor_6b_an_unguarded_sale_saves_its_client_id_before_it_is_sent(harnes
     ((order_id, shares, kind),) = broker.sales()
     assert (shares, kind) == (10, "moo") and broker.orders[order_id].tag.endswith(f"#{client_id}")
     assert json.loads(store[HELD_KEY])["placing"] == {}  # sent: no longer being sent
+
+
+# --- ADR 0028 rule 6, a change with no answer (#901) -------------------------------------------
+
+
+def _reading(algorithm):
+    """A brokerage that reads an order as the broker holds it (#900 item 5)."""
+    algorithm._live_protection().desk.read_order = algorithm.broker.read
+    return algorithm
+
+
+def _minutes(algorithm, first, last, day=4):
+    for minute in range(first, last + 1):
+        algorithm.Time = datetime(2025, 6, day, 9, 0) + timedelta(minutes=minute)
+        algorithm._protection_pass()
+
+
+def test_the_lean_desk_reads_no_order_until_the_brokerage_can(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    assert algorithm._live_protection().desk.read_order(31) is None  # "unknown" (#900 item 5)
+
+
+def test_no_answer_in_five_minutes_and_the_broker_shows_the_change_counts_as_confirmed(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, decide=_trim))
+    broker = algorithm.broker
+    algorithm._decide_session()  # a trim: the stop's replace to 6 is asked at 09:00
+    held = broker.pending_update.pop(31)  # the broker applies it; the answer never reaches LEAN
+    broker.orders[31].quantity, broker.orders[31].tag = held[0], broker.pending_tag.pop(31)
+
+    _minutes(algorithm, 1, 4)
+    assert broker.sales() == []  # four minutes: still in flight
+    _minutes(algorithm, 5, 5)  # read from the broker: it shows the change
+
+    assert [(s, k) for _, s, k in broker.sales()] == [(4, "moo")] and broker.stops() == [(31, 6, 45.0)]
+    assert broker.second_changes == 0
+    broker.check()
+
+
+def test_no_answer_in_five_minutes_and_no_change_shown_counts_as_refused(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, decide=_trim))
+    broker = algorithm.broker
+    algorithm._decide_session()
+    broker.pending_update.clear()  # the broker lost it: no answer will come
+    broker.pending_tag.clear()
+
+    _minutes(algorithm, 1, 5)
+
+    # As "rejected for another reason": the sale dropped with an alert, the stop as the broker has it.
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "change_rejected"
+    assert any("AAA: the broker refused the stop's change (no answer in 0:05:00" in a for a in algorithm.alerts)
+    assert broker.sales() == [] and broker.stops() == [(31, 10, 45.0)]
+    _minutes(algorithm, 6, 8)
+    assert broker.stops() == [(31, 10, 45.0)] and len(broker.updates) == 1  # the stop matches: nothing to change
+    broker.check()
+
+
+def test_no_answer_in_five_minutes_and_a_stop_fill_comes_first(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, decide=_trim))
+    broker = algorithm.broker
+    algorithm._decide_session()
+    broker.pending_update.clear()  # the request is lost...
+    broker.pending_tag.clear()
+    broker.time = datetime(2025, 6, 4, 9, 2)
+    down, broker.algorithm = broker.algorithm, None
+    broker.fill(31)  # ...and the stop fills, its event lost too
+    broker.algorithm = down
+
+    _minutes(algorithm, 5, 5)
+
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "stop_filled_first"
+    assert broker.sales() == []
+    broker.check()
+
+
+def test_the_deadline_comes_before_the_five_minutes_and_a_late_confirmation_never_sends(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, at=(9, 22)))
+    broker = algorithm.broker
+    algorithm._decide_session()  # the exit's cancel is asked at 09:22
+
+    algorithm.Time = datetime(2025, 6, 4, 9, 25)
+    algorithm._protection_pass()  # the deadline, three minutes in
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "cancel_unconfirmed"
+
+    broker.pending_cancel.clear()  # the broker cancelled it; the answer never reaches LEAN
+    broker._close(31)
+    _minutes(algorithm, 27, 28)  # read at 09:27: the stop is gone, and the sale stays dropped
+
+    assert broker.sales() == [] and [(s, p) for _, s, p in broker.stops()] == [(10, 45.0)]
+    broker.check()
+
+
+def test_after_a_restart_the_five_minutes_run_from_the_restart(harness):  # noqa: F811
+    broker, store = _held_then_down(harness)  # the cancel asked at 09:00, still pending
+    restarted = _restarted(harness, broker=broker, store=store, at=(9, 10))
+    reads = []
+    restarted._live_protection().desk.read_order = lambda order_id: reads.append(restarted.Time) or None
+
+    _minutes(restarted, 10, 16)
+
+    assert reads[0] == datetime(2025, 6, 4, 9, 15)  # not 09:05: five minutes from the restart
+
+
+def test_a_late_answer_to_a_change_counted_as_refused_is_not_credited_to_the_next(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, decide=_trim))
+    broker = algorithm.broker
+    algorithm._decide_session()
+    protection = algorithm._live_protection()
+    old_tag = protection.changes["AAA"].tag
+    broker.pending_update.clear()
+    broker.pending_tag.clear()
+    _minutes(algorithm, 1, 5)  # counted as refused
+    broker.positions["AAA"] = 12  # more bought: the stop is asked to 12
+    broker.orders[31].quantity = -10
+    _minutes(algorithm, 6, 7)
+    change = protection.changes["AAA"]
+    assert change.target == 12 and change.tag != old_tag
+
+    # The old replace's answer arrives late, matched by its client id (#900 item 4).
+    protection.on_event(31, "AAA", "update_confirmed", tag=old_tag)
+
+    assert protection.changes["AAA"] is change  # still in flight: nothing credited to it

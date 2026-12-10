@@ -211,8 +211,8 @@ def test_5_a_cancel_whose_answer_never_comes_is_alerted_every_minute_and_never_a
         restarted._protection_pass()
         assert broker.cancels == [31] and broker.updates == []  # never asked again
         assert broker.sales() == [] and [s for _, s, _ in broker.stops()] == [10]  # the stop keeps it
-        if minute >= 6:
-            assert "AAA: no answer since" in restarted.alerts[-1]
+        # ADR 0028 rule 6: five minutes from the restart, then an alert at every minute.
+        assert ("AAA: no answer since" in (restarted.alerts or [""])[-1]) == (minute >= 10)
     broker.check()
     broker.check()
 

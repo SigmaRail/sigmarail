@@ -18,6 +18,8 @@ import types
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from sigmarail_lab.v3.live_protection import BrokerOrder
+
 STOP_TAG = "v3:attach_stop:"
 
 
@@ -64,6 +66,8 @@ class FakeBroker:
         self.asked_at: dict[int, datetime] = {}  # when the pending change of an order was asked
         self.closed: dict[int, str] = {}  # ticker of each closed order
         self.stop_actions: list[tuple[str, str]] = []  # (ticker, "place" | "cancel" | "update") on stops
+        self.fill_times: dict[int, datetime] = {}  # each order's last fill
+        self.time: datetime | None = None  # the world's clock, for fills while no process runs
         self.next_id = first_id
         self.symbols = {t: Sym(t) for t in ("AAA", "BBB", "SATS")}
         self._wire()
@@ -141,6 +145,7 @@ class FakeBroker:
         self.pending_cancel = {renumber[i] for i in self.pending_cancel if i in renumber}
         self.asked_at = {renumber[i]: at for i, at in self.asked_at.items() if i in renumber}
         self.cancel_refused = {renumber[i]: m for i, m in self.cancel_refused.items() if i in renumber}
+        self.fill_times = {renumber[i]: t for i, t in self.fill_times.items() if i in renumber}
         # The new process sees each order from its remaining shares, filled part none.
         self.pending_update = {renumber[i]: (total - self.filled.get(i, 0), stop)
                                for i, (total, stop) in self.pending_update.items() if i in renumber}
@@ -306,6 +311,9 @@ class FakeBroker:
                 return  # nothing to sell: a real broker refuses a short; left resting
         held.quantity -= signed
         self.filled[order_id] = self.filled.get(order_id, 0) + signed
+        at = self.algorithm.Time if self.algorithm is not None else self.time
+        if at is not None:
+            self.fill_times[order_id] = at
         refused = order_id in self.pending_update and abs(self.pending_update[order_id][0]) <= abs(self.filled[order_id])
         if refused:
             del self.pending_update[order_id]  # a resize below what has filled: the broker refuses it
@@ -320,6 +328,13 @@ class FakeBroker:
             self._event(order_id, self.harness.OrderStatus.PartiallyFilled, message="Brokerage failed to update order")
 
     # ----- what the broker holds ----------------------------------------------------------------
+
+    def read(self, order_id):
+        """The order as the broker holds it (#900 item 5): the desk's ``read_order``."""
+        held = self.orders.get(order_id)
+        if held is None:
+            return BrokerOrder(False, "", 0, None, self.fill_times.get(order_id))
+        return BrokerOrder(True, held.tag, held.quantity, held.stop, self.fill_times.get(order_id))
 
     def answer_old(self, now, older_than, rng):
         """The broker answers every change asked for longer ago than ``older_than``: confirms
