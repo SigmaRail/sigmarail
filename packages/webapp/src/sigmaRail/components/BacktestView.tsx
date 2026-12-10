@@ -1370,6 +1370,7 @@ function RunsTab({
             {isCompareMode && checkedRunIds.length >= 2 ? (
               <MultiRunCompareView
                 runIds={checkedRunIds}
+                summaries={runs}
                 onClose={() => setIsCompareMode(false)}
                 onSelectRun={(rid) => {
                   setSelectedRunId(rid);

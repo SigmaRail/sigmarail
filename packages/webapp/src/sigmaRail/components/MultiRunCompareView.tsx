@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { fetchMultiRunCompare } from "../api/backtests";
-import type { MultiRunCompareRunItem } from "../types";
+import type { BacktestRunSummary, MultiRunCompareRunItem } from "../types";
+import { comparability, compareDifferences, compareRunLabel, lossPct, plainPct, signedPct } from "../lib/compareWords";
 import { EXPECTANCY_LABEL, expectancyWords } from "../lib/expectancyWords";
 import { MultiEquityCurveChart } from "./MultiEquityCurveChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -25,11 +26,6 @@ const RUN_COLORS = [
   { stroke: "#94a3b8", bg: "bg-slate-500/20 text-slate-300 border-slate-500/40", hex: "#94a3b8" },
 ];
 
-function formatPct(val: number | null | undefined): string {
-  if (val == null || Number.isNaN(val)) return "—";
-  const pct = val * 100;
-  return `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
-}
 
 function formatNum(val: number | null | undefined, digits = 2): string {
   if (val == null || Number.isNaN(val)) return "—";
@@ -43,10 +39,13 @@ function formatDollar(val: number | null | undefined): string {
 
 export function MultiRunCompareView({
   runIds,
+  summaries = [],
   onClose,
   onSelectRun,
 }: {
   runIds: string[];
+  /** The runs list's rows, for each run's strategy name, timing and revision (#868). */
+  summaries?: BacktestRunSummary[];
   onClose: () => void;
   onSelectRun?: (runId: string) => void;
 }) {
@@ -57,26 +56,39 @@ export function MultiRunCompareView({
   });
 
   const runs = compareQuery.data?.runs ?? [];
+  const byId = useMemo(() => Object.fromEntries(summaries.map((s) => [s.run_id, s])), [summaries]);
+  const labels = useMemo(
+    () => Object.fromEntries(runs.map((r) => [r.run_id, compareRunLabel(r, byId[r.run_id])])),
+    [runs, byId],
+  );
+  const legend = useMemo(
+    () => Object.fromEntries(Object.entries(labels).map(([id, l]) => [id, [l.name, l.timing].filter(Boolean).join(" · ")])),
+    [labels],
+  );
+  // Runs over different periods or capital aren't ranked: no winner's star (#868).
+  const { comparable, reasons } = useMemo(() => comparability(runs), [runs]);
+  const differences = useMemo(() => compareDifferences(runs, byId), [runs, byId]);
 
   // Determine best value in each metric for subtle highlighting
   const bests = useMemo(() => {
-    if (runs.length === 0) return {};
+    if (runs.length === 0 || !comparable) return {};
     const valid = (fn: (r: MultiRunCompareRunItem) => number | null | undefined) =>
       runs.map(fn).filter((v): v is number => v != null && !Number.isNaN(v));
 
     const maxRet = Math.max(...valid((r) => r.metrics.total_return));
     const maxSharpe = Math.max(...valid((r) => r.metrics.sharpe_ratio));
-    const minDd = Math.min(...valid((r) => r.metrics.max_drawdown));
+    // The smallest fall is best, whichever sign the server stores a drawdown with.
+    const minDd = Math.min(...valid((r) => (r.metrics.max_drawdown == null ? null : Math.abs(r.metrics.max_drawdown))));
     const maxWinRate = Math.max(...valid((r) => r.metrics.win_rate));
     const maxProfitFactor = Math.max(...valid((r) => r.metrics.profit_factor));
 
     return { maxRet, maxSharpe, minDd, maxWinRate, maxProfitFactor };
-  }, [runs]);
+  }, [runs, comparable]);
 
   if (compareQuery.isLoading) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8 text-[12px] text-ink-muted">
-        Loading multi-run comparison data…
+        Loading the comparison…
       </div>
     );
   }
@@ -92,7 +104,7 @@ export function MultiRunCompareView({
           variant="outline"
           size="sm"
         >
-          Back to Single Run
+          Back to the run
         </Button>
       </div>
     );
@@ -104,42 +116,66 @@ export function MultiRunCompareView({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-[14px] font-bold text-ink">
-              Multi-Run Strategy Comparison
-            </h2>
-            <span className="rounded bg-accent/20 px-2 py-0.5 text-[11px] font-semibold text-accent-ink">
-              {runs.length} Runs Selected
-            </span>
+            <h2 className="text-[14px] font-bold text-ink">Compare {runs.length} runs</h2>
           </div>
           <p className="mt-0.5 text-[11px] text-ink-muted">
-            Side-by-side normalized equity curves and quantitative performance metrics.
+            Each run's equity from the same start, and its results side by side.
           </p>
         </div>
 
         <Button type="button" onClick={onClose} variant="outline" size="sm">
-          Exit Comparison
+          Close comparison
         </Button>
       </div>
 
-      {/* Multi-Equity Curve Chart */}
-      <MultiEquityCurveChart runs={runs} />
+      {!comparable ? (
+        <p role="note" data-testid="compare-not-comparable" className="rounded border border-warn/40 bg-warn-soft px-3 py-2 text-[12px] text-ink">
+          These runs can't be ranked against each other: {reasons.join(" and ")}. No result is marked best.
+        </p>
+      ) : null}
+
+      <Card className="p-3.5 shadow-none" data-testid="compare-differences">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">What differs</h4>
+        {differences.length === 0 ? (
+          <p className="mt-2 text-[12px] text-ink-muted">Same strategy, revision, timing, period and starting capital.</p>
+        ) : (
+          <dl className="mt-2 space-y-1.5 text-[12px]">
+            {differences.map((row) => (
+              <div key={row.label} className="flex flex-wrap gap-x-3">
+                <dt className="w-36 shrink-0 text-ink-muted">{row.label}</dt>
+                <dd className="flex min-w-0 flex-wrap gap-x-3 text-ink">
+                  {row.values.map((value, i) => (
+                    <span key={i} className="inline-flex items-center gap-1">
+                      <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: RUN_COLORS[i % RUN_COLORS.length].hex }} />
+                      {value}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <p className="mt-2 text-[11px] text-ink-faint">Fees and slippage settings aren't listed here yet.</p>
+      </Card>
+
+      <MultiEquityCurveChart runs={runs} labels={legend} />
 
       {/* Side-by-Side Comparative Scorecard Table */}
       <Card className="p-3.5 shadow-none">
         <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-          Performance Scorecard Matrix
+          Results
         </h4>
 
         <div className="mt-3 space-y-3 md:hidden">
           {runs.map((run, index) => {
             const color = RUN_COLORS[index % RUN_COLORS.length];
             const metrics = [
-              ["Total return", formatPct(run.metrics.total_return)],
-              ["Annual return", formatPct(run.metrics.annual_return)],
+              ["Total return", signedPct(run.metrics.total_return)],
+              ["Annual return", signedPct(run.metrics.annual_return)],
               ["Sharpe ratio", formatNum(run.metrics.sharpe_ratio)],
               ["Sortino ratio", formatNum(run.metrics.sortino_ratio)],
-              ["Max drawdown", formatPct(run.metrics.max_drawdown)],
-              ["Win rate", formatPct(run.metrics.win_rate)],
+              ["Max drawdown", lossPct(run.metrics.max_drawdown)],
+              ["Win rate", plainPct(run.metrics.win_rate)],
               ["Profit factor", formatNum(run.metrics.profit_factor)],
               [EXPECTANCY_LABEL, run.metrics.expectancy == null ? "—" : expectancyWords(run.metrics.expectancy)],
               ["Trades / orders", `${run.metrics.total_trades ?? "—"} / ${run.metrics.total_orders ?? "—"}`],
@@ -152,11 +188,13 @@ export function MultiRunCompareView({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color.hex }} />
-                      <Button type="button" variant="link" size="sm" className="h-auto min-w-0 justify-start p-0 font-mono" onClick={() => onSelectRun?.(run.run_id)} title={`Inspect run ${run.run_id}`}>
-                        {run.run_id.slice(0, 8)}…{run.run_id.slice(-4)}
+                      <Button type="button" variant="link" size="sm" className="h-auto min-w-0 justify-start whitespace-normal p-0 text-left" onClick={() => onSelectRun?.(run.run_id)} title={`Open run ${run.run_id}`}>
+                        {labels[run.run_id]?.name}
                       </Button>
                     </div>
-                    <p className="mt-1 break-all text-[11px] text-muted-foreground">{run.ir_id || "No strategy ID"}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {[labels[run.run_id]?.timing, labels[run.run_id]?.date && `ran ${labels[run.run_id]?.date}`].filter(Boolean).join(" · ")}
+                    </p>
                   </div>
                   <Badge variant="secondary" className="shrink-0">Run {index + 1}</Badge>
                 </div>
@@ -195,11 +233,14 @@ export function MultiRunCompareView({
                           onClick={() => onSelectRun && onSelectRun(r.run_id)}
                           variant="link"
                           size="sm"
-                          className="h-auto justify-start p-0 font-mono font-bold text-ink"
-                          title={`Inspect run ${r.run_id}`}
+                          className="h-auto justify-start whitespace-normal p-0 text-left font-bold text-ink"
+                          title={`Open run ${r.run_id}`}
                         >
-                          {r.run_id.slice(0, 8)}…{r.run_id.slice(-4)}
+                          {labels[r.run_id]?.name}
                         </Button>
+                      </div>
+                      <div className="mt-0.5 text-[10px] font-normal text-ink-muted">
+                        {[labels[r.run_id]?.timing, labels[r.run_id]?.date && `ran ${labels[r.run_id]?.date}`].filter(Boolean).join(" · ")}
                       </div>
                     </WorkspaceTableHead>
                   );
@@ -207,19 +248,9 @@ export function MultiRunCompareView({
               </WorkspaceTableRow>
             </WorkspaceTableHeader>
             <WorkspaceTableBody className="divide-y divide-line/60 font-mono">
-              {/* Strategy ir_id */}
-              <WorkspaceTableRow className="hover:bg-surface-sunk/40">
-                <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Strategy Model</WorkspaceTableCell>
-                {runs.map((r) => (
-                  <WorkspaceTableCell key={r.run_id} className="px-3 py-1.5 text-[10.5px] text-ink break-all">
-                    {r.ir_id || "—"}
-                  </WorkspaceTableCell>
-                ))}
-              </WorkspaceTableRow>
-
               {/* Period */}
               <WorkspaceTableRow className="hover:bg-surface-sunk/40">
-                <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Backtest Period</WorkspaceTableCell>
+                <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Period</WorkspaceTableCell>
                 {runs.map((r) => (
                   <WorkspaceTableCell key={r.run_id} className="px-3 py-1.5 text-[10.5px] text-ink-muted">
                     {r.period_start || "—"} → {r.period_end || "—"}
@@ -236,7 +267,7 @@ export function MultiRunCompareView({
                     <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 font-bold tabular-nums ${
                       isBest ? "text-emerald-400 bg-emerald-500/10" : r.metrics.total_return && r.metrics.total_return >= 0 ? "text-emerald-300" : "text-rose-400"
                     }`}>
-                      {formatPct(r.metrics.total_return)} {isBest ? "★" : ""}
+                      {signedPct(r.metrics.total_return)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
                 })}
@@ -247,7 +278,7 @@ export function MultiRunCompareView({
                 <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Annual Return</WorkspaceTableCell>
                 {runs.map((r) => (
                   <WorkspaceTableCell key={r.run_id} className="px-3 py-1.5 tabular-nums text-ink">
-                    {formatPct(r.metrics.annual_return)}
+                    {signedPct(r.metrics.annual_return)}
                   </WorkspaceTableCell>
                 ))}
               </WorkspaceTableRow>
@@ -279,10 +310,10 @@ export function MultiRunCompareView({
               <WorkspaceTableRow className="hover:bg-surface-sunk/40">
                 <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Max Drawdown</WorkspaceTableCell>
                 {runs.map((r) => {
-                  const isBest = r.metrics.max_drawdown != null && r.metrics.max_drawdown === bests.minDd;
+                  const isBest = r.metrics.max_drawdown != null && Math.abs(r.metrics.max_drawdown) === bests.minDd;
                   return (
                     <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-emerald-400 bg-emerald-500/10" : "text-warn"}`}>
-                      {formatPct(r.metrics.max_drawdown)} {isBest ? "★" : ""}
+                      {lossPct(r.metrics.max_drawdown)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
                 })}
@@ -295,7 +326,7 @@ export function MultiRunCompareView({
                   const isBest = r.metrics.win_rate != null && r.metrics.win_rate === bests.maxWinRate;
                   return (
                     <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-emerald-400 bg-emerald-500/10" : "text-ink"}`}>
-                      {formatPct(r.metrics.win_rate)} {isBest ? "★" : ""}
+                      {plainPct(r.metrics.win_rate)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
                 })}
