@@ -8,6 +8,7 @@ import { fetchAsOfRange } from "../../api/screens";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers, type V3UniverseMembers } from "../../api/strategyV3";
 import { ApiError } from "../../api/httpErrors";
 import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
+import { fetchUniverseAfterRules } from "../../api/universeAfterRules";
 import type { ChartOrigin } from "../../routes";
 import { V3UniverseResults } from "./V3UniverseResults";
 import type { V3Document } from "./v3Document";
@@ -24,6 +25,12 @@ jest.mock("../../api/strategyV3", () => ({
 }));
 jest.mock("../../api/backtests", () => ({ fetchTickerCandles: jest.fn(), fetchBacktestRuns: jest.fn() }));
 jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
+jest.mock("../../api/universeAfterRules", () => ({
+  ...jest.requireActual("../../api/universeAfterRules"),
+  fetchUniverseAfterRules: jest.fn(),
+}));
+const ONCE_REASON =
+  "A Universe rule here acts only once per run, so its members depend on the run's history; run a backtest to see them.";
 jest.mock("../../api/universeFunnel", () => ({
   fetchUniverseFunnel: jest.fn(),
   UniverseFunnelError: class UniverseFunnelError extends Error {},
@@ -99,6 +106,8 @@ function renderResults(
 }
 
 beforeEach(() => {
+  jest.mocked(fetchUniverseAfterRules).mockReset();
+  jest.mocked(fetchUniverseAfterRules).mockResolvedValue({ refused: { code: "once_rule", reason: ONCE_REASON, problems: [] } });
   engineProps.length = 0;
   jest.mocked(fetchTickerCandles).mockImplementation(async (ticker: string) => ({
     ticker,
@@ -137,8 +146,8 @@ test("membership chart, then the sector table for the session, then the rows wit
   expect(screen.getByTestId("v3-universe-membership")).toHaveTextContent("Query rows");
   // The selected session is marked on the chart; the latest by default.
   await waitFor(() => expect(chart.querySelector('[data-testid="sector-chart-mark"]')?.getAttribute("data-date")).toBe("2026-11-27"));
-  // No run line yet: a quiet note says how to see members after the rules.
-  expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("Run a backtest to see members after the rules.");
+  // No preview (refused) and no run: the note says why, in the record's words (ADR 0097 rule 3).
+  expect(await screen.findByTestId("v3-universe-after-rules-refused")).toHaveTextContent(ONCE_REASON);
   // The chart's stats line names its line as the legend does, in plain words (#810 review).
   expect(screen.getByTestId("v3-universe-membership")).toHaveTextContent("Average 2.5 query rows · 2 of 251 sessions shown");
 
@@ -375,22 +384,26 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     });
   });
 
-  test("draws the run's line, names the run, and adds Included and Deciding rule for the session", async () => {
+  test("with the preview refused, draws the run's line, says why, and words each row's outcome (#812)", async () => {
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
       "Members after rules (from run 7bbffb95, 27 Nov – 30 Nov 2026)",
     );
     expect(fetchBacktestRuns).toHaveBeenCalledWith(expect.objectContaining({ irId: "rs-leaders", irContentHash: "sha256:rev1" }));
-    expect(screen.queryByTestId("v3-universe-after-rules-note")).toBeNull();
+    expect(await screen.findByTestId("v3-universe-after-rules-refused")).toHaveTextContent(
+      `${ONCE_REASON} Members after the rules below are from the latest run of the saved strategy.`,
+    );
     const rows = screen.getByTestId("v3-universe-rows");
     await waitFor(() =>
       expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
-        "ticker", "rs_rating", "close", "Included", "Deciding rule",
+        "ticker", "rs_rating", "close", "Included", "Outcome",
       ]),
     );
     const ccc = within(rows).getByText("CCC").closest("tr")!;
     expect(ccc).toHaveTextContent("Excluded");
-    expect(ccc).toHaveTextContent("u2");
+    expect(ccc).toHaveTextContent("Left out by: u2");
+    expect(within(rows).getByText("AAA").closest("tr")!).toHaveTextContent("Kept by: u1");
+    expect(screen.queryByText(/Deciding rule/)).toBeNull();
     expect(await screen.findByTestId("v3-universe-run-members")).toHaveTextContent("· 2 members");
   });
 
@@ -450,3 +463,63 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     expect(fetchBacktestRuns).not.toHaveBeenCalled();
   });
 });
+
+describe("members after the rules for the document as edited (ADR 0097, #812)", () => {
+  const preview = (asOf: string) => ({
+    start_date: "2025-11-27",
+    end_date: "2026-11-27",
+    sessions: 2,
+    bucket: "session",
+    series_label: "mean over sessions",
+    points: [
+      { bucket_start: "2026-11-26", bucket_end: "2026-11-26", last_session: "2026-11-26", sessions: 1, members_after_rules: 1, members_after_rules_min: 1, members_after_rules_max: 1, query_members: 2 },
+      { bucket_start: "2026-11-27", bucket_end: "2026-11-27", last_session: "2026-11-27", sessions: 1, members_after_rules: 2, members_after_rules_min: 2, members_after_rules_max: 2, query_members: 3 },
+    ],
+    members: {
+      as_of: asOf,
+      count: 2,
+      fields: ["ticker"],
+      rows: [
+        { ticker: "AAA", included: true, matched: [{ id: "u1", effects: ["include"] }], statuses: [] },
+        { ticker: "BBB", included: true, matched: [{ id: "u1", effects: ["include"] }], statuses: [] },
+        { ticker: "CCC", included: false, matched: [{ id: "u1", effects: ["include"] }, { id: "u2", effects: ["exclude"] }], statuses: [] },
+      ],
+    },
+    note: "Members for the strategy as edited, read on each data date before Alpha.",
+    regime_note: "The regime is replayed from 2025-11-27, as a backtest over this range starts; a run that started earlier can differ in the first 3 sessions.",
+  });
+
+  test("draws the preview's line, shows its notes, and words each row's outcome from matched", async () => {
+    jest.mocked(fetchUniverseAfterRules).mockImplementation(async (_doc, _window, asOf) => preview(asOf ?? "2026-11-27"));
+    renderResults();
+    expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
+      "Members after rules (preview of the strategy as edited)",
+    );
+    expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("before Alpha");
+    expect(screen.getByTestId("v3-universe-regime-note")).toHaveTextContent("replayed from 2025-11-27");
+    const rows = screen.getByTestId("v3-universe-rows");
+    await waitFor(() => expect(within(rows).getByText("CCC").closest("tr")!).toHaveTextContent("Left out by: u2"));
+    expect(within(rows).getByText("AAA").closest("tr")!).toHaveTextContent("Kept by: u1");
+    expect(await screen.findByTestId("v3-universe-run-members")).toHaveTextContent("· 2 members");
+    // The edited document, the chart's window and the shown session are what is asked for.
+    const [, window, asOf] = jest.mocked(fetchUniverseAfterRules).mock.calls.at(-1)!;
+    expect(window.end_date).toBe("2026-11-27");
+    expect(asOf).toBe("2026-11-27");
+    // No run is read while the preview answers.
+    expect(fetchBacktestRuns).not.toHaveBeenCalled();
+  });
+
+  test("a refusal for Check problems lists them", async () => {
+    jest.mocked(fetchUniverseAfterRules).mockResolvedValue({
+      refused: {
+        code: "check_problems",
+        reason: "Fix the Universe's problems to see its members after the rules.",
+        problems: [{ code: "x", path: "universe.rules[id=u1].when", message: "This condition is empty." }],
+      },
+    });
+    renderResults();
+    await waitFor(() => expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("Fix the Universe's problems"));
+    expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("This condition is empty.");
+  });
+});
+

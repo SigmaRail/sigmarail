@@ -5,7 +5,9 @@
  * table with the funnel line on top.
  *
  * The backend runs the query through the statement a run's capture executes, so these are the
- * rows a run would capture, before the Universe rules: nothing here claims membership after them.
+ * rows a run would capture. Members after the Universe rules come from the preview of the
+ * document as edited (ADR 0097, #812); when it is refused, from the latest run of the saved
+ * revision, saying why.
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -31,7 +33,14 @@ import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from 
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
-import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type SavedRevision } from "./v3UniverseRun";
+import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
+import {
+  fetchUniverseAfterRules,
+  isRefused,
+  outcomeWords,
+  type AfterRulesPreview,
+  type AfterRulesRefusal,
+} from "../../api/universeAfterRules";
 
 const PAGE = 25;
 
@@ -40,12 +49,13 @@ function errorText(error: unknown): string {
   return plainErrorText(error, "The preview failed.");
 }
 
-/** Run-only columns of the result table (#750); spaced names no query field can have. */
+/** After-rules columns of the result table (#750, #812); spaced names no query field can have. */
 const INCLUDED = "Included";
-const DECIDING_RULE = "Deciding rule";
+const OUTCOME = "Outcome";
 
-function withVerdict(row: Record<string, unknown>, verdict: { included: boolean; rule: string | null } | undefined) {
-  return { ...row, [INCLUDED]: verdict ? verdict.included : null, [DECIDING_RULE]: verdict?.rule ?? null };
+/** Included, and the outcome in the words of ADR 0097 rule 4: no "deciding rule". */
+function withVerdict(row: Record<string, unknown>, verdict: RowVerdict | undefined) {
+  return { ...row, [INCLUDED]: verdict ? verdict.included : null, [OUTCOME]: verdict ? outcomeWords(verdict.matched) : null };
 }
 
 /** "3 Jun", or "3 Jun 2026" with the year, for an ISO date. */
@@ -163,15 +173,38 @@ export function V3UniverseResults({
     [members],
   );
 
-  // Members after the rules come only from a finished run of exactly this revision (#750).
+  const session = members?.as_of || null;
+
+  // Members after the rules for the document as edited (ADR 0097, #812): one query for the chart's
+  // window, with each row's outcome on the session shown. Only the Universe, the parameters,
+  // the definitions and the regime change it.
+  const previewKey = useDebouncedValue(
+    JSON.stringify({ universe: doc.universe, params: doc.params, defs: doc.defs, regime: (doc as { regime?: unknown }).regime ?? null }),
+    500,
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const previewDoc = useMemo(() => doc, [previewKey]);
+  const [chartWindow, setChartWindow] = useState<{ start_date: string; end_date: string } | null>(null);
+  const previewQuery = useQuery({
+    queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, session],
+    queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, session),
+    enabled: hasQuery && Boolean(chartWindow),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const preview = previewQuery.data && !isRefused(previewQuery.data) ? previewQuery.data : null;
+  const refusal = previewQuery.data && isRefused(previewQuery.data) ? previewQuery.data.refused : null;
+  const previewError = previewQuery.isError ? errorText(previewQuery.error) : null;
+
+  // The fallback, when the preview is refused or fails: a finished run of exactly this revision (#750).
   const matchingRun = useMatchingRun(savedRevision).data ?? null;
   const runId = matchingRun?.runId ?? null;
   const runCounts = useRunMemberCounts(runId).data ?? null;
-  const session = members?.as_of || null;
   // The run's decision that read this session's rows (its data date), if the run covers it.
   const runSession = session ? (runCounts?.sessionOf.get(session) ?? null) : null;
-  const verdicts = useRunUniverseSession(runId, runSession).data ?? null;
-  const afterRules = useMemo(() => {
+  const runVerdicts = useRunUniverseSession(runId, runSession).data ?? null;
+  const runAfterRules = useMemo(() => {
     if (!matchingRun || !runCounts?.counts.size) return null;
     const run = matchingRun.runId.slice(0, 8);
     const days = [...runCounts.counts.keys()].sort();
@@ -184,14 +217,31 @@ export function V3UniverseResults({
       outsideLabel: `Members after rules: run ${run} covers ${covers}; widen the window`,
     };
   }, [matchingRun, runCounts]);
-  const decidingRules = Boolean(verdicts && [...verdicts.values()].some((v) => v.rule));
+  const previewAfterRules = useMemo(() => {
+    if (!preview) return null;
+    const label = `Members after rules (preview of the strategy as edited${preview.bucket === "session" ? "" : `, ${preview.series_label}`})`;
+    return {
+      counts: new Map(preview.points.map((p) => [p.last_session, p.members_after_rules] as const)),
+      label,
+      outsideLabel: label,
+    };
+  }, [preview]);
+  const afterRules = previewAfterRules ?? runAfterRules;
+  const previewVerdicts = useMemo(() => {
+    if (!preview?.members || preview.members.as_of !== session) return null;
+    return new Map<string, RowVerdict>(
+      preview.members.rows.map((r) => [String(r.ticker).trim().toUpperCase(), { included: r.included, matched: r.matched }]),
+    );
+  }, [preview, session]);
+  const verdicts = preview ? previewVerdicts : runVerdicts;
+  const fromRun = !preview && Boolean(runAfterRules || runVerdicts);
   // The columns are the query's returned fields, edited in the header (#833).
   const editColumns = useQueryColumns({ doc, authoring, onFields: onFieldsChange });
   const tableColumns = useMemo(() => {
     const fields = editColumns?.columns ?? members?.fields ?? [];
     if (!verdicts) return fields;
-    return [...fields, INCLUDED, ...(decidingRules ? [DECIDING_RULE] : [])];
-  }, [editColumns?.columns, members, verdicts, decidingRules]);
+    return [...fields, INCLUDED, OUTCOME];
+  }, [editColumns?.columns, members, verdicts]);
   // A sort on a column that was removed or renamed falls back to the query's order (#834 review).
   useEffect(() => {
     if (sortField && !tableColumns.includes(sortField)) setSortField("");
@@ -208,7 +258,11 @@ export function V3UniverseResults({
     return { columnLabels: labels, columnTitles: titles };
   }, [doc.universe.query?.fields, authoring, view?.descriptions]);
   const verdictOf = (row: Record<string, unknown>) => verdicts?.get(String(row.ticker ?? "").trim().toUpperCase());
-  const runMembers = verdicts ? [...verdicts.values()].filter((v) => v.included).length : null;
+  const runMembers = preview?.members && preview.members.as_of === session
+    ? preview.members.count
+    : verdicts
+      ? [...verdicts.values()].filter((v) => v.included).length
+      : null;
 
   const [sector, setSector] = useState<string | null>(null);
   useEffect(() => setSector(null), [asOf, queryKey]);
@@ -252,17 +306,20 @@ export function V3UniverseResults({
             markDate={members?.as_of ?? null}
             memberLabel="Query rows"
             afterRules={afterRules}
+            onWindowChange={setChartWindow}
           />
         ) : (
           <p className="font-mono text-[10px] text-ink-faint">
             {datesQuery.isError ? "Could not load market dates." : "Loading market dates…"}
           </p>
         )}
-        {afterRules ? null : (
-          <p data-testid="v3-universe-after-rules-note" className="text-[11px] text-ink-muted">
-            Run a backtest to see members after the rules.
-          </p>
-        )}
+        <AfterRulesNote
+          preview={preview}
+          refusal={refusal}
+          error={previewError}
+          fromRun={fromRun}
+          updating={previewQuery.isFetching}
+        />
       </section>
 
       <div id={SESSION_PICKER_ID} className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
@@ -416,5 +473,67 @@ export function V3UniverseResults({
         />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Under the membership chart (ADR 0097 rules 3 and 5): the preview's own note and its regime
+ * note; or why there is no preview, and that the latest run's members show instead.
+ */
+function AfterRulesNote({
+  preview,
+  refusal,
+  error,
+  fromRun,
+  updating,
+}: {
+  preview: AfterRulesPreview | null;
+  refusal: AfterRulesRefusal | null;
+  error: string | null;
+  fromRun: boolean;
+  updating: boolean;
+}) {
+  const fallback = fromRun ? " Members after the rules below are from the latest run of the saved strategy." : "";
+  if (preview) {
+    return (
+      <div data-testid="v3-universe-after-rules-note" className="space-y-0.5 text-[11px] text-ink-muted">
+        <p>
+          {preview.note}
+          {updating ? " Updating…" : ""}
+        </p>
+        {preview.regime_note ? <p data-testid="v3-universe-regime-note">{preview.regime_note}</p> : null}
+      </div>
+    );
+  }
+  if (refusal) {
+    const problems = (refusal.problems ?? []).map((p) => p.message).filter(Boolean) as string[];
+    return (
+      <div data-testid="v3-universe-after-rules-note" role="note" className="space-y-0.5 text-[11px] text-ink-muted">
+        <p data-testid="v3-universe-after-rules-refused">
+          {refusal.reason}
+          {fallback}
+        </p>
+        {problems.length ? (
+          <ul className="list-disc pl-4">
+            {problems.map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <p data-testid="v3-universe-after-rules-note" className="text-[11px] text-ink-muted">
+        Members after the rules couldn't be previewed: {error}
+        {fallback}
+      </p>
+    );
+  }
+  return (
+    <p data-testid="v3-universe-after-rules-note" className="text-[11px] text-ink-muted">
+      {updating ? "Previewing members after the rules…" : fromRun ? fallback.trim() : "Members after the rules show here once the preview answers."}
+    </p>
   );
 }

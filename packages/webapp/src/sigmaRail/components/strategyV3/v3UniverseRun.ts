@@ -7,7 +7,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchBacktestRuns } from "../../api/backtests";
 import { fetchRunFacts } from "../../api/runFacts";
-import { universeExcludedBy, type UniverseTrace } from "../runSlots/runSlotModel";
+import type { AfterRulesMatch } from "../../api/universeAfterRules";
+import type { UniverseTrace } from "../runSlots/runSlotModel";
 
 /** The saved revision the page shows: the strategy and its content hash. */
 export type SavedRevision = { irId: string; hash: string };
@@ -67,17 +68,19 @@ export function useRunMemberCounts(runId: string | null) {
   });
 }
 
-export type RowVerdict = { included: boolean; rule: string | null };
+/** A row's outcome: included or not, and every rule that matched it with an effect (ADR 0097 rule 4). */
+export type RowVerdict = { included: boolean; matched: AfterRulesMatch[] };
 
-/** The rule whose include kept a row: the first matched rule with an include effect. */
-function includedBy(trace: UniverseTrace): string | null {
-  const rule = trace.rules?.find((r) => r.status === "matched" && (r.effects ?? []).some((e) => e.kind === "include"));
-  return rule?.id ?? null;
+/** The rules a run's trace records as matched with at least one effect, with those effects. */
+export function matchedRules(trace: UniverseTrace): AfterRulesMatch[] {
+  return (trace.rules ?? [])
+    .filter((r) => r.status === "matched" && (r.effects ?? []).length > 0)
+    .map((r) => ({ id: String(r.id), effects: (r.effects ?? []).map((e) => String(e.kind)) }));
 }
 
 /**
- * Each row's verdict in the run on one decision session: included or not, and the rule that
- * decided it when the trace records one. Null when the run didn't decide that session.
+ * Each row's outcome in the run on one decision session. Null when the run didn't decide that
+ * session.
  */
 export function useRunUniverseSession(runId: string | null, session: string | null) {
   return useQuery({
@@ -94,7 +97,7 @@ export function useRunUniverseSession(runId: string | null, session: string | nu
       const verdicts = new Map<string, RowVerdict>();
       for (const t of traces) {
         const included = Boolean(t.included);
-        verdicts.set(String(t.symbol).toUpperCase(), { included, rule: included ? includedBy(t) : universeExcludedBy(t) });
+        verdicts.set(String(t.symbol).toUpperCase(), { included, matched: matchedRules(t) });
       }
       return verdicts;
     },
