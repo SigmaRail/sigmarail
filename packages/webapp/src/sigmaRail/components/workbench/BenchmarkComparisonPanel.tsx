@@ -15,6 +15,28 @@ import {
 import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
 
+const BENCHMARK_NOT_READY_RETRY_MS = 3_000;
+const BENCHMARK_NOT_READY_TRIES = 20;
+
+const METRIC_KEYS = [
+  "strategy_total_return",
+  "benchmark_total_return",
+  "beta",
+  "correlation",
+  "up_market_capture",
+  "down_market_capture",
+  "alpha_annualized",
+  "information_ratio",
+] as const;
+type CompleteMetrics = Record<(typeof METRIC_KEYS)[number], number>;
+
+/** The comparison's figures when every one is a number, else null (#860). */
+export function completeMetrics(metrics: unknown): CompleteMetrics | null {
+  if (!metrics || typeof metrics !== "object") return null;
+  const m = metrics as Record<string, unknown>;
+  return METRIC_KEYS.every((k) => typeof m[k] === "number" && Number.isFinite(m[k])) ? (m as CompleteMetrics) : null;
+}
+
 export interface BenchmarkOption {
   symbol: string;
   name: string;
@@ -166,9 +188,17 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   const query = useQuery({
     ...runBenchmarkComparisonQuery(runId, benchmark),
     enabled: Boolean(runId),
+    // Right after a run finishes its equity may not be saved yet: the server answers with an error
+    // and no series. Ask again for about a minute instead of showing nothing (#860).
+    refetchInterval: (q) =>
+      q.state.data?.error && !q.state.data.series?.length && q.state.dataUpdateCount < BENCHMARK_NOT_READY_TRIES
+        ? BENCHMARK_NOT_READY_RETRY_MS
+        : false,
   });
   const series = query.data?.series ?? [];
-  const metrics = query.data?.metrics;
+  // Figures show only when the server sent every one (#860): a partial answer has no numbers.
+  const metrics = completeMetrics(query.data?.metrics);
+  const notReady = Boolean(query.data?.error) && series.length === 0;
 
   return (
     <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -281,8 +311,24 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
           <div role="alert" className="flex h-56 items-center justify-center text-sm text-destructive">{(query.error as Error).message}</div>
         ) : series.length === 0 ? (
           <div className="flex h-56 flex-col items-center justify-center px-4 text-center text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">{query.data?.error || `No comparative equity data for ${benchmark}.`}</p>
-            <p className="mt-1 max-w-md text-xs">Check that the symbol has price history during this backtest window.</p>
+            {notReady ? (
+              <>
+                <p data-testid="benchmark-not-ready" className="font-medium text-foreground">
+                  The comparison isn't ready yet: the run's daily values are still being saved.
+                </p>
+                <p className="mt-1 max-w-md text-xs">
+                  {query.isFetching ? "Checking again…" : "Retry in a moment."} ({query.data?.error})
+                </p>
+                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void query.refetch()}>
+                  Retry
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="font-medium text-foreground">{`No comparative equity data for ${benchmark}.`}</p>
+                <p className="mt-1 max-w-md text-xs">Check that the symbol has price history during this backtest window.</p>
+              </>
+            )}
           </div>
         ) : (
           <ChartContainer

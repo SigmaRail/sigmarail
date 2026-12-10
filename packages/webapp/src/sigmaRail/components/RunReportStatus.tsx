@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { ApiError } from "../api/httpErrors";
 
@@ -72,4 +72,43 @@ export function RunReportFailed({ error, onRetry }: { error: unknown; onRetry: (
       </div>
     </div>
   );
+}
+
+/**
+ * Keeps one part of a run's report from blanking the page (#860): a part that throws while it
+ * draws (a figure the server didn't send, say) shows why and a Retry, and the rest of the report
+ * stays. `whole` is the report itself, which falls back to "The report couldn't be loaded."
+ */
+export class ReportPartBoundary extends Component<
+  { children: ReactNode; whole?: boolean; onRetry?: () => void },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error("[report part]", error);
+  }
+
+  private retry = () => {
+    this.props.onRetry?.();
+    this.setState({ error: null });
+  };
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    if (this.props.whole) return <RunReportFailed error={error} onRetry={this.retry} />;
+    return (
+      <div role="alert" data-testid="report-part-failed" className="space-y-2 rounded border border-line bg-surface px-3 py-2 text-[12px] text-ink-muted">
+        <p>This part of the report couldn't be shown: {error.message || "it ran into a problem"}.</p>
+        <Button type="button" size="sm" variant="outline" onClick={this.retry}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
 }

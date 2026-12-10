@@ -43,7 +43,7 @@ import { TradeCandlestickModal } from "./TradeCandlestickModal";
 import { RegimeSectorAttribution } from "./RegimeSectorAttribution";
 import { MultiRunCompareView } from "./MultiRunCompareView";
 import { ActiveBacktestBanner } from "./ActiveBacktestBanner";
-import { REPORT_PREPARE_RETRY_MS, reportNotReady, retryReport, RunReportFailed, RunReportWaiting } from "./RunReportStatus";
+import { REPORT_PREPARE_RETRY_MS, ReportPartBoundary, reportNotReady, retryReport, RunReportFailed, RunReportWaiting } from "./RunReportStatus";
 import { LiveLogDrawer } from "./LiveLogDrawer";
 import { PromotePanel } from "./PromotePanel";
 import { OptimizerView } from "./OptimizerView";
@@ -543,7 +543,9 @@ function ReportPanel({
 
           {/* 1. Benchmark Comparison & Active Risk Card */}
           <section className="mb-4">
-            <BenchmarkComparisonPanel runId={report.run_id} />
+            <ReportPartBoundary key={report.run_id}>
+              <BenchmarkComparisonPanel runId={report.run_id} />
+            </ReportPartBoundary>
           </section>
 
           {/* 2. Underwater Drawdown & Recovery Analysis */}
@@ -1535,6 +1537,10 @@ function RunsTab({
             ) : reportQuery.isError ? (
               <RunReportFailed error={reportQuery.error} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.data ? (
+              <ReportPartBoundary whole key={selectedRunId} onRetry={() => {
+                void queryClient.invalidateQueries({ queryKey: ["backtest-report", selectedRunId] });
+                void queryClient.invalidateQueries({ queryKey: ["benchmark-comparison", selectedRunId] });
+              }}>
               <ReportPanel
                 report={reportQuery.data}
                 run={selectedRun}
@@ -1557,6 +1563,7 @@ function RunsTab({
                     : undefined
                 }
               />
+              </ReportPartBoundary>
             ) : null}
           </main>
         </div>
