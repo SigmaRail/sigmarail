@@ -17,6 +17,7 @@ from typing import Any, Literal, get_args, get_origin
 from pydantic import BaseModel
 
 from .document import (
+    ALLOCATION_STEP,
     DOCUMENT_KIND,
     DOCUMENT_VERSION,
     GROUP_FIELD_SUFFIXES,
@@ -122,6 +123,9 @@ def _add_text(out: dict[str, Any], info: Any) -> None:
         out["unit"] = extra["unit"]
     if info.description:
         out["meaning"] = info.description
+    for key in ("summary", "unit_text", "display"):  # #864: an editor's field row
+        if extra.get(key):
+            out[key] = extra[key]
     if extra.get("values"):
         out["value_text"] = [{"value": v, **t} for v, t in extra["values"].items()]  # ADR 0096
 
@@ -170,6 +174,10 @@ def authoring_fields() -> tuple[FieldSpec, ...]:
     return (*screener_catalog(), IN_UNIVERSE, *STATE_FIELDS, *MARKET_FIELDS, *REGIME_FIELDS)
 
 
+PARAM_SUMMARY = ("A named value your rules read as param.name, which an optimization may vary when it is a "
+                 "number.")
+
+
 def v3_authoring() -> dict[str, Any]:
     """Everything a version 3 editor needs to build a valid document, as plain data."""
     action_by_type = {cls.model_fields["type"].default: cls for cls in ACTION_TYPES}
@@ -207,6 +215,8 @@ def v3_authoring() -> dict[str, Any]:
         ],
         "fields": [_field(s) for s in authoring_fields()],
         "allocation": {"fields": _model_fields(Allocation)},
+        # #863: problems an editor shows as one step, by path and code, under the step's title.
+        "problem_groups": [ALLOCATION_STEP],
         # ADR 0045: each group limit adds grp.<by>_<suffix> for the slots that list grp.
         "group_fields": {
             "ns": "grp", "type": "number", "suffixes": list(GROUP_FIELD_SUFFIXES),
@@ -223,7 +233,8 @@ def v3_authoring() -> dict[str, Any]:
             "orders": {decide: [{"order_type": t, "session": s} for t, s in sorted(pairs)]
                        for decide, pairs in RUNTIME_ORDERS.items()},
         },
-        "param": {"fields": _model_fields(ParamSpec)},
+        # #864: the caption of a params entry; its rows are the fields' own titles.
+        "param": {"title": "Parameter", "summary": PARAM_SUMMARY, "fields": _model_fields(ParamSpec)},
         "rule": {"fields": _model_fields(Rule)},
         "risk_modes": ["none", "rules"],
         # ADR 0082 rule 3: each risk mode's plain text.

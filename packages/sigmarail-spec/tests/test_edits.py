@@ -149,18 +149,33 @@ def test_outline_problems_are_returned_alone():
 
 
 def test_blank_document_reports_every_empty_slot_and_allocation_problem():
+    """#863: in the order a person fixes them: the slots in run order, the query before Universe's
+    rules, Portfolio's rules before its limits."""
     assert codes(diagnose(blank_document())) == [
         ("missing_query", "universe.query"),
+        ("empty_slot", "universe.rules"),
+        ("empty_slot", "alpha.rules"),
+        ("empty_slot", "portfolio.rules"),
         ("missing_value", "portfolio.allocation.max_positions"),
         ("missing_value", "portfolio.allocation.max_weight"),
         ("missing_value", "portfolio.allocation.max_exposure"),
         ("missing_value", "portfolio.allocation.cash_buffer"),
         ("missing_value", "portfolio.allocation.overflow"),
-        ("empty_slot", "universe.rules"),
-        ("empty_slot", "alpha.rules"),
-        ("empty_slot", "portfolio.rules"),
         ("empty_slot", "execution.rules"),
     ]
+
+
+def test_blank_document_problems_say_what_to_do_in_plain_words():
+    """#863: each line starts with what to do; no raw key in it."""
+    messages = {d.path: d.message for d in diagnose(blank_document())}
+    assert messages["universe.query"].startswith("Pick a screen: ")
+    assert messages["alpha.rules"] == (
+        "Add a rule: Alpha needs at least one rule that says when a stock has a setup worth buying.")
+    assert messages["portfolio.allocation.max_weight"].startswith("Set Largest position (% of equity): ")
+    assert messages["portfolio.allocation.max_positions"].startswith("Set Most positions (stocks): ")
+    assert messages["portfolio.allocation.overflow"] == "Set When buys don't fit (Skip or Scale down): choose one."
+    for message in messages.values():
+        assert "_" not in message and "defaults exist" not in message
 
 
 def test_schema_errors_carry_rule_id_paths():

@@ -24,8 +24,8 @@ from typing import Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from .document import (
-    DOCUMENT_KIND, DOCUMENT_VERSION, Allocation, DocumentError, ParamSpec, RegimeBlock, Schedule, StrategyDocument,
-    inline_defs, parse_document, validate_document,
+    DOCUMENT_KIND, DOCUMENT_VERSION, EMPTY_SLOT_TEXT, MISSING_QUERY_TEXT, Allocation, DocumentError, ParamSpec,
+    RegimeBlock, Schedule, StrategyDocument, inline_defs, missing_limit_text, parse_document, validate_document,
 )
 from .lang import Diagnostic, parse_expr
 from .lang.query import Query
@@ -209,7 +209,26 @@ _PLACEHOLDER_ALLOCATION = {"order_by": [], "max_positions": {"type": "lit", "val
                            "cash_buffer": {"type": "lit", "value": 0}, "overflow": "skip"}
 
 
+#: The order a person meets a document's problems in (#863): Settings first, then the slots in the
+#: order they run, the query before Universe's rules, and Portfolio's rules before its limits.
+PROBLEM_ORDER = ("name", "params", "defs", "schedule", "regime", "universe.query", "universe", "alpha",
+                 "portfolio.rules", "portfolio", "risk", "execution")
+
+
+def _problem_rank(path: str) -> int:
+    for rank, prefix in enumerate(PROBLEM_ORDER):
+        if path == prefix or path.startswith((prefix + ".", prefix + "[")):
+            return rank
+    return len(PROBLEM_ORDER)
+
+
 def diagnose(document: Any) -> list[Diagnostic]:
+    """Every problem with a document, in the order a person fixes them (:data:`PROBLEM_ORDER`;
+    the order within one part is kept). An empty list means it can run (ADR 0027)."""
+    return sorted(_diagnose(document), key=lambda d: _problem_rank(d.path))
+
+
+def _diagnose(document: Any) -> list[Diagnostic]:
     """Every problem with a document; an empty list means it can run (ADR 0027).
 
     1. Outline problems, returned alone when there are any.
@@ -249,7 +268,7 @@ def diagnose(document: Any) -> list[Diagnostic]:
         context_ok = context_ok and not found
     query = document["universe"]["query"]
     if query is None:
-        out.append(Diagnostic("missing_query", "universe.query", "the Universe needs a query"))
+        out.append(Diagnostic("missing_query", "universe.query", MISSING_QUERY_TEXT))
         context_ok = False
     else:
         found = _validate(Query.model_validate, query, "universe.query", defs)
@@ -270,7 +289,7 @@ def diagnose(document: Any) -> list[Diagnostic]:
                 valid_rules[slot].append(rule)
 
     allocation = document["portfolio"]["allocation"]
-    allocation_problems = [Diagnostic("missing_value", f"portfolio.allocation.{f}", f"set the allocation's {f}")
+    allocation_problems = [Diagnostic("missing_value", f"portfolio.allocation.{f}", missing_limit_text(f))
                            for f in ALLOCATION_FIELDS if allocation[f] is None]
     if not allocation_problems:
         allocation_problems = _validate(Allocation.model_validate, allocation, "portfolio.allocation", defs)
@@ -279,8 +298,7 @@ def diagnose(document: Any) -> list[Diagnostic]:
     if not context_ok:
         for slot in ("universe", "alpha", "portfolio", "execution"):
             if not _slot_rules(document, slot):
-                out.append(Diagnostic("empty_slot", f"{slot}.rules",
-                                      "every slot needs at least one rule; defaults exist only when written"))
+                out.append(Diagnostic("empty_slot", f"{slot}.rules", EMPTY_SLOT_TEXT[slot]))
         return out
 
     assembled = copy.deepcopy(document)

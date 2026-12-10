@@ -89,3 +89,36 @@ def test_reference_example_uses_only_described_actions_and_nodes():
                 assert action["type"] in actions
                 assert action["type"] in next(s for s in meta["slots"] if s["slot"] == slot)["actions"]
             assert set(walk(rule["when"])) <= nodes
+
+
+def test_allocation_order_and_settings_fields_serve_their_row_text():
+    """#864: each field a person fills in has a label, a one-line meaning and the words shown
+    beside its value; a fraction of equity says so, and each choice has its own title."""
+    from sigmarail_spec.authoring_v3 import v3_authoring
+
+    served = v3_authoring()
+    allocation = {f["name"]: f for f in served["allocation"]["fields"]}
+    order = {f["name"]: f for f in next(a for a in served["actions"] if a["type"] == "order")["fields"]}
+    schedule = {f["name"]: f for f in served["schedule"]["fields"]}
+    for field in [*allocation.values(), *order.values(), *schedule.values()]:
+        assert field["title"] and field["summary"] and field["unit_text"], field["name"]
+        assert len(field["summary"]) < len(field["meaning"]) or field["name"] == "decide", field["name"]
+    for name in ("max_weight", "max_exposure", "cash_buffer"):
+        assert allocation[name]["display"] == "percent_of_equity"
+        assert allocation[name]["unit"] == "fraction"  # the stored form is unchanged
+    assert allocation["max_weight"]["unit_text"] == "share of equity: 0.25 = 25%"
+    titles = lambda field: {v["value"]: v["title"] for v in field["value_text"]}  # noqa: E731
+    assert titles(allocation["overflow"]) == {"skip": "Skip", "scale": "Scale down"}
+    assert titles(order["order_type"]) == {
+        "market": "Market", "limit": "Limit", "stop": "Buy stop", "stop_limit": "Buy stop-limit"}
+    assert titles(order["session"]) == {"open": "At the open", "close": "At the close", "day": "For the day"}
+    assert titles(order["tif"]) == {"day": "Day"} and order["tif"]["unit_text"] == "fixed: Day"
+    assert set(titles(allocation["overflow"])) == set(allocation["overflow"]["values"])
+    assert set(titles(order["order_type"])) == set(order["order_type"]["values"])
+    assert set(titles(order["session"])) == set(order["session"]["values"])
+    assert served["param"]["title"] == "Parameter" and "param.name" in served["param"]["summary"]
+    params = {f["name"]: f for f in served["param"]["fields"]}
+    assert titles(params["type"]) == {"number": "Number", "bool": "True/false", "string": "Text"}
+    assert served["problem_groups"] == [{
+        "path": "portfolio.allocation", "code": "missing_value", "title": "Set the five limits",
+        "meaning": "The allocation needs a number for each; none is filled in for you."}]
