@@ -51,6 +51,22 @@ RUN_COSTS_JSON_SCHEMA: dict[str, Any] = {
 }
 
 
+#: A run's settings as a person reads them on its results (#855): each is set when the backtest is
+#: queued, not in the strategy. Words from the #865 domain verdict (ADR 0046, 0087, 0089).
+RUN_SETTING_TEXT: dict[str, dict[str, str]] = {
+    "costs": {
+        "title": "Run costs",
+        "meaning": (
+            "What each fill pays in this run, set when you run the backtest, not in the strategy: a commission "
+            "per order (per share, with a minimum) and slippage in basis points (5 bps is 0.05%). Slippage is "
+            "the price given up on each fill: buys fill higher and sells lower than the price before costs. "
+            "It never takes a limit or stop-limit fill past its limit. Both are already in the returns. A "
+            "run's trading cost is its fees plus its slippage, in dollars, summed over its fills. A run that "
+            "stated slippage without recording its dollars still paid it in its fill prices."),
+    },
+}
+
+
 class RunCostsError(ValueError):
     """A run's stated costs are missing or invalid."""
 

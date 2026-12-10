@@ -16,6 +16,7 @@ from typing import Any, Literal, get_args, get_origin
 
 from pydantic import BaseModel
 
+from .run_costs import RUN_SETTING_TEXT
 from .document import (
     ALLOCATION_STEP,
     DOCUMENT_KIND,
@@ -234,6 +235,8 @@ def v3_authoring() -> dict[str, Any]:
                        for decide, pairs in RUNTIME_ORDERS.items()},
         },
         # #864: the caption of a params entry; its rows are the fields' own titles.
+        # #855: a run's settings, read on its results; topics model:run.<name>.
+        "run": {"fields": [{"name": name, "unit": "text", **text} for name, text in RUN_SETTING_TEXT.items()]},
         "param": {"title": "Parameter", "summary": PARAM_SUMMARY, "fields": _model_fields(ParamSpec)},
         "rule": {"fields": _model_fields(Rule)},
         "risk_modes": ["none", "rules"],

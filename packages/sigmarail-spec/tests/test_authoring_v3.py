@@ -122,3 +122,12 @@ def test_allocation_order_and_settings_fields_serve_their_row_text():
     assert served["problem_groups"] == [{
         "path": "portfolio.allocation", "code": "missing_value", "title": "Set the five limits",
         "meaning": "The allocation needs a number for each; none is filled in for you."}]
+
+
+def test_the_run_costs_setting_is_served_as_a_topic():
+    """#855: the Learn walk's run-costs step reads model:run.costs from the served run settings."""
+    from sigmarail_spec.authoring_v3 import v3_authoring
+
+    costs = {f["name"]: f for f in v3_authoring()["run"]["fields"]}["costs"]
+    assert costs["title"] == "Run costs"
+    assert "already in the returns" in costs["meaning"] and "past its limit" in costs["meaning"]

@@ -4166,6 +4166,16 @@
       ]
     }
   },
+  "run": {
+    "fields": [
+      {
+        "name": "costs",
+        "unit": "text",
+        "title": "Run costs",
+        "meaning": "What each fill pays in this run, set when you run the backtest, not in the strategy: a commission per order (per share, with a minimum) and slippage in basis points (5 bps is 0.05%). Slippage is the price given up on each fill: buys fill higher and sells lower than the price before costs. It never takes a limit or stop-limit fill past its limit. Both are already in the returns. A run's trading cost is its fees plus its slippage, in dollars, summed over its fills. A run that stated slippage without recording its dollars still paid it in its fill prices."
+      }
+    ]
+  },
   "param": {
     "title": "Parameter",
     "summary": "A named value your rules read as param.name, which an optimization may vary when it is a number.",
