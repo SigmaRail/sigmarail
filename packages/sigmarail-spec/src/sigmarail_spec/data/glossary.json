@@ -954,6 +954,175 @@
         "allocation"
       ],
       "term": "Allocation: Clipped"
+    },
+    {
+      "definition": "A paper deployment runs one strategy version every trading day against today's market. It uses a paper account at the broker, so the account holds pretend cash and no real money moves.\n\nEach morning at 9:00 ET the strategy decides, using the data loaded through yesterday's close. It then sends real orders to the broker's paper account. The broker fills them at real market prices and reports the fills back, the same way it would for real money.",
+      "example": "On Tuesday at 9:00 ET the strategy reads Monday's close and decides to buy 120 shares of a stock. At Tuesday's open the broker fills the order at that morning's real opening price.",
+      "fields": [],
+      "id": "paper_trading",
+      "records": [
+        "0100",
+        "0099"
+      ],
+      "see_also": [
+        "paper_trading_limits",
+        "promotion",
+        "paper_runner",
+        "decision_session"
+      ],
+      "term": "Paper trading"
+    },
+    {
+      "definition": "Paper trading shows that the strategy behaves the same way live as it did in the backtest: the same rules, on the same kind of data, with orders that really reach a broker. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.\n\nPaper fills can also be kinder than real ones. Your orders don't move the price, and the paper account's fees may differ from the costs the backtest stated. The deployment's report shows both the stated costs and the broker's fees, so you can see the gap.",
+      "fields": [],
+      "id": "paper_trading_limits",
+      "records": [
+        "0100"
+      ],
+      "see_also": [
+        "paper_trading"
+      ],
+      "term": "What paper trading can't tell you"
+    },
+    {
+      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the backtest you deploy, has all of these on record:\n- **Risk** has signed off its limits, so the run counts as evidence, and hasn't withdrawn that sign-off;\n- no **Validator** rejection stands on this version, unless the owner overrode it (the Validator doesn't have to accept it);\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. Until these sign-offs are recorded on this server, every deployment is refused as \"Not approved for paper yet\", and Deploy stays off.",
+      "fields": [],
+      "id": "promotion",
+      "records": [
+        "0037",
+        "0036",
+        "0065"
+      ],
+      "see_also": [
+        "paper_trading",
+        "deployment_slots"
+      ],
+      "term": "Promotion to paper"
+    },
+    {
+      "definition": "This server runs at most two paper deployments at once. Each one keeps a trading engine running for weeks.\n\nA deployment uses a slot from the moment you ask to start it until it is stopped, or until the runner gives up on it. While two slots are in use, a third start is refused. To free a slot, stop a deployment.",
+      "fields": [],
+      "id": "deployment_slots",
+      "records": [
+        "0100"
+      ],
+      "see_also": [
+        "paper_runner",
+        "deployment_stop"
+      ],
+      "term": "Deployment slots"
+    },
+    {
+      "definition": "Studio doesn't run the strategy itself. When you press Deploy or Stop, Studio records your request, and a separate service on the server, the *paper runner*, acts on it. The runner starts the trading engine, restarts it if it stops unexpectedly, and checks in regularly. The status line shows what the runner last said.",
+      "fields": [],
+      "id": "paper_runner",
+      "records": [
+        "0100"
+      ],
+      "see_also": [
+        "runner_status",
+        "deployment_slots"
+      ],
+      "term": "Paper runner"
+    },
+    {
+      "definition": "What the paper runner last said about a deployment, and whether you need to act:\n- **Requested, waiting for the runner:** your request is recorded, but the runner hasn't picked it up yet. Act only if it stays this way.\n- **Starting:** the runner is setting up the engine. Nothing to do.\n- **Running:** the engine is running and decides each morning. Nothing to do.\n- **Waiting for a free slot:** two trading engines already run on this server, so the runner starts this one once one of them ends. Act only if it stays this way; stopping another deployment frees a slot.\n- **Running, but this server's clock is N seconds off the broker's:** the clock is more than 2 seconds from the broker's; the engine keeps running. Tell whoever runs the server.\n- **Refused for now: this server's clock is N seconds off the broker's:** the runner won't start the engine yet and tries again each minute. Tell whoever runs the server.\n- **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. Act only if it repeats.\n- **Refused:** the runner couldn't set it up, or gave up after 3 restarts in one day. The slot is free. Read its alerts.\n- **No word from the runner since HH:MM:** the runner hasn't checked in for more than 5 minutes; the engine may still be trading. Tell whoever runs the server.\n- **Stopping / Stopping and selling everything:** your stop, or your stop and sale, is under way. Nothing to do.\n- **Stopped at HH:MM / Stopped and sold everything at HH:MM:** done; the slot is free.",
+      "example": "\"Restarting\" at 9:02 and \"Running\" at 9:03 means the engine failed once and the runner brought it back. \"Refused\" after three restarts in one day means it has given up.",
+      "fields": [],
+      "id": "runner_status",
+      "records": [
+        "0100"
+      ],
+      "see_also": [
+        "paper_runner",
+        "deployment_alert",
+        "deployment_slots"
+      ],
+      "term": "Runner status"
+    },
+    {
+      "definition": "An alert is a line the engine or the runner writes when something didn't go as planned. Each one says what happened, what the strategy or runner did about it, and whether a person needs to act. Most alerts need nothing from you. They are a record that the deployment handled something on its own.",
+      "fields": [],
+      "id": "deployment_alert",
+      "records": [
+        "0099",
+        "0100"
+      ],
+      "see_also": [
+        "runner_status",
+        "skipped_session",
+        "confirmed_cancel"
+      ],
+      "term": "Deployment alert"
+    },
+    {
+      "definition": "Every night, after the market data loads, the runner writes that day's data to a file for each deployment: the stocks the Universe query picks and their values. The file is saved with a checksum and never changed.\n\nThe next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. The session is *skipped*, and an alert names the date and the reason. It never decides on old or unchecked data instead.",
+      "example": "Monday's load runs late, so there is no file for Monday by Tuesday morning. Tuesday's session is skipped: no new buys or sells, and no stop moves. On Wednesday the strategy decides again as normal, from Tuesday's file.",
+      "fields": [],
+      "id": "skipped_session",
+      "records": [
+        "0099"
+      ],
+      "see_also": [
+        "skipped_session_orders",
+        "deployment_alert",
+        "data_date"
+      ],
+      "term": "Skipped session"
+    },
+    {
+      "definition": "A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting at the broker, and the stops protecting your shares, stay in place and can still fill that day.",
+      "fields": [],
+      "id": "skipped_session_orders",
+      "records": [
+        "0099",
+        "0028"
+      ],
+      "see_also": [
+        "skipped_session",
+        "stop"
+      ],
+      "term": "Orders in a skipped session"
+    },
+    {
+      "definition": "**Stop** shuts down the trading engine. It makes no more decisions, places no new orders, and moves no stops.\n\nEverything already at the broker stays as it is. Your shares stay in the account, and the orders resting there, including the stops, stay at their last price. Nothing adjusts those stops any more. Stop is useful when you want to look at the positions yourself or hand them to another deployment.",
+      "fields": [],
+      "id": "deployment_stop",
+      "records": [
+        "0100"
+      ],
+      "see_also": [
+        "stop_and_sell",
+        "deployment_slots"
+      ],
+      "term": "Stop"
+    },
+    {
+      "definition": "**Stop and sell everything** shuts down the engine as Stop does. It then cancels every open order in this paper account and sells every position there at the market price. That includes the orders and shares of any other deployment trading the same account. It can't be undone: you have to buy the positions back yourself.\n\nThe sales are market orders, so you get whatever price the market gives. The paper account fills them during market hours.",
+      "example": "The deployment holds 288 shares of one stock and 134 of another, each with a stop. Stop and sell everything cancels both stops and sends two market sales, one for 288 shares and one for 134. The account ends up holding only cash.",
+      "fields": [],
+      "id": "stop_and_sell",
+      "records": [
+        "0100"
+      ],
+      "see_also": [
+        "deployment_stop"
+      ],
+      "term": "Stop and sell everything"
+    },
+    {
+      "definition": "When the strategy sells a whole position, two orders could sell the same shares: the sale and the stop already resting at the broker. If both filled, you would sell shares you don't have. So the sale waits until the broker **confirms** the stop is cancelled, and is sent only then:\n- If the broker says the stop already filled, the shares are gone, so the sale isn't sent. The record says *stop filled first*.\n- Before the open, the sale must go by 9:25 ET. If the cancel still isn't confirmed by then, the sale isn't sent and the stop goes back in place. The shares are never left without protection, and the strategy decides again the next morning. The record says *cancel unconfirmed*.\n\nA partial sale works the same way. The stop is first made smaller by the number of shares being sold, and only then is the sale sent.",
+      "fields": [],
+      "id": "confirmed_cancel",
+      "records": [
+        "0028"
+      ],
+      "see_also": [
+        "stop",
+        "order",
+        "deployment_alert"
+      ],
+      "term": "Confirmed cancel"
     }
   ],
   "version": 1
