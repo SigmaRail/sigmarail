@@ -8,6 +8,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "${SIGMARAIL_BUILD_REVISION:-unknown}"
+#: The branch a build came from; main unless the Lead builds another (#745).
+BRANCH = "${SIGMARAIL_BUILD_BRANCH:-main}"
 
 
 def test_every_built_service_is_labelled_with_its_build_revision():
@@ -17,7 +19,7 @@ def test_every_built_service_is_labelled_with_its_build_revision():
     for name in built:
         labels = services[name].get("labels") or {}
         assert labels.get("org.sigmarail.source.revision") == REVISION, name
-        assert labels.get("org.sigmarail.source.branch") == "main", name
+        assert labels.get("org.sigmarail.source.branch") == BRANCH, name
 
 
 def test_the_data_updater_carries_its_build_revision_in_its_environment():
