@@ -42,6 +42,7 @@ export const useToast = () => {
         } as ToasterToast,
       };
       dispatch(action);
+      return newToastId;
 
       // Auto-dismiss is now handled by the Toaster component
       // which supports pause-on-hover functionality

@@ -1302,7 +1302,7 @@ function RunsTab({
           </div>
         </div>
 
-        <RunFilterBar filters={filters} onChange={setFilters} runs={runs} filteredCount={filteredRuns.length} updating={runsUpdating} />
+        <RunFilterBar filters={filters} onChange={setFilters} runs={runs} filteredCount={filteredRuns.length} updating={runsUpdating} loading={runsQuery.isPending} />
       </header>
 
       {/* Main Body: Full Table Mode vs Split Inspector Mode */}

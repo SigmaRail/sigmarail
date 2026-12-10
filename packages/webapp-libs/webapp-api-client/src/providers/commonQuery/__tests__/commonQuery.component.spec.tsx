@@ -33,4 +33,23 @@ describe('CommonQuery while the server restarts (#874)', () => {
     expect(replace).not.toHaveBeenCalled();
     jest.useRealTimers();
   });
+
+  it('says it is waiting, not a blank page, when the first answer is slow (#874 live check)', async () => {
+    jest.useFakeTimers();
+    const user = { ...fillCommonQueryWithUser(currentUserFactory()), delay: 10000 };
+    render(
+      <MockedProvider mocks={[user]}>
+        <CommonQuery>
+          <span>app</span>
+        </CommonQuery>
+      </MockedProvider>
+    );
+    expect(screen.queryByTestId('server-unreachable')).toBeNull();
+    await jest.advanceTimersByTimeAsync(2100);
+    expect(screen.getByTestId('server-unreachable').textContent).toContain('Waiting for');
+    await jest.advanceTimersByTimeAsync(8000);
+    expect(screen.queryByText('app')).not.toBeNull();
+    expect(screen.queryByTestId('server-unreachable')).toBeNull();
+    jest.useRealTimers();
+  });
 });

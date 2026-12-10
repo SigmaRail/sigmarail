@@ -1,6 +1,6 @@
 import { useQuery } from '@apollo/client/react';
 import { setUserId } from '@sb/webapp-core/services/analytics';
-import { PropsWithChildren, useCallback, useEffect, useMemo, useRef } from 'react';
+import { PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 
 import { extractGraphQLErrors } from '../../api/apolloError.types';
@@ -17,6 +17,20 @@ import { commonQueryCurrentUserQuery } from './commonQuery.graphql';
  */
 /** How often the current user is asked for again while the server can't be reached. */
 export const UNREACHABLE_RETRY_MS = 3000;
+/** After this long with no answer, the page says it is waiting instead of staying blank. */
+export const SLOW_ANSWER_MS = 2000;
+
+function WaitingForServer({ text }: { text: string }) {
+  return (
+    <div
+      role="status"
+      data-testid="server-unreachable"
+      style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+    >
+      <p style={{ maxWidth: 420, textAlign: 'center', fontSize: 14 }}>{text}</p>
+    </div>
+  );
+}
 
 function isAuthFailure(error: { message?: string } | undefined | null): boolean {
   if (!error) return false;
@@ -99,18 +113,27 @@ export const CommonQuery = ({ children }: PropsWithChildren) => {
     return () => clearInterval(timer);
   }, [unreachable, refetch]);
 
+  // The first answer can take half a minute while the server restarts and requests are retried:
+  // say so instead of an empty page (#874 live check).
+  const [slow, setSlow] = useState(false);
+  const waiting = loading && !data;
+  useEffect(() => {
+    if (!waiting) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), SLOW_ANSWER_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
   if (unreachable) {
     return (
-      <div
-        role="status"
-        data-testid="server-unreachable"
-        style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', padding: 24 }}
-      >
-        <p style={{ maxWidth: 420, textAlign: 'center', fontSize: 14 }}>
-          SigmaRail can't reach its server right now, probably because it is restarting. You are still signed
-          in; this page opens by itself once the server answers.
-        </p>
-      </div>
+      <WaitingForServer text="SigmaRail can't reach its server right now, probably because it is restarting. You are still signed in; this page opens by itself once the server answers." />
+    );
+  }
+  if (waiting && slow) {
+    return (
+      <WaitingForServer text="Waiting for SigmaRail's server to answer; it may be restarting. This page opens by itself once it does." />
     );
   }
 

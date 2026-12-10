@@ -1,4 +1,4 @@
-import { ApolloClient, FetchResult, HttpLink, InMemoryCache, Observable, from, split } from '@apollo/client';
+import { ApolloClient, ApolloLink, FetchResult, HttpLink, InMemoryCache, Observable, from, split } from '@apollo/client';
 import { setContext } from '@apollo/client/link/context';
 import { onError } from '@apollo/client/link/error';
 import { RetryLink } from '@apollo/client/link/retry';
@@ -10,6 +10,7 @@ import { ToastEmitterActions } from '@sb/webapp-core/toast';
 import UploadHttpLink from 'apollo-upload-client/UploadHttpLink.mjs';
 import { GraphQLFormattedError } from 'graphql';
 import { Kind, OperationTypeNode } from 'graphql/language';
+import { tap } from 'rxjs';
 
 import { apiURL, auth } from '../api';
 import { Emitter } from '../utils/eventEmitter';
@@ -191,12 +192,29 @@ const is401Error = (error: any): boolean => {
   );
 };
 
+export const NETWORK_ERROR_TOAST = 'Network error occurred';
+/** Dispatched on the emitter when a request succeeds after a network-error toast (#874). */
+export const NETWORK_RECOVERED = 'NETWORK_RECOVERED';
+let networkErrorShown = false;
+
 function showNetworkErrorMessage() {
+  networkErrorShown = true;
   emitter.dispatchEvent(ToastEmitterActions.ADD_TOAST, {
-    description: 'Network error occurred',
+    description: NETWORK_ERROR_TOAST,
     variant: 'destructive',
   });
 }
+
+// Once the server answers again, the network-error toast is out of date and is taken down (#874).
+export const recoveryLink = new ApolloLink((operation, forward) =>
+  forward(operation).pipe(
+    tap(() => {
+      if (!networkErrorShown) return;
+      networkErrorShown = false;
+      emitter.dispatchEvent(NETWORK_RECOVERED, {});
+    })
+  )
+);
 
 const handleApiErrors = (
   callRefresh: () => Observable<FetchResult> | void,
@@ -353,7 +371,7 @@ export const client = new ApolloClient({
   devtools: {
     enabled: IS_LOCAL_ENV,
   },
-  link: from([retryLink, splitLink]),
+  link: from([recoveryLink, retryLink, splitLink]),
   cache: new InMemoryCache({
     typePolicies: {
       Query: {
