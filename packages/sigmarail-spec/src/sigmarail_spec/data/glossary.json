@@ -977,7 +977,8 @@
       "fields": [],
       "id": "paper_trading_limits",
       "records": [
-        "0100"
+        "0100",
+        "0099"
       ],
       "see_also": [
         "paper_trading"
@@ -985,13 +986,14 @@
       "term": "What paper trading can't tell you"
     },
     {
-      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the backtest you deploy, has all of these on record:\n- **Risk** has signed off its limits, so the run counts as evidence, and hasn't withdrawn that sign-off;\n- no **Validator** rejection stands on this version, unless the owner overrode it (the Validator doesn't have to accept it);\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. Until these sign-offs are recorded on this server, every deployment is refused as \"Not approved for paper yet\", and Deploy stays off.",
+      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the backtest you deploy, has all of these on record:\n- **Risk** has signed off its limits, so the run counts as evidence, and hasn't withdrawn that sign-off;\n- no **Validator** rejection stands on this version, unless the owner overrode it (the Validator doesn't have to accept it);\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like. Until these sign-offs are recorded on this server, every deployment is refused as \"Not approved for paper yet\", and Deploy stays off.",
       "fields": [],
       "id": "promotion",
       "records": [
         "0037",
         "0036",
-        "0065"
+        "0065",
+        "0099"
       ],
       "see_also": [
         "paper_trading",
@@ -1057,7 +1059,7 @@
     },
     {
       "definition": "Every night, after the market data loads, the runner writes that day's data to a file for each deployment: the stocks the Universe query picks and their values. The file is saved with a checksum and never changed.\n\nThe next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. The session is *skipped*, and an alert names the date and the reason. It never decides on old or unchecked data instead.",
-      "example": "Monday's load runs late, so there is no file for Monday by Tuesday morning. Tuesday's session is skipped: no new buys or sells, and no stop moves. On Wednesday the strategy decides again as normal, from Tuesday's file.",
+      "example": "Monday's load runs late, so there is no file for Monday by Tuesday morning. Tuesday's session is skipped: no new buys or sells, and no stop price changes. On Wednesday the strategy decides again as normal, from Tuesday's file.",
       "fields": [],
       "id": "skipped_session",
       "records": [
