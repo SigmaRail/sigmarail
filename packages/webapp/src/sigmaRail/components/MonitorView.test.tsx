@@ -1,20 +1,36 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import * as live from "../api/live";
+import * as backtests from "../api/backtests";
+import * as paper from "../api/paperDeployments";
 import { ApiError } from "../api/httpErrors";
 import { MonitorView } from "./MonitorView";
 
 jest.mock("../api/live");
+jest.mock("../api/backtests");
+jest.mock("../api/paperDeployments", () => ({
+  ...jest.requireActual("../api/paperDeployments"),
+  fetchPaperDeployments: jest.fn(),
+}));
 
-function renderMonitor(deployments: unknown[]) {
-  jest.mocked(live.fetchLiveDeployments).mockResolvedValue(deployments as never);
+function renderMonitor(deployments: unknown[], onModeChange = jest.fn()) {
+  jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
+  jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
   jest.mocked(live.fetchLocalLiveRuntime).mockRejectedValue(new ApiError("The server isn't available right now.", 502, null));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MonitorView onModeChange={jest.fn()} />
+      <MonitorView onModeChange={onModeChange} />
     </QueryClientProvider>,
   );
+  return onModeChange;
 }
+
+const running = {
+  deployment_id: "dep-1", ir_id: "s1", approval_run_id: "r1", status: "registered",
+  requested_action: "start", requested_at: new Date(Date.now() - 120_000).toISOString(),
+  runner_status: "running", container_name: "sigmarail-live-dep1", heartbeat_at: new Date().toISOString(),
+  created_at: null, stopped_at: null, strategy_content_hash: "abcdef0123456789",
+};
 
 describe("Monitor with nothing deployed (#869)", () => {
   it("says Nothing deployed yet, not a server error", async () => {
@@ -24,7 +40,20 @@ describe("Monitor with nothing deployed (#869)", () => {
   });
 
   it("still reports a runtime outage when something is deployed", async () => {
-    renderMonitor([{ deployment_id: "dep-1", ir_id: "s1", status: "running" }]);
+    renderMonitor([running]);
     expect(await screen.findByText("Runtime status is unavailable")).toBeTruthy();
+  });
+});
+
+describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
+  it("lists each paper deployment with the runner's status in Deploy's words, and opens Deploy", async () => {
+    const onModeChange = renderMonitor([running]);
+    const list = await screen.findByTestId("monitor-paper-deployments");
+    expect(list).toHaveTextContent("RS leaders");
+    expect(list).toHaveTextContent("Running");
+    expect(list).toHaveTextContent("heard from just now");
+    expect(list.textContent).not.toMatch(/sigmarail-live|registered/);
+    fireEvent.click(screen.getByRole("button", { name: /RS leaders/ }));
+    expect(onModeChange).toHaveBeenCalledWith("deploy");
   });
 });

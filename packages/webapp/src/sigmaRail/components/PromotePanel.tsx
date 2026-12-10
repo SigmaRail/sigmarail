@@ -78,7 +78,7 @@ const TONE: Record<RunnerState["tone"], string> = {
 /** Phone-sized controls are at least 44 px tall (#883 Done when 11). */
 const TOUCH = "max-sm:min-h-11";
 
-function RunnerBadge({ deployment }: { deployment: PaperDeployment }) {
+export function RunnerBadge({ deployment }: { deployment: PaperDeployment }) {
   const state = runnerWords(deployment);
   return (
     <Learnable topic={DEPLOY_TOPICS.runnerStatus} value={state.text}>
@@ -93,7 +93,8 @@ function versionWords(hash: string | null | undefined): string | null {
   return hash ? `version #${hash.slice(0, 8)}` : null;
 }
 
-function DeploymentRow({
+/** One paper deployment in a list: Deploy and the nav's Monitor show the same row (#896). */
+export function DeploymentRow({
   deployment,
   name,
   selected,
