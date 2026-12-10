@@ -131,9 +131,13 @@ def build_package(document: Mapping[str, Any], params: Mapping[str, Any], approv
                   cash: float, account_type: str, today: date) -> dict[str, Any]:
     from sigmarail_spec.document import load_document, param_values
 
-    values = param_values(load_document(dict(document)), dict(params or {}))
-    spec = paper_run_spec(approval_spec, cash=cash, account_type=account_type, start=first_session(today))
-    return build_run_package(document, values, spec, initial_capture(document, params, approval_spec["costs"]))
+    try:
+        values = param_values(load_document(dict(document)), dict(params or {}))
+        spec = paper_run_spec(approval_spec, cash=cash, account_type=account_type, start=first_session(today))
+        return build_run_package(document, values, spec, initial_capture(document, params, approval_spec["costs"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        # The recorded strategy or approval run can't make a paper package: retrying won't help.
+        raise DeploymentSetupError(f"the deployment's package can't be built: {exc!r}") from exc
 
 
 __all__ = [

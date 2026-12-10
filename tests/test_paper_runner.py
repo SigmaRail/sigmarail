@@ -305,6 +305,47 @@ def test_a_running_deployment_captures_every_10_minutes_and_checks_corrections_d
     assert "alert: 2026-12-10: reloaded" in caplog.text
 
 
+def test_a_bad_broker_reply_is_tried_again_not_failed(setup):
+    class Flaky(FakeBroker):
+        def cash_and_type(self):
+            raise ValueError("the broker's reply had no cash")
+
+    docker = FakeDocker()
+    runner, launched, _ = _runner(setup, _deployment(), docker, Flaky())
+    runner.tick()
+    assert "failed" not in [status for status, _ in runner.store.reports] and launched == []
+
+
+def test_an_approval_spec_that_cant_make_a_package_fails(setup):
+    deployment = _deployment()
+    deployment.approval_spec = {k: v for k, v in APPROVAL.items() if k != "costs"}
+    runner, launched, _ = _runner(setup, deployment, FakeDocker(), FakeBroker())
+    runner.tick()
+    assert runner.store.reports == [("failed", NAME)] and launched == []
+
+
+def test_a_corrections_check_that_fails_is_tried_again_the_same_day(setup):
+    docker, broker = FakeDocker({NAME: "running"}), FakeBroker()
+    calls = []
+
+    def corrections(folder):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("the warehouse is away")
+        return []
+
+    runner, _, _ = _runner(setup, _deployment(status="running"), docker, broker, corrections=corrections)
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  deployment_id=DEPLOYMENT, package=project.build_package(
+                      _deployment().document, {}, APPROVAL, cash=1.0, account_type="cash", today=NOW.date()))
+    clock = [NOW]
+    runner.now = lambda: clock[0]
+    runner.tick()
+    clock[0] = NOW + timedelta(minutes=11)
+    runner.tick()
+    assert len(calls) == 2
+
+
 # ----- the capture job -------------------------------------------------------------------------
 
 

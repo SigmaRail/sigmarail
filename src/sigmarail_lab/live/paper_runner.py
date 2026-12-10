@@ -150,7 +150,8 @@ class PaperRunner:
                                                 cash=cash, account_type=account_type, today=self.now().date())
                 project.stage(folder, repo_root=self.settings.repo_root, package=package,
                               deployment_id=deployment.deployment_id)
-        except (BrokerKeysError, project.DeploymentSetupError, KeyError, ValueError) as exc:
+        except (BrokerKeysError, project.DeploymentSetupError) as exc:
+            # Only what can't change on a retry; a bad broker reply is tried again next pass.
             # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
             logger.error("paper deployment %s can't be set up: %s", deployment.deployment_id, exc)
             self.store.report(deployment.deployment_id, "failed", name)
@@ -227,15 +228,28 @@ class PaperRunner:
         if not force and last is not None and now - last < CAPTURE_EVERY:
             return
         self.captured_at[deployment.deployment_id] = now
-        held = self.broker_for(deployment.account_profile_id).held_tickers()
-        written = self.produce(folder, package, held)
+        # A failure here (the warehouse or the broker briefly away) is logged and tried again
+        # at the next pass; it never stops a start or a heartbeat.
+        try:
+            held = self.broker_for(deployment.account_profile_id).held_tickers()
+            written = self.produce(folder, package, held)
+        except Exception:  # noqa: BLE001
+            logger.exception("paper deployment %s: the capture job failed; tried again", deployment.deployment_id)
+            return
         if written:
             logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(written))
         if self.corrections is not None and self.corrections_checked.get(deployment.deployment_id) != now.date():
             # ADR 0099 rule 2 (amended): a table loaded again after a file was written is an
             # alert; the file stays, and a correction needs a new deployment.
+            try:
+                messages = self.corrections(folder)
+            except Exception:  # noqa: BLE001
+                logger.exception("paper deployment %s: the corrections check failed; tried again",
+                                 deployment.deployment_id)
+                return
+            # Marked done only once it ran (#896 round 2, finding 7).
             self.corrections_checked[deployment.deployment_id] = now.date()
-            for message in self.corrections(folder):
+            for message in messages:
                 logger.error("paper deployment %s alert: %s", deployment.deployment_id, message)
 
 
