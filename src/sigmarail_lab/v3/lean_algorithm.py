@@ -1932,10 +1932,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._count_record_bytes(self._benchmark["closes"][-1])
 
     def _rescale_open_orders(self, ticker, factor):
-        """An open order at a split: its prices times ``factor`` (old/new shares) and its
-        quantity divided by it, as LEAN adjusts it in a backtest and as the broker holds it live
-        (#900 item 10). The records' copies, which the fill model and the protective-stop sync
-        read, follow (ADR 0096 Consequences: a split between D and D+1)."""
+        """An open order's record at a split: its prices times ``factor`` (old/new shares), and
+        its remaining and filled shares each divided by it and rounded down, as the broker holds
+        the order live (#900 item 10). The fill model and the protective-stop sync read these
+        records (ADR 0096 Consequences: a split between D and D+1). LEAN's own ``ApplySplit``,
+        which a backtest keeps, truncates the ticket's whole quantity instead and leaves its
+        filled quantity in old shares, so a partly filled order's LEAN copy can differ from its
+        record by a share; the record is what this algorithm reads."""
         rescaled = {}  # order id -> its filled shares before the split
         for record in self._orders.values():
             if record.get("symbol") != ticker or record.get("status") not in ("pending", "partially_filled"):

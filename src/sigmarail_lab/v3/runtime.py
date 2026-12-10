@@ -878,9 +878,19 @@ class StrategyRuntime:
         points = {s: list(context.split_points.get(s) or [(len(fills), float(r))]) for s, r in context.splits.items()}
         counted: dict[str, int] = {}
 
+        applied: dict[str, float] = {}  # the ratios applied so far, per symbol
+
         def split(symbol: str, upto: float) -> None:
             while points.get(symbol) and points[symbol][0][0] <= upto:
-                self.book.split(symbol, float(points[symbol].pop(0)[1]))
+                ratio = float(points[symbol].pop(0)[1])
+                applied[symbol] = applied.get(symbol, 1.0) * ratio
+                # The price after this split, for its cash in lieu: the data date's close is
+                # before every split under before_open, after them all under at_close.
+                bar = context.bars.get(symbol)
+                total = float(context.splits.get(symbol, 1.0))
+                price = (None if bar is None else
+                         bar.close * total / self._split_after_data(context, symbol) / applied[symbol])
+                self.book.split(symbol, ratio, price)
             if not points.get(symbol, True) and symbol in context.bars:
                 self.book.mark(symbol, context.bars[symbol].close / self._split_after_data(context, symbol))
                 del points[symbol]

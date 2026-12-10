@@ -274,10 +274,12 @@ class StateBook:
         self.cash += credit
         return credit
 
-    def split(self, symbol: str, ratio: float) -> float:
+    def split(self, symbol: str, ratio: float, price: float | None = None) -> float:
         """Apply a split of ``ratio`` new shares per old share to quantity and prices. Shares
         are rounded down, as the broker and LEAN's portfolio hold them: the fraction left over is
-        paid in cash at the price after the split (cash in lieu). Returns that credit."""
+        paid in cash at ``price``, the price after the split (by default the last price over
+        ``ratio``), and counts among the open trade's sales (ADR 0091 rule 3). Returns that
+        credit (cash in lieu)."""
         if not ratio > 0:
             raise StateError(f"{symbol}: split ratio must be positive")
         credit = 0.0
@@ -286,9 +288,13 @@ class StateBook:
             whole = split_shares(pos.quantity, ratio)
             fraction = float(Fraction(pos.quantity) * Fraction(ratio).limit_denominator(10**6) - whole)
             if fraction:
-                price = self.last_prices.get(symbol, pos.last_price) / ratio
+                if price is None:
+                    price = self.last_prices.get(symbol, pos.last_price) / ratio
                 credit = fraction * price
                 self.cash += credit
+                trade = self.symbols.get(symbol)
+                if trade is not None and trade.trade_quantity:
+                    trade.trade_sales += credit  # a sale of the fraction: no false loss
             pos.quantity = whole
             for name in ("entry_price", "last_price", "highest_price", "lowest_price"):
                 setattr(pos, name, getattr(pos, name) / ratio)
