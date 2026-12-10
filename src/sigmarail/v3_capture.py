@@ -164,6 +164,80 @@ def build_capture(
     }
 
 
+def initial_capture(document: Mapping[str, Any], params: Mapping[str, Any] | None, *,
+                    cost_fields: Iterable[str] = ()) -> dict[str, Any]:
+    """A paper package's initial capture (ADR 0099 rules 2 and 5, as amended): the query's
+    fields and no dates, under the statement's hash. Every date a deployment reads comes from
+    :func:`capture_date`. Needs no warehouse."""
+    from sigmarail.universe_v3 import compile_universe_query, sql_hash
+
+    doc = load_document(dict(document))
+    values = param_values(doc, dict(params or {}))
+    query_json = dump_query(doc.universe.query)
+    costs = sorted(set(cost_fields))
+    return {
+        "kind": CAPTURE_KIND,
+        "version": CAPTURE_VERSION,
+        "fields": list(doc.universe.query.fields),
+        "members": {},
+        "others": {},
+        **({"market": {}} if reads_market(dict(document)) else {}),
+        **({"cost_fields": costs, "cost_rows": {}} if costs else {}),
+        "classification": {},
+        # The statement text does not depend on the date: the date is a bound parameter.
+        "query_sql_hash": sql_hash(compile_universe_query(query_json, date(2000, 1, 3), values)[1]),
+    }
+
+
+def capture_date(
+    document: Mapping[str, Any], params: Mapping[str, Any] | None, *, data_date: date | str,
+    earlier_members: Iterable[str], held: Iterable[str], client: Any, cost_fields: Iterable[str] = (),
+) -> dict[str, Any]:
+    """One data date of a live deployment, in the version 2 capture format (ADR 0099 rule 1).
+
+    The same queries as :func:`build_capture` for the one date: the Universe query for the
+    members, the held-rows query for the others (ranked as ADR 0041 ranks held rows), the
+    market row when the strategy reads the market, the classification counts, and the cost
+    rows of ``cost_fields``.
+
+    The others differ from a backtest's, which take members of every date of the run. As of
+    ``data_date`` they are ``earlier_members`` (every ticker that was a member in an earlier
+    session of the deployment) and ``held`` (tickers the deployment holds or has an open order
+    in), less the date's own members. A ticker with no screener row on the date has none.
+    Read-only.
+    """
+    as_of = _iso(data_date).isoformat()
+    doc = load_document(dict(document))
+    values = param_values(doc, dict(params or {}))
+    query_json = dump_query(doc.universe.query)
+
+    result = execute_universe_query(query_json, as_of, values, client=client)
+    members = {as_of: result["rows"]}
+    present = {str(row["ticker"]) for row in result["rows"]}
+    missing = sorted(({str(t) for t in earlier_members} | {str(t) for t in held}) - present)
+    others: dict[str, dict[str, dict[str, Any]]] = {}
+    if missing:
+        found = {str(row["ticker"]): row for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
+        if found:
+            others[as_of] = {t: found[t] for t in sorted(found)}
+
+    market = market_rows([as_of], client=client) if reads_market(dict(document)) else None
+    costs = sorted(set(cost_fields))
+    tickers = {as_of: sorted(present | set(others.get(as_of, {})))}
+    cost_row_values = cost_rows(tickers, costs, client=client) if costs else None
+    return {
+        "kind": CAPTURE_KIND,
+        "version": CAPTURE_VERSION,
+        "fields": list(doc.universe.query.fields),
+        "members": members,
+        "others": others,
+        **({} if market is None else {"market": market}),
+        **({} if cost_row_values is None else {"cost_fields": costs, "cost_rows": cost_row_values}),
+        "classification": classification_counts(members, client=client),
+        "query_sql_hash": result["sql_hash"],
+    }
+
+
 def market_rows(dates: list[str], *, client: Any) -> dict[str, dict[str, Any]]:
     """The ``mkt`` fields of the SPY row of ``regime_signals_canonical`` for each date that has one."""
     if not dates:
@@ -239,5 +313,5 @@ def classification_counts(members: Mapping[str, list[dict[str, Any]]], *, client
     return out
 
 
-__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "classification_counts", "cost_rows",
-           "decision_dates", "market_rows"]
+__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "capture_date", "classification_counts", "cost_rows",
+           "decision_dates", "initial_capture", "market_rows"]
