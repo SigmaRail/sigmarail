@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from collections import defaultdict
+import threading
+from collections import OrderedDict, defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
@@ -307,9 +309,18 @@ PAPER_SESSION_KIND = "sigmarail.v3.paper_session"
 
 _SHA256 = re.compile(r"^sha256:[0-9a-f]{64}$")
 
+#: How far back from the index's end to read: the backend monitor's ``TAIL_BYTES``
+#: (``packages/backend/apps/sigmarail_bridge/paper_record.py``), about 4 000 index lines. The
+#: backend imports this package, so the two are kept equal by hand; change both together.
+PAPER_INDEX_TAIL_BYTES = 512 * 1024
 
-class _TooLarge(Exception):
-    """The index is over the session record cap: the call is refused, not cut short."""
+#: The overview's run totals need every session file, but its rows only its page's. Off the page,
+#: each file's totals are kept in this process, keyed by the file's path, inode, size and mtime and
+#: by its index line's sha256 and the cap, so an unchanged file is not read and hashed again; a
+#: changed one misses and is read. Least recently used entries go past the bound.
+_PAPER_SUMMARIES_MAX = 8192
+_PAPER_SUMMARIES: OrderedDict[tuple, tuple[dict[str, Any] | None, str | None]] = OrderedDict()
+_PAPER_SUMMARIES_LOCK = threading.Lock()
 
 
 def get_paper_run_facts(
@@ -343,17 +354,19 @@ def _paper_index(path: Path) -> tuple[dict[str, dict[str, Any]], list[dict[str, 
 
     A last line without its newline was cut short by a crash and is left for the writer to
     finish, as the writer itself reads the index. A session's later line never replaces its
-    first: the session's first record stands.
+    first: the session's first record stands. Only the index's last ``PAPER_INDEX_TAIL_BYTES``
+    are read, as the backend monitor reads it; a longer index is said in ``unreadable``.
     """
     lines: dict[str, dict[str, Any]] = {}
     unreadable: list[dict[str, Any]] = []
     if not path.is_file():
         return lines, unreadable  # nothing decided yet
-    with path.open("rb") as handle:
-        raw = handle.read(SESSION_RECORD_MAX_JSON_BYTES + 1)
-    if len(raw) > SESSION_RECORD_MAX_JSON_BYTES:
-        raise _TooLarge(f"{PAPER_SESSIONS_DIR}/{PAPER_SESSIONS_INDEX} is larger than the session record cap "
-                        f"({SESSION_RECORD_MAX_JSON_BYTES} bytes)")
+    raw, cut = _index_tail(path)
+    if cut:
+        unreadable.append({"reason": (
+            f"{PAPER_SESSIONS_DIR}/{PAPER_SESSIONS_INDEX} is longer than the {PAPER_INDEX_TAIL_BYTES} bytes read "
+            "from its end; sessions listed before them are not served, and line numbers count from the first "
+            "line read")})
     for number, text in enumerate(raw.split(b"\n")[:-1], start=1):
         if not text.strip():
             continue
@@ -376,6 +389,60 @@ def _paper_index(path: Path) -> tuple[dict[str, dict[str, Any]], list[dict[str, 
             continue
         lines.setdefault(day, line)
     return lines, unreadable
+
+
+def _index_tail(path: Path) -> tuple[bytes, bool]:
+    """The index's complete lines within its last ``PAPER_INDEX_TAIL_BYTES``, and whether lines
+    before them were left unread. A line the read starts inside is not a record and is dropped."""
+    with path.open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        start = max(0, size - PAPER_INDEX_TAIL_BYTES)
+        if not start:
+            handle.seek(0)
+            return handle.read(PAPER_INDEX_TAIL_BYTES), False
+        handle.seek(start - 1)  # the byte before the tail says whether its first line is whole
+        raw = handle.read(PAPER_INDEX_TAIL_BYTES + 1)
+    newline = raw.find(b"\n")
+    return (raw[newline + 1:] if newline >= 0 else b""), True
+
+
+def _count_of(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _paper_summary(document: Mapping[str, Any]) -> dict[str, Any]:
+    """What the overview's run totals need from one checked session document."""
+    return {"orders": len(document.get("orders") or []), "run_package": document.get("run_package"),
+            "classification": document.get("universe_classification")}
+
+
+def _paper_entry(directory: Path, day: str, line: Mapping[str, Any], *, document_wanted: bool
+                 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None]:
+    """The session's document (when wanted), its totals, or why it can't be used. Totals alone
+    come from ``_PAPER_SUMMARIES`` when the file is unchanged since it was last checked."""
+    path = directory / f"{day}.json"
+    try:
+        stat = path.stat()
+        key = (str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, line["sha256"], line.get("file"),
+               SESSION_RECORD_MAX_JSON_BYTES)
+    except OSError:
+        key = None  # missing or unreadable: checked again, and named, on every call
+    if key is not None and not document_wanted:
+        with _PAPER_SUMMARIES_LOCK:
+            hit = _PAPER_SUMMARIES.get(key)
+            if hit is not None:
+                _PAPER_SUMMARIES.move_to_end(key)
+        if hit is not None:
+            return None, *hit
+    document, reason = _paper_session(directory, day, line)
+    summary = _paper_summary(document) if document is not None else None
+    if key is not None:
+        with _PAPER_SUMMARIES_LOCK:
+            _PAPER_SUMMARIES[key] = (summary, reason)
+            _PAPER_SUMMARIES.move_to_end(key)
+            while len(_PAPER_SUMMARIES) > _PAPER_SUMMARIES_MAX:
+                _PAPER_SUMMARIES.popitem(last=False)
+    return document, summary, reason
 
 
 def _paper_session(directory: Path, day: str, line: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
@@ -411,6 +478,10 @@ def _paper_session(directory: Path, day: str, line: Mapping[str, Any]) -> tuple[
         return None, f"{shown} holds a slot record for another session"
     if not isinstance(document.get("orders") or [], list):
         return None, f"{shown} has malformed orders"
+    totals = document.get("universe_classification")
+    if totals is not None and not (isinstance(totals, dict)
+                                   and all(_count_of(totals.get(k)) for k in ("rows", "not_pit"))):
+        return None, f"{shown} has a malformed universe_classification"
     return document, None
 
 
@@ -420,31 +491,29 @@ def _read_paper(folder: Path, run_id: str | None, view: str, from_session: str |
     if not folder.is_dir():
         return {"error": f"no session record for paper run {run_id or ''}".strip(), "code": "not_found"}
     directory = folder / PAPER_SESSIONS_DIR
-    try:
-        lines, unreadable = _paper_index(directory / PAPER_SESSIONS_INDEX)
-    except _TooLarge as error:
-        return {"error": str(error), "code": "too_large"}
+    lines, unreadable = _paper_index(directory / PAPER_SESSIONS_INDEX)
     days = sorted(lines)
     page, rest = _page(days, from_session, to_session, cursor)
     on_page = set(page)
 
-    # A slot view reads only its page's files. The overview also reads the rest, one at a
-    # time, for the run's order count and classification totals, and keeps only its page.
+    # A slot view reads only its page's files. The overview also needs the rest for the run's
+    # order count and classification totals: from ``_PAPER_SUMMARIES`` when a file is unchanged
+    # since this process last checked it, else read one at a time; it keeps only its page.
     documents: dict[str, dict[str, Any]] = {}
     orders_total, run_package, classification = 0, None, None
     for day in days if view == "overview" else page:
-        document, reason = _paper_session(directory, day, lines[day])
-        if document is None:
+        document, summary, reason = _paper_entry(directory, day, lines[day], document_wanted=day in on_page)
+        if summary is None:
             unreadable.append({"session": day, "reason": reason})
             continue
-        orders_total += len(document.get("orders") or [])
-        run_package = document.get("run_package") or run_package
-        totals = document.get("universe_classification")
-        if isinstance(totals, dict):
+        orders_total += summary["orders"]
+        run_package = summary["run_package"] or run_package
+        totals = summary["classification"]
+        if totals is not None:  # checked by ``_paper_session``: two counts
             classification = classification or {"rows": 0, "not_pit": 0}
             for key in classification:
-                classification[key] += int(totals.get(key) or 0)
-        if day in on_page:
+                classification[key] += totals[key]
+        if document is not None:
             documents[day] = document
 
     keep = _keep(wanted)
@@ -467,7 +536,7 @@ def _read_paper(folder: Path, run_id: str | None, view: str, from_session: str |
     if view == "overview":
         result["evidence"] = dict(evidence) if evidence is not None else None
         result["run_spec"] = None  # in the deployment's run package, not its session files
-        result["run_package"] = run_package
+        result["run_package"] = dict(run_package) if isinstance(run_package, dict) else run_package
         result["orders_total"] = orders_total
         if classification is not None:
             result["universe_classification"] = classification

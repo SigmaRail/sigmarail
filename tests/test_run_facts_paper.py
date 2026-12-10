@@ -23,6 +23,14 @@ SKIP_REASON = f"no capture file for {DAYS[SKIPPED - 1]}"
 PACKAGE = {"package": "sha256:p", "strategy": "sha256:s"}
 
 
+@pytest.fixture(autouse=True)
+def _no_cached_summaries():
+    """Each test starts with the process's session-file cache empty."""
+    run_facts._PAPER_SUMMARIES.clear()
+    yield
+    run_facts._PAPER_SUMMARIES.clear()
+
+
 def _rule(rule_id, status, read=None):
     rule = {"id": rule_id, "status": status, "unknown": [], "skipped": None, "effects": []}
     if read is not None:
@@ -292,3 +300,72 @@ def test_bad_arguments_are_refused_before_reading(tmp_path, kwargs, message):
     facts = get_paper_run_facts(tmp_path / "absent", **kwargs)
 
     assert facts["code"] == "invalid_argument" and facts["error"].startswith(message)
+
+
+@pytest.mark.parametrize("totals", [{"rows": "many", "not_pit": 1}, {"rows": [3], "not_pit": 1},
+                                    {"rows": True, "not_pit": 0}, {"rows": 3, "not_pit": -1}, "3 rows"])
+def test_a_malformed_classification_is_named_not_a_failed_overview(tmp_path, totals):
+    bad = _document(100, DAYS[100]) | {"universe_classification": totals}
+    folder = _monitor(tmp_path, documents={DAYS[100]: bad})
+
+    facts = get_paper_run_facts(folder, "overview", DAYS[0], DAYS[5])
+
+    assert "error" not in facts and [r["session"] for r in facts["rows"]] == DAYS[:6]
+    assert facts["unreadable"] == [{"session": DAYS[100],
+                                    "reason": f"sessions/{DAYS[100]}.json has a malformed universe_classification"}]
+    assert facts["universe_classification"] == {"rows": 3 * (len(DAYS) - 2), "not_pit": len(DAYS) - 2}
+    assert facts["orders_total"] == len(DAYS) - 2
+
+
+def test_the_index_is_read_only_to_the_monitors_tail(tmp_path):
+    """An index longer than the backend monitor's tail is read from its last ``TAIL_BYTES``, the
+    cut first line is not a record, and the reply says sessions before the tail are not served."""
+    assert run_facts.PAPER_INDEX_TAIL_BYTES == 512 * 1024  # paper_record.TAIL_BYTES
+    folder = _monitor(tmp_path, DAYS[:10])
+    index = folder / "sessions" / "index.json"
+    lines = index.read_text().splitlines(keepends=True)
+    padding = _line({"kind": "note", "pad": "x" * 1000}) * 600  # ~600 KB the writer never makes
+    index.write_text("".join(lines[:4]) + padding + "".join(lines[4:]))
+    assert index.stat().st_size > run_facts.PAPER_INDEX_TAIL_BYTES
+
+    facts = get_paper_run_facts(folder, "overview")
+
+    assert [r["session"] for r in facts["rows"]] == DAYS[4:10]
+    assert facts["unreadable"] == [{"reason": (
+        f"sessions/index.json is longer than the {run_facts.PAPER_INDEX_TAIL_BYTES} bytes read from its end; "
+        "sessions listed before them are not served, and line numbers count from the first line read")}]
+
+
+@pytest.mark.parametrize("cut_at_newline", [True, False])
+def test_the_index_tail_read_is_bounded_and_drops_only_a_cut_line(tmp_path, monkeypatch, cut_at_newline):
+    index = tmp_path / "index.json"
+    index.write_bytes(b"aaaa\nbbbb\ncccc\n")
+    monkeypatch.setattr(run_facts, "PAPER_INDEX_TAIL_BYTES", 10 if cut_at_newline else 9)
+
+    raw, cut = run_facts._index_tail(index)
+
+    assert cut and len(raw) <= run_facts.PAPER_INDEX_TAIL_BYTES
+    assert raw == (b"bbbb\ncccc\n" if cut_at_newline else b"cccc\n")
+
+
+def test_the_overview_rereads_only_its_page_and_changed_files(tmp_path, monkeypatch):
+    """Totals come from a process cache keyed by each file's path, size, mtime and index sha256."""
+    folder = _monitor(tmp_path)
+    reads = []
+    session = run_facts._paper_session
+    monkeypatch.setattr(run_facts, "_paper_session", lambda d, day, line: reads.append(day) or session(d, day, line))
+
+    first = get_paper_run_facts(folder, "overview", DAYS[0], DAYS[5])
+    assert len(reads) == len(DAYS)
+    reads.clear()
+    second = get_paper_run_facts(folder, "overview", DAYS[0], DAYS[5])
+    assert reads == DAYS[:6]  # the page's rows need the documents themselves
+    assert second == first
+
+    path = folder / "sessions" / f"{DAYS[100]}.json"
+    path.write_bytes(path.read_bytes() + b" ")
+    reads.clear()
+    third = get_paper_run_facts(folder, "overview", DAYS[0], DAYS[5])
+    assert reads == DAYS[:6] + [DAYS[100]]
+    assert third["unreadable"] == [{"session": DAYS[100],
+                                    "reason": f"sessions/{DAYS[100]}.json does not match its sha256 in the index"}]
