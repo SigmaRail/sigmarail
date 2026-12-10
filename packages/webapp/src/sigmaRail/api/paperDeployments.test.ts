@@ -79,11 +79,23 @@ describe("paper deployments client (#883)", () => {
     expect(runnerWords({ ...heard, runner_status: "running" }, new Date("2026-12-10T15:10:00Z")).text)
       .toMatch(/^No word from the runner since \d\d:\d\d$/);
     expect(runnerWords({ ...heard, requested_action: "stop", runner_status: "running" }, now).text).toBe("Stopping");
-    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "stopped" }, now).text)
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidated" }, now).text)
       .toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
     for (const status of ["starting", "clock_alert", "clock_skew", "start_failed", "failed", "stopped"]) {
       expect(runnerWords({ ...heard, runner_status: status }, now).text).not.toContain("_");
     }
+  });
+
+  it("says a finished stop and sell, and a sale still waiting on the broker", () => {
+    const d = { ...base, requested_action: "stop_and_liquidate" as const, requested_at: new Date(Date.now() - 300_000).toISOString(), heartbeat_at: new Date(Date.now() - 60_000).toISOString() };
+    expect(runnerWords({ ...d, runner_status: "liquidated" }).text).toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
+    expect(runnerWords({ ...d, runner_status: "stopped" }).text).toBe("Stopped; selling everything");
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "liquidated" })).toBe(false);
+    expect(canRestart({ ...d, runner_status: "liquidated" })).toBe(true);
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
+      .toMatch(/asks again each minute.*The broker's answer: stop and sell: rejected: account restricted$/);
+    expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
+    expect(refusalSentence({ code: "not_allowed", message: "" })).toMatch(/^Only someone with access/);
   });
 
   it("offers a sale until stopped with no positions, and a restart once ended", () => {

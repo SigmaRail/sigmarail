@@ -16,7 +16,8 @@ import { failedResponse } from "./httpErrors";
 export const MAX_RUNNING = 2;
 
 /** Runner statuses that mean the container has ended and won't be restarted. */
-const RUNNER_ENDED = new Set(["stopped", "failed"]);
+/** Ended: the runner no longer runs it. "liquidated" is a finished stop and sell (#896). */
+const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated"]);
 
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 
@@ -238,6 +239,7 @@ export function hasEnded(deployment: PaperDeployment): boolean {
  */
 export function canSell(deployment: PaperDeployment): boolean {
   if (deployment.requested_action === "stop_and_liquidate") return false;
+  if (deployment.runner_status === "liquidated") return false;
   return !(deployment.runner_status === "stopped" && deployment.open_positions === 0);
 }
 
@@ -266,6 +268,7 @@ const REFUSALS: Record<string, string> = {
   account_mismatch: "This deployment already trades another account. Deploy the strategy again to use this one.",
   missing_fields: "Choose a finished backtest and a paper account first.",
   not_found: "The strategy, run or deployment wasn't found in this workspace.",
+  not_allowed: "Only someone with access to this deployment's strategy can sell its positions or start it. Anyone in the workspace can stop it.",
   gate_unavailable: "The deployment check couldn't be read just now. Try again in a minute.",
   job_not_done: "This run hasn't finished, so it can't approve a deployment.",
   ir_mismatch: "This run belongs to a different strategy.",
@@ -323,11 +326,18 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   const requested = parseTime(deployment.requested_at);
   // A report from before the latest request is about the earlier request.
   const answered = Boolean(status) && Boolean(heard) && (!requested || heard!.getTime() >= requested.getTime());
+  if (status === "liquidated" && answered) {
+    const at = clockTime(deployment.heartbeat_at);
+    return { tone: "off", text: at ? `Stopped and sold everything at ${at}` : "Stopped and sold everything" };
+  }
   if (asked && asked !== "start") {
+    // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
+    if (status === "stopped" && answered && asked === "stop_and_liquidate") {
+      return { tone: "wait", text: "Stopped; selling everything" };
+    }
     if (status === "stopped" && answered) {
       const at = clockTime(deployment.heartbeat_at);
-      const what = asked === "stop_and_liquidate" ? "Stopped and sold everything" : "Stopped";
-      return { tone: "off", text: at ? `${what} at ${at}` : what };
+      return { tone: "off", text: at ? `Stopped at ${at}` : "Stopped" };
     }
     return { tone: "wait", text: asked === "stop_and_liquidate" ? "Stopping and selling everything" : "Stopping" };
   }
@@ -447,6 +457,18 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     case "start_failed":
       return { what: "Its engine didn't start", did: "The runner tries again, a few times a day.", act: false };
+    case "liquidated":
+      return {
+        what: "The stop and sell is done",
+        did: "The broker canceled the account's open orders and closed every position. The deployment has ended.",
+        act: false,
+      };
+    case "liquidate_failed":
+      return {
+        what: "The broker refused the sale",
+        did: `The runner asks again each minute; the deployment shows Stopped until the sale goes through.${message ? ` The broker's answer: ${message}` : ""}`,
+        act: true,
+      };
     case "gave_up":
       return {
         what: "It stopped or failed to start too many times today",
