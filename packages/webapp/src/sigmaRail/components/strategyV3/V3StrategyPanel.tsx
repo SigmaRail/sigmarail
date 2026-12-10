@@ -9,7 +9,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@sb/webapp-core/components/ui/dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
@@ -119,6 +118,8 @@ export type V3StrategyPanelProps = {
   draftFrom?: string | null;
   /** Update the address bar when opening or saving a strategy; `null` starts a new draft. */
   onNavigateStrategy?: (irId: string | null) => void;
+  /** Start a new unsaved draft from the worked example (#867). */
+  onStartFromExample?: () => void;
   /** A screen sent from Screens → Use in strategy (issue #429). */
   screenHandoff?: ScreenHandoff | null;
   /** The handoff was used, refused or declined; don't send it again. */
@@ -142,6 +143,7 @@ export function V3StrategyPanel({
   routeStrategyIrId,
   draftFrom,
   onNavigateStrategy,
+  onStartFromExample,
   screenHandoff,
   onScreenHandoffDone,
 }: V3StrategyPanelProps) {
@@ -862,6 +864,20 @@ export function V3StrategyPanel({
         {/* Two rows: the name and the actions, then one line of status. The actions wrap under the
             name on a narrow view (an open Learn sidecar, a tablet) instead of squeezing the
             name and status into a thin column. */}
+        {/* Starting another strategy and the library are always in view, not only in a menu (#867). */}
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="strategy-start-actions">
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={startNew}>
+            New blank strategy
+          </Button>
+          {onStartFromExample ? (
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onStartFromExample}>
+              Start from the worked example
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setLibraryOpen(true)}>
+            Strategy library
+          </Button>
+        </div>
         <Card className="flex flex-col gap-1.5 px-3 py-2 shadow-none" data-testid="strategy-header">
           <div className="flex flex-wrap items-center gap-2">
             {doc && editable ? (
@@ -926,30 +942,25 @@ export function V3StrategyPanel({
                 </>
               ) : null}
               {/* Rarely used actions sit behind one menu, so the header keeps two rows beside an open
-                  Learn sidecar at 1024px. */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="ghost" size="sm" aria-label="More actions" title="More actions">
-                    <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {doc && editable && canRerun && lastRun ? (
-                    <>
-                      <DropdownMenuItem
-                        disabled={rerun.isPending || runOpen}
-                        title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
-                        onSelect={() => rerun.mutate()}
-                      >
-                        {rerun.isPending ? "Queuing…" : "Re-run with last settings"}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
-                  <DropdownMenuItem onSelect={() => setLibraryOpen(true)}>Strategy library</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={startNew}>New strategy</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  Learn sidecar at 1024px. New and the library are visible above (#867). */}
+              {doc && editable && canRerun && lastRun ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="ghost" size="sm" aria-label="More actions" title="More actions">
+                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      disabled={rerun.isPending || runOpen}
+                      title={`Queue this revision from ${lastRun.start_date} to ${lastRun.end_date} with the last run's costs`}
+                      onSelect={() => rerun.mutate()}
+                    >
+                      {rerun.isPending ? "Queuing…" : "Re-run with last settings"}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
             </div>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">

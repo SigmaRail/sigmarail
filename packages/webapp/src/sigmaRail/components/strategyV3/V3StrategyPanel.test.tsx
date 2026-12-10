@@ -55,14 +55,15 @@ const SAVED = { ir_id: "strat-1", title: example.name, schema_status: "v3", spec
 function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onNavigateStrategy = jest.fn();
+  const onStartFromExample = jest.fn();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} />
+        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} onStartFromExample={onStartFromExample} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onNavigateStrategy };
+  return { onNavigateStrategy, onStartFromExample };
 }
 
 const nameInput = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
@@ -402,7 +403,9 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     cost_assumptions: { commission_per_share: 0.005, commission_minimum: 1, slippage_bps: 5 },
     evaluation: { "initial-cash": "50000", benchmark: "SPY" },
   };
-  const header = () => screen.getByRole("button", { name: "More actions" }).parentElement as HTMLElement;
+  const header = () => screen.getByTestId("strategy-header");
+  /** The ⋯ menu holds only the re-run now (#867): no menu means no re-run. */
+  const noRerun = () => expect(screen.queryByRole("button", { name: "More actions", hidden: true })).toBeNull();
   /** Opens the header's ⋯ menu and returns its items' names. */
   const menuItems = async () => {
     if (!screen.queryByRole("menu")) {
@@ -417,14 +420,25 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
   const closeMenu = () => fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   const RERUN = "Re-run with last settings";
 
-  it("keeps Run backtest and Save as buttons and puts the rarely used actions behind one ⋯ menu", async () => {
+  it("keeps Run backtest and Save as buttons, and New and the library in view, not in a menu (#867)", async () => {
     renderPanel("strat-1");
     await nameInput();
     expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeTruthy();
     expect(within(header()).getByRole("button", { name: "Save" })).toBeTruthy();
-    expect(within(header()).queryByRole("button", { name: "Strategy library" })).toBeNull();
-    expect(within(header()).queryByRole("button", { name: "New strategy" })).toBeNull();
-    expect((await menuItems()).map((item) => item.textContent)).toEqual(["Strategy library", "New strategy"]);
+    const start = screen.getByTestId("strategy-start-actions");
+    expect(within(start).getByRole("button", { name: "New blank strategy" })).toBeTruthy();
+    expect(within(start).getByRole("button", { name: "Strategy library" })).toBeTruthy();
+    noRerun();
+  });
+
+  it("starts a blank strategy or the worked example from the visible buttons (#867)", async () => {
+    const { onNavigateStrategy, onStartFromExample } = renderPanel("strat-1");
+    await nameInput();
+    const start = screen.getByTestId("strategy-start-actions");
+    fireEvent.click(within(start).getByRole("button", { name: "Start from the worked example" }));
+    expect(onStartFromExample).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(start).getByRole("button", { name: "New blank strategy" }));
+    expect(onNavigateStrategy).toHaveBeenCalledWith(null);
   });
 
   it("shows Run backtest in the header of a saved, runnable strategy", async () => {
@@ -481,7 +495,7 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     await nameInput();
     await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
     await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
-    expect((await menuItems()).map((item) => item.textContent)).not.toContain(RERUN);
+    noRerun();
   });
 
   it("falls back to the run's dates when its job record is gone, and offers no re-run", async () => {
@@ -493,7 +507,7 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     await nameInput();
     await waitFor(() => expect(fetchBacktestJob).toHaveBeenCalled());
     await waitFor(() => expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeEnabled());
-    expect((await menuItems()).map((item) => item.textContent)).not.toContain(RERUN);
+    noRerun();
   });
 
   it("offers no re-run while there are unsaved edits", async () => {
@@ -505,9 +519,7 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     closeMenu();
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.change(await nameInput(), { target: { value: "Edited" } });
-    expect((await menuItems()).map((item) => item.textContent)).not.toContain(RERUN);
-    closeMenu();
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(noRerun);
     expect(within(header()).getByTestId("run-blocked-reason")).toHaveTextContent("Save your edits to run them.");
   });
 });

@@ -1684,6 +1684,7 @@ export function BacktestView({
           routeStrategyIrId={routeStrategyIrId}
           draftFrom={newDraft === "example" ? EXAMPLE_WALK_STRATEGY : null}
           onNavigateStrategy={navigateToStrategy}
+          onStartFromExample={() => navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`))}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}
         />
