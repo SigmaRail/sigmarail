@@ -318,7 +318,7 @@ describe("The engine's report and each session's record (#883)", () => {
 
   it("lists sessions and opens a decided one's members and orders", async () => {
     jest.mocked(paper.fetchPaperSession).mockResolvedValue({
-      slot_record: { universe: [{ symbol: "AAPL", included: true }, { symbol: "XYZ", included: false }] },
+      members: ["AAPL"],
       orders: [{ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 0, status: "submitted" }],
     });
     renderPanel({
@@ -326,7 +326,7 @@ describe("The engine's report and each session's record (#883)", () => {
         deployment({
           paper_record: "available", alerts: [], skipped_sessions: [{ session: "2026-12-10", reason: "data not loaded" }],
           sessions: [
-            { session: "2026-12-11", skipped: false, reason: null, record: "2026-12-11" },
+            { session: "2026-12-11", skipped: false, reason: null, record: { run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" } },
             { session: "2026-12-10", skipped: true, reason: "no completed 2026-12-09 bar for any symbol: data not loaded", record: null },
           ],
         }),
@@ -340,7 +340,19 @@ describe("The engine's report and each session's record (#883)", () => {
     const record = await within(decided).findByTestId("session-record");
     expect(record).toHaveTextContent("Members (1): AAPL");
     expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
-    expect(paper.fetchPaperSession).toHaveBeenCalledWith(deployment().deployment_id, "2026-12-11");
+    expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
+  });
+
+  it("says a session's record can't be opened yet while runFacts doesn't serve it, and drops the link", async () => {
+    jest.mocked(paper.fetchPaperSession).mockRejectedValue(new Error("not_found"));
+    renderPanel({
+      deployments: [deployment({ paper_record: "available", alerts: [], skipped_sessions: [],
+        sessions: [{ session: "2026-12-11", skipped: false, reason: null, record: { run: "paper:x", from: "2026-12-11", to: "2026-12-11" } }] })],
+    });
+    const line = await screen.findByTestId("session-line");
+    fireEvent.click(within(line).getByRole("button", { name: "Members and orders" }));
+    expect(await within(line).findByText("This session's record can't be opened yet.")).toBeTruthy();
+    expect(within(line).queryByRole("button")).toBeNull();
   });
 
   it("shows the server's refusal sentence", async () => {

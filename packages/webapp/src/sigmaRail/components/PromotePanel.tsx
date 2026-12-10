@@ -11,7 +11,6 @@ import {
   holdsSlot,
   orderWords,
   refusalSentence,
-  sessionMembers,
   fetchPaperSession,
   requestDeployment,
   runnerWords,
@@ -165,11 +164,11 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
   const [open, setOpen] = useState(false);
   const recordQuery = useQuery({
     queryKey: ["paper-session", deploymentId, line.record],
-    queryFn: () => fetchPaperSession(deploymentId, line.record!),
+    queryFn: () => fetchPaperSession(line.record!),
     enabled: open && Boolean(line.record),
     staleTime: Infinity,
   });
-  const members = recordQuery.data ? sessionMembers(recordQuery.data) : [];
+  const members = recordQuery.data?.members ?? [];
   const orders = recordQuery.data?.orders ?? [];
   return (
     <li data-testid="session-line" className="rounded bg-surface-sunk px-2 py-1">
@@ -178,7 +177,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
           <span className="font-medium tabular-nums">{line.session}</span>
           {line.skipped ? `: skipped, ${skipReasonWords(line.reason)}` : ": decided"}
         </span>
-        {line.record ? (
+        {line.record && !recordQuery.isError ? (
           <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             {open ? "Hide record" : "Members and orders"}
           </Button>
@@ -188,7 +187,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
         recordQuery.isPending ? (
           <p className="mt-1 text-ink-muted">Loading the record…</p>
         ) : recordQuery.isError ? (
-          <p className="mt-1 font-medium text-ink">{(recordQuery.error as Error).message}</p>
+          <p className="mt-1 text-ink-muted">This session's record can't be opened yet.</p>
         ) : (
           <div data-testid="session-record" className="mt-1 space-y-1 text-[11px]">
             <p>

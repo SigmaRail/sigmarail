@@ -101,7 +101,7 @@ describe("paper deployments client (#883)", () => {
       .toBe("Buy 120 AAPL, at the open, filled 120 at 101.25");
     expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
       .toBe("Sell 40 MSFT, protective stop, submitted");
-    expect(sessionMembers({ slot_record: { universe: [{ symbol: "A", included: true }, { symbol: "B", included: false }] } })).toEqual(["A"]);
+    expect(sessionMembers([{ session: "2026-12-11", traces: [{ symbol: "A", included: true }, { symbol: "B", included: false }] }])).toEqual(["A"]);
   });
 
   it("says each alert kind in plain words, with what was done and whether to act", () => {

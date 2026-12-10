@@ -7,6 +7,7 @@
  * a request; the paper runner acts on it and writes `runner_status` and `heartbeat_at`.
  * Paper only: there is no live-account path, and no key ever passes through Studio.
  */
+import { fetchRunFacts } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse } from "./httpErrors";
@@ -50,7 +51,10 @@ export type PaperDeployment = {
   sessions?: PaperSessionLine[];
 };
 
-export type PaperSessionLine = { session: string; skipped: boolean; reason: string | null; record: string | null };
+/** A session's record is a runFacts request (ADR 0061 rule 4, ADR 0099 rule 6): one reader for runs and paper. */
+export type PaperSessionRef = { run: string; from: string; to: string };
+
+export type PaperSessionLine = { session: string; skipped: boolean; reason: string | null; record: PaperSessionRef | null };
 
 /** One order as the engine recorded it (lean_algorithm `_orders`). */
 export type PaperOrder = {
@@ -63,12 +67,8 @@ export type PaperOrder = {
   fill_quantity?: number | null;
 };
 
-/** A session's record (`sigmarail.v3.paper_session`): its decision, the slots' record and its orders. */
-export type PaperSessionRecord = {
-  decision?: { session?: string; skipped?: boolean; reason?: string | null; data_through?: string } | null;
-  slot_record?: { universe?: Array<{ symbol: string; included?: boolean }> } | null;
-  orders?: PaperOrder[];
-};
+/** What Deploy shows of one session: its Universe members and its orders. */
+export type PaperSessionRecord = { members: string[]; orders: PaperOrder[] };
 
 /** One alert from the engine or the paper runner, newest first (at most 50). */
 export type PaperAlert = {
@@ -86,9 +86,6 @@ export type DeploymentRequestResult =
   | { ok: true; deployment: PaperDeployment }
   | { ok: false; code: string; message: string };
 
-export const PAPER_SESSION_QUERY = `query SigmaRailPaperSession($tenantId: ID!, $deploymentId: String!, $session: String!) {
-  sigmarailPaperSession(tenantId: $tenantId, deploymentId: $deploymentId, session: $session)
-}`;
 
 export const LIVE_DEPLOYMENTS_QUERY = `query SigmaRailLiveDeployments($tenantId: ID!, $limit: Int) {
   sigmarailLiveDeployments(tenantId: $tenantId, limit: $limit)
@@ -142,19 +139,20 @@ export async function fetchPaperDeployment(deploymentId: string): Promise<PaperD
   return data;
 }
 
-/** One session's record; the same query as the MCP's GetSigmaRailPaperSession. */
-export async function fetchPaperSession(deploymentId: string, session: string): Promise<PaperSessionRecord> {
-  const data = (await graphql(PAPER_SESSION_QUERY, { deploymentId, session }, "sigmarailPaperSession")) as
-    | { record?: PaperSessionRecord; error?: string; code?: string }
-    | null;
-  if (data?.record) return data.record;
-  if (data?.code === "unavailable") throw new Error("This session's record can't be read just now.");
-  throw new Error("This session has no record.");
+/** One session's members and orders, through runFacts: the same reader, views and rows as a backtest. */
+export async function fetchPaperSession(ref: PaperSessionRef): Promise<PaperSessionRecord> {
+  const [universe, execution] = await Promise.all([
+    fetchRunFacts({ ...ref, view: "universe" }),
+    fetchRunFacts({ ...ref, view: "execution" }),
+  ]);
+  return { members: sessionMembers(universe.rows), orders: execution.rows.flatMap((row) => (row.orders as PaperOrder[] | undefined) ?? []) };
 }
 
-/** The session's Universe members, in the record's order. */
-export function sessionMembers(record: PaperSessionRecord): string[] {
-  return (record.slot_record?.universe ?? []).filter((row) => row.included).map((row) => row.symbol);
+/** The Universe members in runFacts' universe rows, in the record's order. */
+export function sessionMembers(rows: Array<Record<string, unknown>>): string[] {
+  return rows.flatMap((row) =>
+    ((row.traces as Array<{ symbol: string; included?: boolean }> | undefined) ?? []).filter((t) => t.included).map((t) => t.symbol),
+  );
 }
 
 const ORDER_KIND: Record<string, string> = {
