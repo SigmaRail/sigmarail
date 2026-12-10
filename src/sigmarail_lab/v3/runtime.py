@@ -297,7 +297,7 @@ class StrategyRuntime:
         # The Universe step is shared with the after-rules preview (ADR 0097 rule 1).
         outcomes, self.once["universe"] = universe_step.run_universe(
             self.slots["universe"], self.doc.universe.query.fields, rows, common, self.once["universe"])
-        for row, outcome in zip(rows, outcomes):
+        for row, outcome in zip(rows, outcomes, strict=True):
             symbol, values, trace, included = outcome.symbol, outcome.values, outcome.trace, outcome.included
             row_values[symbol] = values
             if included:
