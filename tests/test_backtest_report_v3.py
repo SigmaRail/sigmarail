@@ -623,3 +623,56 @@ def test_v3_report_output_is_unchanged_by_the_faster_read(monkeypatch, record, i
 
     assert faster == walked
     assert ("inline" in faster["v3_sessions"]) is (inline_bytes is not None)
+
+
+# #862: each validity warning says in plain words what it means for trusting the numbers, and
+# accounting_unreconciled tells missing evidence apart from numbers that don't add up.
+def _warning(report, code):
+    return next((w for w in report["validity_warnings"] if w["code"] == code), None)
+
+
+def test_quality_and_snapshot_warnings_use_plain_words(client):
+    report = get_backtest_report(client, RUN_ID)
+
+    assert _warning(report, "quality_unverified")["message"] == (
+        "Exploratory result: the data behind it hasn't been certified yet, which is true of every "
+        "run today. Fine for comparing ideas; not yet evidence for trading.")
+    assert _warning(report, "historical_snapshot_incomplete")["message"] == (
+        "This run can't be re-run exactly: some of the data versions it used weren't saved with "
+        "it. Its results are as computed; a later re-run may differ if the data has changed.")
+
+
+def test_accounting_that_does_not_add_up_names_the_cash_and_position_differences(client):
+    # The split's 15.66 cash in lieu is not in the record's terms; positions balance.
+    warning = _warning(get_backtest_report(client, RUN_ID), "accounting_unreconciled")
+
+    assert warning["message"] == (
+        "The run's cash and positions don't add up: they differ by $15.66 (cash) and $0.00 "
+        "(positions). Treat this run's returns as suspect.")
+    assert float(warning["cash_residual"]) == pytest.approx(15.66)
+    assert float(warning["equity_residual"]) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_accounting_that_cannot_be_checked_names_what_is_missing():
+    record = {**DIVIDEND_SESSIONS, "orders": [_order(1, "AAA", 100, "2025-06-03", 50.025, None),
+                                              _order(2, "AAA", -40, "2025-06-12", 52.0, 1.0)]}
+
+    warning = _warning(get_backtest_report(_Client({"v3_sessions": json.dumps(record)}), RUN_ID),
+                       "accounting_unreconciled")
+
+    assert warning["message"] == (
+        "The run's cash and positions couldn't be checked against its trades: fee amount or "
+        "currency on one or more fills. The returns come from LEAN's equity and are unaffected.")
+    assert "cash_residual" not in warning
+
+
+def test_a_run_with_no_accounting_evidence_says_so():
+    from sigmarail.features.accounting import reconcile_accounting
+    from sigmarail.features.backtest_report import _validity_warnings
+
+    warnings = _validity_warnings({}, [], {"status": "available"}, reconcile_accounting(None),
+                                  {"exact_reproduction_available": True})
+
+    message = next(w["message"] for w in warnings if w["code"] == "accounting_unreconciled")
+    assert message.startswith("The run's cash and positions couldn't be checked against its trades: "
+                              "the run recorded none of start_cash, end_cash,")

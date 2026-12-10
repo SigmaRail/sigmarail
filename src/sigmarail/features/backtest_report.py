@@ -926,18 +926,30 @@ def _entry_setup(recorded: Any, insights: list[tuple[str, str, Any]] | None, ses
 def _validity_warnings(
     run: dict[str, Any], artifact_types: list[str], benchmark: dict[str, Any],
     accounting: dict[str, Any], lineage: dict[str, Any], costs: dict[str, Any] | None = None,
-    price_gaps: dict[str, Any] | None = None, bridge_reconciles: bool = False,
-) -> list[dict[str, str]]:
+    price_gaps: dict[str, Any] | None = None, accounting_summary: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Return fixed, actionable warnings for unresolved validity dimensions."""
-    warnings: list[dict[str, str]] = []
+    warnings: list[dict[str, Any]] = []
 
-    def add(code: str, message: str) -> None:
+    def add(code: str, message: str, **fields: Any) -> None:
         # #540: the action is the warning's "change" text, the same one warning_details carries.
-        warnings.append({"code": code, "message": message, "action": WARNING_GUIDE[code][1]})
+        warnings.append({"code": code, "message": message, "action": WARNING_GUIDE[code][1], **fields})
 
-    add("quality_unverified", "Backtest quality has not been certified.")
-    if accounting.get("status") != "reconciled" and not bridge_reconciles:
-        add("accounting_unreconciled", "Accounting evidence is incomplete or does not reconcile.")
+    # #862: the Architect's plain words.
+    add("quality_unverified",
+        "Exploratory result: the data behind it hasn't been certified yet, which is true of every "
+        "run today. Fine for comparing ideas; not yet evidence for trading.")
+    finding = _accounting_finding(accounting, accounting_summary)
+    if finding is not None and finding[0] == "missing":
+        add("accounting_unreconciled",
+            f"The run's cash and positions couldn't be checked against its trades: {finding[1]}. "
+            "The returns come from LEAN's equity and are unaffected.")
+    elif finding is not None:
+        _, cash_residual, equity_residual = finding
+        add("accounting_unreconciled",
+            f"The run's cash and positions don't add up: they differ by {_dollars(cash_residual)} (cash) "
+            f"and {_dollars(equity_residual)} (positions). Treat this run's returns as suspect.",
+            cash_residual=str(cash_residual), equity_residual=str(equity_residual))
     if benchmark.get("status") != "available":
         add("benchmark_invalid_or_unavailable", "Benchmark-relative metrics are unavailable.")
     if benchmark.get("status") == "available" and benchmark.get("captured_with_run") is False:
@@ -953,8 +965,63 @@ def _validity_warnings(
             f"{price_gaps['rejected_orders']} order(s) were rejected by LEAN and "
             f"{len(price_gaps['symbols_without_price'])} symbol(s) had sessions without a price.")
     if lineage.get("exact_reproduction_available") is not True:
-        add("historical_snapshot_incomplete", "Historical strategy or data-version evidence is incomplete.")
+        add("historical_snapshot_incomplete",
+            "This run can't be re-run exactly: some of the data versions it used weren't saved with "
+            "it. Its results are as computed; a later re-run may differ if the data has changed.")
     return warnings
+
+
+#: C-ACCOUNTING-V1's acceptance target, in dollars.
+ACCOUNTING_TOLERANCE = Decimal("0.01")
+
+
+def _dollars(amount: Decimal) -> str:
+    return f"${abs(amount):,.2f}"
+
+
+def _accounting_finding(reconciliation: dict[str, Any], summary: dict[str, Any] | None) -> tuple | None:
+    """Why a run's accounting isn't reconciled (#862), or ``None`` when it is.
+
+    ``("missing", what)`` when evidence to check it is missing; ``("imbalance", cash, equity)``
+    with the cash and position residuals when the evidence is there and doesn't balance. A
+    version 3 run is judged by its own record's cash bridge and terminal marks, since
+    C-ACCOUNTING-V1 doesn't apply the splits it holds through (#859); another run by
+    C-ACCOUNTING-V1.
+    """
+    if reconciliation.get("status") == "reconciled":
+        return None
+    summary = summary if isinstance(summary, dict) else {}
+    if summary.get("evidence_source") == "v3_sessions":
+        missing = list(summary.get("missing_evidence") or [])
+        bridge = summary.get("cash_bridge")
+        if not missing and not isinstance(bridge, dict):
+            missing.append("a fee or price on one or more fills")
+        if missing:
+            return "missing", "; ".join(missing)
+        try:
+            cash = Decimal(str(bridge["residual"]))
+            if summary.get("final_holdings_count"):
+                equity = Decimal(str(summary["final_equity_residual"]))
+            else:
+                equity = Decimal(str(summary["final_equity"])) - Decimal(str(summary["final_cash"]))
+        except (InvalidOperation, ValueError, TypeError, KeyError):
+            return "missing", "the final value of one or more open positions"
+        if abs(cash) <= ACCOUNTING_TOLERANCE and abs(equity) <= ACCOUNTING_TOLERANCE:
+            return None
+        return "imbalance", cash, equity
+    reasons = [r for r in reconciliation.get("unresolved_reasons") or [] if isinstance(r, dict)]
+    residuals = [r for r in reasons if r.get("code") == "equation_residual_exceeds_tolerance"]
+    if residuals and len(residuals) == len(reasons) and not reconciliation.get("missing_artifacts"):
+        try:
+            return ("imbalance", Decimal(str(reconciliation["cash_residual"])),
+                    Decimal(str(reconciliation["equity_residual"])))
+        except (InvalidOperation, ValueError, TypeError, KeyError):
+            pass
+    missing = [str(m) for m in reconciliation.get("missing_artifacts") or []]
+    if len(missing) > 1 and all(m.startswith("accountingEvidence.") and "[" not in m for m in missing):
+        return "missing", "the run recorded none of " + ", ".join(m.split(".", 1)[1] for m in missing)
+    missing += [str(r.get("source_entry") or r.get("code")) for r in reasons if r not in residuals]
+    return "missing", "; ".join(missing) or "the run's accounting evidence"
 
 
 def _warning_items(run: dict[str, Any], artifact_types: list[str]) -> list[tuple[str, str]]:
@@ -1004,12 +1071,14 @@ WARNING_GUIDE: dict[str, tuple[str, str]] = {
         "The run row records no strategy schema version. The results are unaffected.",
         "Nothing in the strategy or run settings changes it."),
     "quality_unverified": (
-        ("No data-quality certification exists for the run's data, so the run is exploratory. "
-        "Every run carries this warning today."),
+        ("No data-quality certification exists yet for any data, so every run is exploratory and "
+        "carries this warning; it says nothing about this run in particular."),
         "Nothing in the strategy or run settings changes it."),
     "accounting_unreconciled": (
-        ("The report could not reconcile the run's cash and positions against LEAN's accounting "
-        "evidence; accounting_reconciliation names what is missing or does not match."),
+        ("The report checks the run's cash and positions against its own trades. Either evidence "
+        "to check them is missing, and the warning names it (the returns, from LEAN's equity, are "
+        "unaffected), or they don't add up, and the warning gives the cash and position "
+        "differences (cash_residual, equity_residual): then the returns are suspect."),
         "Nothing in the strategy or run settings changes it."),
     "benchmark_invalid_or_unavailable": (
         ("No benchmark return could be computed for the period, so benchmark_return, "
@@ -1028,9 +1097,9 @@ WARNING_GUIDE: dict[str, tuple[str, str]] = {
         'Some orders could not be sized or were rejected, or a held symbol had sessions without a price, so those trades did not happen as decided; data_quality.price_gaps lists them.',
         'For entries, add a Universe where line that keeps only priced, traded names, for example minimums on closeunadj and adv20_dollar. For positions that lose their price, add Portfolio or Risk rules that read sym.price_known and acct.stale_positions (ADR 0042).'),
     "historical_snapshot_incomplete": (
-        ("The strategy version or the data versions the run used are not all frozen with it, so the "
-        "run cannot be reproduced exactly; provenance.strategy_lineage.missing_evidence lists "
-        "what is missing. The results shown are unaffected."),
+        ("The strategy version or some data versions the run used weren't saved with it, so it "
+        "can't be re-run exactly; provenance.strategy_lineage.missing_evidence lists them. The "
+        "results shown are what the run computed."),
         "Nothing in the strategy or run settings changes it."),
     "run_failed": (
         "LEAN stopped the run before it finished, so it has no metrics.",
@@ -1098,24 +1167,6 @@ def _held_dividend(action: dict[str, Any]) -> Decimal:
     if action.get("kind") != "dividend" or "quantity_after" not in action or "distribution" not in action:
         return Decimal(0)
     return Decimal(str(action["quantity_after"] or 0)) * Decimal(str(action["distribution"] or 0))
-
-
-def _bridge_reconciles(summary: dict[str, Any]) -> bool:
-    """Whether a version 3 run's own record balances: no evidence missing, and both the cash
-    bridge and the terminal marks within C-ACCOUNTING-V1's 0.01 tolerance (#859)."""
-    bridge = summary.get("cash_bridge")
-    if summary.get("missing_evidence") or not isinstance(bridge, dict):
-        return False
-    try:
-        cash_residual = Decimal(str(bridge["residual"]))
-        if summary.get("final_holdings_count"):
-            equity_residual = Decimal(str(summary["final_equity_residual"]))
-        else:
-            equity_residual = Decimal(str(summary["final_equity"])) - Decimal(str(summary["final_cash"]))
-    except (InvalidOperation, ValueError, TypeError, KeyError):
-        return False
-    tolerance = Decimal("0.01")
-    return abs(cash_residual) <= tolerance and abs(equity_residual) <= tolerance
 
 
 def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[str, Any]:
@@ -1634,8 +1685,7 @@ def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         run, artifact_types, benchmark, reconciliation, lineage, costs, price_gaps,
         # C-ACCOUNTING-V1 does not apply held splits; a version 3 run whose own record balances
         # (cash bridge and terminal marks) is not flagged for them (#859).
-        bridge_reconciles=(accounting_summary.get("evidence_source") == "v3_sessions"
-                           and _bridge_reconciles(accounting_summary)),
+        accounting_summary=accounting_summary,
     )
 
     return {
