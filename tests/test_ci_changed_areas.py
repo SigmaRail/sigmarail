@@ -30,6 +30,9 @@ def on(*names: str) -> dict[str, bool]:
       "packages/sigmarail-spec/docs/language.md"], on("python", "e2e")),
     # Backend views other than run admission.
     (["packages/backend/apps/sigmarail_bridge/strategy_v3.py"], on("python", "e2e")),
+    # The MCP's bundled schema and operations, which the backend's tests check (#910).
+    (["packages/webapp-libs/webapp-api-client/graphql/schema/api.graphql"], on("python", "e2e")),
+    (["packages/mcp-server/operations/get-sigmarail-glossary.graphql"], on("python")),
     # What a LEAN run loads.
     (["packages/sigmarail-spec/src/sigmarail_spec/lang/nodes.py"], on("python", "lean", "e2e", "e2e_lean")),
     (["packages/sigmarail-spec/examples/v3/liquid-rs-leaders.json"], on("python", "lean", "e2e", "e2e_lean")),
