@@ -20,7 +20,7 @@
     - **The stop fills, wholly or partly, while a change is pending.** The held sale is recomputed from the new `held`, and is not sent if nothing is left. A replace rejected because the stop filled counts the same way. The trace records `stop_filled_first`.
     - **The change is rejected for another reason.** The sale isn't sent, the stop stays at its old size, an alert names the ticker, and the next decision decides again.
     - **The change isn't confirmed by the session's deadline** (09:25 ET before the open, 0099; 15:48:30 at the close, 0098 rule 5). The sale isn't sent, the trace records `cancel_unconfirmed`, and the next decision decides again. If the change confirms later, the reconcile restores the invariant (0099's "re-placed if the cancel confirms later").
-  - **A change with no answer** (amended 2026-12-10, #896 finding A, proposed).
+  - **A change with no answer** (amended 2026-12-10, #896 finding A, accepted by the Lead 2026-12-10, ADR 0065 rule 8).
     - A stop change stays in flight until the broker answers it. It is never re-sent blind, because a second change makes the next answer ambiguous: it could be credited to the wrong change.
     - **Five minutes with no answer.** The runner reads that stop order directly from the broker. This needs the brokerage to report orders as Alpaca holds them (#900 item 5).
       - If the stop has filled, wholly or partly, that comes first: `stop_filled_first`, as above.
