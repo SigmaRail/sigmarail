@@ -53,6 +53,7 @@ class FakeBroker:
         self.updates: list[tuple[int, int, float]] = []  # update requests (id, signed remaining qty, stop)
         self.pending_cancel: set[int] = set()
         self.pending_update: dict[int, tuple[int, float]] = {}
+        self.pending_tag: dict[int, str] = {}  # the tag a pending update asks for
         self.refuse: set[str] = set()  # order kinds refused at submission
         self.reject_message = ""  # the message a broker rejection carries
         self.cancel_refused: dict[int, str] = {}  # cancels the broker refused: LEAN raises no event
@@ -78,7 +79,12 @@ class FakeBroker:
 
             def __getitem__(self, symbol):
                 quantity = broker.positions.get(symbol.Value, 0)
-                return types.SimpleNamespace(Quantity=quantity, AveragePrice=50.0, HoldingsValue=quantity * 50.0)
+                return types.SimpleNamespace(Quantity=quantity, AveragePrice=50.0, HoldingsValue=quantity * 50.0,
+                                             Symbol=symbol)
+
+            @property
+            def Values(self):  # every holding, the strategy's tickers or not
+                return [self[broker.symbols[t]] for t in sorted(broker.positions) if broker.positions[t]]
 
         algorithm.Portfolio = Portfolio()
         hours = types.SimpleNamespace(
@@ -138,6 +144,7 @@ class FakeBroker:
         # The new process sees each order from its remaining shares, filled part none.
         self.pending_update = {renumber[i]: (total - self.filled.get(i, 0), stop)
                                for i, (total, stop) in self.pending_update.items() if i in renumber}
+        self.pending_tag = {renumber[i]: t for i, t in self.pending_tag.items() if i in renumber}
         self.filled = {}
         self.algorithm = algorithm
         self._wire()
@@ -179,8 +186,10 @@ class FakeBroker:
     def _pending(self, order_id):
         return order_id in self.pending_cancel or order_id in self.pending_update
 
-    def _cancel_request(self, order_id, tag=""):
+    def _cancel_request(self, order_id, tag=None):
         self.cancels.append(order_id)
+        if tag and order_id in self.local:
+            self.local[order_id].Tag = tag  # LEAN writes a cancel's tag over the order's
         self.cancel_refused.pop(order_id, None)
         held = self.orders.get(order_id)
         if held is None:
@@ -210,6 +219,7 @@ class FakeBroker:
             self.second_changes += held.status != "new"
             self.local[order_id].Quantity = int(fields.Quantity)
             self.local[order_id].StopPrice = float(fields.StopPrice)
+            self.local[order_id].Tag = getattr(fields, "Tag", None) or self.local[order_id].Tag
             self._event(order_id, self.harness.OrderStatus.Submitted, message="Brokerage failed to update order")
             return
         if order_id in self.local:
@@ -218,6 +228,9 @@ class FakeBroker:
             self.local[order_id].Quantity = int(fields.Quantity)
             self.local[order_id].StopPrice = float(fields.StopPrice)
             self.pending_update[order_id] = (int(fields.Quantity), float(fields.StopPrice))
+            if getattr(fields, "Tag", None):
+                # Alpaca's replace takes a new client order id (#900).
+                self.local[order_id].Tag = self.pending_tag[order_id] = fields.Tag
 
     # ----- the broker answers ----------------------------------------------------------------
 
@@ -241,6 +254,7 @@ class FakeBroker:
         self.local.pop(order_id, None)
         self.pending_cancel.discard(order_id)
         self.pending_update.pop(order_id, None)
+        self.pending_tag.pop(order_id, None)
 
     def confirm_cancel(self, order_id):
         assert order_id in self.pending_cancel, f"no cancel was asked for {order_id}"
@@ -255,15 +269,21 @@ class FakeBroker:
     def confirm_update(self, order_id):
         total, stop = self.pending_update.pop(order_id)
         if abs(total) <= abs(self.filled.get(order_id, 0)):
+            self.pending_tag.pop(order_id, None)
             self._event(order_id, self.harness.OrderStatus.Submitted, message="Brokerage failed to update order")
             return
         held = self.orders[order_id]
         held.quantity, held.stop = total - self.filled.get(order_id, 0), stop
+        held.tag = self.pending_tag.pop(order_id, held.tag)
+        if order_id in self.local:  # the brokerage reports the order as the broker holds it (#900)
+            self.local[order_id].Quantity = held.quantity + self.filled.get(order_id, 0)
+            self.local[order_id].StopPrice, self.local[order_id].Tag = stop, held.tag
         self._event(order_id, self.harness.OrderStatus.UpdateSubmitted)
 
     def fail_update(self, order_id):
         """The brokerage refuses the update: LEAN's copy keeps the asked-for values (as LEAN does)."""
         self.pending_update.pop(order_id)
+        self.pending_tag.pop(order_id, None)
         self._event(order_id, self.harness.OrderStatus.Submitted, message="Brokerage failed to update order")
 
     def refuse_cancel(self, order_id, message="order is not cancelable"):
@@ -289,6 +309,7 @@ class FakeBroker:
         refused = order_id in self.pending_update and abs(self.pending_update[order_id][0]) <= abs(self.filled[order_id])
         if refused:
             del self.pending_update[order_id]  # a resize below what has filled: the broker refuses it
+            self.pending_tag.pop(order_id, None)
         self.positions[held.ticker] = self.positions.get(held.ticker, 0) + signed
         done = held.quantity == 0
         if done:

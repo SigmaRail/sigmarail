@@ -20,6 +20,7 @@ from AlgorithmImports import *
 import hashlib
 import json
 import os
+import re
 from collections import deque
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -283,6 +284,13 @@ def _status_name(status) -> str:
     return mapping.get(status, "pending")
 
 
+#: A broker's refusal of a sell stop priced on the wrong side of the market: Alpaca's says the
+#: stop price must be below the base (current) price. Other refusals that mention the stop
+#: price don't mean the market has passed it.
+_PASSED_STOP = re.compile(r"stop[ _]price\b.*\b(less|lower|below|greater|higher|above)\b.*\b(base|current|market)"
+                          r"[ _]price", re.IGNORECASE)
+
+
 class _LeanDesk:
     """The algorithm and LEAN's transactions, as live protection sees them (ADR 0028 rule 6 as
     amended, #899)."""
@@ -291,16 +299,26 @@ class _LeanDesk:
         self.algorithm = algorithm
         self.symbols = {}  # tickers seen only in the broker's open orders
         self.asked = {}  # order id -> the whole quantity a replace asked for (LEAN's convention)
-        self.requests = {}  # order id -> "update" or "cancel": the change last asked for
         self.untagged = set()  # open orders with no tag, alerted once each
-        self.started = datetime.now().strftime("%y%m%d%H%M%S")
+        # The process's mark in its client ids: a restart within the same second differs too.
+        self.started = datetime.now().strftime("%y%m%d%H%M%S") + os.urandom(4).hex()
         self.count = 0
 
     def _symbol(self, ticker):
         return self.algorithm._symbols.get(ticker) or self.symbols.get(ticker)
 
     def tickers(self):
-        return list(self.algorithm._symbols)
+        """The strategy's tickers, and any other the broker holds shares of (ADR 0012 checks
+        those too)."""
+        algorithm = self.algorithm
+        out = list(algorithm._symbols)
+        for holding in list(getattr(algorithm.Portfolio, "Values", None) or ()):
+            if int(getattr(holding, "Quantity", 0) or 0) != 0:
+                ticker = algorithm._ticker_of(holding.Symbol)
+                if ticker not in out:
+                    self.symbols.setdefault(ticker, holding.Symbol)
+                    out.append(ticker)
+        return out
 
     def held(self, ticker):
         symbol = self._symbol(ticker)
@@ -311,7 +329,10 @@ class _LeanDesk:
         for order in algorithm.Transactions.GetOpenOrders():
             ticker = algorithm._ticker_of(order.Symbol)
             self.symbols.setdefault(ticker, order.Symbol)
-            tag = str(getattr(order, "Tag", "") or "")
+            record = algorithm._orders.get(int(order.Id))
+            # LEAN's CancelOrder with a tag rewrites the order's tag; this process's own record
+            # keeps the one it was placed with.
+            tag = str((record or {}).get("tag") or getattr(order, "Tag", "") or "")
             if not tag and int(order.Id) not in self.untagged:
                 # Upstream's Alpaca brokerage neither sends the tag as the client order id nor
                 # restores it: an order an earlier process placed comes back untagged, so a
@@ -323,7 +344,6 @@ class _LeanDesk:
             if is_stop:
                 algorithm._adopt_stop(order, ticker)
             price = getattr(order, "StopPrice", None)
-            record = algorithm._orders.get(int(order.Id))
             filled = int(record.get("fill_quantity") or 0) if record is not None else 0
             quantity = int(order.Quantity) - filled
             if is_stop and record is not None:
@@ -352,7 +372,13 @@ class _LeanDesk:
     def stop_price(self, ticker):
         """The rules' stop: the attached stop of the last entry filled since the decision, else
         the position's (``attach_stop`` or ``set_stop``), else, after a restart, the attached
-        stop of the entry the stored state has pending."""
+        stop of the entry the stored state has pending. A split since the decision, which the
+        book applies only at the next one, divides it as LEAN divided the broker's prices."""
+        ratio = float((getattr(self.algorithm, "_pending_splits", None) or {}).get(ticker, 1.0))
+        stop = self._rules_stop(ticker)
+        return None if stop is None else stop / ratio
+
+    def _rules_stop(self, ticker):
         entries = self._filled_entries(ticker)
         if entries:
             return float(entries[-1]["attach_stop"])
@@ -379,7 +405,9 @@ class _LeanDesk:
         check = getattr(runtime, "unexplained_shares", None)
         if check is None:
             return None
-        return check(ticker, held, self._fills())
+        # A split LEAN applied to the holdings since the last decision, which the book applies
+        # only at the next one, explains its shares.
+        return check(ticker, held, self._fills(), dict(getattr(self.algorithm, "_pending_splits", None) or {}))
 
     def new_client_id(self, ticker):
         """A client order id (the LEAN tag's last part, Alpaca's ``client_order_id``), unique
@@ -407,48 +435,61 @@ class _LeanDesk:
         algorithm._count_record_bytes(algorithm._orders[order_id])
         return order_id
 
-    def replace_stop(self, order_id, quantity, price):
-        """Ask the broker to replace the stop's quantity and price (Alpaca's PATCH). LEAN's
-        quantity is the order's whole, the part already filled included."""
+    def replace_stop(self, order_id, quantity, price, tag):
+        """Ask the broker to replace the stop's quantity and price (Alpaca's PATCH), under the
+        replace's own tag (its client order id, #900). LEAN's quantity is the order's whole, the
+        part already filled included."""
         record = self.algorithm._orders.get(order_id) or {}
         total = -int(quantity) + int(record.get("fill_quantity") or 0)
         self.asked[order_id] = total
-        self.requests[order_id] = "update"
         fields = UpdateOrderFields()  # LEAN's
         fields.Quantity = total
         fields.StopPrice = float(price)
+        fields.Tag = tag
         # Its record keeps the old size until the broker confirms the change.
-        self.algorithm.Transactions.GetOrderTicket(order_id).Update(fields)
+        ticket = self.algorithm.Transactions.GetOrderTicket(order_id)
+        before = len(list(getattr(ticket, "UpdateRequests", None) or []))
+        ticket.Update(fields)
+        return ("update", before)  # this request's place among the ticket's update requests
 
     def cancel(self, order_id, reason):
-        self.requests[order_id] = "cancel"
-        self.algorithm.Transactions.CancelOrder(order_id, reason)
+        # No tag: LEAN would write it over the stop's own (the reason stays in the record).
+        self.algorithm.Transactions.CancelOrder(order_id)
         record = self.algorithm._orders.get(order_id)
         if record is not None:
             record["cancel_requested"] = True
+            record["cancel_reason"] = reason
+        return ("cancel", None)
 
-    def change_refused(self, order_id):
-        """LEAN refuses a cancel the broker refused with no order event, only the request's
-        answer on the ticket: the message when the last change asked for was refused."""
+    def change_refused(self, order_id, request):
+        """LEAN reports some refusals with no order event, only on the request's answer on the
+        ticket: the message when ``request`` (the one :meth:`replace_stop` or :meth:`cancel`
+        returned) was refused. A request from an earlier process has no ticket here."""
         ticket = self.algorithm.Transactions.GetOrderTicket(order_id)
-        kind = self.requests.get(order_id)
-        if ticket is None or kind is None:
+        if ticket is None or request is None:
             return None
+        kind, index = request
         if kind == "cancel":
             request = getattr(ticket, "CancelRequest", None)
         else:
             updates = list(getattr(ticket, "UpdateRequests", None) or [])
-            request = updates[-1] if updates else None
+            request = updates[index] if 0 <= index < len(updates) else None
         response = getattr(request, "Response", None) if request is not None else None
         if response is None or not getattr(response, "IsError", False):
             return None
         return str(getattr(response, "ErrorMessage", "") or "refused")
 
-    def confirmed(self, order_id, quantity, price):
+    def confirmed(self, order_id, quantity, price, tag):
         record = self.algorithm._orders.get(order_id)
         if record is not None:
+            record["tag"] = tag
             total = self.asked.pop(order_id, None)
-            record["quantity"] = total if total is not None else -int(quantity) + int(record.get("fill_quantity") or 0)
+            if total is None:
+                # A replace an earlier process asked for: shares filled since it asked change what
+                # the broker applied, so the size is the broker's order as reported (#900).
+                order = self.algorithm.Transactions.GetOrderById(order_id)
+                total = int(order.Quantity) if order is not None else -int(quantity)
+            record["quantity"] = total
             record["stop"] = float(price)
 
     def send_sale(self, waiting, quantity):
@@ -482,8 +523,7 @@ class _LeanDesk:
     def passed(self, ticker, price, message):
         """Whether the broker refused the stop because the market is already through it: its
         rejection says so, or the last price is at or below the stop."""
-        text = (message or "").lower()
-        if "stop price" in text or "stop_price" in text or "base price" in text:
+        if _PASSED_STOP.search(message or ""):
             return True
         symbol = self._symbol(ticker)
         security = getattr(self.algorithm, "Securities", {}).get(symbol) if symbol is not None else None
@@ -978,6 +1018,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 intent = self._unguarded_sale(intent, protection, record)
                 if intent is None:
                     continue
+                client_id = protection.sending(intent.symbol)  # saved before it is sent
+                order_id = self._submit(replace(intent, tag=f"{intent.tag}#{client_id}"), session)
+                protection.sent(client_id)
+                record["order_ids"].append(order_id)
+                placed.append((intent, order_id))
+                continue
             order_id = self._submit(intent, session)
             record["order_ids"].append(order_id)
             placed.append((intent, order_id))

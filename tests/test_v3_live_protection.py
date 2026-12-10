@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from sigmarail_lab.v3.decision import Bar, OrderIntent
-from sigmarail_lab.v3.live_protection import (AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, CHANGE_TIMEOUT, Protection,
+from sigmarail_lab.v3.live_protection import (AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, Protection,
                                               Waiting)
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_live_restart import HELD_KEY, _held_then_down, _restarted, _stop_id, _Store
@@ -141,7 +141,7 @@ def test_v4_a_restart_after_the_deadline_keeps_the_resting_stop_and_replaces_it_
 def test_v7_shares_the_book_cant_explain_halt_the_deployment_with_no_stop_action(harness):  # noqa: F811
     algorithm = _restarted(harness)
     broker = algorithm.broker
-    algorithm._runtime.unexplained_shares = lambda ticker, held, fills: (
+    algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None: (
         f"{ticker}: the broker holds {held} shares, the stored state 0" if ticker == "AAA" else None)
 
     algorithm._protection_pass()  # seen once: a fill may reach the portfolio before its event
@@ -380,7 +380,7 @@ class World:
         algorithm = _restarted(self.harness, broker=broker, store=self.store, decide=self._decide,
                                day=self.day, at=self.time, **kwargs)
         algorithm._runtime.book.positions["SATS"] = types.SimpleNamespace(stop=TICKERS["SATS"])
-        algorithm._runtime.unexplained_shares = lambda ticker, held, fills: (
+        algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None: (
             f"{ticker}: shares bought outside the strategy" if ticker in self.external else None)
         algorithm._decide_mode = self.mode
         algorithm.CurrentSlice = None
@@ -507,7 +507,7 @@ class World:
 
     def exempt(self, ticker):
         """Whether ``ticker``'s held shares may be unprotected now, in a window ADR 0028 rule 6
-        allows: a change in flight (until its timeout), a refusal waiting for the next minute's
+        allows: a change in flight (the reconcile changes no stop then), a refusal waiting for the next minute's
         pass, a stop the broker hasn't acknowledged, a stop not due before its session, the first
         minute of a process, shares the book can't explain (ADR 0012), or no process at all."""
         if self.algorithm is None or self.fresh or self.halted or ticker in self.external:
@@ -521,15 +521,13 @@ class World:
         return not protection.desk.stop_due(ticker)
 
     def check(self):
-        """No oversell always; every held share covered outside the allowed windows. A change
-        is in flight no longer than its timeout, and shares from outside halt the deployment
-        by the second minute's pass, with no stop action after the first."""
-        protection = self.algorithm._live_protection() if self.algorithm is not None else None
+        """No oversell always; every held share covered outside the allowed windows. No change
+        is ever asked of an order with one pending at the broker (ADR 0028 rule 6: one in
+        flight, so each answer is its own request's), and shares from outside halt the
+        deployment by the second minute's pass, with no stop action after the first."""
         for ticker in TICKERS:
             self.broker.check(ticker, priced=not self.exempt(ticker))
-        if protection is not None:
-            for ticker, change in protection.changes.items():
-                assert self._now() - change.at <= CHANGE_TIMEOUT + timedelta(minutes=25), f"{ticker}: change stuck"
+        assert self.broker.second_changes == 0, "a change asked of an order with one pending"
         for ticker, passes in self.external.items():
             if passes >= 2:
                 assert self.halted, f"{ticker}: shares from outside, no halt after {passes} passes"
@@ -542,10 +540,9 @@ class World:
         broker = self.broker
         if self.halted:
             return
-        if broker.refuse and self.algorithm is not None:
-            protection = self.algorithm._live_protection()
-            for ticker in protection.refused:
-                assert any(ticker in alert for alert in self.algorithm.alerts), f"{ticker}: refused, no alert"
+        # Refusals are alerted, a held sale's by the next minute's pass (a stop fill reported
+        # meanwhile still makes it stop_filled_first).
+        refused = set(self.algorithm._live_protection().refused) if broker.refuse and self.algorithm else set()
         broker.refuse.clear()
         if self.algorithm is None:
             self.algorithm = self._process(broker)
@@ -557,6 +554,9 @@ class World:
             if broker.halts:
                 self.halted = True
                 return
+            for ticker in refused:
+                assert any(ticker in alert for alert in self.algorithm.alerts), f"{ticker}: refused, no alert"
+            refused = set()
             for order_id in broker.unacked():
                 broker.ack(order_id)
             if not moved and not all(protection.desk.stop_due(t) for t in TICKERS):
@@ -566,9 +566,18 @@ class World:
                     or broker.unacked() or self.external):
                 break
         assert not self.external, f"shares from outside {sorted(self.external)}, and no halt"
-        assert not (broker.pending_cancel or broker.pending_update or protection.changes), "never settled"
+        assert not (broker.pending_cancel or broker.pending_update), "never settled"
+        # A change whose answer never reached a process (lost by the broker, or given while no
+        # process ran) stays in flight: rule 6 has no lapse for it. Its ticker gets no other
+        # change and is alerted at every minute's pass.
+        unanswered = set(protection.changes)
+        for ticker in unanswered:
+            assert any(ticker in a and "no answer since" in a for a in self.algorithm.alerts[-4:]), \
+                f"{ticker}: a change with no answer, not alerted"
         for ticker in TICKERS:
-            broker.check(ticker)
+            broker.check(ticker, priced=ticker not in unanswered)
+            if ticker in unanswered:
+                continue
             held = broker.positions.get(ticker, 0)
             selling = sum(s for _, s, _ in broker.sales(ticker))
             assert sum(s for _, s, _ in broker.stops(ticker)) == held - selling, f"{ticker}: not exact"
@@ -589,3 +598,154 @@ def test_random_events_and_restarts_never_oversell_and_never_leave_shares_unguar
         world.settle()
     except AssertionError as error:
         raise AssertionError(f"seed {seed} ({world.mode}) settling after {world.log}: {error}") from None
+
+
+# --- the review of 1856b27c (#896) -------------------------------------------------------------
+
+
+def _trim(context):
+    return [OrderIntent("AAA", -4, "moo", "v3:trim")]
+
+
+def _checked(algorithm, held=10):
+    """The runtime's own ADR 0012 check, on the stub book (10 AAA, the stop at 45)."""
+    from sigmarail_lab.v3.runtime import StrategyRuntime
+
+    runtime = algorithm._runtime
+    runtime.book.positions["AAA"].quantity = held
+    runtime.unexplained_shares = types.MethodType(StrategyRuntime.unexplained_shares, runtime)
+    return algorithm
+
+
+@pytest.mark.parametrize("answer_at", [20, 40])
+def test_a_a_replace_with_no_answer_is_never_asked_again_and_its_late_answer_is_its_own(harness, answer_at):  # noqa: F811
+    algorithm = _restarted(harness, decide=_trim)
+    broker = algorithm.broker
+    algorithm._decide_session()
+    assert broker.updates == [(31, -6, 45.0)]
+
+    for minute in range(1, answer_at):
+        algorithm.Time = datetime(2025, 6, 4, 9, 0) + timedelta(minutes=minute)
+        algorithm._protection_pass()
+        # Review A: never a second change while the first is unanswered; an alert each minute.
+        assert broker.updates == [(31, -6, 45.0)] and broker.second_changes == 0
+        assert "AAA: no answer since 2025-06-04 09:00:00 to the stop's replace" in algorithm.alerts[-1]
+
+    broker.confirm_update(31)  # the answer comes at last, to the one request asked
+    algorithm.Time += timedelta(minutes=1)
+    algorithm._protection_pass()
+    if answer_at < 25:  # before the deadline: the trim goes, beside a stop for the rest
+        assert [(s, k) for _, s, k in broker.sales()] == [(4, "moo")] and broker.stops() == [(31, 6, 45.0)]
+    else:  # after it: no sale, and the stop is asked back to the held shares, once answered
+        assert broker.sales() == [] and broker.updates[-1] == (31, -10, 45.0)
+        broker.confirm_update(31)
+        algorithm._protection_pass()
+        assert broker.stops() == [(31, 10, 45.0)]
+    assert broker.second_changes == 0
+    broker.check()
+
+
+def test_b_a_forward_split_since_the_decision_is_no_unknown_shares_and_keeps_the_stop(harness):  # noqa: F811
+    algorithm = _checked(_restarted(harness))
+    broker = algorithm.broker
+    # LEAN applies a 2-for-1 split to the holdings and the open stop at once; the book only at
+    # the next decision.
+    broker.positions["AAA"] = 20
+    broker.orders[31].quantity, broker.orders[31].stop = -20, 22.5
+    broker.local[31].Quantity, broker.local[31].StopPrice = -20, 22.5
+    algorithm._pending_splits = {"AAA": 2.0}
+    for minute in (1, 2, 3):
+        algorithm.Time = datetime(2025, 6, 4, 9, minute)
+        algorithm._protection_pass()
+
+    assert broker.halts == []  # the split explains the shares
+    assert broker.stop_actions == [] and broker.stops() == [(31, 20, 22.5)]  # the stop is left as LEAN set it
+    broker.check()
+
+
+def test_minor_2_a_refusal_that_only_mentions_the_stop_price_is_not_a_passed_stop(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    broker.price("AAA", 50.0)  # above the rules' stop at 45
+    broker.broker_cancel(31)
+    stop = _stop_id(broker)
+
+    broker.reject(stop, "invalid stop price precision")
+
+    assert broker.sales() == []  # nothing sold at market
+    assert any("refused" in alert for alert in algorithm.alerts)
+
+
+def test_minor_3_a_refusal_reported_before_the_stops_fill_is_stop_filled_first(harness):  # noqa: F811
+    algorithm = _restarted(harness, decide=_trim)
+    broker = algorithm.broker
+    algorithm._decide_session()
+
+    broker.fail_update(31)  # the refusal reaches LEAN first...
+    broker.fill(31)  # ...then the fill that caused it
+    algorithm.Time += timedelta(minutes=1)
+    algorithm._protection_pass()
+
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "stop_filled_first"
+    assert broker.sales() == []
+    broker.check()
+
+
+def test_minor_4_a_stop_being_cancelled_still_counts_as_the_stop(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    algorithm._decide_session()  # the exit cancels the stop first
+    assert broker.cancels == [31]
+
+    (order,) = algorithm._live_protection().desk.open_orders()
+    assert order.is_stop and order.tag == "v3:attach_stop:3"  # LEAN's tag isn't overwritten
+    algorithm.Time += timedelta(minutes=1)
+    algorithm._protection_pass()
+    assert broker.sales() == [] and broker.cancels == [31]
+    broker.check()
+
+
+def test_minor_5_a_stop_the_broker_never_acknowledges_is_alerted(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    broker = algorithm.broker
+    broker.acks = True
+    broker.broker_cancel(31)  # a new stop is placed, and the broker doesn't acknowledge it
+    (stop,) = broker.unacked()
+    for minute in (1, 2, 3):
+        algorithm.Time = datetime(2025, 6, 4, 9, minute)
+        algorithm._protection_pass()
+
+    assert f"AAA: the broker hasn't acknowledged stop {stop} since 09:01:00; its ticker waits" in algorithm.alerts[-1]
+    assert broker.stop_actions == [("AAA", "place")]  # and nothing else is asked of it
+
+
+def test_minor_6_shares_of_a_ticker_the_strategy_doesnt_trade_halt_the_deployment(harness):  # noqa: F811
+    algorithm = _checked(_restarted(harness))
+    broker = algorithm.broker
+    broker.positions["BBB"] = 5  # bought outside the strategy
+    for minute in (1, 2):
+        algorithm.Time = datetime(2025, 6, 4, 9, minute)
+        algorithm._protection_pass()
+
+    assert len(broker.halts) == 1 and broker.halts[0].startswith("BBB: the broker holds 5 shares")
+    assert all(t != "BBB" for t, _ in broker.stop_actions)
+
+
+def test_minor_6b_an_unguarded_sale_saves_its_client_id_before_it_is_sent(harness):  # noqa: F811
+    store = _Store()
+    algorithm = _restarted(harness, store=store)
+    broker = algorithm.broker
+    broker.refuse.add("stop")  # no stop can be placed...
+    broker.broker_cancel(31)  # ...and none guards the position
+    saved_at_submit = []
+    submit = algorithm.MarketOnOpenOrder
+    algorithm.MarketOnOpenOrder = lambda *args: (
+        saved_at_submit.append(json.loads(store[HELD_KEY])["placing"]), submit(*args))[1]
+
+    algorithm._decide_session()
+
+    ((client_id, ticker),) = saved_at_submit[0].items()
+    assert ticker == "AAA"
+    ((order_id, shares, kind),) = broker.sales()
+    assert (shares, kind) == (10, "moo") and broker.orders[order_id].tag.endswith(f"#{client_id}")
+    assert json.loads(store[HELD_KEY])["placing"] == {}  # sent: no longer being sent

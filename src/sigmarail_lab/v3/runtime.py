@@ -333,17 +333,23 @@ class StrategyRuntime:
                 "(ADR 0012); a split or a trade outside the strategy while it was down needs a decision: "
                 + "; ".join(problems))
 
-    def unexplained_shares(self, symbol: str, broker: int, fills: Iterable[Fill] = ()) -> str | None:
+    def unexplained_shares(self, symbol: str, broker: int, fills: Iterable[Fill] = (),
+                           splits: dict[str, float] | None = None) -> str | None:
         """ADR 0012: what's wrong when the broker's ``broker`` shares of ``symbol`` differ from the
-        book's after ``fills`` (those since the last decision), beyond what the book's pending
-        order or the position's protective stop can explain; None when nothing is."""
+        book's after ``fills`` (those since the last decision) and ``splits`` (new shares per old,
+        applied by the broker since then, which the book applies at the next decision), beyond
+        what the book's pending order or the position's protective stop can explain; None when
+        nothing is."""
+        ratio = float((splits or {}).get(symbol, 1.0))
         stored = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
         moved = sum(int(f.quantity) for f in fills if f.symbol == symbol)
+        # Fills since the decision came before a split since it: both are in old shares.
+        stored, moved = round(stored * ratio), round(moved * ratio)
         delta = broker - stored - moved
         if not delta:
             return None
         order = self.book.orders.get(symbol)
-        pending = order.pending_quantity if order is not None else 0
+        pending = round(order.pending_quantity * ratio) if order is not None else 0
         if pending and delta * pending > 0 and abs(delta) <= abs(pending):
             return None  # the recorded order filled, wholly or partly, while the deployment was down
         held = self.book.positions.get(symbol)

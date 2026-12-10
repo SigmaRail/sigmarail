@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import types
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -187,17 +187,33 @@ def test_5_after_the_deadline_the_restart_gives_the_position_its_stop_back(harne
     broker.check()
 
 
-def test_5_a_stop_whose_cancel_never_confirmed_is_cancelled_again_and_the_sale_waits(harness):  # noqa: F811
+def test_5_a_stop_whose_cancel_is_pending_across_a_restart_is_not_asked_again_and_the_sale_waits(harness):  # noqa: F811
     broker, store = _held_then_down(harness)
-    broker.pending_cancel.clear()  # the cancel request was lost
 
     restarted = _restarted(harness, broker=broker, store=store, at=(9, 5))
     restarted._protection_pass()
     stop = _stop_id(broker)
-    assert broker.cancels[-1] == stop and broker.sales() == []
+    # ADR 0028 rule 6, #896 review A: one change in flight, never asked again while unanswered.
+    assert broker.cancels == [31] and broker.updates == [] and broker.sales() == []
 
-    broker.confirm_cancel(stop)
+    broker.confirm_cancel(stop)  # the first process's cancel, answered to this one
     assert [(s, k) for _, s, k in broker.sales()] == [(10, "moo")]
+    broker.check()
+
+
+def test_5_a_cancel_whose_answer_never_comes_is_alerted_every_minute_and_never_asked_again(harness):  # noqa: F811
+    broker, store = _held_then_down(harness)
+    broker.pending_cancel.clear()  # the broker lost the request: no answer will come
+
+    restarted = _restarted(harness, broker=broker, store=store, at=(9, 5))
+    for minute in range(5, 30):
+        restarted.Time = datetime(2025, 6, 4, 9, minute)
+        restarted._protection_pass()
+        assert broker.cancels == [31] and broker.updates == []  # never asked again
+        assert broker.sales() == [] and [s for _, s, _ in broker.stops()] == [10]  # the stop keeps it
+        if minute >= 6:
+            assert "AAA: no answer since" in restarted.alerts[-1]
+    broker.check()
     broker.check()
 
 
@@ -328,7 +344,7 @@ def test_r2_4_the_held_sale_is_saved_before_the_stops_cancel_is_requested(harnes
     store = _Store()
     algorithm = _restarted(harness, store=store)
     saved_at_cancel = []
-    algorithm.Transactions.CancelOrder = lambda order_id, tag: saved_at_cancel.append(
+    algorithm.Transactions.CancelOrder = lambda order_id, tag="": saved_at_cancel.append(
         json.loads(store.get(HELD_KEY, '{"held": {}}'))["held"])
 
     algorithm._decide_session()
@@ -341,7 +357,6 @@ def test_r2_4_the_held_sale_is_saved_before_the_stops_cancel_is_requested(harnes
 
 def test_r3_1_an_order_event_before_the_first_pass_never_wipes_what_was_saved(harness):  # noqa: F811
     broker, store = _held_then_down(harness)
-    broker.pending_cancel.clear()
 
     _restarted(harness, broker=broker, store=store, at=(9, 10))
     broker.next_id += 1
@@ -350,12 +365,12 @@ def test_r3_1_an_order_event_before_the_first_pass_never_wipes_what_was_saved(ha
     broker.reject(broker.next_id)  # an event before the minute's pass has run
 
     assert list(_saved(store)) == ["AAA"]  # what the last process left waiting is still there
-    assert broker.cancels[-1] == _stop_id(broker) and broker.sales() == []  # and it is acted on
+    broker.confirm_cancel(_stop_id(broker))  # and it is acted on
+    assert [(s, k) for _, s, k in broker.sales()] == [(10, "moo")] and broker.cancels == [31]
 
 
 def test_r3_2_a_stop_replaced_since_the_last_save_is_found_by_its_ticker(harness):  # noqa: F811
     broker, store = _held_then_down(harness)
-    broker.pending_cancel.clear()
     restarted = _restarted(harness, broker=broker, store=store, at=(9, 10))
     restarted._protection_pass()
 
@@ -370,8 +385,7 @@ def test_r3_3_only_the_held_sales_and_the_changes_in_flight_are_saved(harness): 
 
     (entry,) = _saved(store)["AAA"]
     saved = json.loads(store[HELD_KEY])
-    assert set(saved) == {"held", "changes", "placing", "unanswered"}
-    assert saved["placing"] == {} and saved["unanswered"] == []
+    assert set(saved) == {"held", "changes", "placing"} and saved["placing"] == {}
     assert (saved["changes"]["AAA"]["tag"], saved["changes"]["AAA"]["target"]) == ("v3:attach_stop:3", 0)
     assert (entry["session"], entry["intent"]["quantity"], entry["trace"]["stop_order_id"]) == ("2025-06-04", -10, 31)
 
@@ -396,9 +410,16 @@ def test_r3_5_the_next_days_sale_on_an_unconfirmed_stop_is_sent_when_its_cancel_
     algorithm._decide_session()
     algorithm.Time = datetime(2025, 6, 4, 9, 25)
     algorithm._protection_pass()  # stop 7's cancel never confirmed; the stop keeps the position
+    for minute in range(26, 120):  # the rest of the morning: one change in flight, never asked again
+        algorithm.Time = datetime(2025, 6, 4, 9, 0) + timedelta(minutes=minute)
+        algorithm._protection_pass()
+        assert broker.cancels == [7] and broker.updates == [] and broker.second_changes == 0
     algorithm.Time = datetime(2025, 6, 5, 9, 0)
     algorithm._protection_pass()  # nothing waits on it: one change in flight, the stop keeps the position
     algorithm._decide_session()  # the next day's exit waits on the same stop
+    # One change in flight (ADR 0028 rule 6): the pending cancel isn't asked again, and no
+    # replace is asked of the stop meanwhile (#896 review C).
+    assert broker.cancels == [7] and [u for u in broker.updates if u[0] == 7] == [] and broker.second_changes == 0
     assert broker.sales() == []
 
     broker.confirm_cancel(7)  # the stop is gone at last
@@ -422,7 +443,8 @@ def test_r4_1_a_restart_never_places_a_stop_beside_todays_sale(harness, stop_res
     restarted._protection_pass()
 
     if stop_rests:
-        assert broker.cancels[-1] == _stop_id(broker) and broker.sales() == []  # parked on the stop's cancel
+        # Parked on the stop's cancel, which is in flight and not asked again (#896 review A).
+        assert broker.cancels == [31] and broker.sales() == [] and len(broker.stops()) == 1
     else:
         assert [(s, k) for _, s, k in broker.sales()] == [(10, "moo")]  # the stop is gone: today's sale is sent
         assert broker.stops() == []  # no stop beside the sale
@@ -445,15 +467,14 @@ def test_r4_1_a_stop_is_never_placed_while_a_sale_of_the_ticker_is_working(live)
 
 def test_r4_2_a_restart_sends_nothing_and_saves_nothing_before_it_has_read_the_saved_sales(harness):  # noqa: F811
     broker, store = _held_then_down(harness, day=5)
-    broker.pending_cancel.clear()
     restarted = _restarted(harness, broker=broker, store=store, at=(9, 10), day=5)
-    at_cancel = []
-    restarted.Transactions.CancelOrder = lambda order_id, tag: at_cancel.append(json.loads(store[HELD_KEY]))
+    writes = []
+    store.Save = lambda key, value: (writes.append(json.loads(value)), dict.__setitem__(store, key, value))
 
     restarted._protection_pass()
 
-    (saved,) = at_cancel  # the last process's file, whole, when the cancel is asked again
-    assert list(saved["held"]) == ["AAA"] and list(_saved(store)) == ["AAA"]
+    assert writes and all(list(w["held"]) == ["AAA"] for w in writes)  # each save keeps the last process's sale
+    assert broker.cancels == [31] and list(_saved(store)) == ["AAA"]  # and nothing is asked again
 
 
 def test_r4_3_a_later_sessions_closing_sale_waits_on_the_stop_given_back(live):  # noqa: F811
