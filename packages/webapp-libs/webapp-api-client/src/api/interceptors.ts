@@ -7,10 +7,11 @@ import { ApiClientEvents, PendingRequest } from './types';
 
 let pendingRequests: PendingRequest[] = [];
 
-function delayRequest(request?: AxiosRequestConfig) {
+function delayRequest(request?: AxiosRequestConfig, error?: unknown) {
   return new Promise((resolve, reject) => {
     pendingRequests.push({
       request,
+      error,
       resolve,
       reject,
     });
@@ -57,7 +58,7 @@ export const createRefreshTokenInterceptor = (props?: CreateRefreshTokenIntercep
     let requestPromise: Promise<unknown> | null = null;
     try {
       const isRequestQueueEmpty = pendingRequests.length === 0;
-      requestPromise = delayRequest(error.config);
+      requestPromise = delayRequest(error.config, error);
 
       if (isRequestQueueEmpty) {
         await refreshTokenWhenReachable();
@@ -79,7 +80,7 @@ export const createRefreshTokenInterceptor = (props?: CreateRefreshTokenIntercep
       // Only a refused refresh ends the session; a backend that stayed away fails the waiting
       // requests and the next one tries again (#874).
       if (refreshRefusedSession(ex)) return forceLogout();
-      waiting.forEach(({ reject }) => reject(error));
+      waiting.forEach(({ reject, error: own }) => reject(own ?? error));
       return requestPromise ?? Promise.reject(error);
     }
   },

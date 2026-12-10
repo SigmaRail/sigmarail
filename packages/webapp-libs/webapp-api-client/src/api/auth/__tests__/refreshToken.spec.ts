@@ -164,6 +164,21 @@ describe('a backend restart does not sign out (#874)', () => {
     expect(refreshRefusedSession(error)).toBe(true);
   });
 
+  it('rejects each waiting request with its own error when the refresh gets no answer (#874 review)', async () => {
+    const interceptor = createRefreshTokenInterceptor({ emitter: { dispatchEvent: jest.fn() } as never });
+    const first = { response: { status: 401 }, config: { url: '/api/a/', headers: {} } } as never;
+    const second = { response: { status: 401 }, config: { url: '/api/b/', headers: {} } } as never;
+    post.mockRejectedValue(failure(503));
+    jest.useFakeTimers();
+    const a = interceptor.onRejected(first).catch((e) => e);
+    const b = interceptor.onRejected(second).catch((e) => e);
+    await jest.runAllTimersAsync();
+    const [ea, eb] = await Promise.all([a, b]);
+    jest.useRealTimers();
+    expect(ea).toBe(first);
+    expect(eb).toBe(second);
+  });
+
   it('the interceptor signs out only on a refused refresh', async () => {
     const emitter = { dispatchEvent: jest.fn() };
     const interceptor = createRefreshTokenInterceptor({ emitter: emitter as never });

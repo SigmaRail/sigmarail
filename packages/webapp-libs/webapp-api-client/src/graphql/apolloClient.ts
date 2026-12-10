@@ -27,7 +27,8 @@ let redirectTimeout: NodeJS.Timeout | null = null;
 // Flag to track if we're currently refreshing to prevent infinite loops
 let isRefreshing = false;
 // Queue of pending requests waiting for token refresh
-let pendingRequests: Array<() => void> = [];
+// Each waits to be retried after the refresh, or failed when it fails (#874 review).
+let pendingRequests: Array<{ retry: () => void; fail: (error: unknown) => void }> = [];
 
 // Interface for Apollo client methods we need for auth cleanup
 interface ApolloClientLike {
@@ -235,7 +236,7 @@ const handleApiErrors = (
   }
 };
 
-const refreshTokenLink = onError((error: any) => {
+export const refreshTokenLink = onError((error: any) => {
   let { graphQLErrors, networkError, operation, forward } = error;
   
   if (!networkError && error.error) {
@@ -247,13 +248,16 @@ const refreshTokenLink = onError((error: any) => {
       // If we're already refreshing, queue this request
       if (isRefreshing) {
         IS_LOCAL_ENV && console.log('[refreshTokenLink] Already refreshing, queueing request');
-        pendingRequests.push(() => {
-          const subscriber = {
-            next: observer.next.bind(observer),
-            error: observer.error.bind(observer),
-            complete: observer.complete.bind(observer),
-          };
-          forward(operation).subscribe(subscriber);
+        pendingRequests.push({
+          retry: () => {
+            const subscriber = {
+              next: observer.next.bind(observer),
+              error: observer.error.bind(observer),
+              complete: observer.complete.bind(observer),
+            };
+            forward(operation).subscribe(subscriber);
+          },
+          fail: (error) => observer.error(error),
         });
         return;
       }
@@ -267,8 +271,9 @@ const refreshTokenLink = onError((error: any) => {
           IS_LOCAL_ENV && console.log('[refreshTokenLink] Token refresh successful');
 
           // Process any queued requests
-          pendingRequests.forEach((callback) => callback());
+          const waiting = pendingRequests;
           pendingRequests = [];
+          waiting.forEach(({ retry }) => retry());
 
           // Retry the failed request
           const subscriber = {
@@ -281,8 +286,11 @@ const refreshTokenLink = onError((error: any) => {
         } catch (err) {
           IS_LOCAL_ENV && console.log('[refreshTokenLink] Token refresh failed, redirecting to login', err);
 
-          // Clear pending requests
+          // Every queued operation settles: with no page reload after a refresh that got no
+          // answer, one left waiting would hang its mutation for good (#874 review).
+          const waiting = pendingRequests;
           pendingRequests = [];
+          waiting.forEach(({ fail }) => fail(err));
 
           // Only a refused refresh signs out; a backend that stayed away through a restart fails
           // this request and leaves the session for the next one (#874).
