@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
+- **Refined by:** [0098](0098-live-decisions-at-the-close.md) (2026-12-09, #819): a live `at_close` run spec also states `stand_in_source`, and a date may have a stand-in file, `capture/<D>.stand_in.json`, beside the nightly file.
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Run settings, costs and input capture"; `src/sigmarail/v3_capture.py` (`build_capture`, `market_rows`), `src/sigmarail_lab/v3/runtime.py` (`Capture`), `src/sigmarail_lab/v3/run_package.py` (`parse_run_spec`), `src/sigmarail_lab/v3/lean_algorithm.py` (`_decide_session`, `_check_record_size`, `_write_sessions_artifact`). Refines:
   - [0014](0014-run-input-capture.md): who appends a live session's inputs, when, and how it is hashed;
   - [0007](0007-explicit-run-settings.md): a live run spec's mode, end and brokerage, and that its cash is read from the broker.
