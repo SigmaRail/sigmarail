@@ -1,5 +1,5 @@
 import type { BacktestRunSummary } from "../types";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
 
 const run = (over: Partial<BacktestRunSummary>): BacktestRunSummary => ({ run_id: "r-1", ...over });
 
@@ -34,9 +34,9 @@ describe("Backtests list rows in words (#553)", () => {
   });
 
   it("says what queued, running and failed runs are doing", () => {
-    expect(runHeadline(run({ status: "pending" }))).toBe("Waiting to start: what it waits for is not recorded");
-    expect(runHeadline(run({ status: "running", progress_pct: 0.456 }))).toBe("Running: 46% done");
-    expect(runHeadline(run({ status: "running" }))).toBe("Running: progress not recorded");
+    expect(runHeadline(run({ status: "pending" }))).toBe("Queued");
+    expect(runHeadline(run({ status: "running", progress_pct: 0.456 }))).toBe("Simulating: 46% done");
+    expect(runHeadline(run({ status: "running" }))).toBe("Running");
     expect(runHeadline(run({ status: "failed", error_message: "lean exited rc=1" }))).not.toMatch(/rc=1|lean exited/);
     expect(runHeadline(run({ status: "cancelled", error_message: "Cancelled by user" }))).toBe("This run was cancelled.");
     expect(runHeadline(run({ status: "cancelled", error_message: null }))).toBe("This run was cancelled.");
@@ -73,5 +73,27 @@ describe("a run's timing in the Spec's words (#842)", () => {
     expect(runTiming({ decide: "at_noon", title: null })).toBe("at_noon");
     expect(runTiming(null)).toBeNull();
     expect(runTiming(undefined)).toBeNull();
+  });
+});
+
+describe("where an unfinished run is, in plain words (#861)", () => {
+  it("names the served phase, and the session while it simulates", () => {
+    expect(runProgressLine({ status: "pending", phase: { code: "waiting", title: "Waiting for its turn" } })).toBe("Waiting for its turn");
+    expect(runProgressLine({ status: "running", phase: { code: "preparing", title: "Preparing data" } })).toBe("Preparing data");
+    expect(
+      runProgressLine({
+        status: "running",
+        phase: { code: "simulating", title: "Simulating" },
+        sessions: { done: 70, total: 252, date: "2026-03-14" },
+      }),
+    ).toBe("Simulating 2026-03-14, session 70 of 252");
+    expect(runHeadline(run({ status: "running", phase: { code: "reporting", title: "Building the report" } }))).toBe("Building the report");
+  });
+
+  it("moves the bar by sessions while simulating, and not in other phases", () => {
+    expect(runProgressFraction({ phase: { code: "simulating" }, sessions: { done: 63, total: 252 } })).toBe(0.25);
+    expect(runProgressFraction({ phase: { code: "preparing" }, progress_pct: 0.4 })).toBeNull();
+    expect(runProgressFraction({ status: "running", progress_pct: 0 })).toBeNull();
+    expect(runProgressFraction({ status: "running", progress_pct: 0.5 })).toBe(0.5);
   });
 });

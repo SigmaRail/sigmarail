@@ -6,7 +6,7 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -1113,6 +1113,12 @@ function RunsTab({
 
   // Newest first by when each run was made, whatever form its time came in (#596).
   const runs = useMemo(() => byRunTime(runsQuery.data ?? []), [runsQuery.data]);
+  // Each strategy's name by its id, from the runs list, so a run in progress reads by name (#861).
+  const strategyNames = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const run of runs) if (run.ir_id && run.spec_title) out[run.ir_id] = run.spec_title;
+    return out;
+  }, [runs]);
   const jobs = jobsQuery.data ?? [];
 
   // Client-side additional facet filtering
@@ -1184,7 +1190,8 @@ function RunsTab({
   // A run still queued, running or failed has no report yet: asking would cache a 404 that then
   // shows as an error the moment the run finishes (#860). A finished run's report can still be
   // on its way, so a 404 is asked again for about two minutes, shown as being prepared.
-  const selectedRunStatus = runs.find((r) => r.run_id === selectedRunId)?.status;
+  const selectedRun = runs.find((r) => r.run_id === selectedRunId);
+  const selectedRunStatus = selectedRun?.status;
   const runHasNoReport = selectedRunStatus === "failed" || selectedRunStatus === "running" || selectedRunStatus === "pending";
   const reportEnabled = Boolean(selectedRunId && !isCompareMode && viewMode === "split" && !openRunHidden);
   const reportQuery = useQuery({
@@ -1354,6 +1361,7 @@ function RunsTab({
           <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
             <ActiveBacktestBanner
               jobs={jobs}
+              strategyNames={strategyNames}
               onViewLog={(jobId, irId, status) =>
                 setLogModalJob({ jobId, irId, status })
               }
@@ -1459,6 +1467,11 @@ function RunsTab({
                     <Badge variant="info">{runStatusWord(selectedRunStatus)}</Badge>
                     <h3 className="text-base font-semibold text-foreground">Backtest run</h3>
                   </div>
+                  {selectedRun && runProgressLine(selectedRun) ? (
+                    <p data-testid="run-in-progress-phase" className="mt-2 text-center text-[13px] font-medium text-ink">
+                      {runProgressLine(selectedRun)}
+                    </p>
+                  ) : null}
                   <p className="mt-2 text-xs text-ink-muted">
                     {selectedRunStatus === "pending"
                       ? "This run is waiting to start. Its report opens here when it finishes."

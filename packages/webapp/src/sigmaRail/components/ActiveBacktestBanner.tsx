@@ -2,21 +2,26 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { cancelBacktestJob } from "../api/backtests";
+import { runProgressFraction, runProgressLine, runStatusWord } from "../lib/runListWords";
 import type { BacktestJobListItem } from "../types";
 
 function formatSeconds(sec: number | null | undefined): string {
   if (sec == null || sec <= 0) return "0s";
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
+  const whole = Math.round(sec);
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
   if (m === 0) return `${s}s`;
   return `${m}m ${s}s`;
 }
 
 export function ActiveBacktestBanner({
   jobs,
+  strategyNames = {},
   onViewLog,
 }: {
   jobs: BacktestJobListItem[];
+  /** Each strategy's name by its id, so a run reads by its strategy's name, not its id (#861). */
+  strategyNames?: Record<string, string>;
   onViewLog: (jobId: string, irId?: string | null, status?: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -48,7 +53,7 @@ export function ActiveBacktestBanner({
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent" />
           </span>
           <h3 className="text-[12px] font-bold text-ink">
-            Active Backtest Execution ({activeJobs.length} in progress)
+            Runs in progress ({activeJobs.length})
           </h3>
         </div>
       </div>
@@ -56,7 +61,11 @@ export function ActiveBacktestBanner({
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
         {activeJobs.map((job) => {
           const isRunning = job.status === "running";
-          const pct = Math.min(100, Math.max(0, Math.round((job.progress_pct ?? 0) * 100)));
+          // Where the run is, in the server's words (#861); the bar moves only while it simulates.
+          const line = runProgressLine(job) ?? (isRunning ? "Running" : "Queued");
+          const fraction = runProgressFraction(job);
+          const pct = fraction == null ? null : Math.round(fraction * 100);
+          const name = (job.ir_id && strategyNames[job.ir_id]) || null;
 
           return (
             <div
@@ -68,27 +77,22 @@ export function ActiveBacktestBanner({
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] font-bold text-ink truncate">
-                        {job.job_id.slice(0, 8)}…{job.job_id.slice(-4)}
+                      <span data-testid="active-run-name" className="truncate text-[12px] font-semibold text-ink">
+                        {name ?? "Strategy not recorded"}
                       </span>
                       <span
-                        className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase font-mono ${
+                        className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${
                           isRunning
                             ? "bg-accent/20 text-accent-ink"
                             : "bg-warn/20 text-warn"
                         }`}
                       >
-                        {job.status}
+                        {runStatusWord(job.status)}
                       </span>
                     </div>
-                    {job.ir_id ? (
-                      <p
-                        className="mt-0.5 truncate font-mono text-[10px] text-ink-muted"
-                        title={job.ir_id}
-                      >
-                        {job.ir_id}
-                      </p>
-                    ) : null}
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-ink-faint" title={`Run ${job.job_id}`}>
+                      run {job.job_id.slice(0, 8)}…{job.job_id.slice(-4)}
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center">
@@ -100,7 +104,7 @@ export function ActiveBacktestBanner({
                       className="h-8 min-h-8 px-2 text-xs"
                       title="View live container log"
                     >
-                      📜 Live Log
+                      📜 Live log
                     </Button>
                     <Button
                       type="button"
@@ -121,65 +125,46 @@ export function ActiveBacktestBanner({
                   </div>
                 </div>
 
-                {/* Progress Bar & Details */}
-                {isRunning ? (
-                  <div className="mt-3 space-y-1.5">
-                    <div className="flex items-baseline justify-between text-[10.5px]">
-                      <span className="font-mono text-ink">
-                        {pct > 0 ? `${pct}% complete` : "Starting engine…"}
-                      </span>
-                      {job.current_sim_date ? (
-                        <span className="font-mono text-[10px] text-ink-muted">
-                          Simulating:{" "}
-                          <span className="font-semibold text-accent-ink">
-                            {job.current_sim_date}
-                          </span>{" "}
-                          / {job.end_date ?? ""}
-                        </span>
-                      ) : (
-                        <span className="font-mono text-[10px] text-ink-faint">
-                          Period: {job.start_date} → {job.end_date}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Progress track */}
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-surface-sunk border border-line/60">
-                      <div
-                        className="h-full bg-accent transition-all duration-500 ease-out"
-                        style={{ width: `${Math.max(pct, isRunning ? 5 : 0)}%` }}
-                      />
-                    </div>
-
-                    {/* Timers & Log snippet */}
-                    <div className="flex items-center justify-between text-[10px] text-ink-faint">
+                {/* Where the run is and, while it simulates, how far (#861). No raw log line:
+                    the full log stays behind Live Log. */}
+                <div className="mt-3 space-y-1.5">
+                  <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                    <span data-testid="active-run-progress" className="text-ink">
+                      {line}
+                    </span>
+                    {pct != null ? <span className="font-mono text-[10px] text-ink-muted">{pct}%</span> : null}
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={line}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={pct ?? undefined}
+                    className="h-2 w-full overflow-hidden rounded-full border border-line/60 bg-surface-sunk"
+                  >
+                    {pct != null ? (
+                      <div className="h-full bg-accent transition-all duration-500 ease-out" style={{ width: `${Math.max(pct, 2)}%` }} />
+                    ) : (
+                      <div className="h-full w-1/4 animate-pulse rounded-full bg-accent/40" />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-ink-faint">
+                    <span>
+                      Period: {job.start_date || "—"} → {job.end_date || "—"}
+                    </span>
+                    {isRunning ? (
                       <span>
-                        Elapsed:{" "}
-                        <span className="font-mono text-ink-muted">
-                          {formatSeconds(job.elapsed_seconds)}
-                        </span>
+                        Elapsed: <span className="font-mono text-ink-muted">{formatSeconds(job.elapsed_seconds)}</span>
+                        {job.estimated_remaining_seconds != null && job.estimated_remaining_seconds > 0 ? (
+                          <>
+                            {" "}
+                            · about <span className="font-mono text-ink-muted">{formatSeconds(job.estimated_remaining_seconds)}</span> left
+                          </>
+                        ) : null}
                       </span>
-                      {job.estimated_remaining_seconds != null && job.estimated_remaining_seconds > 0 ? (
-                        <span>
-                          Est. Remaining:{" "}
-                          <span className="font-mono text-accent-ink font-semibold">
-                            ~{formatSeconds(job.estimated_remaining_seconds)}
-                          </span>
-                        </span>
-                      ) : null}
-                    </div>
-
-                    {job.last_log_line ? (
-                      <p className="truncate font-mono text-[9.5px] text-ink-faint bg-surface-sunk/60 rounded px-1.5 py-0.5 mt-1 border border-line/40">
-                        {job.last_log_line}
-                      </p>
                     ) : null}
                   </div>
-                ) : (
-                  <div className="mt-2.5 rounded bg-surface-sunk px-2.5 py-2 text-[10.5px] text-ink-muted">
-                    Waiting in ClickHouse queue for an available worker slot…
-                  </div>
-                )}
+                </div>
               </div>
             </div>
           );

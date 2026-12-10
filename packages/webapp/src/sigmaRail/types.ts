@@ -265,9 +265,16 @@ export type RunSchedule = {
   title?: string | null;
 };
 
+/** Where a run is (#861): a served phase code and its plain title ("Waiting for its turn"). */
+export type RunPhase = { code: string; title?: string | null };
+/** Trading sessions simulated out of the run's total, and the session being simulated (#861). */
+export type RunSessions = { done: number; total: number; date?: string | null };
+
 export type BacktestRunSummary = {
   run_id: string;
   schedule?: RunSchedule | null;
+  phase?: RunPhase | null;
+  sessions?: RunSessions | null;
   is_shared?: boolean;
   strategy_id?: string | null;
   run_timestamp?: string | null;
@@ -681,6 +688,8 @@ export type ExecutionProjectsResponse = {
 
 export type BacktestJobListItem = {
   job_id: string;
+  phase?: RunPhase | null;
+  sessions?: RunSessions | null;
   is_shared?: boolean;
   ir_id?: string | null;
   start_date?: string | null;
