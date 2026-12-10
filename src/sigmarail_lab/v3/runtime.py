@@ -1,7 +1,8 @@
 """Five-slot runtime for strategy document version 3 (design section 4.6).
 
 ``StrategyRuntime.decide`` is the LEAN harness's ``decide(context)`` hook. Each session
-it runs, on data through D-1 (ADR 0015):
+it runs, on data through D-1 under Trade at the open (``before_open``, ADR 0015), or on
+data through D itself under Trade at the close (``at_close``, ADR 0096):
 
 1. **Universe** rules on each captured query row: ``include`` / ``exclude``.
 2. **Alpha** rules on each member and each holding: ``insight``. An insight is terminal:
@@ -13,10 +14,13 @@ it runs, on data through D-1 (ADR 0015):
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
    ``pause_entries``. An ``exit_fraction`` scales the Portfolio target (ADR 0081). Stops a decision sets are
    visible to that decision's Risk rules: when ``set_stop`` changes a position's stop, the
-   Risk rules that have not matched yet run again on the new stop. So a stop set at the
-   first decision after a fill is checked against the fill session's close in that
-   decision, and breached, exits at the next session (ADR 0015 ``decision_time``). Each
-   rule matches at most once per decision, so each effect applies once.
+   Risk rules that have not matched yet run again on the new stop. Under ``before_open``,
+   a stop set at the first decision after a fill is checked against the fill session's
+   close in that decision, and breached, exits at the next session (ADR 0015
+   ``decision_time``). Under ``at_close`` a fill happens at the decision session's close,
+   so the first decision after it is the next session's: its stop is checked against that
+   next session's close, and with a market-at-close rule a breach exits at that same close
+   (ADR 0096). Each rule matches at most once per decision, so each effect applies once.
 5. **Execution** rules on each target that differs from holdings: ``order``. A target
    that no Execution rule matches makes the run fail (ADR 0006: not runnable).
 
@@ -55,11 +59,12 @@ from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Mapping, Sequence
 
-from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
+from sigmarail_spec.document import StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.lang import Ref, is_unknown
 from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
+from . import universe_step
 from .allocation import AllocationConfig, Desired, allocate
 from .decision import DecisionContext, Fill, OrderIntent, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
@@ -273,12 +278,11 @@ class StrategyRuntime:
         self.book.begin_decision(context.session)
         param_ns = {("param", k): v for k, v in self.params.items()}
         market = self.capture.market_row(context.data_through)
-        common = {**param_ns, **{("mkt", f.name): (market or {}).get(f.name) for f in MARKET_FIELDS}}
+        regime = None
         if self.regime is not None:
-            score, on = self.regime.update(market)
-            common[("regime", "score")] = score
-            common[("regime", "on")] = on
+            regime = score, on = self.regime.update(market)
             record["regime"] = {"score": score, "on": on, "market_row": market is not None}
+        common = universe_step.common_values(self.params, market, regime)
         rows = self.capture.rows(context.data_through)
         if rows is None:
             record["skipped"] = f"no captured universe for {context.data_through.isoformat()}"
@@ -289,13 +293,12 @@ class StrategyRuntime:
         row_values: dict[str, dict[tuple[str, str], Any]] = {}
         members: list[str] = []
         record["universe"] = []
-        for row in rows:
-            symbol = str(row["ticker"])
-            values = self._row_ns(row, in_universe=True)
+        # The Universe step is shared with the after-rules preview (ADR 0097 rule 1).
+        outcomes, self.once["universe"] = universe_step.run_universe(
+            self.slots["universe"], self.doc.universe.query.fields, rows, common, self.once["universe"])
+        for row, outcome in zip(rows, outcomes):
+            symbol, values, trace, included = outcome.symbol, outcome.values, outcome.trace, outcome.included
             row_values[symbol] = values
-            trace = self._run("universe", symbol, {**values, **common})
-            kinds = {e.kind for e in trace.effects}
-            included = "include" in kinds and "exclude" not in kinds
             if included:
                 members.append(symbol)
             else:
@@ -643,9 +646,7 @@ class StrategyRuntime:
         return trace
 
     def _row_ns(self, row: Mapping[str, Any] | None, *, in_universe: bool) -> dict[tuple[str, str], Any]:
-        values = {("row", f): (row.get(f) if row is not None else None) for f in self.doc.universe.query.fields}
-        values[("row", "in_universe")] = in_universe
-        return values
+        return universe_step.row_values(self.doc.universe.query.fields, row, in_universe=in_universe)
 
     def _group_facts(self, held: list[str], row_values: Mapping[str, Mapping[tuple[str, str], Any]]):
         """``grp`` values for Portfolio and Risk (ADR 0045), as a function of the symbol.
