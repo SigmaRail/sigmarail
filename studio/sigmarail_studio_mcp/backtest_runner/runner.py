@@ -334,7 +334,7 @@ def _v3_capture_progress(job_id: str, extra_env: dict[str, str] | None, started_
             job_id, status="running", runner_id=_runner_id(), stage="capture",
             capture_phase=phase, capture_dates_done=done, capture_dates_total=total,
             started_at=started_at, last_heartbeat=datetime.utcnow(),
-            last_log_line=f"Capturing Universe rows ({phase}): {done} of {total} decision dates",
+            last_log_line=_capture_progress_line(phase, done, total),
         )
         if accepted:
             return
@@ -498,6 +498,16 @@ def _read_sim_progress(output_path: Path) -> dict[str, Any] | None:
     except (OSError, ValueError, KeyError, TypeError):
         return None
     return {"sessions_done": min(done, total), "sessions_total": total, "session": session}
+
+
+#: What each capture phase reads, in plain words (#871); see sigmarail.v3_capture.
+CAPTURE_PHASE_TEXT = {"members": "Universe rows", "others": "rows for tickers outside the Universe"}
+
+
+def _capture_progress_line(phase: str, done: int, total: int) -> str:
+    """The status line while a run's data is captured, e.g. "Preparing data: Universe rows, 12 of 42 sessions"."""
+    what = CAPTURE_PHASE_TEXT.get(phase, "Universe rows")
+    return f"Preparing data: {what}, {done} of {total} sessions"
 
 
 def _sim_progress_line(progress: dict[str, Any] | None) -> str:

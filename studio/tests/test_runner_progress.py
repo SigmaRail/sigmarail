@@ -37,6 +37,15 @@ def test_after_the_last_session_lean_is_finishing(tmp_path):
         "Simulated all 42 sessions; LEAN is finishing")
 
 
+@pytest.mark.parametrize("phase, line", [
+    ("members", "Preparing data: Universe rows, 12 of 42 sessions"),
+    ("others", "Preparing data: rows for tickers outside the Universe, 12 of 42 sessions"),
+])
+def test_the_capture_reads_in_plain_words(phase, line):
+    """#871: no phase codes in the status line."""
+    assert runner._capture_progress_line(phase, 12, 42) == line
+
+
 def test_before_the_first_session_the_engine_is_starting(tmp_path):
     assert runner._read_sim_progress(tmp_path) is None
     assert runner._sim_progress_line(None) == "Starting the LEAN engine"
