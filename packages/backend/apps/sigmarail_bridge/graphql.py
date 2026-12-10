@@ -1883,11 +1883,13 @@ class Mutation(graphene.ObjectType):
             "new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId "
             "(a paper broker account in this workspace); the deployment runs the approval run's stored document. "
             "To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on "
-            "the approval run first; you must be allowed to run the strategy. At most 2 deployments hold a slot at once: "
-            "one holds a slot from its start request until a stop request, or until the runner reports it stopped "
-            "or failed; stopping one frees its slot. A deployment registered without an account takes "
-            "accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
-            "stop_and_liquidate also closes them. Paper accounts only. A refusal returns ok false, a code, "
+            "the approval run first; you must be allowed to run the strategy, and so must stop_and_liquidate; any "
+            "member may stop. At most 2 deployments hold a slot at once: one holds a slot from its start request "
+            "until a stop request, or until the runner reports it stopped, failed or liquidated; stopping one frees "
+            "its slot, and starting an ended one takes a slot again. A deployment registered without an account "
+            "takes accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
+            "stop_and_liquidate also closes them, even for a deployment that has ended, and a later stop doesn't "
+            "undo it. Paper accounts only. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason)."
         ),
     )

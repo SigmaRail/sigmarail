@@ -33,11 +33,15 @@ MAX_RUNNING = 2
 
 #: Runner statuses that mean the deployment's container is not running and won't be restarted.
 #: The paper runner writes one of these when a deployment stops or it gives up on one.
-RUNNER_ENDED = frozenset({"stopped", "failed"})
+RUNNER_ENDED = frozenset({"stopped", "failed", "liquidated"})
 
 #: Every start takes this transaction-scoped advisory lock before it counts slots, so two
 #: starts can't both see a free slot (a row lock doesn't stop a concurrent insert).
 START_LOCK = 8830100
+
+#: Requests that reopen an ended deployment. The runner lists a stop-and-sell whatever its
+#: status (until it reports ``liquidated``), so only a start needs its status cleared.
+REOPENS = frozenset({"start"})
 
 
 #: Each refusal in plain words, the sentence Studio shows and the MCP returns (#883 item 12):
@@ -51,6 +55,7 @@ REFUSAL_WORDS = {
                         "Studio never asks for keys."),
     "account_mismatch": "This deployment already trades another account. Deploy the strategy again to use this one.",
     "missing_fields": "Choose a finished backtest and a paper account first.",
+    "not_allowed": "Only someone who may run this strategy can sell its deployment's positions.",
     "not_found": "The strategy, run or deployment wasn't found in this workspace.",
     "gate_unavailable": "The deployment check couldn't be read just now. Try again in a minute.",
     "job_not_done": "This run hasn't finished, so it can't approve a deployment.",
@@ -74,8 +79,7 @@ REFUSAL_FALLBACK = "The server refused this request. Nothing was changed."
 
 def _refused(code: str, detail: str, **extra: Any) -> dict[str, Any]:
     """A refusal: ``message`` is the plain sentence for ``code``, ``detail`` the technical reason."""
-    return {"ok": False, "code": code, "message": REFUSAL_WORDS.get(code, REFUSAL_FALLBACK), "detail": detail,
-            **extra}
+    return {"ok": False, "code": code, "message": refusal_message(code), "detail": detail, **extra}
 
 
 def deployment_fields(row: WorkspaceDeploymentReference) -> dict[str, Any]:
@@ -151,8 +155,21 @@ def _gate(client_factory: Callable[[], Any], strategy, run) -> dict[str, Any]:
 
 
 def _record(row: WorkspaceDeploymentReference, action: str) -> None:
+    """Record the request. A start of an ended deployment reopens it: its runner status is
+    cleared, as a new deployment's is, so the runner lists it, starts it as a person's new start
+    and it holds a slot again (#896 review, point 1). The runner carries out a stop-and-sell of
+    an ended deployment as it is."""
     row.requested_action, row.requested_at = action, timezone.now()
-    row.save(update_fields=["requested_action", "requested_at", "updated_at"])
+    fields = ["requested_action", "requested_at", "updated_at"]
+    if action in REOPENS and row.runner_status in RUNNER_ENDED:
+        row.runner_status, row.heartbeat_at = "", None
+        fields += ["runner_status", "heartbeat_at"]
+    row.save(update_fields=fields)
+
+
+def refusal_message(code: str) -> str:
+    """The plain sentence for a refusal ``code``, for every path that refuses (#883 item 12)."""
+    return REFUSAL_WORDS.get(code, REFUSAL_FALLBACK)
 
 
 def request_deployment_action(
@@ -172,9 +189,11 @@ def request_deployment_action(
     broker account; it registers the deployment with the approval run's stored document. A start
     of an existing deployment re-checks the gate on that deployment's approval run, every time;
     ``account_profile_id`` sets its account if it has none yet. The user must be allowed to run
-    the strategy (its owner, or it is shared or a template). Stops need only the deployment and
-    always succeed, which is how a slot is freed. Refusals return ``{"ok": False, "code",
-    "message", "detail"}`` and change nothing: ``message`` is the plain sentence Studio shows.
+    the strategy (its owner, or it is shared or a template); so must a stop-and-sell. A plain stop
+    needs only membership and always succeeds, which is how a slot is freed, and never replaces a
+    pending stop-and-sell. A start of an ended deployment reopens it. Refusals
+    return ``{"ok": False, "code", "message", "detail"}`` and change nothing: ``message`` is the
+    plain sentence Studio shows.
     """
     action = str(action or "").strip().lower()
     if action not in WorkspaceDeploymentReference.ACTIONS:
@@ -186,11 +205,17 @@ def request_deployment_action(
         return _refused("not_found", "Deployment not found in this workspace.")
 
     if action != "start":
+        if existing is None:
+            return _refused("not_found", "Stopping needs the deploymentId.")
+        # Any member may stop: stopping is always safe. Selling places orders, so it needs the
+        # same access as a start (#896 review, point 2).
+        if action == "stop_and_liquidate" and _accessible_strategy(tenant, user, existing.ir_id) is None:
+            return _refused("not_allowed", "Only a user who may run the strategy can stop and sell its deployment.")
         with transaction.atomic():
-            row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk) if existing else None
-            if row is None:
-                return _refused("not_found", "Stopping needs the deploymentId.")
-            _record(row, action)
+            row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk)
+            # A plain stop never downgrades a pending stop-and-sell (#896 review, point 3).
+            if not (action == "stop" and row.requested_action == "stop_and_liquidate"):
+                _record(row, action)
             return {"ok": True, "deployment": deployment_fields(row)}
 
     # Read and check everything first; the gate reads ClickHouse, so no lock is held across it.

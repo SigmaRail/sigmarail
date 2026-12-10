@@ -11,10 +11,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from django.utils import timezone
 from graphql_relay import to_global_id
 from rest_framework.test import APIClient
 
-from apps.sigmarail_bridge.deployments import MAX_RUNNING, REFUSAL_WORDS, request_deployment_action
+from apps.sigmarail_bridge.deployments import MAX_RUNNING, REFUSAL_WORDS, holds_slot, request_deployment_action
 from apps.sigmarail_bridge.models import (
     WorkspaceBacktestReference,
     WorkspaceBrokerAccountReference,
@@ -159,6 +160,63 @@ def test_a_member_who_may_not_run_the_strategy_cant_start_it(setup, user_factory
     assert _start_new_as(setup, other)["code"] == "not_found"
     WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
     assert _start_new_as(setup, other)["ok"]
+
+
+def test_any_member_may_stop_but_selling_needs_starts_access(setup, user_factory, tenant_membership_factory):
+    """#896 review point 2: stopping is always safe; selling places orders."""
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    other = user_factory()
+    tenant_membership_factory(user=other, tenant=setup.tenant)
+    refused = _ask(setup, user=other, action="stop_and_liquidate", deployment_id=deployment_id)
+    assert refused["code"] == "not_allowed" and refused["message"] == REFUSAL_WORDS["not_allowed"]
+    assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).requested_action == "start"
+    assert _ask(setup, user=other, action="stop", deployment_id=deployment_id)["ok"]
+    assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).requested_action == "stop"
+
+
+def test_a_stop_never_downgrades_a_pending_stop_and_sell(setup):
+    """#896 review point 3."""
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+    result = _ask(setup, action="stop", deployment_id=deployment_id)
+    assert result["ok"] and result["deployment"]["requested_action"] == "stop_and_liquidate"
+
+
+def test_a_start_reopens_an_ended_deployment_and_holds_a_slot_again(setup):
+    """#896 review point 1: the runner lists only rows that haven't ended, so a start of a
+    stopped or failed deployment clears its runner status, as a new deployment's is."""
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(
+        requested_action="stop", runner_status="stopped", heartbeat_at=timezone.now())
+    second, third = (_start_new(setup)["deployment"]["deployment_id"] for _ in range(MAX_RUNNING))
+    assert _ask(setup, action="start", deployment_id=first)["code"] == "deployment_limit"  # it counts
+    WorkspaceDeploymentReference.objects.filter(deployment_id=second).update(runner_status="failed")
+
+    reopened = _ask(setup, action="start", deployment_id=first)
+
+    assert reopened["ok"], reopened
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=first)
+    assert (row.requested_action, row.runner_status, row.heartbeat_at) == ("start", "", None)
+    assert holds_slot(row) and _start_new(setup)["code"] == "deployment_limit"
+    assert third
+
+
+def test_a_stop_and_sell_of_an_ended_deployment_is_recorded_for_the_runner(setup):
+    """#896 review point 1: the runner sells for an ended deployment too. It lists a
+    stop-and-sell whatever the status until it reports liquidated, which ends it like a stop."""
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(
+        requested_action="stop", runner_status="failed")
+
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+    assert (row.requested_action, row.runner_status) == ("stop_and_liquidate", "failed")
+    assert not holds_slot(row)  # selling takes no slot
+    row.runner_status = "liquidated"
+    assert not holds_slot(row)
+    assert _ask(setup, action="stop", deployment_id=deployment_id)["deployment"]["requested_action"] == (
+        "stop_and_liquidate")  # a plain stop on a liquidated deployment changes nothing
 
 
 def _start_new_as(setup, user):

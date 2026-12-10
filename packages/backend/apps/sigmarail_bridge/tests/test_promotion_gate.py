@@ -297,8 +297,13 @@ def test_a_finished_run_at_the_open_is_refused_while_sign_offs_arent_stored(clie
     assert response.status_code == 403 and response.json()["ok"] is False
     assert response.json()["code"] == "not_promoted"
 
+    from apps.sigmarail_bridge.deployments import REFUSAL_WORDS
+
+    assert response.json()["message"] == REFUSAL_WORDS["not_promoted"]  # GraphQL's sentence (#896 point 4)
+
     deployed = _deploy(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
     assert deployed.status_code == 403 and deployed.json()["code"] == "not_promoted"
+    assert deployed.json()["message"] == REFUSAL_WORDS["not_promoted"]
     assert not WorkspaceDeploymentReference.objects.exists()
 
 

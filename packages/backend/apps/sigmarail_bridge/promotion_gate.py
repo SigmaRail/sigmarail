@@ -162,7 +162,16 @@ def promotion_gate_response(strategy: WorkspaceStrategyReference, run: Workspace
         return _response({"detail": f"ClickHouse error: {exc}"}, 502)
     finally:
         client.close()
+    if not gate.get("ok"):
+        gate = {**gate, "message": _message(str(gate.get("code")))}
     return _response(gate, 200 if gate.get("ok") else _gate_status(str(gate.get("code"))))
+
+
+def _message(code: str) -> str:
+    """The plain sentence GraphQL gives the same refusal (#896 review, point 4)."""
+    from .deployments import refusal_message  # deployments imports this module
+
+    return refusal_message(code)
 
 
 def register_deployment_response(
@@ -185,7 +194,8 @@ def register_deployment_response(
         gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
         if not gate.get("ok"):
             code = str(gate.get("code"))
-            return _response({"detail": f"{code}: {gate.get('error')}", "code": code}, _gate_status(code))
+            return _response({"detail": f"{code}: {gate.get('error')}", "code": code, "message": _message(code)},
+                             _gate_status(code))
     except Exception as exc:  # noqa: BLE001 - a warehouse failure must not read as a refusal
         logger.exception("Promotion gate failed")
         return _response({"detail": f"ClickHouse error: {exc}"}, 502)
