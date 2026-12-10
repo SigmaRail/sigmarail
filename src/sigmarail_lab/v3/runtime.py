@@ -301,7 +301,10 @@ class StrategyRuntime:
             else:
                 # A row the Universe rules leave out is not a member, like one the filter dropped.
                 row_values[symbol] = self._row_ns(row, in_universe=False)
-            record["universe"].append(self._trace_json("universe", trace, values, included=included))
+            # ADR 0061 rule 1 (amended, #805): row values only for the rows the record keeps,
+            # members and rows a rule matched, so the record grows with what it explains.
+            kept = included or any(r.status == "matched" for r in trace.rules)
+            record["universe"].append(self._trace_json("universe", trace, values, rows=kept, included=included))
         for symbol in self.book.positions:
             if symbol not in row_values:
                 other = self.capture.other(context.data_through, symbol)
@@ -589,29 +592,31 @@ class StrategyRuntime:
         raise NotRunnable(f"{symbol}: Risk stops did not settle after {self._risk_pass_limit} passes")
 
     def _trace_json(self, slot: str, trace: RuleTrace, values: Mapping[tuple[str, str], Any],
-                    **extra: Any) -> dict[str, Any]:
-        """A rule trace as JSON, with the state values each evaluated condition read (ADR 0061 rule 1).
+                    *, rows: bool = True, **extra: Any) -> dict[str, Any]:
+        """A rule trace as JSON, with the values each evaluated condition read (ADR 0061 rule 1).
 
         ``read`` maps each state path (``pos``, ``acct``, ``cand``, ``sym``, ``grp``, ``order``)
-        that a rule's condition references to the value it saw; ``null`` is unknown. Skipped
-        rules evaluated nothing and carry none. Row, market, regime and parameter values are
-        not copied: the capture and the session record hold them.
+        and each ``row`` field that a rule's condition references to the value it saw; ``null``
+        is unknown. Only the fields a condition names are copied, never the whole row; with
+        ``rows`` false (a Universe row the record doesn't keep) none are. Skipped rules
+        evaluated nothing and carry none. Market, regime and parameter values are not copied.
         """
         out = _trace_json(trace, **extra)
         for rule in out["rules"]:
             if rule["status"] == "skipped":
                 continue
-            paths = self._state_reads(slot, rule["id"])
+            paths = [(ns, name) for ns, name in self._condition_reads(slot, rule["id"]) if rows or ns != "row"]
             if paths:
                 rule["read"] = {f"{ns}.{name}": _json_value(values.get((ns, name))) for ns, name in paths}
         return out
 
-    def _state_reads(self, slot: str, rule_id: str) -> tuple[tuple[str, str], ...]:
+    def _condition_reads(self, slot: str, rule_id: str) -> tuple[tuple[str, str], ...]:
+        """The state paths and ``row`` fields a rule's condition reads, in first-seen order."""
         key = (slot, rule_id)
         paths = self._reads.get(key)
         if paths is None:
             rule = next(r for r in self.slots[slot].rules if r.id == rule_id)
-            paths = self._reads[key] = _state_refs(rule.when)
+            paths = self._reads[key] = _state_refs(rule.when, also=("row",))
         return paths
 
     def _shadowed(self, slot: str, trace: RuleTrace, values: dict[tuple[str, str], Any]) -> list[str]:
@@ -888,13 +893,13 @@ _OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group")
 _STATE_NAMESPACES = frozenset({"pos", "acct", "cand", "sym", "grp", "order"})
 
 
-def _state_refs(expr) -> tuple[tuple[str, str], ...]:
-    """The state paths ``expr`` references, in first-seen order."""
+def _state_refs(expr, *, also: tuple[str, ...] = ()) -> tuple[tuple[str, str], ...]:
+    """The state paths ``expr`` references (and those in the ``also`` namespaces), in first-seen order."""
     found: dict[tuple[str, str], None] = {}
 
     def walk(node) -> None:
         if isinstance(node, Ref):
-            if node.ns in _STATE_NAMESPACES:
+            if node.ns in _STATE_NAMESPACES or node.ns in also:
                 found.setdefault((node.ns, node.field), None)
             return
         for _, child in node.children():

@@ -651,9 +651,9 @@ def test_the_record_shows_the_stop_in_force_and_the_state_each_rule_read():
     assert held["r2"]["read"] == {"pos.last_price": 504.0, "pos.stop": 502.0}
 
 
-def test_traces_record_only_state_paths():
+def test_traces_record_the_state_paths_a_condition_read():
     # The SPY reference's Portfolio rule reads pos.is_open and order.is_pending; its Universe
-    # rule reads no state, and row, market and parameter values are not copied.
+    # rule reads nothing, so it carries no values.
     rt, _ = run(reject_first=False)
     assert "read" not in rt.records[0]["universe"][0]["rules"][0]
     assert rt.records[0]["portfolio"][0]["rules"][0]["read"] == {"pos.is_open": False, "order.is_pending": False}
@@ -669,3 +669,45 @@ def test_a_rule_skipped_after_it_was_evaluated_keeps_its_evaluation():
     # r0's full exit in pass 2 stopped r3; the record keeps r3's pass 1 evaluation.
     assert (rules["r3"]["status"], rules["r3"]["pass"], rules["r3"]["read"]) == ("false", 1, {"pos.days_held": 0})
     assert rules["r0"]["read"] == {"pos.stop": 507.0, "pos.last_price": 505.0}
+
+
+def _rs_doc():
+    """Universe includes rs_rating >= 80 and excludes below 50; Alpha goes long above 90."""
+    doc = json.loads(json.dumps(SPY_DOC))
+    rs = {"type": "ref", "ns": "row", "field": "rs_rating"}
+    doc["universe"]["query"]["fields"]["rs_rating"] = rs
+    doc["universe"]["query"]["where"] = {"type": "lit", "value": True}
+    doc["universe"]["rules"] = [
+        {"id": "u1", "label": "Strong", "when": {"type": "gte", "left": rs, "right": {"type": "lit", "value": 80}},
+         "then": [{"type": "include"}]},
+        {"id": "u2", "label": "Weak", "when": {"type": "lt", "left": rs, "right": {"type": "lit", "value": 50}},
+         "then": [{"type": "exclude"}]},
+    ]
+    doc["alpha"]["rules"][0]["when"] = {"type": "all", "items": [
+        {"type": "gt", "left": rs, "right": {"type": "lit", "value": 90}},
+        {"type": "not", "item": {"type": "ref", "ns": "pos", "field": "is_open"}}]}
+    return doc
+
+
+def test_traces_record_the_row_fields_a_condition_read_for_the_rows_kept():
+    """ADR 0061 rule 1, amended (#805): the row values behind a rule, only for rows the record keeps."""
+    capture = Capture.from_json({
+        "kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker", "rs_rating"],
+        "members": {DAYS[0].isoformat(): [{"ticker": "AAA", "rs_rating": 95}, {"ticker": "BBB", "rs_rating": 60},
+                                          {"ticker": "CCC", "rs_rating": 40}]},
+    })
+    rt = StrategyRuntime(_rs_doc(), {}, capture, initial_cash=100_000.0)
+    rt.decide(DecisionContext(
+        session=DAYS[1], data_through=DAYS[0], strategy=SPY_DOC, params={}, cash=100_000.0,
+        equity=100_000.0, bars={t: Bar(DAYS[0], 50.0, 50.0, 50.0, 50.0, 1e6) for t in ("AAA", "BBB", "CCC")},
+        positions={}, open_orders=(), last_orders={}))
+    universe = {t["symbol"]: {r["id"]: r for r in t["rules"]} for t in rt.records[-1]["universe"]}
+    # A member: each rule it evaluated records the rs_rating it read.
+    assert universe["AAA"]["u1"]["read"] == {"row.rs_rating": 95}
+    # A row a rule matched (the exclude) is kept, so its values are recorded too.
+    assert universe["CCC"]["u2"]["read"] == {"row.rs_rating": 40}
+    # A row no rule matched isn't kept: its rules carry no row values.
+    assert all("read" not in r for r in universe["BBB"].values())
+    # Other slots record row fields beside the state paths, in the order the condition names them.
+    (alpha,) = [t for t in rt.records[-1]["alpha"] if t["symbol"] == "AAA"]
+    assert alpha["rules"][0]["read"] == {"row.rs_rating": 95, "pos.is_open": False}
