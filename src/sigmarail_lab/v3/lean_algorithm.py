@@ -967,8 +967,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._resolve_held(entry, "sent", order_id)
         if sent:
             # A sale that doesn't close the position gets the stop back (#763, ``_restore_stop``).
-            self._closed_by_sale = getattr(self, "_closed_by_sale", {})
-            self._closed_by_sale[ticker] = stop
+            self._close_by_sale(ticker, stop)
         else:
             self._replace_stop(stop)
 
@@ -1011,6 +1010,34 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if stop["status"] in ("pending", "partially_filled"):
                 self._protective[stop["symbol"]] = stop_id
         self._save_held()
+
+    def _close_by_sale(self, ticker, stop, session=None):
+        """A sale closes the position: keep its stop to give back if the sale ends unsold,
+        stamped with the session of the sale it waits on (#896 round 4, finding 3): ``session``,
+        or the session of the next save."""
+        self._closed_by_sale = getattr(self, "_closed_by_sale", {})
+        self._closed_by_sale[ticker] = stop
+        self._closed_session = getattr(self, "_closed_session", {})
+        if session is None:
+            self._closed_session.pop(ticker, None)
+        else:
+            self._closed_session[ticker] = session
+
+    def _sale_pending(self, ticker):
+        """A sale of the ticker working at the broker or waiting on a stop's cancel: a stop placed
+        now could sell the same shares (#807; #896 round 4, finding 1)."""
+        for entries in getattr(self, "_held_sales", {}).values():
+            if any(entry["intent"].symbol == ticker for entry in entries):
+                return True
+        if self._pending_sales(ticker) > 0:
+            return True
+        for order in self.Transactions.GetOpenOrders():
+            if int(order.Quantity) >= 0 or str(getattr(order, "Tag", "") or "").startswith("v3:attach_stop:"):
+                continue
+            record = self._orders.get(int(order.Id))
+            if self._ticker_of(order.Symbol) == ticker and not (record or {}).get("cancel_requested"):
+                return True
+        return False
 
     def _mark_late(self, stop_id, session):
         """A stop whose cancel confirmed after the deadline, kept with the day it went late
@@ -1068,11 +1095,22 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         that session's deadline (``cancel_unconfirmed``): sending it now would sell outside any
         decision, and today's own sale of the ticker would then find no stop (#807; round 2,
         finding 1). Stops come back from the state's positions at their current price."""
-        if not getattr(self, "LiveMode", False) or getattr(self, "_protection_restored", False):
+        if not getattr(self, "LiveMode", False) or getattr(self, "_protection_restored", False) \
+                or getattr(self, "_recovering", False):
             return
         if getattr(getattr(self, "_runtime", None), "book", None) is None:
             return  # no state yet to restore protection from: tried again at the next call
+        # #896 round 4, finding 2: done only after the body. Until then nothing is saved, so the
+        # last process's file stays whole until the final save writes everything this one knows.
+        self._recovering = True
+        try:
+            self._recover_saved()
+        finally:
+            self._recovering = False
         self._protection_restored = True
+        self._save_held()
+
+    def _recover_saved(self):
         self._protective = getattr(self, "_protective", {})
         key = getattr(self, "_held_key", None)
         saved = {}
@@ -1124,8 +1162,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if ticker in open_sales:
                 for entry in entries:
                     self._resolve_held(entry, "sent_before_restart")
-                self._closed_by_sale = getattr(self, "_closed_by_sale", {})
-                self._closed_by_sale[ticker] = stop
+                self._close_by_sale(ticker, stop, today)
             elif self._past_deadline():
                 for entry in entries:
                     self._resolve_held(entry, "cancel_unconfirmed")
@@ -1157,16 +1194,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 # position bought after that day isn't the one the stop was for (round 2, finding 3).
                 position = book.positions.get(ticker)
                 entered = getattr(position, "entry_date", None)
-                if ticker not in open_sales and entered is not None and entered.isoformat() <= info["session"]:
+                # Round 4, finding 1: never while today's sale of it is parked, sent or working.
+                busy = open_sales | set(by_ticker)
+                if ticker not in busy and entered is not None and entered.isoformat() <= info["session"]:
                     self._replace_stop({**info, "symbol": ticker})
                 continue
             if ticker in open_sales:
-                self._closed_by_sale = getattr(self, "_closed_by_sale", {})
-                self._closed_by_sale[ticker] = {**info, "symbol": ticker}  # given back if the sale ends unsold
-                self._closed_session = {**getattr(self, "_closed_session", {}), ticker: info["session"]}
+                self._close_by_sale(ticker, {**info, "symbol": ticker}, info["session"])  # given back if unsold
             else:
                 self._replace_stop({**info, "symbol": ticker})
-        self._save_held()
 
     def _replace_stop(self, canceled):
         """Place the canceled stop again for the shares still held, at the state's current stop
@@ -1175,6 +1211,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         symbol = self._symbols.get(ticker)
         held = int(self.Portfolio[symbol].Quantity) if symbol is not None else 0
         if held <= 0 or ticker in self._protective:
+            return
+        if self._sale_pending(ticker):
+            # #896 round 4, finding 1: a stop and a sale of the same shares would sell them twice
+            # (#807). The stop is kept to give back if the sale ends unsold.
+            if ticker not in getattr(self, "_closed_by_sale", {}):
+                self._close_by_sale(ticker, canceled)
             return
         book = getattr(getattr(self, "_runtime", None), "book", None)
         position = book.positions.get(ticker) if book is not None else None
@@ -1357,8 +1399,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 record["cancel_requested"] = True  # LEAN's pending-cancel event doesn't undo it (#807)
                 del self._protective[ticker]
                 if position is not None and position.stop is not None:
-                    self._closed_by_sale = getattr(self, "_closed_by_sale", {})
-                    self._closed_by_sale[ticker] = record
+                    self._close_by_sale(ticker, record)
                 continue
             stop = position.stop if position.stop is not None else record["stop"]
             if certain != -record["quantity"] or stop != record["stop"]:
@@ -1407,6 +1448,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 del closed[ticker]  # sold, or no stop to keep
                 continue
             if held + market_selling.get(ticker, 0) <= 0 or ticker in self._protective:
+                if held + market_selling.get(ticker, 0) <= 0:
+                    # This decision's sale is the one the stop now waits on (round 4, finding 3).
+                    getattr(self, "_closed_session", {}).pop(ticker, None)
                 continue  # this decision sells it at the open again; judge it at the next one
             del closed[ticker]
             tag = f"v3:attach_stop:replaced-{ticker}"

@@ -328,8 +328,8 @@ def test_r3_1_an_order_event_before_the_recovery_never_wipes_what_was_saved(live
     restarted = _restarted(harness, store=store, broker_open=[same], at=(9, 40))
     # An event before the minute's recovery has run.
     restarted.OnOrderEvent(_event(harness, 99, harness.OrderStatus.Submitted, symbol=types.SimpleNamespace(Value="BBB")))
-    restarted._recover_live()
 
+    assert restarted._protection_restored  # the event ran the recovery (round 4, finding 5)
     assert restarted._late_cancels == {31}
     assert [info["symbol"] for info in json.loads(store[HELD_KEY])["late"]] == ["AAA"]
 
@@ -382,3 +382,107 @@ def test_r3_5_the_next_days_sale_on_a_late_stop_is_sent_when_its_cancel_confirms
     assert [(o["quantity"], o["order_type"]) for o in algorithm._orders.values() if o["order_type"] == "moo"] == [
         (-10, "moo")]
     assert algorithm.stops == []
+
+
+# --- fourth round (#896) -----------------------------------------------------------------------
+
+
+def _todays_sale_and_an_earlier_closed_stop(live):
+    """Saved on 2025-06-05 at 09:00: today's sale of AAA waits on its stop's cancel, and an
+    earlier day's closing sale of AAA (the 4th) left its stop to give back."""
+    harness, algorithm = live
+    store = _Store()
+    algorithm.ObjectStore, algorithm._held_key = store, HELD_KEY
+    algorithm.Time = datetime(2025, 6, 5, 9, 0)
+    algorithm._decide_session()
+    saved = json.loads(store[HELD_KEY])
+    saved["closed_by_sale"] = {"AAA": {"symbol": "AAA", "stop": 45.0, "setup": None, "entry_order_id": None,
+                                       "session": "2025-06-04"}}
+    saved["late"] = [{"symbol": "BBB", "stop": 9.0, "setup": None, "entry_order_id": None,
+                      "session": "2025-06-05", "broker_ids": ["b-bbb"]}]
+    store[HELD_KEY] = json.dumps(saved)
+    return harness, store
+
+
+@pytest.mark.parametrize("stop_rests", [False, True])
+def test_r4_1_a_restart_never_places_an_earlier_days_stop_beside_todays_sale(live, stop_rests):  # noqa: F811
+    harness, store = _todays_sale_and_an_earlier_closed_stop(live)
+
+    restarted = _restarted(harness, store=store, broker_open=[RESTING] if stop_rests else [], at=(9, 10), day=5)
+    restarted._runtime.book.positions["AAA"].entry_date = date(2025, 6, 2)
+    restarted._recover_live()
+
+    sales = [o["quantity"] for o in restarted._orders.values() if o["order_type"] == "moo"]
+    if stop_rests:
+        assert restarted.canceled == [31] and sales == []  # parked on the stop's cancel
+    else:
+        assert sales == [-10]  # the stop is gone: today's sale is sent
+    assert restarted.stops == []  # no stop beside the sale
+
+
+def test_r4_1_a_stop_is_never_placed_while_a_sale_of_the_ticker_is_working(live):  # noqa: F811
+    _, algorithm = live
+    selling = types.SimpleNamespace(Id=40, Symbol=types.SimpleNamespace(Value="AAA"), Quantity=-10, Tag="v3:exit")
+    algorithm.Transactions.GetOpenOrders = lambda: [selling]
+    del algorithm._protective["AAA"]
+
+    algorithm._replace_stop({"symbol": "AAA", "stop": 45.0})
+
+    assert algorithm.stops == [] and algorithm._closed_by_sale["AAA"]["stop"] == 45.0  # given back if unsold
+
+
+def test_r4_2_nothing_is_saved_until_the_recovery_has_settled_everything(live):  # noqa: F811
+    harness, store = _todays_sale_and_an_earlier_closed_stop(live)
+    restarted = _restarted(harness, store=store, broker_open=[RESTING], at=(9, 10), day=5)
+    at_cancel = []
+    restarted.Transactions.CancelOrder = lambda order_id, tag: at_cancel.append(json.loads(store[HELD_KEY]))
+
+    restarted._recover_live()
+
+    (saved,) = at_cancel  # the last process's file, whole, while the recovery is under way
+    assert [info["symbol"] for info in saved["late"]] == ["BBB"] and "AAA" in saved["closed_by_sale"]
+    assert [h["symbol"] for h in json.loads(store[HELD_KEY])["held"]] == ["AAA"]  # the final save
+
+
+def test_r4_3_a_later_sessions_closing_sale_restamps_the_stop_it_waits_on(live):  # noqa: F811
+    harness, algorithm = live
+    store = _Store()
+    algorithm.ObjectStore, algorithm._held_key = store, HELD_KEY
+    algorithm.Time = datetime(2025, 6, 4, 9, 0)
+    algorithm._decide_session()
+    algorithm.OnOrderEvent(_event(harness, 7, harness.OrderStatus.Canceled))  # the 4th's sale goes out
+    assert json.loads(store[HELD_KEY])["closed_by_sale"]["AAA"]["session"] == "2025-06-04"
+
+    algorithm.Time = datetime(2025, 6, 5, 9, 0)
+    algorithm._decide_session()  # it didn't sell; the 5th's decision sells it again
+
+    assert json.loads(store[HELD_KEY])["closed_by_sale"]["AAA"]["session"] == "2025-06-05"
+
+
+def test_r4_4_the_ticker_fallback_never_takes_the_stop_todays_sale_waits_on(live):  # noqa: F811
+    harness, store = _todays_sale_and_an_earlier_closed_stop(live)
+    saved = json.loads(store[HELD_KEY])
+    saved["late"] = [{"symbol": "AAA", "stop": 45.0, "setup": None, "entry_order_id": None,
+                      "session": "2025-06-04", "broker_ids": ["b-old"]}]
+    store[HELD_KEY] = json.dumps(saved)
+
+    restarted = _restarted(harness, store=store, broker_open=[RESTING], at=(9, 10), day=5)
+    restarted._recover_live()
+
+    assert getattr(restarted, "_late_cancels", set()) == set() and 31 in restarted._held_sales
+
+
+def test_r4_4_a_late_cancel_matched_to_a_rebought_positions_stop_only_protects_it(live):  # noqa: F811
+    """Sold, then bought again with a stop of its own: the fallback marks that stop late, which
+    is benign. If the broker ever cancels it, the position gets a stop back."""
+    harness, algorithm, store = _held_then_down(live)
+    algorithm._expire_held_sales()
+
+    rebought = types.SimpleNamespace(**{**vars(RESTING), "BrokerId": ["b-rebought"], "Tag": "v3:attach_stop:9"})
+    restarted = _restarted(harness, store=store, broker_open=[rebought], at=(9, 40), day=6)
+    restarted._recover_live()
+    assert restarted._late_cancels == {31} and restarted.stops == []
+
+    restarted.Transactions.GetOpenOrders = list
+    restarted.OnOrderEvent(_event(harness, 31, harness.OrderStatus.Canceled))
+    assert restarted.stops == [("sym-AAA", -10, 45.0)]
