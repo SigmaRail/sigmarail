@@ -13,7 +13,12 @@ import pytest
 
 from sigmarail_lab.live import lean_live, project
 from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, Keys, load_keys
-from sigmarail_lab.live.paper_runner import Deployment, PaperRunner, Settings, produce_due
+from sigmarail_lab.live.paper_runner import (
+    Deployment,
+    PaperRunner,
+    Settings,
+    produce_due,
+)
 from sigmarail_lab.v3.run_package import parse_run_package
 from tests.test_v3_pyramiding import _pyramid_doc
 
@@ -103,7 +108,7 @@ def _deployment(action="start", status=""):
                       params={}, approval_spec=APPROVAL)
 
 
-def _runner(settings, deployment, docker, broker, *, launched=None, on_launch="running"):
+def _runner(settings, deployment, docker, broker, *, launched=None, on_launch="running", corrections=None):
     launched = launched if launched is not None else []
 
     def launch(command, env):
@@ -115,7 +120,8 @@ def _runner(settings, deployment, docker, broker, *, launched=None, on_launch="r
     captured = []
     runner = PaperRunner(store=FakeStore([deployment]), docker=docker, settings=settings,
                          broker_for=lambda profile: broker, launch=launch,
-                         produce=lambda folder, package, held: captured.append(sorted(held)) or [], now=lambda: NOW)
+                         produce=lambda folder, package, held: captured.append(sorted(held)) or [], now=lambda: NOW,
+                         corrections=corrections)
     return runner, launched, captured
 
 
@@ -252,6 +258,46 @@ def test_a_stop_stops_the_container_and_wipes_its_temporary_folder(setup, action
     assert not (setup.tmp_root / DEPLOYMENT).exists()  # the LEAN config with the keys is gone
     assert runner.store.reports[-1] == ("stopped", NAME)
     assert project.deployment_folder(setup.root, DEPLOYMENT).package() is not None  # its record stays
+
+
+def test_a_deployment_that_cant_be_set_up_ends_as_failed(setup):
+    docker, broker = FakeDocker(), FakeBroker()
+    deployment = _deployment()
+    deployment.account_profile_id = "alpaca-paper-unknown"  # no keys for it
+    runner, launched, _ = _runner(setup, deployment, docker, broker)
+    runner.tick()
+    runner.tick()  # ended: the store no longer lists it
+    assert launched == [] and runner.store.reports == [("failed", NAME)]
+    assert not project.deployment_folder(setup.root, DEPLOYMENT).package_path.exists()
+
+
+def test_every_start_of_a_deployment_writes_to_the_same_output_folder(setup):
+    """#896 finding 9: sessions/ is in /Results, the deployment's output folder on the host."""
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, launched, _ = _runner(setup, _deployment(), docker, broker)
+    runner.tick()
+    docker.states.clear()  # the container is recreated, not restarted
+    runner.tick()
+    outputs = {command[command.index("--output") + 1] for command, _ in launched}
+    assert outputs == {str(project.deployment_folder(setup.root, DEPLOYMENT).output)}
+
+
+def test_a_running_deployment_captures_every_10_minutes_and_checks_corrections_daily(setup, caplog):
+    docker, broker = FakeDocker({NAME: "running"}), FakeBroker()
+    checked = []
+    runner, _, captured = _runner(setup, _deployment(status="running"), docker, broker,
+                                  corrections=lambda folder: checked.append(folder) or ["2026-12-10: reloaded"])
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  package=project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                                                today=NOW.date()))
+    clock = [NOW]
+    runner.now = lambda: clock[0]
+    runner.tick()
+    runner.tick()  # a minute later: not yet
+    clock[0] = NOW + timedelta(minutes=11)
+    runner.tick()
+    assert len(captured) == 2 and len(checked) == 1
+    assert "alert: 2026-12-10: reloaded" in caplog.text
 
 
 # ----- the capture job -------------------------------------------------------------------------

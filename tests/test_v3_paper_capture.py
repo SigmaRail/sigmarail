@@ -82,3 +82,32 @@ def test_the_runtime_counts_added_and_skipped_dates_and_keeps_them_across_a_rest
     restarted = StrategyRuntime(doc, {}, _empty(), initial_cash=10_000.0)
     restarted.restore(json.loads(json.dumps(rt.snapshot())))
     assert restarted._sessions_between(date(2026, 12, 10), date(2026, 12, 14)) == 2
+
+
+# --- the data area's producer format (3c73ca4f) ------------------------------------------------
+
+
+def test_a_producer_file_with_its_marker_and_statement_hash_is_read():
+    capture = _empty(market={}, query_sql_hash="sha256:q1")
+    raw = _file(market={}, loaded={"screener_price_tech_daily": "fp1"}, query_sql_hash="sha256:q1")
+    capture.add_date_file(raw, data_date=date(2026, 12, 11), sha256=_sha(raw))
+    assert [r["ticker"] for r in capture.rows(date(2026, 12, 11))] == ["SPY"]
+    assert capture.market_row(date(2026, 12, 11)) is None  # an empty market is missing, as in backtests
+
+
+def test_a_file_queried_with_another_statement_is_refused():
+    raw = _file(query_sql_hash="sha256:q2")
+    with pytest.raises(CaptureFileError, match="queried with sha256:q2, not the run's sha256:q1"):
+        _empty(query_sql_hash="sha256:q1").add_date_file(raw, data_date=date(2026, 12, 11), sha256=_sha(raw))
+
+
+def test_the_deployments_initial_capture_is_the_data_areas():
+    from sigmarail.v3_capture import initial_capture as data_initial_capture
+    from sigmarail_lab.live.project import initial_capture
+    from tests.test_v3_pyramiding import _pyramid_doc
+
+    document = _pyramid_doc(max_entries=1, max_exposure=0.95)
+    costs = {"commission_per_share": 0, "commission_minimum": 0, "slippage_bps": 5}
+    capture = initial_capture(document, {}, costs)
+    assert capture == data_initial_capture(document, {}) and capture["query_sql_hash"].startswith("sha256:")
+    assert Capture.from_json(capture).query_sql_hash == capture["query_sql_hash"]

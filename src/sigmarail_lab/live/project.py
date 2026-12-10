@@ -17,10 +17,11 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from sigmarail_lab.v3.run_package import PAPER_MODE, build_run_package
 
@@ -84,24 +85,18 @@ def paper_run_spec(approval_spec: Mapping[str, Any], *, cash: float, account_typ
     }
 
 
-def initial_capture(document: Mapping[str, Any], costs: Mapping[str, Any]) -> dict[str, Any]:
-    """The query's fields and no dates (ADR 0099, amended): every date comes from a session's
-    file, so a deployment never reads a backtest's capture. It states the market rows and cost
-    fields the files will carry, so each file is checked against them."""
-    from sigmarail_spec.document import load_document, reads_market
+def initial_capture(document: Mapping[str, Any], params: Mapping[str, Any],
+                    costs: Mapping[str, Any]) -> dict[str, Any]:
+    """The query's fields and no dates, under the compiled statement's hash (ADR 0099, amended):
+    the data area's :func:`sigmarail.v3_capture.initial_capture`, so every session file the
+    producer writes is checked against it. It states the cost fields the files will carry."""
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
 
-    doc = load_document(dict(document))
+    from sigmarail.v3_capture import initial_capture as data_initial_capture
+
     parsed = parse_run_costs(dict(costs))
     cost_fields = list(parsed.row_fields()) if isinstance(parsed, ExpressionCosts) else []
-    return {
-        "kind": "sigmarail.universe_capture",
-        "version": 2,
-        "fields": list(doc.universe.query.fields),
-        "members": {},
-        **({"market": {}} if reads_market(dict(document)) else {}),
-        **({"cost_fields": cost_fields} if cost_fields else {}),
-    }
+    return data_initial_capture(document, params, cost_fields=cost_fields)
 
 
 def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, Any]) -> None:
@@ -134,8 +129,18 @@ def build_package(document: Mapping[str, Any], params: Mapping[str, Any], approv
 
     values = param_values(load_document(dict(document)), dict(params or {}))
     spec = paper_run_spec(approval_spec, cash=cash, account_type=account_type, start=first_session(today))
-    return build_run_package(document, values, spec, initial_capture(document, approval_spec["costs"]))
+    return build_run_package(document, values, spec, initial_capture(document, params, approval_spec["costs"]))
 
 
-__all__ = ["ALGORITHM_TYPE", "DeploymentFolder", "DeploymentSetupError", "RUN_PACKAGE_FILE", "build_package",
-           "deployment_folder", "first_session", "initial_capture", "paper_run_spec", "stage"]
+__all__ = [
+    "ALGORITHM_TYPE",
+    "RUN_PACKAGE_FILE",
+    "DeploymentFolder",
+    "DeploymentSetupError",
+    "build_package",
+    "deployment_folder",
+    "first_session",
+    "initial_capture",
+    "paper_run_spec",
+    "stage",
+]

@@ -27,10 +27,11 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Protocol
+from typing import Any, Protocol
 
 from sigmarail_lab.live import lean_live, project
 from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, load_keys
@@ -43,6 +44,8 @@ MAX_LIVE = 2
 MAX_CLOCK_SKEW_SECONDS = 2.0
 #: Unexpected exits started again in one day before the runner gives up (``failed``).
 MAX_RESTARTS = 3
+#: How often a running deployment's capture job looks for a newly loaded session.
+CAPTURE_EVERY = timedelta(minutes=10)
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
 
 
@@ -93,9 +96,13 @@ class PaperRunner:
     broker_for: Callable[[str], AlpacaPaper]
     launch: Callable[[list[str], Mapping[str, str]], int]
     produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], list[str]]
+    #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
+    corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     restarts: dict[str, tuple[date, int]] = field(default_factory=dict)
     clock_checked: dict[str, date] = field(default_factory=dict)
+    captured_at: dict[str, datetime] = field(default_factory=dict)
+    corrections_checked: dict[str, date] = field(default_factory=dict)
 
     # ----- one pass ------------------------------------------------------------------------
 
@@ -106,7 +113,7 @@ class PaperRunner:
                     self._run(deployment)
                 elif deployment.requested_action in STOP_ACTIONS:
                     self._stop(deployment)
-            except Exception:  # noqa: BLE001 - one deployment's failure doesn't stop the others
+            except Exception:
                 logger.exception("paper deployment %s: the pass failed", deployment.deployment_id)
 
     def _run(self, deployment: Deployment) -> None:
@@ -134,17 +141,22 @@ class PaperRunner:
 
     def _start(self, deployment: Deployment, name: str) -> None:
         folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
-        broker = self.broker_for(deployment.account_profile_id)
-        package = folder.package()
-        if package is None:
-            cash, account_type = broker.cash_and_type()
-            package = project.build_package(deployment.document, deployment.params, deployment.approval_spec,
-                                            cash=cash, account_type=account_type, today=self.now().date())
-            project.stage(folder, repo_root=self.settings.repo_root, package=package)
+        try:
+            keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
+            package = folder.package()
+            if package is None:
+                cash, account_type = self.broker_for(deployment.account_profile_id).cash_and_type()
+                package = project.build_package(deployment.document, deployment.params, deployment.approval_spec,
+                                                cash=cash, account_type=account_type, today=self.now().date())
+                project.stage(folder, repo_root=self.settings.repo_root, package=package)
+        except (BrokerKeysError, project.DeploymentSetupError, KeyError, ValueError) as exc:
+            # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
+            logger.error("paper deployment %s can't be set up: %s", deployment.deployment_id, exc)
+            self.store.report(deployment.deployment_id, "failed", name)
+            return
         self.store.report(deployment.deployment_id, "starting", name)
-        self._capture(deployment)  # the session before the first decision, if it's loaded
+        self._capture(deployment, force=True)  # the session before the first decision, if it's loaded
         tmp = lean_live.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
-        keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
         config = lean_live.write_lean_config(self.settings.lean_config, tmp, keys)
         command = lean_live.launch_command(
             python=sys.executable, project=folder.project, output=folder.output, image=self.settings.image,
@@ -205,15 +217,26 @@ class PaperRunner:
 
     # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------
 
-    def _capture(self, deployment: Deployment) -> None:
+    def _capture(self, deployment: Deployment, *, force: bool = False) -> None:
         folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
         package = folder.package()
         if package is None:
             return
+        now = self.now()
+        last = self.captured_at.get(deployment.deployment_id)
+        if not force and last is not None and now - last < CAPTURE_EVERY:
+            return
+        self.captured_at[deployment.deployment_id] = now
         held = self.broker_for(deployment.account_profile_id).held_tickers()
         written = self.produce(folder, package, held)
         if written:
             logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(written))
+        if self.corrections is not None and self.corrections_checked.get(deployment.deployment_id) != now.date():
+            # ADR 0099 rule 2 (amended): a table loaded again after a file was written is an
+            # alert; the file stays, and a correction needs a new deployment.
+            self.corrections_checked[deployment.deployment_id] = now.date()
+            for message in self.corrections(folder):
+                logger.error("paper deployment %s alert: %s", deployment.deployment_id, message)
 
 
 # ----- the production collaborators --------------------------------------------------------------
@@ -224,8 +247,13 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
                 producer: Callable[..., Any] | None = None) -> list[str]:
     """Write every loaded session's file the deployment doesn't have yet, in date order, from
     the session before its first decision. Stops at the first date that isn't loaded."""
-    from sigmarail.v3_session_capture import NotLoaded, produce_session_capture, read_index
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
+
+    from sigmarail.v3_session_capture import (
+        NotLoaded,
+        produce_session_capture,
+        read_index,
+    )
 
     produce = producer or produce_session_capture
     start = str(package["run_spec"]["start"])
@@ -247,6 +275,19 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
                 break
             written.append(day)
         return written
+    finally:
+        close = getattr(client, "close", None)
+        if close is not None:
+            close()
+
+
+def check_corrections(folder: project.DeploymentFolder, *, client_factory: Callable[[], Any]) -> list[str]:
+    """The data area's ``find_corrections`` for the deployment's written dates."""
+    from sigmarail.v3_session_capture import find_corrections
+
+    client = client_factory()
+    try:
+        return [c.message() for c in find_corrections(folder.project, client)]
     finally:
         close = getattr(client, "close", None)
         if close is not None:
@@ -319,7 +360,8 @@ def main() -> int:  # pragma: no cover - the service's entry point
         store=DjangoStore(), docker=DockerSdk(), settings=settings,
         broker_for=lambda profile: AlpacaPaper(load_keys(profile, settings.keys_file)),
         launch=_launch,
-        produce=lambda folder, package, held: produce_due(folder, package, held, client_factory=client_factory))
+        produce=lambda folder, package, held: produce_due(folder, package, held, client_factory=client_factory),
+        corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))
     while True:
         runner.tick()

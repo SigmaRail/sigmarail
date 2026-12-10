@@ -105,6 +105,9 @@ class Capture:
     cost_rows: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
     #: ADR 0047: ``classification[as_of]`` counts the date's rows and those not point-in-time.
     classification: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    #: ADR 0099 (amended): the hash of the query's compiled statement; each session's file
+    #: must carry the same one. Extra keys a file carries (``loaded``) aren't read here.
+    query_sql_hash: str | None = None
 
     @staticmethod
     def _parse(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -126,6 +129,7 @@ class Capture:
             "cost_fields": tuple(data.get("cost_fields") or ()),
             "cost_rows": {d: dict(rows) for d, rows in (data.get("cost_rows") or {}).items()},
             "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
+            "query_sql_hash": data.get("query_sql_hash"),
         }
 
     @classmethod
@@ -156,6 +160,9 @@ class Capture:
         if parsed["cost_fields"] != self.cost_fields:
             raise CaptureFileError(f"capture/{as_of}.json has cost fields {list(parsed['cost_fields'])}, "
                                    f"not the run's {list(self.cost_fields)}")
+        if self.query_sql_hash is not None and parsed["query_sql_hash"] != self.query_sql_hash:
+            raise CaptureFileError(f"capture/{as_of}.json was queried with {parsed['query_sql_hash']}, "
+                                   f"not the run's {self.query_sql_hash}")
         dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"]]
         if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
             raise CaptureFileError(f"capture/{as_of}.json must hold the one date {as_of}")

@@ -12,10 +12,11 @@ import json
 import os
 import stat
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 PAPER_API = "https://paper-api.alpaca.markets"
 KEYS_FILE_ENV = "SIGMARAIL_PAPER_BROKER_KEYS"
@@ -49,7 +50,7 @@ Fetch = Callable[[urllib.request.Request], Any]
 
 
 def _urlopen(request: urllib.request.Request) -> Any:
-    with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310 - fixed https host
+    with urllib.request.urlopen(request, timeout=15) as response:
         body = response.read()
     return json.loads(body) if body else None
 
@@ -90,4 +91,4 @@ class AlpacaPaper:
         self._call("DELETE", "/v2/positions?cancel_orders=true")
 
 
-__all__ = ["AlpacaPaper", "BrokerKeysError", "KEYS_FILE_ENV", "Keys", "load_keys"]
+__all__ = ["KEYS_FILE_ENV", "AlpacaPaper", "BrokerKeysError", "Keys", "load_keys"]
