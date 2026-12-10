@@ -53,7 +53,7 @@ import math
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.lang import Ref, is_unknown
@@ -170,8 +170,13 @@ class StrategyRuntime:
 
     # ----- live state (ADR 0012, #224) --------------------------------------------------
 
-    def snapshot(self) -> dict[str, Any]:
-        """The runtime's state as JSON: what a live deployment persists after each decision and fill."""
+    def snapshot(self, fills_since_decision: Sequence[Fill] = ()) -> dict[str, Any]:
+        """The runtime's state as JSON: what a live deployment persists after each decision and fill.
+
+        ``fills_since_decision`` are the fills LEAN reported since the last decision, which the
+        adapter holds until the next one. They are kept with the fills of skipped decisions, so
+        a restart before the next decision still counts their closed trades (ADR 0091 rule 3).
+        """
         return {
             "kind": STATE_KIND,
             "version": STATE_VERSION,
@@ -184,6 +189,7 @@ class StrategyRuntime:
                 "state": self.regime.state, "consecutive_on": self.regime.consecutive_on,
                 "consecutive_off": self.regime.consecutive_off},
             # Not the seen order ids: a new LEAN process numbers its orders from 1 again.
+            "fills": [_fill_to_json(f) for f in (*self._held_fills, *fills_since_decision)],
         }
 
     def restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -208,6 +214,9 @@ class StrategyRuntime:
             self.regime.state = bool(regime["state"])
             self.regime.consecutive_on = int(regime["consecutive_on"])
             self.regime.consecutive_off = int(regime["consecutive_off"])
+        # The fills no decision has counted yet: the next decision counts them first. A state
+        # saved before fills were persisted has none, as before.
+        self._held_fills = [_fill_from_json(f) for f in snapshot.get("fills") or ()]
         self._seen_orders = set()
         self._verify_after_restore = True
 
@@ -851,6 +860,16 @@ def _rescaled(order: fx.Order, ratio: float | None) -> fx.Order:
 
     return replace(order, **{name: getattr(order, name) / float(ratio)
                              for name in ("limit", "stop", "attach_stop") if getattr(order, name) is not None})
+
+
+def _fill_to_json(fill: Fill) -> dict[str, Any]:
+    return {"order_id": fill.order_id, "symbol": fill.symbol, "quantity": fill.quantity,
+            "price": fill.price, "fee": fill.fee, "session": fill.session.isoformat()}
+
+
+def _fill_from_json(item: Mapping[str, Any]) -> Fill:
+    return Fill(order_id=int(item["order_id"]), symbol=str(item["symbol"]), quantity=int(item["quantity"]),
+                price=float(item["price"]), fee=float(item["fee"]), session=date.fromisoformat(item["session"]))
 
 
 def _order_result(order) -> dict[str, Any]:

@@ -449,7 +449,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "_state_key", None) is not None:
             # The orders this decision records as pending are in the state: after a restart,
             # their fills explain the broker's positions (ADR 0012).
-            self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(), sort_keys=True))
+            self._save_state()
         record.update(
             {
                 "skipped": False,
@@ -900,6 +900,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._note_stated_slippage(order, event, close)
         return event
 
+    def _save_state(self):
+        """Persist the runtime's live state with the fills no decision has counted yet."""
+        fills = tuple(getattr(self, "_fills_since_decision", ()))
+        self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(fills), sort_keys=True))
+
     def _note_stated_slippage(self, order, event, before):
         """#865: the costs block of a fill under version 1 costs, as expression costs record it
         (ADR 0046): the slippage in dollars is the fill price's distance from ``before``, the
@@ -1118,6 +1123,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._fills_since_decision.append(Fill(
                 order_id=order_id, symbol=record["symbol"], quantity=fill_quantity,
                 price=float(order_event.FillPrice), fee=fee, session=executed_at.date()))
+            if getattr(self, "_state_key", None) is not None:
+                # ADR 0012: live state persists after each fill as well as each decision, so a
+                # restart before the next decision still counts this fill's trade (#804).
+                self._save_state()
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
