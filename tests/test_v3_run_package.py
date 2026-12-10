@@ -142,3 +142,54 @@ def test_a_different_limit_parameter_is_a_different_run():
     large = build_run_package(STRATEGY, {"max_names": 200}, RUN_SPEC, CAPTURE)
     assert small["hashes"]["params"] != large["hashes"]["params"]
     assert small["hashes"]["package"] != large["hashes"]["package"]
+
+
+# ----- ADR 0099 rule 5 (amended): a paper deployment's run spec -------------------------------------
+
+PAPER_SPEC = {
+    "mode": "paper",
+    "start": "2026-12-14",
+    "cash": 25000.0,
+    "benchmark": "SPY",
+    "costs": {"commission_per_share": 0, "commission_minimum": 0, "slippage_bps": 5},
+    "brokerage": {"model": "alpaca", "account_type": "cash"},
+}
+PAPER_CAPTURE = {"kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"], "members": {}}
+
+
+def test_a_paper_spec_has_a_start_and_no_end_or_snapshot():
+    document = build_run_package(STRATEGY, {}, PAPER_SPEC, PAPER_CAPTURE)
+    package = parse_run_package(json.loads(json.dumps(document)))
+    spec = package.run_spec
+    assert (spec.mode, spec.is_paper, spec.end, spec.data_snapshot) == ("paper", True, None, None)
+    assert spec.brokerage.model == "alpaca"
+    assert spec.to_dict() == PAPER_SPEC
+
+
+@pytest.mark.parametrize("change, problem", [
+    ({"end": "2027-01-01"}, "unknown fields end"),
+    ({"data_snapshot": "clickhouse:x"}, "unknown fields data_snapshot"),
+    ({"mode": "backtest"}, "a backtest spec has no mode"),
+    ({"mode": "live"}, "a backtest spec has no mode"),
+])
+def test_a_paper_spec_has_one_spelling(change, problem):
+    with pytest.raises(RunPackageError, match=problem):
+        build_run_package(STRATEGY, {}, {**PAPER_SPEC, **change}, PAPER_CAPTURE)
+
+
+def test_a_backtest_spec_carries_no_mode_and_keeps_its_hash():
+    """Every existing backtest spec parses as before: the hashes are those the code gave before paper."""
+    assert _package()["hashes"]["package"] == (
+        "sha256:17d56b7c3139fbfe12dacfb912fe4aa03eaa44600d1461e1647d8a4448d57705")
+    with pytest.raises(RunPackageError, match="a backtest spec has no mode"):
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "mode": "backtest"}, CAPTURE)
+    without_end = {k: v for k, v in RUN_SPEC.items() if k != "end"}
+    with pytest.raises(RunPackageError, match="missing end"):
+        build_run_package(STRATEGY, {}, without_end, CAPTURE)
+
+
+def test_the_alpaca_brokerage_is_known_and_others_are_refused():
+    alpaca = {**RUN_SPEC, "brokerage": {"model": "alpaca", "account_type": "margin"}}
+    assert parse_run_package(build_run_package(STRATEGY, {}, alpaca, CAPTURE)).run_spec.brokerage.model == "alpaca"
+    with pytest.raises(RunPackageError, match="brokerage.model"):
+        build_run_package(STRATEGY, {}, {**RUN_SPEC, "brokerage": {"model": "ibkr", "account_type": "cash"}}, CAPTURE)

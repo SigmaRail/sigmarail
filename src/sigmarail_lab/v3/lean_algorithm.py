@@ -17,6 +17,7 @@ This module does not change the legacy ``sigmarail_lab.lean.algorithm`` runtime.
 # region imports
 from AlgorithmImports import *
 # endregion
+import hashlib
 import json
 from collections import deque
 from datetime import date, datetime, timedelta
@@ -31,7 +32,7 @@ from sigmarail_lab.v3.decision import (
 )
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
-from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
+from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_PATH,
     LEAN_PARAMETER_SHA256,
@@ -50,6 +51,12 @@ PROGRESS_KIND = "sigmarail.v3.progress"
 RESULTS_DIR = Path("/Results")
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
+#: ADR 0099 rule 2: a paper deployment's capture files, one per data date, and their index.
+CAPTURE_DIR = "capture"
+CAPTURE_INDEX = "index.jsonl"
+#: ADR 0099 rule 6: a paper deployment's session record, one file per decision and an index.
+PAPER_SESSIONS_DIR = "sessions"
+PAPER_SESSIONS_INDEX = "index.json"
 
 
 
@@ -185,6 +192,11 @@ def _decision_time_rule(time_rules, anchor, decide, live):
     raise ValueError(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
 
 
+def _brokerage_name(model: str):
+    """The run spec's brokerage model as LEAN's ``BrokerageName`` (ADR 0099 rule 5)."""
+    return {"default": BrokerageName.Default, "alpaca": BrokerageName.Alpaca}[model]
+
+
 def _trading_sessions(hours, start: date, end: date) -> int:
     """The exchange's trading sessions from ``start`` to ``end``, inclusive: the run's decisions."""
     count, day = 0, start
@@ -247,12 +259,19 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.Log(f"SigmaRail v3 run package {self._package.package_hash}")
         self.Log(f"SigmaRail run costs: {spec.costs.to_json()}")
 
+        # ADR 0099 rule 5: a paper spec runs only live, and a live deployment only on a paper spec.
+        self._paper = bool(getattr(spec, "is_paper", False))
+        if type(self).decide is None and self._paper != bool(getattr(self, "LiveMode", False)):
+            raise RuntimeError("a paper run spec runs only as a live deployment" if self._paper
+                               else "a live deployment needs a paper run spec (ADR 0099 rule 5)")
+
         self.Settings.DailyPreciseEndTime = True
         self.SetStartDate(spec.start.year, spec.start.month, spec.start.day)
-        self.SetEndDate(spec.end.year, spec.end.month, spec.end.day)
+        if spec.end is not None:  # a paper deployment is open-ended
+            self.SetEndDate(spec.end.year, spec.end.month, spec.end.day)
         self.SetCash(spec.cash)
         account_type = AccountType.Cash if spec.brokerage.account_type == "cash" else AccountType.Margin
-        self.SetBrokerageModel(BrokerageName.Default, account_type)
+        self.SetBrokerageModel(_brokerage_name(spec.brokerage.model), account_type)
         self.SetSecurityInitializer(_security_initializer_for(spec.costs, self))
 
         capture = Capture.from_json(self._package.capture)
@@ -271,16 +290,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if self.ObjectStore.ContainsKey(self._state_key):
                 self._runtime.restore(json.loads(self.ObjectStore.Read(self._state_key)))
                 self.Log(f"SigmaRail v3: restored the live state {self._state_key}")
-        # Subscribe every symbol the run could hold: the captured members and others.
+        # Subscribe every symbol the run could hold: the captured members and others. A paper
+        # deployment's capture starts empty; it also subscribes what its restored state holds or
+        # has ordered, and each session's new tickers as their files arrive (ADR 0099 rule 4).
         tickers = sorted(
             {str(r["ticker"]) for rows in capture.members.values() for r in rows}
             | {t for rows in capture.others.values() for t in rows}
+            | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
         )
         self._symbols = {}
         for ticker in tickers:
-            equity = self.AddEquity(ticker, Resolution.Daily)
-            equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
-            self._symbols[ticker] = equity.Symbol
+            self._symbols[ticker] = self._subscribe(ticker)
         # The benchmark is a run setting and the schedule anchor; it never trades on its own.
         if spec.benchmark not in self._symbols:
             bench = self.AddEquity(spec.benchmark, Resolution.Daily)
@@ -304,8 +324,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # the exchange's sessions in the run's dates, which the schedule below decides.
         self._record_bytes = 0
         self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)
-        self._total_sessions = _trading_sessions(self.Securities[anchor].Exchange.Hours, spec.start, spec.end)
-        if len(capture.members) != self._total_sessions:
+        # A paper deployment has no end, so no session count and no size projection (ADR 0099 rule 6).
+        self._total_sessions = (None if spec.end is None else
+                                _trading_sessions(self.Securities[anchor].Exchange.Hours, spec.start, spec.end))
+        if self._total_sessions is not None and len(capture.members) != self._total_sessions:
             self.Log(f"SigmaRail v3: the capture has {len(capture.members)} data dates for "
                      f"{self._total_sessions} sessions; the record size is projected over the sessions")
         # The benchmark's raw closes and corporate actions, captured with the run (ADR 0014)
@@ -320,6 +342,112 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             _decision_time_rule(self.TimeRules, anchor, self._decide_mode, getattr(self, "LiveMode", False)),
             self._decide_session_or_record_failure,
         )
+
+    def _subscribe(self, ticker):
+        equity = self.AddEquity(ticker, Resolution.Daily)
+        equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
+        return equity.Symbol
+
+    # -- a paper deployment's inputs (ADR 0099) ---------------------------------
+
+    def _read_capture_file(self, data_date):
+        """Add the data date's capture file (rules 2 and 3); return ``(sha256, None)``, or
+        ``(None, reason)`` when the session must be skipped. Stale data is never used."""
+        as_of = data_date.isoformat()
+        directory = _PROJECT_ROOT / CAPTURE_DIR
+        try:
+            lines = (directory / CAPTURE_INDEX).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return None, f"no {CAPTURE_DIR}/{CAPTURE_INDEX}: the capture for {as_of} is missing"
+        entries = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue  # a line that names no date says nothing about this one
+            if isinstance(entry, dict) and entry.get("date") == as_of:
+                entries.append(entry)
+        if not entries:
+            return None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has no line for {as_of}: the capture is missing"
+        if len(entries) > 1:
+            return None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has {len(entries)} lines for {as_of}"
+        try:
+            raw = (directory / f"{as_of}.json").read_bytes()
+        except OSError:
+            return None, f"{CAPTURE_DIR}/{as_of}.json is missing"
+        try:
+            return self._runtime.add_capture_file(raw, data_date=data_date, sha256=str(entries[0].get("sha256"))), None
+        except CaptureFileError as exc:
+            return None, str(exc)
+
+    def _subscribe_new_tickers(self, data_date):
+        """Rule 4: subscribe a ticker first seen in the date's file, with its data date's bar
+        from LEAN's own history. Without that bar it reads as having no price (ADR 0042).
+        Returns ``{ticker: whether its bar was found}``."""
+        capture = self._runtime.capture
+        tickers = ({str(r["ticker"]) for r in capture.rows(data_date) or ()}
+                   | set(capture.others.get(data_date.isoformat(), {})))
+        added = {}
+        for ticker in sorted(tickers - set(self._symbols)):
+            symbol = self._symbols[ticker] = self._subscribe(ticker)
+            bar = self._history_bar(symbol, data_date)
+            if bar is not None:
+                self._last_bars[ticker] = bar
+            added[ticker] = bar is not None
+        return added
+
+    def _history_bar(self, symbol, data_date):
+        try:
+            bars = list(self.History[TradeBar](symbol, 5, Resolution.Daily))
+        except Exception as exc:  # LEAN's history request failed: the symbol is unpriced today
+            self.Debug(f"SigmaRail v3: no history for {symbol}: {exc}")
+            return None
+        for bar in reversed(bars):
+            if _as_date(bar.Time) == data_date:
+                return Bar(session=data_date, open=float(bar.Open), high=float(bar.High), low=float(bar.Low),
+                           close=float(bar.Close), volume=float(bar.Volume))
+        return None
+
+    def _write_paper_session(self, record):
+        """Rule 6: each decision of a paper deployment writes its own file and appends a line to
+        the index, so the record of an open-ended run is read while it runs. No file is rewritten:
+        a session decided again after a restart keeps its first file."""
+        directory = self._paper_sessions_dir()
+        name = f"{record['session']}.json"
+        if (directory / name).exists():
+            self.Debug(f"SigmaRail v3 alert: {PAPER_SESSIONS_DIR}/{name} exists; the session's first record stands")
+            return
+        runtime = self._runtime
+        decided = not record.get("skipped")
+        as_of = record.get("data_through")
+        document = {
+            "kind": "sigmarail.v3.paper_session",
+            "version": 1,
+            "run_package": dict(self._package.hashes),
+            "decision": record,
+            "slot_record": runtime.records[-1] if decided and runtime.records else None,
+            "orders": [self._orders[i] for i in record.get("order_ids", ()) if i in self._orders],
+            "universe_classification": _classification_totals(
+                {"classification": {as_of: runtime.capture.classification[as_of]}}
+                if as_of in runtime.capture.classification else {}),
+        }
+        text = json.dumps(document, separators=(",", ":"), sort_keys=True, default=str)
+        directory.mkdir(parents=True, exist_ok=True)
+        partial = directory / (name + ".tmp")
+        partial.write_text(text, encoding="utf-8")
+        partial.replace(directory / name)
+        self._append_paper_index({
+            "kind": "decision", "session": record["session"], "file": name, "skipped": not decided,
+            "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()})
+
+    def _append_paper_index(self, line):
+        directory = self._paper_sessions_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / PAPER_SESSIONS_INDEX).open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(line, separators=(",", ":"), sort_keys=True, default=str) + "\n")
+
+    def _paper_sessions_dir(self):
+        return (RESULTS_DIR if RESULTS_DIR.is_dir() else _PROJECT_ROOT) / PAPER_SESSIONS_DIR
 
     # -- decision -------------------------------------------------------------
 
@@ -398,6 +526,20 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             raise ValueError(f"schedule.decide {mode!r} is not run by this runtime (ADR 0096)")
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}
         self._last_data_through = previous.isoformat()
+        if getattr(self, "_paper", False):
+            if (self._paper_sessions_dir() / f"{session.isoformat()}.json").exists():
+                # Decided before a restart today: its orders are at the broker and in the state.
+                self.Debug(f"SigmaRail v3: session {session.isoformat()} was decided before the restart")
+                return
+            # ADR 0099 rule 3: no file, no decision. Resting orders and stops keep working.
+            sha256, reason = self._read_capture_file(previous)
+            if reason is not None:
+                self._runtime.note_skipped_data_date(previous)
+                return self._skip_session(record, reason)
+            record["capture_sha256"] = sha256
+            added = self._subscribe_new_tickers(previous)
+            if added:
+                record["subscribed"] = added
         closes = self._benchmark["closes"]
         loaded = any(b.session == previous for b in self._last_bars.values()) or (
             bool(closes) and closes[-1]["session"] == previous.isoformat())
@@ -406,12 +548,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # skip the session and alert. A single symbol without a bar is the rules' to handle
             # (sym.price_known, acct.stale_positions); the session is decided.
             reason = f"no completed {previous.isoformat()} bar for any symbol: data not loaded"
-            record.update({"skipped": True, "reason": reason})
-            self._decisions.append(record)
-            self.Debug(f"SigmaRail v3 alert: session {session.isoformat()} skipped, {reason}")
-            self._count_record_bytes(record)
-            self._check_record_size()
-            return
+            return self._skip_session(record, reason)
 
         self._expire_day_orders(session)
         orders = self._order_states()
@@ -498,6 +635,20 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         runtime = getattr(self, "_runtime", None)
         self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
         self._check_record_size()
+        if getattr(self, "_paper", False):
+            self._write_paper_session(record)
+
+    def _skip_session(self, record, reason):
+        """Skip the session with an alert (ADR 0015, 0099 rule 3)."""
+        record.update({"skipped": True, "reason": reason})
+        self._decisions.append(record)
+        self.Debug(f"SigmaRail v3 alert: session {record['session']} skipped, {reason}")
+        self._count_record_bytes(record)
+        self._check_record_size()
+        if getattr(self, "_paper", False):
+            if getattr(self, "_state_key", None) is not None:
+                self._save_state()  # the skipped date is still counted after a restart
+            self._write_paper_session(record)
 
     def _count_record_bytes(self, *items):
         self._record_bytes = getattr(self, "_record_bytes", 0) + sum(
@@ -974,8 +1125,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         authored = {"moo": ("market", "open"), "moc": ("market", "close"), "limit_day": ("limit", "day"), "stop_day": ("stop", "day"),
                     "stop_limit_day": ("stop_limit", "day"), PROTECTIVE_STOP: ("stop", "day")}
         order_type, session = authored.get(record.get("order_type"), ("market", "open"))
-        row = (self._package.capture.get("cost_rows") or {}).get(getattr(self, "_last_data_through", ""), {}).get(ticker, {})
-        row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
+        if getattr(self, "_paper", False):
+            # ADR 0099 rule 2: a paper deployment's cost rows come from each date's capture file.
+            row = self._runtime.capture.cost_row(getattr(self, "_last_data_through", ""), ticker)
+        else:
+            row = (self._package.capture.get("cost_rows") or {}).get(getattr(self, "_last_data_through", ""), {}).get(ticker, {})
+            row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
         try:
             fill = costs.apply(symbol=ticker, side=side, opens=side == "buy", order_type=order_type, session=session,
                                # The fill model's quantity: a protective stop never sells more
@@ -1127,6 +1282,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 # ADR 0012: live state persists after each fill as well as each decision, so a
                 # restart before the next decision still counts this fill's trade (#804).
                 self._save_state()
+            if getattr(self, "_paper", False):
+                # ADR 0099 rule 6: the record is written after each fill as well as each decision.
+                self._append_paper_index({"kind": "fill", "session": record["submitted_for"],
+                                          "order_id": order_id, **record["events"][-1]})
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True

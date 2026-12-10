@@ -1,0 +1,84 @@
+"""A paper deployment's capture grows one data date per session, from hashed files (ADR 0099 rules 2–3)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date
+
+import pytest
+
+from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
+from tests.test_v3_pyramiding import _pyramid_doc
+
+FIELDS = ["ticker", "closeunadj"]
+
+
+def _empty(**extra):
+    return Capture.from_json({"kind": "sigmarail.universe_capture", "version": 2, "fields": FIELDS,
+                              "members": {}, **extra})
+
+
+def _file(as_of="2026-12-11", **extra) -> bytes:
+    document = {"kind": "sigmarail.universe_capture", "version": 2, "fields": FIELDS,
+                "members": {as_of: [{"ticker": "SPY", "closeunadj": 600.0}]},
+                "others": {as_of: {"QQQ": {"ticker": "QQQ", "closeunadj": 500.0}}},
+                "classification": {as_of: {"rows": 1, "not_pit": 0}}, **extra}
+    return json.dumps(document, sort_keys=True).encode()
+
+
+def _sha(raw: bytes) -> str:
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def test_a_date_file_adds_its_rows_and_returns_its_hash():
+    capture, raw = _empty(), _file()
+    assert capture.add_date_file(raw, data_date=date(2026, 12, 11), sha256=_sha(raw)) == _sha(raw)
+    assert [r["ticker"] for r in capture.rows(date(2026, 12, 11))] == ["SPY"]
+    assert capture.other(date(2026, 12, 11), "QQQ")["closeunadj"] == 500.0
+    assert capture.classification == {"2026-12-11": {"rows": 1, "not_pit": 0}}
+
+
+def test_market_and_cost_rows_are_read_per_date():
+    capture = _empty(market={}, cost_fields=["adv20"])
+    raw = _file(market={"2026-12-11": {"breadth": 0.6}}, cost_fields=["adv20"],
+                cost_rows={"2026-12-11": {"SPY": {"adv20": 1e9}}})
+    capture.add_date_file(raw, data_date=date(2026, 12, 11), sha256=_sha(raw))
+    assert capture.market_row(date(2026, 12, 11)) == {"breadth": 0.6}
+    assert capture.cost_row("2026-12-11", "SPY") == {"adv20": 1e9}
+    assert capture.cost_row("2026-12-11", "QQQ") == {"adv20": None}
+
+
+@pytest.mark.parametrize("change, problem", [
+    ({"sha256": "sha256:" + "0" * 64}, "but the index says"),
+    ({"raw": _file(fields=["ticker"])}, "not the run's"),
+    ({"raw": _file(cost_fields=["adv20"])}, "cost fields"),
+    ({"raw": _file(others={"2026-12-10": {}})}, "the one date 2026-12-11"),
+    ({"raw": _file(as_of="2026-12-10")}, "the one date 2026-12-11"),
+    ({"raw": b"{not json"}, "is not a capture"),
+])
+def test_a_file_that_isnt_what_the_index_says_is_refused(change, problem):
+    raw = change.get("raw", _file())
+    with pytest.raises(CaptureFileError, match=problem):
+        _empty().add_date_file(raw, data_date=date(2026, 12, 11), sha256=change.get("sha256", _sha(raw)))
+
+
+def test_a_date_is_added_once():
+    capture, raw = _empty(), _file()
+    capture.add_date_file(raw, data_date=date(2026, 12, 11), sha256=_sha(raw))
+    with pytest.raises(CaptureFileError, match="already part of the run"):
+        capture.add_date_file(raw, data_date=date(2026, 12, 11), sha256=_sha(raw))
+
+
+def test_the_runtime_counts_added_and_skipped_dates_and_keeps_them_across_a_restart():
+    doc = _pyramid_doc(max_entries=3, max_exposure=0.95)
+    rt = StrategyRuntime(doc, {}, _empty(), initial_cash=10_000.0)
+    first, third = _file("2026-12-10"), _file("2026-12-14")
+    rt.add_capture_file(first, data_date=date(2026, 12, 10), sha256=_sha(first))
+    rt.note_skipped_data_date(date(2026, 12, 11))
+    rt.add_capture_file(third, data_date=date(2026, 12, 14), sha256=_sha(third))
+    assert rt._sessions_between(date(2026, 12, 10), date(2026, 12, 14)) == 2
+
+    restarted = StrategyRuntime(doc, {}, _empty(), initial_cash=10_000.0)
+    restarted.restore(json.loads(json.dumps(rt.snapshot())))
+    assert restarted._sessions_between(date(2026, 12, 10), date(2026, 12, 14)) == 2

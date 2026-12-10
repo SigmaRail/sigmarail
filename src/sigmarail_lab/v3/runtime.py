@@ -77,6 +77,10 @@ class NotRunnable(RuntimeError):
     """A target matched no Execution rule (ADR 0006), or an effect cannot be executed."""
 
 
+class CaptureFileError(ValueError):
+    """A live session's capture file can't be read: missing from the index, or not what it says (ADR 0099 rule 3)."""
+
+
 @dataclass(frozen=True)
 class Capture:
     """Universe query results captured for a run (ADR 0014).
@@ -84,6 +88,10 @@ class Capture:
     ``members[as_of]`` is the query result for decision data date ``as_of`` (ordered as
     the query returned it). ``others[as_of][symbol]`` is the query's fields for a symbol
     the filter or limit dropped that day.
+
+    A backtest's capture is fixed. A paper deployment's starts with no dates and gains one
+    per session from its capture file (ADR 0099 rule 2, :meth:`add_date_file`); a date, once
+    added, never changes.
     """
 
     fields: tuple[str, ...]
@@ -92,9 +100,14 @@ class Capture:
     #: ``market[as_of]`` is the decision date's market row (ADR 0033); ``None`` when the
     #: capture predates market rows.
     market: Mapping[str, Mapping[str, Any]] | None = None
+    #: ADR 0046: the fields the run's cost expressions read, and ``cost_rows[as_of][symbol]``.
+    cost_fields: tuple[str, ...] = ()
+    cost_rows: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
+    #: ADR 0047: ``classification[as_of]`` counts the date's rows and those not point-in-time.
+    classification: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
 
-    @classmethod
-    def from_json(cls, data: Mapping[str, Any]) -> Capture:
+    @staticmethod
+    def _parse(data: Mapping[str, Any]) -> dict[str, Any]:
         # Version 2 differs only in how ``others`` ranks were computed (ADR 0041).
         if data.get("kind") != "sigmarail.universe_capture" or data.get("version") not in (1, 2):
             raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1 or 2}")
@@ -107,7 +120,54 @@ class Capture:
                 if missing:
                     raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
         market = data.get("market")
-        return cls(fields, members, others, None if market is None else dict(market))
+        return {
+            "fields": fields, "members": members, "others": others,
+            "market": None if market is None else dict(market),
+            "cost_fields": tuple(data.get("cost_fields") or ()),
+            "cost_rows": {d: dict(rows) for d, rows in (data.get("cost_rows") or {}).items()},
+            "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> Capture:
+        return cls(**cls._parse(data))
+
+    def add_date_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
+        """Add one data date from a paper deployment's capture file (ADR 0099 rules 2 and 3).
+
+        ``raw`` is the file's bytes and ``sha256`` its line in ``capture/index.jsonl``. The file
+        is one date of the capture format, for this capture's fields. Returns the hash computed
+        from the bytes, which the decision records. Raises :class:`CaptureFileError` when the
+        hash doesn't match, the date is already here, or the file holds anything else.
+        """
+        as_of = data_date.isoformat()
+        computed = "sha256:" + hashlib.sha256(raw).hexdigest()
+        if computed != sha256:
+            raise CaptureFileError(f"capture/{as_of}.json hashes to {computed}, but the index says {sha256}")
+        if as_of in self.members:
+            raise CaptureFileError(f"capture {as_of} is already part of the run")
+        try:
+            parsed = self._parse(json.loads(raw))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise CaptureFileError(f"capture/{as_of}.json is not a capture: {exc}") from exc
+        if parsed["fields"] != self.fields:
+            raise CaptureFileError(f"capture/{as_of}.json has fields {list(parsed['fields'])}, "
+                                   f"not the run's {list(self.fields)}")
+        if parsed["cost_fields"] != self.cost_fields:
+            raise CaptureFileError(f"capture/{as_of}.json has cost fields {list(parsed['cost_fields'])}, "
+                                   f"not the run's {list(self.cost_fields)}")
+        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"]]
+        if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
+            raise CaptureFileError(f"capture/{as_of}.json must hold the one date {as_of}")
+        # The frozen fields keep their mappings; a date is added once and never changes.
+        self.members[as_of] = parsed["members"][as_of]  # type: ignore[index]
+        for name in ("others", "cost_rows", "classification"):
+            if as_of in parsed[name]:
+                getattr(self, name)[as_of] = parsed[name][as_of]
+        # A date without a market row reads it as missing; the regime's ``missing`` decides (ADR 0033).
+        if self.market is not None and as_of in (parsed["market"] or {}):
+            self.market[as_of] = parsed["market"][as_of]  # type: ignore[index]
+        return computed
 
     def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
         return self.members.get(as_of.isoformat())
@@ -117,6 +177,11 @@ class Capture:
 
     def market_row(self, as_of: date) -> Mapping[str, Any] | None:
         return None if self.market is None else self.market.get(as_of.isoformat())
+
+    def cost_row(self, as_of: str, symbol: str) -> dict[str, Any]:
+        """ADR 0046: the cost fields' values for a symbol on a data date (``None`` when unknown)."""
+        row = self.cost_rows.get(as_of, {}).get(symbol, {})
+        return {f: row.get(f) for f in self.cost_fields}
 
 
 @dataclass
@@ -196,6 +261,9 @@ class StrategyRuntime:
                 "consecutive_off": self.regime.consecutive_off},
             # Not the seen order ids: a new LEAN process numbers its orders from 1 again.
             "fills": [_fill_to_json(f) for f in (*self._held_fills, *fills_since_decision)],
+            # ADR 0099: a paper deployment's data dates, including those it skipped without a
+            # capture file, so sessions are still counted across them after a restart.
+            "data_dates": list(self._data_dates),
         }
 
     def restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -223,8 +291,29 @@ class StrategyRuntime:
         # The fills no decision has counted yet: the next decision counts them first. A state
         # saved before fills were persisted has none, as before.
         self._held_fills = [_fill_from_json(f) for f in snapshot.get("fills") or ()]
+        for as_of in snapshot.get("data_dates") or ():
+            self._note_data_date(str(as_of))
         self._seen_orders = set()
         self._verify_after_restore = True
+
+    # ----- a paper deployment's capture, one date per session (ADR 0099) --------------------
+
+    def add_capture_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
+        """Add the data date's capture file; return the hash the decision records (rule 2).
+
+        Raises :class:`CaptureFileError` when the file isn't what the index says (rule 3)."""
+        computed = self.capture.add_date_file(raw, data_date=data_date, sha256=sha256)
+        self._note_data_date(data_date.isoformat())
+        return computed
+
+    def note_skipped_data_date(self, data_date: date) -> None:
+        """A paper session skipped without its file is still a session (ADR 0096 rule 3)."""
+        self._note_data_date(data_date.isoformat())
+
+    def _note_data_date(self, as_of: str) -> None:
+        index = bisect.bisect_left(self._data_dates, as_of)
+        if index == len(self._data_dates) or self._data_dates[index] != as_of:
+            self._data_dates.insert(index, as_of)
 
     def _check_restored(self, context: DecisionContext) -> None:
         """ADR 0012: the broker is authoritative; the stored state may differ from it only by
