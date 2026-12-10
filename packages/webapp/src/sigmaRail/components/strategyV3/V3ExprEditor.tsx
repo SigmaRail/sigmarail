@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
@@ -132,6 +132,31 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
   );
 }
 
+/** Types a plain number; it becomes the value on Enter or leaving the box. */
+function NumberBox({ label, path, onCommit }: { label?: string; path?: string; onCommit: (n: number) => void }) {
+  const [text, setText] = useState("");
+  const commit = () => {
+    const n = Number(text.trim());
+    if (text.trim() !== "" && Number.isFinite(n)) onCommit(n);
+  };
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      aria-label={`${label ?? "Value"}: number`}
+      data-path={path ? `${path}:number` : undefined}
+      placeholder="number"
+      className={cn(selectClass, "w-24")}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+      }}
+    />
+  );
+}
+
 function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, depth = 0, path }: V3ExprEditorProps) {
   const view = useExprView();
   const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
@@ -148,7 +173,7 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
         onChange(next ? blankNode(next) : null);
       }}
     >
-      <option value="">Choose…</option>
+      <option value="">{!value && expect === "number" ? "or an expression…" : "Choose…"}</option>
       {nodes.map((n) => (
         <option key={n.type} value={n.type}>
           {n.type === "ref" ? "field" : n.type === "lit" ? "value" : n.label ? `${n.type} (${n.label})` : n.type}
@@ -157,6 +182,15 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
     </select>
   );
 
+  // An empty number is a number box first; an expression is the second choice (#863).
+  if (!value && expect === "number") {
+    return (
+      <span className="inline-flex max-w-full flex-wrap items-center gap-1">
+        <NumberBox label={label} path={path} onCommit={(n) => onChange({ type: "lit", value: n })} />
+        {typeSelect}
+      </span>
+    );
+  }
   if (!value || !meta) return typeSelect;
 
   if (value.type === "ref") {

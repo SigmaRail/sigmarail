@@ -4,7 +4,8 @@ import { join } from "path";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
-import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
+import { blankV3Document, documentForEditing, documentForSave, problemCount, type V3Authoring, type V3Document } from "./v3Document";
+import { V3DiagnosticList } from "./V3DiagnosticList";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const EXAMPLES = join(SPEC, "examples/v3");
@@ -95,7 +96,7 @@ describe("V3StrategyEditor (design section 6.5)", () => {
     const { onChange } = renderEditor(doc, { activeTab: "alpha" });
     const rule = doc.alpha.rules[0]!;
     const card = screen.getByRole("article", { name: `Rule ${rule.id}` });
-    const setup = within(card).getByLabelText("setup") as HTMLInputElement;
+    const setup = within(card).getByLabelText("Setup name") as HTMLInputElement;
     expect(setup.value).toBe("");
     expect(setup.placeholder).toBe(rule.id);
     fireEvent.change(setup, { target: { value: "breakout" } });
@@ -341,19 +342,19 @@ describe("an execution order offers only the pairs its schedule places (#839)", 
 
   it("under Trade at the open, a market order isn't offered the close", () => {
     renderEditor(example("trend-template-breakout"), { activeTab: "execution" });
-    expect(optionsOf("session").sort()).toEqual(sessionsFor("before_open", "market"));
-    expect(optionsOf("session")).not.toContain("close");
+    expect(optionsOf("When it works").sort()).toEqual(sessionsFor("before_open", "market"));
+    expect(optionsOf("When it works")).not.toContain("close");
   });
 
   it("under Trade at the close, the same order is offered the close", () => {
     renderEditor(example("liquid-rs-leaders"), { activeTab: "execution" });
-    expect(optionsOf("session").sort()).toEqual(sessionsFor("at_close", "market"));
-    expect(optionsOf("session")).toContain("close");
+    expect(optionsOf("When it works").sort()).toEqual(sessionsFor("at_close", "market"));
+    expect(optionsOf("When it works")).toContain("close");
   });
 
   it("a new type takes a session the runtime places for it", () => {
     const { onChange } = renderEditor(example("liquid-rs-leaders"), { activeTab: "execution" });
-    fireEvent.change(screen.getByLabelText("order_type"), { target: { value: "limit" } });
+    fireEvent.change(screen.getByLabelText("Order type"), { target: { value: "limit" } });
     const order = lastChange(onChange).execution.rules[0]!.then[0]!;
     expect(order).toMatchObject({ order_type: "limit", session: sessionsFor("at_close", "limit")[0] });
   });
@@ -364,7 +365,7 @@ describe("an execution order offers only the pairs its schedule places (#839)", 
     const path = "execution.rules[id=e1].then[0].session";
     const message = "A market order at the close needs Trade at the close. Choose it in Settings, or pick the open.";
     renderEditor(doc, { activeTab: "execution", diagnostics: [{ path, code: "runtime_order", message }] });
-    expect(screen.getByLabelText("session")).toHaveValue("close");
+    expect(screen.getByLabelText("When it works")).toHaveValue("close");
     const alert = screen.getByText(message);
     expect(alert.textContent).toBe(message);
     expect(screen.queryByText(path)).toBeNull();
@@ -397,5 +398,47 @@ describe("Check messages read as plain text (#845)", () => {
     expect(screen.getByText(message)).not.toHaveAttribute("title");
     // data-path stays unique to the field, which the editor driver locates by it (#851 e2e).
     expect(document.querySelectorAll(`[data-path="${path}"]`)).toHaveLength(1);
+  });
+});
+
+describe("served field words (#864) and the number box (#863)", () => {
+  it("labels allocation fields by title, shows 0.25 as 25% of equity, and choices by title", () => {
+    const doc = blankV3Document("Words");
+    doc.portfolio.allocation = { ...doc.portfolio.allocation, max_weight: { type: "lit", value: 0.25 } } as typeof doc.portfolio.allocation;
+    render(<V3StrategyEditor doc={doc} onChange={jest.fn()} authoring={authoring} diagnostics={[]} activeTab="portfolio" onTabChange={jest.fn()} />);
+    expect(screen.getByText("Largest position")).toBeTruthy();
+    expect(screen.getByTestId("allocation-hint-max_weight")).toHaveTextContent("= 25% of equity");
+    const overflow = screen.getByLabelText("When buys don't fit") as HTMLSelectElement;
+    expect(Array.from(overflow.options).map((o) => o.textContent)).toEqual(["Choose…", "Skip", "Scale down"]);
+    expect(screen.queryByText("max_weight")).toBeNull();
+  });
+
+  it("offers an empty required number as a number box, the expression menu second", () => {
+    const onChange = jest.fn();
+    render(<V3StrategyEditor doc={blankV3Document("Box")} onChange={onChange} authoring={authoring} diagnostics={[]} activeTab="portfolio" onTabChange={jest.fn()} />);
+    const box = screen.getByLabelText("Most positions: number");
+    fireEvent.change(box, { target: { value: "10" } });
+    fireEvent.blur(box);
+    const next = onChange.mock.calls.at(-1)![0] as V3Document;
+    expect(next.portfolio.allocation.max_positions).toEqual({ type: "lit", value: 10 });
+  });
+});
+
+describe("problem groups (#863)", () => {
+  const groups = [{ path: "portfolio.allocation", code: "missing_value", title: "Set the five limits" }];
+  const missing = ["max_positions", "max_weight", "max_exposure", "cash_buffer", "overflow"].map((f) => ({
+    code: "missing_value",
+    path: `portfolio.allocation.${f}`,
+    message: `Set ${f}`,
+  }));
+  it("counts the five missing limits as one thing to do", () => {
+    expect(problemCount([...missing, { code: "x", path: "alpha", message: "Add a rule" }], groups)).toBe(2);
+    expect(problemCount(missing, [])).toBe(5);
+  });
+  it("lists them under the served title", () => {
+    render(<V3DiagnosticList diagnostics={missing} groups={groups} />);
+    const group = screen.getByTestId("problem-group");
+    expect(group).toHaveTextContent("Set the five limits");
+    expect(within(group).getAllByRole("listitem")).toHaveLength(5);
   });
 });

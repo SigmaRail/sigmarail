@@ -1,3 +1,4 @@
+import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -15,7 +16,7 @@ import { ConditionCounts, FunnelScannedLine, LimitCounts, MatchedCounts, Univers
 import { useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
 import { V3SlotTitle } from "./V3SlotTitle";
-import {
+import { problemCount,
   blankV3Document,
   diagnosticsUnder,
   moveItem,
@@ -80,7 +81,7 @@ export function V3StrategyEditor({
   const countFor = (tab: string) =>
     tab === "settings"
       ? diagnostics.filter((d) => /^(name|params|defs|schedule|\$)/.test(d.path)).length
-      : diagnosticsUnder(diagnostics, tab).length;
+      : problemCount(diagnosticsUnder(diagnostics, tab), authoring.problem_groups);
 
   const rulesEditor = (slot: V3SlotKey) => (
     <V3RuleListEditor
@@ -687,6 +688,7 @@ function AllocationEditor({
   diagnostics: V3Diagnostic[];
 }) {
   const view = useExprView();
+  const overflowField = authoring.allocation.fields.find((f) => f.name === "overflow");
   return (
     <section aria-label="Allocation" className="space-y-2 border-t border-line pt-3">
       <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Allocation</h3>
@@ -712,9 +714,11 @@ function AllocationEditor({
         .map((field) => (
           <Learnable key={field.name} topic={`model:allocation.${field.name}`} value={exprValue(allocation[field.name as keyof V3Allocation], doc, view?.descriptions[`portfolio.allocation.${field.name}`])}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="w-28 shrink-0 text-[11px] font-semibold text-ink-muted">{field.name}</span>
+            <span className="w-44 shrink-0 text-[11px] font-semibold text-ink-muted" title={field.meaning ?? field.name}>
+              {fieldTitle(field)}
+            </span>
             <V3ExprEditor
-              label={field.name}
+              label={fieldTitle(field)}
               path={`portfolio.allocation.${field.name}`}
               value={allocation[field.name as keyof V3Allocation] as V3Expr | null}
               onChange={(expr) => onChange({ ...allocation, [field.name]: expr })}
@@ -723,29 +727,31 @@ function AllocationEditor({
               authoring={authoring}
               doc={doc}
             />
+            <FieldHint field={field} value={allocation[field.name as keyof V3Allocation] as V3Expr | null} testId={`allocation-hint-${field.name}`} />
           </div>
           </Learnable>
         ))}
       <Learnable topic="model:allocation.overflow" value={allocation.overflow}>
-      <label className="flex items-center gap-2 text-[11px] font-semibold text-ink-muted">
-        <span className="w-28">overflow</span>
+      <label className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-ink-muted">
+        <span className="w-44" title={overflowField?.meaning ?? "overflow"}>{fieldTitle(overflowField, "overflow")}</span>
         <select
-          aria-label="overflow"
+          aria-label={fieldTitle(overflowField, "overflow")}
           data-path="portfolio.allocation.overflow"
           className={selectClass}
           value={allocation.overflow ?? ""}
           onChange={(e) => onChange({ ...allocation, overflow: (e.target.value || null) as V3Allocation["overflow"] })}
         >
           <option value="">Choose…</option>
-          {(authoring.allocation.fields.find((f) => f.name === "overflow")?.values ?? []).map((v) => (
-            <option key={String(v)} value={String(v)}>
-              {String(v)}
+          {(overflowField?.values ?? []).map((v) => (
+            <option key={String(v)} value={String(v)} title={valueMeaning(overflowField, v)}>
+              {valueTitle(overflowField, v)}
             </option>
           ))}
         </select>
+        <FieldHint field={overflowField} />
       </label>
       </Learnable>
-      <V3DiagnosticList diagnostics={diagnostics} />
+      <V3DiagnosticList diagnostics={diagnostics} groups={authoring.problem_groups} />
     </section>
   );
 }
@@ -769,6 +775,7 @@ function SettingsEditor({
   // Minutes come back as they were when the author returns to trading at the open; the Spec
   // accepts only 30 today, which a new choice starts from.
   const lastMinutes = useRef(doc.schedule.minutes ?? 30);
+  const paramTypeField = authoring.param.fields.find((f) => f.name === "type");
   const paramTypes = (authoring.param.fields.find((f) => f.name === "type")?.values ?? ["number"]) as V3Param["type"][];
   return (
     <>
@@ -842,7 +849,9 @@ function SettingsEditor({
 
       <section aria-label="Parameters" className="space-y-1.5">
         <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Parameters</h3>
-        <p className="text-[11px] text-ink-muted">Declared values rules read as <code>param.name</code>; optimization varies only these.</p>
+        <p className="text-[11px] text-ink-muted">
+          {authoring.param.summary ?? <>Declared values rules read as <code>param.name</code>; optimization varies only these.</>}
+        </p>
         {Object.entries(doc.params).map(([name, param]) => (
           <Learnable key={name} topic="glossary:param" id={`param:${name}`} value={`param.${name} = ${String(param.value)}`}>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -859,7 +868,7 @@ function SettingsEditor({
             >
               {paramTypes.map((t) => (
                 <option key={t} value={t}>
-                  {t}
+                  {valueTitle(paramTypeField, t)}
                 </option>
               ))}
             </select>

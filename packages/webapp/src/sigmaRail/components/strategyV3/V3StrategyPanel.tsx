@@ -37,7 +37,7 @@ import { Learnable } from "../../learn/Learnable";
 import { V3NameInput } from "./V3NameInput";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
-import {
+import { problemCount,
   blankV3Document,
   documentForEditing,
   documentForSave,
@@ -783,7 +783,8 @@ export function V3StrategyPanel({
 
   // Whether the problems shown were found in the document now open (#852).
   const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
-  const problems = diagnostics?.length ?? 0;
+  // Served groups count once: a blank strategy's five missing limits are one thing to do (#863).
+  const problems = diagnostics ? problemCount(diagnostics, authoringQuery.data?.problem_groups) : 0;
   const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && checkedIsCurrent && !validating && !validateError && problems === 0);
   const runBlockedReason = !loaded?.ir_id
     ? "Save the strategy to run it."
@@ -794,7 +795,7 @@ export function V3StrategyPanel({
         : !diagnostics || validating
           ? "Checking the strategy…"
           : problems
-            ? `Fix ${problems === 1 ? "the problem" : `the ${problems} problems`} to run it.`
+            ? `Fix ${problems === 1 ? "the one thing left" : `the ${problems} things left`} to run it.`
             : undefined;
   const problemTab = diagnostics ? firstProblemTab(diagnostics) : null;
 
@@ -850,7 +851,7 @@ export function V3StrategyPanel({
   const slowCheck = useSlowPending(Boolean(doc) && validating && !validateError);
   let status: string | null = null;
   if (doc) {
-    const count = `${problems} problem${problems === 1 ? "" : "s"}`;
+    const count = `${problems} thing${problems === 1 ? "" : "s"} to do`;
     if (validateError) status = "Check failed";
     else if (diagnostics == null || (!dirty && !checkedIsCurrent)) status = slowCheck ? "Checking… waiting for the server" : "Checking…";
     // Unsaved, it can't run yet even with no problems (#688 review).
@@ -1229,7 +1230,7 @@ export function V3StrategyPanel({
           onOpenChange={setRunOpen}
           initialIrId={loaded.ir_id}
           lastRun={lastRun}
-          runNotes={problems > 0 && loaded.ir_id ? { [loaded.ir_id]: `not runnable: ${problems} problem${problems === 1 ? "" : "s"}` } : {}}
+          runNotes={problems > 0 && loaded.ir_id ? { [loaded.ir_id]: `not runnable: ${problems} thing${problems === 1 ? "" : "s"} to do` } : {}}
           onQueued={(_irId, response) => queued(response.run_id ?? response.job_id)}
         />
       ) : null}

@@ -1,3 +1,4 @@
+import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
 import { Fragment } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -288,10 +289,10 @@ function ActionCard({
           return (
             <Fragment key={field.name}>
             <Learnable topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
-            <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
-              {field.name}
+            <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted" title={field.meaning}>
+              {fieldTitle(field)}
               <select
-                aria-label={field.name}
+                aria-label={fieldTitle(field)}
                 data-path={`${path}.${field.name}`}
                 className={selectClass}
                 value={current == null ? "" : String(current)}
@@ -304,8 +305,8 @@ function ActionCard({
               >
                 {!field.required ? <option value="">—</option> : null}
                 {choices(field).map((v) => (
-                  <option key={v} value={v}>
-                    {v}
+                  <option key={v} value={v} title={valueMeaning(field, v)}>
+                    {valueTitle(field, v)}
                   </option>
                 ))}
               </select>
@@ -320,10 +321,10 @@ function ActionCard({
           // An insight's setup defaults to the rule id (ADR 0040), so the id is the placeholder.
           return (
             <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
-            <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted">
-              {field.name}
+            <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted" title={field.meaning}>
+              {fieldTitle(field)}
               <Input
-                aria-label={field.name}
+                aria-label={fieldTitle(field)}
                 data-path={`${path}.${field.name}`}
                 className="h-7 w-28 font-mono text-[11px]"
                 value={current == null ? "" : String(current)}
@@ -338,11 +339,11 @@ function ActionCard({
           const present = field.required || current != null;
           return (
             <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={exprValue(current, doc, describe(field.name))}>
-            <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-ink-muted">
-              {field.name}
+            <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-ink-muted" title={field.meaning}>
+              {fieldTitle(field)}
               {present ? (
                 <V3ExprEditor
-                  label={field.name}
+                  label={fieldTitle(field)}
                   path={`${path}.${field.name}`}
                   value={current as V3Expr | null}
                   onChange={(next) => set(next === null && !field.required ? undefined : next)}
@@ -351,7 +352,9 @@ function ActionCard({
                   authoring={authoring}
                   doc={doc}
                 />
-              ) : (
+              ) : null}
+              {present && field.unit_text ? <FieldHint field={{ ...field, summary: undefined }} value={current as V3Expr | null} /> : null}
+              {present ? null : (
                 <button
                   type="button"
                   data-path={`${path}.${field.name}:set`}

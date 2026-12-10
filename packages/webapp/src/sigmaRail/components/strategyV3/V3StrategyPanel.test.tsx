@@ -456,7 +456,7 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     const user = userEvent.setup({ delay: null });
     renderPanel("strat-1");
     await nameInput();
-    await waitFor(() => expect(within(header()).getByTestId("run-blocked-reason")).toHaveTextContent("Fix the problem to run it."));
+    await waitFor(() => expect(within(header()).getByTestId("run-blocked-reason")).toHaveTextContent("Fix the one thing left to run it."));
     expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeDisabled();
     await user.click(within(header()).getByRole("button", { name: "Show problems" }));
     expect(await screen.findByRole("tab", { name: /^Risk/, selected: true })).toBeTruthy();
@@ -917,7 +917,7 @@ describe("V3StrategyPanel: Revert and the check (#852)", () => {
       await waitFor(() => expect(status()).toBe("Runnable once saved"));
     }
     fireEvent.change(await nameInput(), { target: { value: "Broken" } });
-    await waitFor(() => expect(status()).toBe("Not runnable: 2 problems"));
+    await waitFor(() => expect(status()).toBe("Not runnable: 2 things to do"));
     const calls = validate.mock.calls.length;
 
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
@@ -939,7 +939,7 @@ describe("V3StrategyPanel: Revert and the check (#852)", () => {
     renderPanel("strat-1");
     const status = () => screen.getByTestId("strategy-status").textContent;
     fireEvent.change(await nameInput(), { target: { value: "Broken" } });
-    await waitFor(() => expect(status()).toBe("Not runnable: 2 problems"));
+    await waitFor(() => expect(status()).toBe("Not runnable: 2 things to do"));
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
     expect(status()).toMatch(/^Checking…/);
     expect(screen.getByRole("button", { name: "Run backtest" })).toBeDisabled();
