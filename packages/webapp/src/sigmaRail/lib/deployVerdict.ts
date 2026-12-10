@@ -1,20 +1,19 @@
 import { ApiError } from "../api/httpErrors";
-import type { BacktestRunSummary, LocalLiveRuntime, PromotionGateResult } from "../types";
+import type { BacktestRunSummary, PromotionGateResult } from "../types";
 
 /**
  * Whether a run's strategy can be deployed here, said first, before any account field (#869).
- * Paper only, and only Trade at the open, on a server with the runtime controls on: the
- * Architect's domain-truth verdict on #869 gives each case's words.
+ * Paper only, and only Trade at the open: the Architect's domain-truth verdict on #869 gives
+ * each case's words. The paper runner is a service of the stack (ADR 0100), so there is no
+ * per-server switch to check; what it does with a start shows on the deployment.
  */
 export type DeployVerdict =
   | { kind: "checking"; text: string }
   | { kind: "can_deploy"; text: string }
-  | { kind: "controls_off"; text: string }
   | { kind: "at_close"; text: string }
   | { kind: "gate_failed"; text: string };
 
 const CAN_DEPLOY = "This strategy trades at the open. You can run it on a paper account.";
-const CONTROLS_OFF = "Paper deployment isn't turned on for this server. Backtests work as usual.";
 const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
 
 /** Each gate refusal's reason in plain words; never the server's code, field names or record numbers. */
@@ -35,13 +34,11 @@ function gateCode(gate: PromotionGateResult | undefined, error: unknown): string
 
 export function deployVerdict({
   run,
-  runtime,
   gate,
   gateError,
   gateLoading,
 }: {
   run: BacktestRunSummary;
-  runtime: LocalLiveRuntime | undefined;
   gate: PromotionGateResult | undefined;
   gateError: unknown;
   gateLoading: boolean;
@@ -57,6 +54,5 @@ export function deployVerdict({
       text: `This run can't approve a deployment: ${reason}. Run a new backtest of this strategy and choose that run.`,
     };
   }
-  if (!runtime?.enabled) return { kind: "controls_off", text: CONTROLS_OFF };
   return { kind: "can_deploy", text: CAN_DEPLOY };
 }
