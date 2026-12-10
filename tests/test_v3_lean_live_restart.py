@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import types
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -279,14 +279,9 @@ def test_r2_1_a_resting_stop_of_an_earlier_sessions_held_sale_stays(live):  # no
     assert restarted.canceled == [] and restarted._protective == {"AAA": 31}  # it guards the position
 
 
-def test_r2_2_a_late_cancel_is_matched_by_broker_id_not_by_ticker(live):  # noqa: F811
+def test_r2_2_a_late_cancel_is_matched_by_broker_id(live):  # noqa: F811
     harness, algorithm, store = _held_then_down(live)
     algorithm._expire_held_sales()  # 09:25: stop 7's cancel never confirmed; it's a late cancel
-
-    other = types.SimpleNamespace(**{**vars(RESTING), "BrokerId": ["b-new"]})  # an unrelated, later stop
-    restarted = _restarted(harness, store=_Store(store), broker_open=[other], at=(9, 40))
-    restarted._recover_live()
-    assert getattr(restarted, "_late_cancels", set()) == set()
 
     same = types.SimpleNamespace(**{**vars(RESTING), "BrokerId": ["b-7"]})  # stop 7, re-numbered by LEAN
     again = _restarted(harness, store=_Store(store), broker_open=[same], at=(9, 40))
@@ -301,6 +296,7 @@ def test_r2_3_a_stale_sales_stop_is_not_placed_on_a_position_bought_again(live):
 
     # Two days later the position was bought again, with no stop of its own.
     restarted = _restarted(harness, store=store, day=6, stop=None)
+    restarted._runtime.book.positions["AAA"].entry_date = date(2025, 6, 5)
     restarted._recover_live()
 
     assert restarted.stops == []
@@ -317,3 +313,72 @@ def test_r2_4_the_held_sale_is_saved_before_the_stops_cancel_is_requested(live):
     algorithm._decide_session()
 
     assert [h["symbol"] for h in saved_at_cancel[0]] == ["AAA"]
+
+
+# --- third round (#896) ------------------------------------------------------------------------
+
+HELD_KEY = "sigmarail/v3-held/d1.json"
+
+
+def test_r3_1_an_order_event_before_the_recovery_never_wipes_what_was_saved(live):  # noqa: F811
+    harness, algorithm, store = _held_then_down(live)
+    algorithm._expire_held_sales()  # stop 7's cancel is late
+
+    same = types.SimpleNamespace(**{**vars(RESTING), "BrokerId": ["b-7"]})
+    restarted = _restarted(harness, store=store, broker_open=[same], at=(9, 40))
+    # An event before the minute's recovery has run.
+    restarted.OnOrderEvent(_event(harness, 99, harness.OrderStatus.Submitted, symbol=types.SimpleNamespace(Value="BBB")))
+    restarted._recover_live()
+
+    assert restarted._late_cancels == {31}
+    assert [info["symbol"] for info in json.loads(store[HELD_KEY])["late"]] == ["AAA"]
+
+
+def test_r3_2_a_late_cancel_replaced_since_the_last_save_is_matched_by_its_ticker(live):  # noqa: F811
+    harness, algorithm, store = _held_then_down(live)
+    algorithm._expire_held_sales()
+
+    replaced = types.SimpleNamespace(**{**vars(RESTING), "BrokerId": ["b-7-replaced"]})  # a new broker id
+    restarted = _restarted(harness, store=store, broker_open=[replaced], at=(9, 40))
+    restarted._recover_live()
+    restarted.OnOrderEvent(_event(harness, 31, harness.OrderStatus.Canceled))  # the late cancel confirms
+
+    assert restarted.stops == [("sym-AAA", -10, 45.0)] and restarted._protective == {"AAA": 30}
+
+
+def test_r3_3_a_late_cancel_keeps_the_day_it_went_late(live):  # noqa: F811
+    _, algorithm, store = _held_then_down(live)
+    algorithm._expire_held_sales()
+    algorithm.Time = datetime(2025, 6, 5, 9, 0)
+
+    algorithm._save_held()
+
+    assert [info["session"] for info in json.loads(store[HELD_KEY])["late"]] == ["2025-06-04"]
+
+
+def test_r3_4_an_earlier_days_sale_that_expired_unsold_gives_the_position_its_stop_back(live):  # noqa: F811
+    harness, algorithm, store = _held_then_down(live)
+    algorithm.OnOrderEvent(_event(harness, 7, harness.OrderStatus.Canceled))  # the sale goes out on the 4th
+
+    # It expired unsold while no process ran: the next day the same position is held, no stop rests.
+    restarted = _restarted(harness, store=store, day=5, stop=None)
+    restarted._runtime.book.positions["AAA"].entry_date = date(2025, 6, 2)
+    restarted._recover_live()
+
+    assert restarted.stops == [("sym-AAA", -10, 45.0)]
+
+
+def test_r3_5_the_next_days_sale_on_a_late_stop_is_sent_when_its_cancel_confirms(live):  # noqa: F811
+    harness, algorithm = live
+    algorithm.Time = datetime(2025, 6, 4, 9, 0)
+    algorithm._decide_session()
+    algorithm._expire_held_sales()  # stop 7's cancel is late; the stop keeps the position
+    algorithm.Time = datetime(2025, 6, 5, 9, 0)
+    algorithm._decide_session()  # the next day's exit waits on the same stop
+    assert algorithm.canceled == [7, 7]  # asked for again
+
+    algorithm.OnOrderEvent(_event(harness, 7, harness.OrderStatus.Canceled))
+
+    assert [(o["quantity"], o["order_type"]) for o in algorithm._orders.values() if o["order_type"] == "moo"] == [
+        (-10, "moo")]
+    assert algorithm.stops == []

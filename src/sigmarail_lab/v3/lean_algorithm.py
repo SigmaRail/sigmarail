@@ -915,6 +915,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return self._resolve_held(entry, "after_deadline")
         self._protective.pop(ticker, None)  # cancelling: no longer kept in step with the position
         stop = self._orders[stop_id]
+        if stop_id in getattr(self, "_late_cancels", ()):
+            # #896 round 3, finding 5: an earlier day's late cancel no longer owns this stop: this
+            # sale waits on it, and the cancel is asked for again in case the first was lost.
+            self._unlate(stop_id)
+            stop["cancel_requested"] = False
         self._held_sales.setdefault(stop_id, []).append(entry)
         # Round 2, finding 4: the held sale is on record before its stop's cancel is requested.
         self._save_held()
@@ -973,14 +978,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         late = getattr(self, "_late_cancels", set())
         if status == "canceled" and stop_id in late:
             # Confirmed after the deadline: no sale was sent, so the position gets its stop back.
-            late.discard(stop_id)
+            self._unlate(stop_id)
             canceled = self._orders[stop_id]
             if self._protective.get(canceled["symbol"]) == stop_id:
                 del self._protective[canceled["symbol"]]
             self._replace_stop(canceled)
             return
         if status == "filled":
-            late.discard(stop_id)  # the stop sold the position; nothing to place again
+            self._unlate(stop_id)  # the stop sold the position; nothing to place again
         if stop_id not in held:
             return
         if status == "filled":
@@ -997,16 +1002,27 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         so the position is never left unprotected. The next decision decides again."""
         self._recover_live()
         held = getattr(self, "_held_sales", {})
-        self._late_cancels = getattr(self, "_late_cancels", set())
         for stop_id, entries in list(held.items()):
             for entry in entries:
                 self._resolve_held(entry, "cancel_unconfirmed")
             del held[stop_id]
             stop = self._orders[stop_id]
-            self._late_cancels.add(stop_id)
+            self._mark_late(stop_id, _as_date(self.Time).isoformat())
             if stop["status"] in ("pending", "partially_filled"):
                 self._protective[stop["symbol"]] = stop_id
         self._save_held()
+
+    def _mark_late(self, stop_id, session):
+        """A stop whose cancel confirmed after the deadline, kept with the day it went late
+        (#896 round 3, finding 3)."""
+        self._late_cancels = getattr(self, "_late_cancels", set())
+        self._late_cancels.add(stop_id)
+        self._late_session = getattr(self, "_late_session", {})
+        self._late_session.setdefault(stop_id, session)
+
+    def _unlate(self, stop_id):
+        getattr(self, "_late_cancels", set()).discard(stop_id)
+        getattr(self, "_late_session", {}).pop(stop_id, None)
 
     # -- after a live restart (#896 findings 1 and 5) -----------------------------------------
 
@@ -1025,10 +1041,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         key = getattr(self, "_held_key", None)
         if key is None:
             return
+        if getattr(self, "LiveMode", False) and not getattr(self, "_protection_restored", False):
+            # #896 round 3, finding 1: what an earlier process saved isn't read yet; saving now
+            # would replace it with nothing.
+            return
         held = [{"symbol": e["intent"].symbol, "session": e["session"].isoformat(), "intent": e["intent"].to_dict(),
                  "trace": e["trace"], "stop": self._stop_info(self._orders[stop_id], stop_id)}
                 for stop_id, entries in getattr(self, "_held_sales", {}).items() for e in entries]
-        late = [self._stop_info(self._orders[i], i) for i in sorted(getattr(self, "_late_cancels", ()))]
+        late_session = getattr(self, "_late_session", {})
+        late = [self._stop_info(self._orders[i], i, late_session.get(i)) for i in sorted(getattr(self, "_late_cancels", ()))]
         # A sale's stop keeps the day the sale closed it, however often it is saved again.
         closed_by_sale = getattr(self, "_closed_by_sale", {})
         self._closed_session = {t: d for t, d in getattr(self, "_closed_session", {}).items() if t in closed_by_sale}
@@ -1049,6 +1070,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         finding 1). Stops come back from the state's positions at their current price."""
         if not getattr(self, "LiveMode", False) or getattr(self, "_protection_restored", False):
             return
+        if getattr(getattr(self, "_runtime", None), "book", None) is None:
+            return  # no state yet to restore protection from: tried again at the next call
         self._protection_restored = True
         self._protective = getattr(self, "_protective", {})
         key = getattr(self, "_held_key", None)
@@ -1110,17 +1133,33 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             else:
                 self._send_held(entries, stop)
         # Round 2, finding 2: a late cancel is the broker's order, matched by its broker id.
+        # Round 3, finding 2: a replace gives the stop a new broker id; with no id matching,
+        # the ticker's resting stop adopted above is the one, unless today's sale waits on it.
+        held_stops = getattr(self, "_held_sales", {})
         for info in saved.get("late", ()):
             matched = [resting[b] for b in info.get("broker_ids", ()) if b in resting]
+            if not matched:
+                adopted = self._protective.get(info.get("symbol"))
+                still_resting = adopted in set(resting.values()) and adopted not in held_stops
+                matched = [adopted] if still_resting else []
+            matched = [i for i in matched if i in self._orders]
             if matched:
-                self._late_cancels = getattr(self, "_late_cancels", set())
-                self._late_cancels.update(i for i in matched if i in self._orders)
+                for stop_id in matched:
+                    self._mark_late(stop_id, info.get("session") or today)
             elif info.get("session") == today:
                 self._replace_stop(info)  # it confirmed while down: the position gets its stop back
         # Round 2, finding 3: only today's closing sale can still be working.
+        book = self._runtime.book
         for ticker, info in saved.get("closed_by_sale", {}).items():
             if info.get("session") != today:
-                continue  # the state's positions decided the stops above
+                # Round 3, finding 4: an earlier day's sale that expired unsold while no process
+                # ran leaves the same position held: it gets the stop back, as in-process. A
+                # position bought after that day isn't the one the stop was for (round 2, finding 3).
+                position = book.positions.get(ticker)
+                entered = getattr(position, "entry_date", None)
+                if ticker not in open_sales and entered is not None and entered.isoformat() <= info["session"]:
+                    self._replace_stop({**info, "symbol": ticker})
+                continue
             if ticker in open_sales:
                 self._closed_by_sale = getattr(self, "_closed_by_sale", {})
                 self._closed_by_sale[ticker] = {**info, "symbol": ticker}  # given back if the sale ends unsold
@@ -1313,6 +1352,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             position = book.positions.get(ticker) if book is not None else None
             if certain <= 0 or position is None:
                 self.Transactions.CancelOrder(order_id, "the position is closing")
+                self._unlate(order_id)  # a sale closes it: its cancel is no longer a late one
                 record["status"] = "canceled"
                 record["cancel_requested"] = True  # LEAN's pending-cancel event doesn't undo it (#807)
                 del self._protective[ticker]
@@ -1390,6 +1430,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         fields.StopPrice = float(stop)
         self.Transactions.GetOrderTicket(order_id).Update(fields)
         self._orders[order_id]["quantity"], self._orders[order_id]["stop"] = int(quantity), float(stop)
+        if getattr(self, "LiveMode", False):
+            self._save_held()  # a replace may give the stop a new broker id (#896 round 3, finding 2)
 
     def _last_bar_of(self, security):
         """``(session ISO date, DailyBar)`` of the security's latest daily trade bar, or None."""
@@ -1600,6 +1642,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     # -- LEAN events ----------------------------------------------------------
 
     def OnOrderEvent(self, order_event):
+        if getattr(self, "LiveMode", False):
+            # #896 round 3, finding 1: an event in the first minute after a restart finds what
+            # the last process left waiting restored first, so its save never wipes it.
+            self._recover_live()
         order_id = int(order_event.OrderId)
         record = self._orders.get(order_id)
         if record is None:

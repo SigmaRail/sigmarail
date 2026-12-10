@@ -450,6 +450,30 @@ def test_a_container_that_cant_be_created_leaves_no_config(setup, caplog):
     assert SECRET not in caplog.text
 
 
+def test_a_failed_capture_is_tried_again_at_the_next_pass(setup):
+    """#896 round 3, finding 6: not 10 minutes later."""
+    docker = FakeDocker({NAME: "running"})
+    calls = []
+
+    class Away(FakeBroker):
+        def held_tickers(self):
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("the broker is away")
+            return {"AAA"}
+
+    runner, _, captured = _runner(setup, _deployment(status="running"), docker, Away())
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  deployment_id=DEPLOYMENT, package=project.build_package(
+                      _deployment().document, {}, APPROVAL, cash=1.0, account_type="cash", today=NOW.date()))
+    clock = [NOW]
+    runner.now = lambda: clock[0]
+    runner.tick()
+    clock[0] = NOW + timedelta(minutes=1)
+    runner.tick()
+    assert len(calls) == 2 and captured == [["AAA"]]
+
+
 # ----- the capture job -------------------------------------------------------------------------
 
 

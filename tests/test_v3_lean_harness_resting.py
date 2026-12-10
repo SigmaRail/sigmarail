@@ -63,6 +63,8 @@ def _algorithm(harness):
     for name in ("MarketOnOpenOrder", "LimitOrder", "StopMarketOrder", "StopLimitOrder"):
         setattr(algorithm, name, lambda *args, _n=name: placed.append((_n, args)) or types.SimpleNamespace(OrderId=len(placed)))
     algorithm.placed = placed
+    # A running process: a live restart's recovery is tested in test_v3_lean_live_restart.
+    algorithm._protection_restored = True
     return algorithm
 
 

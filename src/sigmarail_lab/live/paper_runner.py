@@ -171,7 +171,10 @@ class PaperRunner:
             self.store.report(deployment.deployment_id, "failed", name)
             return
         self.store.report(deployment.deployment_id, "starting", name)
-        self._capture(deployment, force=True)  # the session before the first decision, if it's loaded
+        # The session before the first decision, if it's loaded. A failed capture doesn't hold
+        # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
+        # capture is tried again at every pass while it runs (#896 round 3, finding 6).
+        self._capture(deployment, force=True)
         try:
             self.docker.run(self._launch(deployment, folder, keys))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
@@ -292,15 +295,16 @@ class PaperRunner:
         last = self.captured_at.get(deployment.deployment_id)
         if not force and last is not None and now - last < CAPTURE_EVERY:
             return
-        self.captured_at[deployment.deployment_id] = now
         # A failure here (the warehouse or the broker briefly away) is logged and tried again
-        # at the next pass; it never stops a start or a heartbeat.
+        # at the next pass, not 10 minutes later (#896 round 3, finding 6); it never stops a
+        # start or a heartbeat.
         try:
             held = self.broker_for(deployment.account_profile_id).held_tickers()
             written = self.produce(folder, package, held)
         except Exception:
             logger.exception("paper deployment %s: the capture job failed; tried again", deployment.deployment_id)
             return
+        self.captured_at[deployment.deployment_id] = now
         if written:
             logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(written))
         if self.corrections is not None and self.corrections_checked.get(deployment.deployment_id) != now.date():
