@@ -758,3 +758,13 @@ def test_validate_accepts_buy_stops_for_the_day(action):
     doc["execution"]["rules"] = [{"id": "e1", "label": "Stop", "when": buy, "then": [action]},
                                  {"id": "e2", "label": "Rest", "when": TRUE, "then": [_order("market", "open")]}]
     assert [d.code for d in validate_document(parse_document(doc))] == []
+
+
+def test_the_limit_text_says_slippage_never_passes_the_limit():
+    """ADR 0087 (#844): a limit or stop-limit fill is capped at its limit after slippage."""
+    from sigmarail_spec.rules.actions import OrderAction
+
+    limit = OrderAction.model_fields["limit"]
+    for text in (limit.description, limit.json_schema_extra["summary"]):
+        assert "never" in text and "past" in text
+        assert "can be past" not in text

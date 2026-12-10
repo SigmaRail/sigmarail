@@ -413,9 +413,9 @@ class OrderAction(Action):
         "The worst price the order should get, as traded. A buy limit fills if the day's low reaches it, at "
         "the open or the limit, whichever is lower; a sell limit fills if the high reaches it, at the open or "
         "the limit, whichever is higher. A stop_limit's limit is at or above its stop, and it doesn't fill "
-        "if the open is already above the limit. The run's slippage is added to the fill, so a recorded "
-        "price can be past the limit by that much.",
-        summary="The worst price the order should get. The run's slippage is added to the fill, so a recorded price can be past it by that much.",
+        "if the open is already above the limit. The run's slippage moves the fill against you, but never past "
+        "the limit: a buy never records more than its limit, and a sell never less.",
+        summary="The worst price the order should get. Slippage never takes the fill past it.",
         unit_text="$ a share, as traded"))
     tif: fx.TimeInForce = Field(default="day", **text(
         "Time in force", "text",
