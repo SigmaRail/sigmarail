@@ -55,3 +55,17 @@ class HealthCheckFilter(logging.Filter):
 
 def on_starting(server):
     server.log.access_log.addFilter(HealthCheckFilter())
+
+
+def worker_abort(worker):
+    """Log every thread's stack when the arbiter aborts a worker that missed its timeout (#882).
+
+    A WORKER TIMEOUT otherwise says nothing about the request that held the worker.
+    """
+    import sys
+    import traceback
+
+    stacks = []
+    for thread_id, frame in sys._current_frames().items():
+        stacks.append(f"--- thread {thread_id}\n" + "".join(traceback.format_stack(frame)))
+    worker.log.critical("Worker %s aborted; thread stacks:\n%s", worker.pid, "\n".join(stacks))
