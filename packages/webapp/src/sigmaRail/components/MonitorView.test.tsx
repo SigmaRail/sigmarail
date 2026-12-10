@@ -13,13 +13,13 @@ jest.mock("../api/paperDeployments", () => ({
   fetchPaperDeployments: jest.fn(),
 }));
 
-function renderMonitor(deployments: unknown[], onModeChange = jest.fn()) {
+function renderMonitor(deployments: unknown[], onModeChange = jest.fn(), onOpenDeployment?: jest.Mock) {
   jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
   jest.mocked(live.fetchLocalLiveRuntime).mockRejectedValue(new ApiError("The server isn't available right now.", 502, null));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MonitorView onModeChange={onModeChange} />
+      <MonitorView onModeChange={onModeChange} onOpenDeployment={onOpenDeployment} />
     </QueryClientProvider>,
   );
   return onModeChange;
@@ -55,5 +55,13 @@ describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
     expect(list.textContent).not.toMatch(/sigmarail-live|registered/);
     fireEvent.click(screen.getByRole("button", { name: /RS leaders/ }));
     expect(onModeChange).toHaveBeenCalledWith("deploy");
+  });
+
+  it("opens Deploy on the row's own deployment, and labels the legacy launcher's card", async () => {
+    const open = jest.fn();
+    renderMonitor([running], jest.fn(), open);
+    fireEvent.click(await screen.findByRole("button", { name: /RS leaders/ }));
+    expect(open).toHaveBeenCalledWith("dep-1");
+    expect(screen.getByText(/From the older local launcher, which is being retired/)).toBeTruthy();
   });
 });

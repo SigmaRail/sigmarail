@@ -216,6 +216,18 @@ export function canStop(deployment: PaperDeployment): boolean {
 }
 
 /** Each refusal of a request in plain words; never a code, field name or record number. */
+/**
+ * The approval refusals (ADR 0036, 0037), in the backend's words (deployments.REFUSAL_WORDS), so the
+ * gate's verdict says what a refused request says.
+ */
+export const NOT_APPROVED_WORDS: Record<string, string> = {
+  not_promoted: "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
+  risk_sign_off_missing: "Not approved for paper yet: Risk hasn't signed off this run's limits.",
+  risk_sign_off_withdrawn: "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
+  validator_rejected: "Not approved for paper: the Validator rejected this version of the strategy.",
+  costs_not_stated: "Not approved for paper yet: this run's trading costs haven't been stated.",
+};
+
 const REFUSALS: Record<string, string> = {
   deployment_limit: `At most ${MAX_RUNNING} paper deployments run at once. Stop one first.`,
   account_not_found: "That paper account isn't active on this server. A person must add the account's key file; Studio never asks for keys.",
@@ -230,10 +242,7 @@ const REFUSALS: Record<string, string> = {
   run_strategy_hash_missing: "This run didn't record which version of the strategy it ran. Run a new backtest and deploy that run.",
   run_snapshot_mismatch: "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.",
   live_schedule_not_built: "This strategy trades at the close. Paper trading at the close isn't available yet.",
-  not_promoted: "Not approved for paper yet: the owner hasn't promoted this version (it needs Risk and Validator sign-off first).",
-  risk_sign_off_missing: "Not approved for paper yet: Risk hasn't signed off this version's limits.",
-  validator_sign_off_missing: "Not approved for paper yet: the Validator hasn't reproduced this run.",
-  validator_rejected: "Not approved for paper: the Validator rejected this run.",
+  ...NOT_APPROVED_WORDS,
 };
 
 export function refusalWords(code: string): string {

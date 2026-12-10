@@ -37,8 +37,11 @@ function snapshotAgeLabel(timestamp: string): string {
 
 export function MonitorView({
   onModeChange,
+  onOpenDeployment,
 }: {
   onModeChange: (mode: StudioMode) => void;
+  /** Opens Deploy with this deployment selected; without it a row opens Deploy. */
+  onOpenDeployment?: (deploymentId: string) => void;
 }) {
   const [selectedHolding, setSelectedHolding] = useState<{
     deploymentId: string;
@@ -124,6 +127,9 @@ export function MonitorView({
         <Card className="overflow-hidden p-0 shadow-none">
           <div className="border-b px-3 py-2.5 sm:px-4">
             <h3 className="text-sm font-semibold">Runtime performance</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              From the older local launcher, which is being retired. Paper deployments started from Deploy are listed below.
+            </p>
           </div>
           {runtimeQuery.isLoading ? (
             <p className="px-4 py-6 text-sm text-muted-foreground">
@@ -415,7 +421,7 @@ export function MonitorView({
                     deployment={d}
                     name={d.ir_id ? strategyNames[d.ir_id] : undefined}
                     selected={false}
-                    onSelect={() => onModeChange('deploy')}
+                    onSelect={() => (onOpenDeployment ? onOpenDeployment(d.deployment_id) : onModeChange('deploy'))}
                   />
                 </li>
               ))}

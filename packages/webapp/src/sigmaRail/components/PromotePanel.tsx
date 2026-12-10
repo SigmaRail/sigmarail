@@ -442,7 +442,10 @@ export function PromotePanel({
 }) {
   const queryClient = useQueryClient();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(initialRunId ?? null);
-  const [selectedDeploymentId, setSelectedDeploymentId] = useState<string | null>(null);
+  // Monitor's rows open Deploy on their deployment: /deploy?deployment=<id> (#896).
+  const [selectedDeploymentId, setSelectedDeploymentId] = useState<string | null>(
+    () => new URLSearchParams(window.location.search).get("deployment"),
+  );
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [startOutcome, setStartOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -508,6 +511,8 @@ export function PromotePanel({
   }, [runs, selectedRunId, initialRunId]);
 
   useEffect(() => {
+    // Only once the list has loaded: a deployment named in the address stays chosen meanwhile.
+    if (!deploymentsQuery.isSuccess) return;
     if (deployments.length === 0) {
       setSelectedDeploymentId(null);
       return;
@@ -515,7 +520,7 @@ export function PromotePanel({
     if (!selectedDeploymentId || !deployments.some((d) => d.deployment_id === selectedDeploymentId)) {
       setSelectedDeploymentId(deployments[0].deployment_id);
     }
-  }, [deployments, selectedDeploymentId]);
+  }, [deployments, selectedDeploymentId, deploymentsQuery.isSuccess]);
 
   const gateQuery = useQuery({
     queryKey: ["promotion-gate", selectedRunId, irId],

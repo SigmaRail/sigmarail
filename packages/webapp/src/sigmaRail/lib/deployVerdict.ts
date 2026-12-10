@@ -1,4 +1,5 @@
 import { ApiError } from "../api/httpErrors";
+import { NOT_APPROVED_WORDS } from "../api/paperDeployments";
 import type { BacktestRunSummary, PromotionGateResult } from "../types";
 
 /**
@@ -36,12 +37,7 @@ function gateCode(gate: PromotionGateResult | undefined, error: unknown): string
  * Refusals that aren't about the run but about its approval (ADR 0065 rule 8, ADR 0100 rule 6):
  * said whole, since "Run a new backtest" isn't the way out of them.
  */
-const NOT_APPROVED: Record<string, string> = {
-  not_promoted: "Not approved for paper yet: the owner hasn't promoted this version (it needs Risk and Validator sign-off first).",
-  risk_sign_off_missing: "Not approved for paper yet: Risk hasn't signed off this version's limits.",
-  validator_sign_off_missing: "Not approved for paper yet: the Validator hasn't reproduced this run.",
-  validator_rejected: "Not approved for paper: the Validator rejected this run.",
-};
+const NOT_APPROVED = NOT_APPROVED_WORDS;
 
 export function deployVerdict({
   run,

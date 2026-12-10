@@ -262,7 +262,7 @@ describe("Deploy's notes and Learn topics (#896 review)", () => {
     renderPanel({ gate: { ok: false, code: "not_promoted" } });
     await waitFor(() =>
       expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(
-        "Not approved for paper yet: the owner hasn't promoted this version (it needs Risk and Validator sign-off first).",
+        "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
       ),
     );
     expect(screen.queryByTestId("deploy-paper")).toBeNull();
@@ -349,5 +349,16 @@ describe("The engine's report and each session's record (#883)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
     fireEvent.click(screen.getByRole("button", { name: "Start on paper" }));
     expect(await screen.findByTestId("deploy-outcome")).toHaveTextContent("At most 2 paper deployments run at once. Stop one first.");
+  });
+
+  it("selects the deployment named in the address, as Monitor's rows link it", async () => {
+    window.history.pushState({}, "", "/en/deploy?deployment=dep-second");
+    try {
+      renderPanel({ deployments: [deployment(), deployment({ deployment_id: "dep-second", open_positions: 7 })] });
+      const monitor = await screen.findByTestId("deployment-monitor");
+      await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("7"));
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
   });
 });

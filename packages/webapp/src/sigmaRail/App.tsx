@@ -1219,7 +1219,12 @@ function SigmaRailAppContent() {
           onSelectDate={(d) => setAsOf(d)}
         />
       ) : activeTab === "monitor" ? (
-        <MonitorView onModeChange={(m) => handleTabChange(m as WorkbenchTab)} />
+        <MonitorView
+          onModeChange={(m) => handleTabChange(m as WorkbenchTab)}
+          onOpenDeployment={(id) =>
+            navigate(`${withLocalePath(generateLocalePath, TAB_PATHS.deploy)}?deployment=${encodeURIComponent(id)}`)
+          }
+        />
       ) : (
         <BacktestView
           activeTab={activeTab}
