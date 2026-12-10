@@ -226,6 +226,26 @@ export function canStop(deployment: PaperDeployment): boolean {
   return holdsSlot(deployment);
 }
 
+/** Stopped or failed: the runner no longer runs it (ADR 0100). */
+export function hasEnded(deployment: PaperDeployment): boolean {
+  return RUNNER_ENDED.has(deployment.runner_status ?? "");
+}
+
+/**
+ * Whether "sell its positions" (stop_and_liquidate) is offered: while it runs, after a plain stop,
+ * and once ended, until the runner reports it stopped with no positions (#896 review 1, 7). Not
+ * while a liquidation is already asked for: a second one adds nothing.
+ */
+export function canSell(deployment: PaperDeployment): boolean {
+  if (deployment.requested_action === "stop_and_liquidate") return false;
+  return !(deployment.runner_status === "stopped" && deployment.open_positions === 0);
+}
+
+/** A stopped or failed deployment can be started again; it takes a slot like a new one. */
+export function canRestart(deployment: PaperDeployment): boolean {
+  return hasEnded(deployment);
+}
+
 /** Each refusal of a request in plain words; never a code, field name or record number. */
 /**
  * The approval refusals (ADR 0036, 0037), in the backend's words (deployments.REFUSAL_WORDS), so the

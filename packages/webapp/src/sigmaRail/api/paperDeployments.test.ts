@@ -6,6 +6,8 @@ import {
   refusalWords,
   requestDeployment,
   alertWords,
+  canRestart,
+  canSell,
   clockSkew,
   orderWords,
   refusalSentence,
@@ -82,6 +84,16 @@ describe("paper deployments client (#883)", () => {
     for (const status of ["starting", "clock_alert", "clock_skew", "start_failed", "failed", "stopped"]) {
       expect(runnerWords({ ...heard, runner_status: status }, now).text).not.toContain("_");
     }
+  });
+
+  it("offers a sale until stopped with no positions, and a restart once ended", () => {
+    const d = { ...base, requested_at: null };
+    expect(canSell({ ...d, requested_action: "start", runner_status: "running" })).toBe(true);
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: null })).toBe(true);
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(false);
+    expect(canSell({ ...d, requested_action: "stop_and_liquidate", runner_status: "running" })).toBe(false);
+    expect(canRestart({ ...d, runner_status: "failed" })).toBe(true);
+    expect(canRestart({ ...d, runner_status: "running" })).toBe(false);
   });
 
   it("reads how far off the clock is from the runner's numeric check", () => {

@@ -251,6 +251,56 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
+  it("an ended deployment offers Sell its positions and Start again, each behind its own confirm (#896 review 1, 7)", async () => {
+    const failed = deployment({ runner_status: "failed", open_positions: 2 });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: failed });
+    renderPanel({ deployments: [failed] });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.click(within(controls).getByRole("button", { name: "Sell its positions" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
+      "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone. That sells 2 positions at market.",
+    );
+    expect(paper.requestDeployment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, sell everything" }));
+    await waitFor(() =>
+      expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: failed.deployment_id }),
+    );
+    expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("Sale requested");
+    fireEvent.click(within(controls).getByRole("button", { name: "Start again" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("takes one of the 2 slots");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
+    await waitFor(() => expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: failed.deployment_id }));
+  });
+
+  it("after a plain stop, keeps selling on offer until the runner reports it stopped with no positions", async () => {
+    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(1), runner_status: "running", heartbeat_at: ago(0) })] });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).getByRole("button", { name: "Sell its positions" })).toBeTruthy();
+    expect(within(controls).queryByRole("button", { name: "Start again" })).toBeNull();
+  });
+
+  it("offers no sale once stopped with no positions, nor while a sale is already asked for", async () => {
+    renderPanel({
+      deployments: [
+        deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0 }),
+        deployment({ deployment_id: "d3", requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "running" }),
+      ],
+    });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
+    expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  it("shows the refusal's own sentence, as for a sale without access to the strategy", async () => {
+    const failed = deployment({ runner_status: "failed" });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "strategy_not_found", message: "You don't have access to this deployment's strategy, so you can't sell its positions." });
+    renderPanel({ deployments: [failed] });
+    fireEvent.click(await screen.findByRole("button", { name: "Sell its positions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, sell everything" }));
+    expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("You don't have access to this deployment's strategy, so you can't sell its positions.");
+  });
+
   it("with no deployments, says so and points to Deploy", async () => {
     renderPanel();
     expect(await screen.findByTestId("no-deployments")).toHaveTextContent("Choose a finished run above and deploy it to paper.");

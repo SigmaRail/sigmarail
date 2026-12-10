@@ -6,6 +6,8 @@ import {
   ageWords,
   alertWords,
   canStop,
+  canSell,
+  canRestart,
   fetchPaperDeployment,
   fetchPaperDeployments,
   holdsSlot,
@@ -131,14 +133,23 @@ export function DeploymentRow({
 }
 
 /** What the server said back about a request, in plain words. */
-function requestOutcome(action: DeploymentAction, result: DeploymentRequestResult): { ok: boolean; text: string } {
+function requestOutcome(
+  action: DeploymentAction,
+  result: DeploymentRequestResult,
+  running = true,
+): { ok: boolean; text: string } {
   if (!result.ok) return { ok: false, text: refusalSentence(result) };
   if (action === "start") return { ok: true, text: "Requested. The paper runner picks it up within a minute; its status shows below." };
+  if (action === "stop_and_liquidate" && !running) {
+    return { ok: true, text: "Sale requested. The runner cancels the account's open orders and sells every position at market." };
+  }
   if (action === "stop_and_liquidate") return { ok: true, text: "Stop requested. The runner stops it and sells every position at market." };
   return { ok: true, text: "Stop requested. The runner stops it; its positions and orders stay at the broker." };
 }
 
-const STOP_CHOICES: Record<"stop" | "stop_and_liquidate", { ask: string; confirm: string }> = {
+type Choice = "stop" | "stop_and_liquidate" | "start";
+
+const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
   stop: {
     ask: "Stop this deployment? Its positions and open orders stay at the broker as they are; nothing is sold.",
     confirm: "Yes, stop it",
@@ -147,16 +158,32 @@ const STOP_CHOICES: Record<"stop" | "stop_and_liquidate", { ask: string; confirm
     ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
     confirm: "Yes, stop and sell everything",
   },
+  start: {
+    ask: "Start this deployment again, with the same strategy, run and paper account? It takes one of the 2 slots for deployments running at once.",
+    confirm: "Yes, start it again",
+  },
 };
 
-/** The confirm's question; selling everything says how many positions when the engine reported it. */
-function stopQuestion(action: "stop" | "stop_and_liquidate", positions: number | null | undefined): string {
-  if (action === "stop" || positions == null) return STOP_CHOICES[action].ask;
+/** Selling once it no longer runs: nothing to stop, only orders to cancel and positions to sell. */
+const SELL_ENDED = {
+  ask: "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
+  confirm: "Yes, sell everything",
+};
+
+/** The confirm's question; selling says how many positions when the engine reported it. */
+function stopQuestion(action: Choice, positions: number | null | undefined, running: boolean): string {
+  if (action !== "stop_and_liquidate") return STOP_CHOICES[action].ask;
+  const ask = running ? STOP_CHOICES.stop_and_liquidate.ask : SELL_ENDED.ask;
+  if (positions == null) return ask;
   const held =
     positions === 0
       ? "It holds no positions now, so this only cancels the account's open orders."
       : `That sells ${positions === 1 ? "1 position" : `${positions} positions`} at market.`;
-  return `${STOP_CHOICES.stop_and_liquidate.ask} ${held}`;
+  return `${ask} ${held}`;
+}
+
+function confirmWords(action: Choice, running: boolean): string {
+  return action === "stop_and_liquidate" && !running ? SELL_ENDED.confirm : STOP_CHOICES[action].confirm;
 }
 
 /** One session: decided (with its members and orders on demand) or skipped, with the reason. */
@@ -252,7 +279,7 @@ function DeploymentMonitor({
 }) {
   const queryClient = useQueryClient();
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
-  const [asking, setAsking] = useState<"stop" | "stop_and_liquidate" | null>(null);
+  const [asking, setAsking] = useState<Choice | null>(null);
   useEffect(() => {
     setOutcome(null);
     setAsking(null);
@@ -269,13 +296,13 @@ function DeploymentMonitor({
     mutationFn: (action: DeploymentAction) => requestDeployment({ action, deploymentId }),
     onSuccess: (result, action) => {
       setAsking(null);
-      setOutcome(requestOutcome(action, result));
+      setOutcome(requestOutcome(action, result, Boolean(deployment && holdsSlot(deployment))));
       void queryClient.invalidateQueries({ queryKey: ["paper-deployments"] });
       void queryClient.invalidateQueries({ queryKey: ["paper-deployment", deploymentId] });
     },
     onError: (err: Error) => {
       setAsking(null);
-      setOutcome({ ok: false, text: `The stop wasn't recorded: ${err.message}` });
+      setOutcome({ ok: false, text: `The request wasn't recorded: ${err.message}` });
     },
   });
 
@@ -283,6 +310,7 @@ function DeploymentMonitor({
     if (detailQuery.isError) return <p className="text-[12px] text-danger">{(detailQuery.error as Error).message}</p>;
     return <p className="text-[12px] text-ink-muted">Loading status…</p>;
   }
+  const running = holdsSlot(deployment);
 
   const accountId = deployment.configuration?.account_profile_id;
   const account = accounts.find((item) => item.id === accountId);
@@ -317,40 +345,58 @@ function DeploymentMonitor({
         </dd>
       </dl>
 
-      {canStop(deployment) ? (
-        <div className="space-y-2">
+      {canStop(deployment) || canSell(deployment) || canRestart(deployment) ? (
+        <div className="space-y-2" data-testid="deployment-controls">
           <div className="flex flex-wrap gap-2">
-            <Learnable topic={DEPLOY_TOPICS.stop} id="deploy:stop">
+            {canStop(deployment) ? (
+              <Learnable topic={DEPLOY_TOPICS.stop} id="deploy:stop">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={TOUCH}
+                  disabled={stopMutation.isPending}
+                  onClick={() => setAsking("stop")}
+                >
+                  Stop
+                </Button>
+              </Learnable>
+            ) : null}
+            {canSell(deployment) ? (
+              <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={`${TOUCH} border-danger text-danger`}
+                  disabled={stopMutation.isPending}
+                  onClick={() => setAsking("stop_and_liquidate")}
+                >
+                  {running ? "Stop and sell everything" : "Sell its positions"}
+                </Button>
+              </Learnable>
+            ) : null}
+            {canRestart(deployment) ? (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 className={TOUCH}
                 disabled={stopMutation.isPending}
-                onClick={() => setAsking("stop")}
+                onClick={() => setAsking("start")}
               >
-                Stop
+                Start again
               </Button>
-            </Learnable>
-            <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={`${TOUCH} border-danger text-danger`}
-                disabled={stopMutation.isPending}
-                onClick={() => setAsking("stop_and_liquidate")}
-              >
-                Stop and sell everything
-              </Button>
-            </Learnable>
+            ) : null}
           </div>
           <p className="text-[11px] text-ink-muted">
-            Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market.
+            {running
+              ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
+              : "It no longer runs. Its positions and orders stay at the broker until you sell them."}
           </p>
           {asking ? (
             <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
-              <p className="text-ink">{stopQuestion(asking, deployment.open_positions)}</p>
+              <p className="text-ink">{stopQuestion(asking, deployment.open_positions, running)}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -360,7 +406,7 @@ function DeploymentMonitor({
                   disabled={stopMutation.isPending}
                   onClick={() => stopMutation.mutate(asking)}
                 >
-                  {stopMutation.isPending ? "Asking…" : STOP_CHOICES[asking].confirm}
+                  {stopMutation.isPending ? "Asking…" : confirmWords(asking, running)}
                 </Button>
                 <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAsking(null)}>
                   Cancel
