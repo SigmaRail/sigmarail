@@ -1,0 +1,57 @@
+# 0100. Paper deployments run in their own Compose service, which launches and supervises one LEAN live container per deployment
+
+- **Status:** Proposed
+- **Date:** 2026-12-09
+- **Context doc:** [contracts.md](../architecture/contracts.md), "GraphQL operations and SigmaRail MCP tools"; `deploy/compose.primary.yml`, `packages/backend/apps/sigmarail_bridge/promotion_gate.py` (`register_deployment_response`, which today writes ClickHouse `live_deployments` through `screens.live_promotion`), `models.py` (`WorkspaceDeploymentReference`, `WorkspaceBrokerAccountReference`), `studio/screens/live_runtime.py` (today's launcher, legacy only). The M3 hosting record that [0029](0029-application-boundaries.md) leaves to "its own record". Builds on [0012](0012-strategy-state.md), [0065](0065-two-issue-threads-and-owner-approvals.md) (who promotes), [0085](0085-standing-team-and-live-review.md) (this Mac is staging) and [0099](0099-live-session-inputs.md). Issues #883 and #872.
+- **Need:** #33 M3, paper trading of the all-slots MVP (#267). Today's live launcher runs inside Studio's retiring `studio/` code, starts only the legacy algorithm and reads broker keys from the Mac's keychain, which the Compose stack can't reach (#883).
+- **Cost:** one Compose service built from the backtest worker's image; no new stored data beyond the deployment rows that already exist. At most 2 deployments at once on this Mac, as today.
+
+## Decision
+
+1. **A `paper-runner` service launches and supervises deployments.**
+   - It is a service in Compose project `sigmarail`, built from the backtest worker's image, with Docker access.
+   - The backend never launches containers.
+   - `WorkspaceDeploymentReference` in PostgreSQL is the canonical deployment record. It gains a requested action (`start`, `stop` or `stop_and_liquidate`), the runner's status, the container name and a heartbeat time. ClickHouse `live_deployments` is no longer written for version 3.
+   - A GraphQL mutation records the request, and the runner acts on it. The MCP has an operation file for it, so Studio and the MCP call the same operations (0029, principle 8).
+   - Nothing in `studio/` launches a version 3 deployment (#872).
+2. **One LEAN live container per deployment.**
+   - It is named `sigmarail-live-<first 8 of deployment id>` and labelled `org.sigmarail.purpose=live`, never `test`.
+   - It doesn't take the shared LEAN slot: it runs for weeks, and the slot is for jobs that end. Test cleanup never matches it, because it carries no test label. The local test scripts never stop it.
+   - Containers outlive the runner. Rebuilding or restarting `paper-runner` leaves them running, and the runner finds them again by name when it starts.
+   - The runner restarts a container that stops unexpectedly. After a host restart it starts every deployment whose status is running. The deployment's state then restores as 0012 says, with the broker authoritative.
+   - A stop request stops the container and leaves positions and orders at the broker as they are, unless the request says to liquidate.
+   - At most 2 deployments run at once on this Mac.
+3. **The runner also runs each deployment's capture job** (0099 rule 1) after the daily load. The data updater stays a loader and never writes into deployments.
+4. **Clock.**
+   - LEAN live schedules on the host's wall clock, which the operating system keeps in sync.
+   - At start, and daily before the first decision, the runner compares the host clock with the broker's clock (Alpaca's `/v2/clock`). It refuses to start, or raises an alert, if they differ by more than 2 seconds.
+5. **Broker credentials.**
+   - The keys for a paper broker account are a file in a host directory outside the repository, which a person creates. It is mounted as a Compose secret (`file:`), unlike the data updater's secret, which comes from an environment variable. Agents never handle keys.
+   - The secret is mounted only into the runner, which passes it to that deployment's container when it starts.
+   - Keys never go into the run package, the database, logs, the session record or the repository. The backend keeps only the account's non-secret reference (`WorkspaceBrokerAccountReference`).
+   - This record covers paper accounts only. Real money needs its own record.
+6. **Who may start one is unchanged.**
+   - A start request needs the version 3 promotion gate to pass for its approval run (`check_v3_promotion_gate`).
+   - Who promotes to paper is 0065 rule 8's. This record adds no approval. #883's own Done when ("No live broker account is used before the owner approves promoting a strategy to paper") binds that issue's staging check.
+7. **Staging first.** This Mac is staging (0085), and the service runs here first. A production host later runs the same service with its own secret files.
+
+## Why
+
+A paper deployment is a long-running job beside the stack. It needs Docker access, a restart policy and broker keys, none of which belong in the web backend. The backtest worker's image already stages and launches LEAN projects. A separate service keeps long-running deployments away from the backtest queue and its Docker slot, and keeps the keys out of every other container. Compose secrets are how the stack already holds the data updater's broker key.
+
+Rejected:
+- **The backtest worker launches deployments:** its queue and slot are for jobs that end; a deployment would hold the slot for weeks, or bypass it inside the same process.
+- **The backend launches containers:** it would need Docker access, and a web request would own a process that lives for weeks.
+- **The keychain, as today:** the containers can't reach it.
+
+## Consequences
+
+- **Platform:**
+  - the `paper-runner` service in `deploy/compose.primary.yml`, with its secret;
+  - the start and stop mutation;
+  - the runner's supervise, restart, clock and capture jobs;
+  - Monitor reads the status the runner writes.
+- **#872:** moves the backtest runner out of `studio/`. The paper-runner is built outside `studio/` from the start.
+- **AGENTS.md "Test containers":** the live stack is Compose project `sigmarail` plus the runner's `sigmarail-live-*` containers, labelled `org.sigmarail.purpose=live`. Test cleanup and the local test scripts never stop them.
+- **contracts.md:** the "GraphQL operations and SigmaRail MCP tools" row adds 0100.
+- **Retired for version 3:** `studio/screens/live_runtime.py` and `live_promotion.py`. The legacy path stays until its strategies are ported.
