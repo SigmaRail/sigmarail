@@ -1360,10 +1360,10 @@ def _read_accounting_artifacts(client: Any, run_id: str, artifact_types: list[st
     return payloads.get("accounting_ledger"), payloads.get("order_events")
 
 
-#: A report inlines a run's session record up to this many bytes of JSON; past it, the report
-#: gives an index, which states the largest supported record (#206), and the record is read
-#: in slices with runFacts (ADR 0061 rule 4).
-REPORT_INLINE_SESSION_BYTES = 2_000_000
+#: A report inlines a run's session record up to this many bytes of JSON, small enough to read
+#: in one MCP tool result (#873); past it, the report gives an index, which states the largest
+#: supported record (#206), and the record is read in slices with runFacts (ADR 0061 rule 4).
+REPORT_INLINE_SESSION_BYTES = 100_000
 #: Largest number of LEAN order events one read returns.
 ORDER_EVENTS_LIMIT = 10_000
 

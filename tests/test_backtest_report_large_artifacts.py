@@ -102,3 +102,25 @@ def test_a_run_without_a_session_record_is_not_found():
     client.stored.pop("v3_sessions")
 
     assert get_run_facts(client, RUN_ID, "overview")["code"] == "not_found"
+
+
+def test_a_record_too_large_for_a_tool_result_gets_the_index_and_the_same_totals(monkeypatch):
+    """#873: a short run's 1.6 MB record made the report unreadable to an MCP client. A record
+    between the inline limit and 2 MB gets the index form; every other part of the report is
+    what it would be with the record inline."""
+    record = {**SESSIONS, "decisions": [{**d, "note": "x" * 3000} for d in SESSIONS["decisions"]]}
+    size = len(json.dumps(record, separators=(",", ":")))
+    assert backtest_report.REPORT_INLINE_SESSION_BYTES < size < 2_000_000
+    client = _Client()
+    client.stored["v3_sessions"] = json.dumps(record)
+
+    report = get_backtest_report(client, RUN_ID)
+    monkeypatch.setattr(backtest_report, "REPORT_INLINE_SESSION_BYTES", 2_000_000)
+    inline = get_backtest_report(client, RUN_ID)
+
+    index = report["v3_sessions"]
+    assert (index["inline"], index["json_bytes"], index["decision_sessions"]) == (False, size, 100)
+    assert index["read_with"].startswith("GetSigmaRailRunFacts")
+    assert len(json.dumps(report, default=str)) < 100_000
+    assert inline["v3_sessions"]["kind"] == "sigmarail.v3.sessions" and "inline" not in inline["v3_sessions"]
+    assert {k: v for k, v in report.items() if k != "v3_sessions"} == {k: v for k, v in inline.items() if k != "v3_sessions"}
