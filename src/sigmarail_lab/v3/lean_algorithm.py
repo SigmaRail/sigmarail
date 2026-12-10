@@ -43,6 +43,11 @@ from sigmarail_lab.v3.run_package import (
 DECISION_MINUTES_BEFORE_OPEN = 30
 SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
 ARTIFACT_KIND = "sigmarail.v3.sessions"
+#: #861: the simulation's progress, rewritten as each session is recorded, for the worker to read.
+PROGRESS_ARTIFACT = "sigmarail-progress.json"
+PROGRESS_KIND = "sigmarail.v3.progress"
+#: LEAN's results folder, which the worker mounts as the run's output; progress is written only there.
+RESULTS_DIR = Path("/Results")
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -1236,6 +1241,28 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             }
         )
         self._count_record_bytes(self._sessions[-1])
+        self._write_progress()
+
+    def _write_progress(self):
+        """#861: the session just recorded, out of the run's sessions, in a small file the worker
+        reads while the run goes on. Written whole and renamed into place, so a reader never sees
+        half a file; only when the count of recorded sessions changes."""
+        done = len(self._sessions)
+        if done == getattr(self, "_progress_written", None):
+            return
+        output = RESULTS_DIR
+        if not output.is_dir():
+            return  # not under LEAN: nobody is waiting on it
+        progress = {"kind": PROGRESS_KIND, "version": 1, "session": self._sessions[-1]["session"],
+                    "sessions_done": done, "sessions_total": getattr(self, "_total_sessions", None),
+                    "decide": getattr(self, "_decide_mode", None)}
+        try:
+            partial = output / (PROGRESS_ARTIFACT + ".tmp")
+            partial.write_text(json.dumps(progress, separators=(",", ":")), encoding="utf-8")
+            partial.replace(output / PROGRESS_ARTIFACT)
+        except OSError:
+            return  # progress is for the display; the run goes on without it
+        self._progress_written = done
 
     def _rerecord_session(self):
         """Record the session again after the decision at its close and its market-on-close

@@ -152,3 +152,42 @@ def test_the_run_sessions_are_the_exchange_sessions_in_its_dates(harness):
     assert harness._trading_sessions(hours, date(2025, 1, 1), date(2025, 1, 31)) == 20
     assert harness._trading_sessions(hours, date(2025, 1, 2), date(2025, 1, 2)) == 1
     assert harness._trading_sessions(hours, date(2025, 1, 4), date(2025, 1, 5)) == 0
+
+
+# ----- #861: progress as the simulation advances ----------------------------------------------
+
+
+def _recording(harness, total=122, decide="at_close"):
+    algorithm = harness.SigmaRailV3Algorithm()
+    algorithm._symbols, algorithm._last_bars, algorithm._orders, algorithm._sessions = {}, {}, {}, []
+    algorithm.Portfolio = types.SimpleNamespace(Cash=100.0, TotalPortfolioValue=100.0, TotalFees=0.0)
+    algorithm._total_sessions, algorithm._decide_mode = total, decide
+    return algorithm
+
+
+def test_each_recorded_session_rewrites_the_progress_the_worker_reads(harness, tmp_path, monkeypatch):
+    monkeypatch.setattr(harness, "RESULTS_DIR", tmp_path)
+    algorithm = _recording(harness)
+    progress = tmp_path / harness.PROGRESS_ARTIFACT
+
+    for day in (2, 3):
+        algorithm.Time = datetime(2025, 1, day, 16, 0)
+        algorithm._record_session()
+        assert json.loads(progress.read_text()) == {
+            "kind": "sigmarail.v3.progress", "version": 1, "session": f"2025-01-0{day}",
+            "sessions_done": day - 1, "sessions_total": 122, "decide": "at_close"}
+    assert sorted(p.name for p in tmp_path.iterdir()) == [harness.PROGRESS_ARTIFACT]  # no partial file left
+
+    # At the close the session is recorded again after its fills: the same count, no rewrite.
+    progress.write_text("kept")
+    algorithm._rerecord_session()
+    assert progress.read_text() == "kept" and len(algorithm._sessions) == 2
+
+
+def test_no_progress_is_written_outside_lean(harness, tmp_path, monkeypatch):
+    monkeypatch.setattr(harness, "RESULTS_DIR", tmp_path / "absent")
+    monkeypatch.setattr(harness, "_PROJECT_ROOT", tmp_path)
+    algorithm = _recording(harness)
+    algorithm.Time = datetime(2025, 1, 2, 16, 0)
+    algorithm._record_session()
+    assert len(algorithm._sessions) == 1 and not any(tmp_path.iterdir())
