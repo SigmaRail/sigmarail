@@ -115,6 +115,8 @@ export function deployTour(route: string): LearnTour {
       { route, target: t.runnerStatus, topic: t.runnerStatus },
       { route, target: "deploy:alerts", topic: t.alert },
       { route, target: "deploy:skipped", topic: t.skipped },
+      // After Skipped session: its resting orders and stops keep working, before Stop (Learning designer).
+      { route, target: "deploy:skipped-orders", topic: t.skippedOrders },
       { route, target: "deploy:stop", topic: t.stop },
       { route, target: "deploy:stop-and-sell", topic: t.stopAndSell },
     ],

@@ -402,7 +402,7 @@ function DeploymentMonitor({
               <p className="mt-1 text-ink-muted">No session was skipped.</p>
             ) : (
               <>
-                <Learnable topic={DEPLOY_TOPICS.skippedOrders}>
+                <Learnable topic={DEPLOY_TOPICS.skippedOrders} id="deploy:skipped-orders">
                   <p className="mt-1 text-[11px] text-ink-muted">
                     A skipped session places no new orders; its resting orders and stops keep working.
                   </p>

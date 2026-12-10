@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
 import { SpecInline, SpecText } from "./SpecText";
+import { EXAMPLE_WALK_ID } from "./tours";
 import type { LearnEntry, LearnRecord, LearnTour } from "./types";
 
 const RECORDS = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
@@ -68,7 +69,9 @@ export function TourStart() {
           Take the tour
         </button>
       )}
-      <p className="w-full text-[11px] text-ink-muted">The tour opens the saved worked example, not a copy of it.</p>
+      {tour.id === EXAMPLE_WALK_ID ? (
+        <p className="w-full text-[11px] text-ink-muted">The tour opens the saved worked example, not a copy of it.</p>
+      ) : null}
     </div>
   );
 }
