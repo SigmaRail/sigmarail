@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Refined by:** [0098](0098-live-decisions-at-the-close.md) (proposed, 2026-12-09, #819): a live `at_close` run spec also states `stand_in_source` (`alpaca_iex` today), the source of the 15:45 stand-in prices, separate from the brokerage.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md)
 
 ## Decision
