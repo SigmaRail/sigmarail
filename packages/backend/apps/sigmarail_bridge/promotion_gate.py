@@ -9,6 +9,11 @@ the path for every other strategy (ADR 0029: one service function per operation)
 
 PostgreSQL holds the run's job status and its stored copy and hash. ClickHouse's
 ``strategy_runs`` holds the hash the runner recorded for the completed run and its metrics.
+
+A version 3 deployment's record is ``WorkspaceDeploymentReference`` alone (ADR 0100 rule 1):
+registering one writes nothing to ClickHouse, and starting it is a request the paper runner
+acts on (``deployments.request_deployment_action``). Studio's ``live_deployments`` registry
+stays for schema 2 strategies.
 """
 
 from __future__ import annotations
@@ -41,8 +46,7 @@ def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
 
 
 def _clickhouse_client():
-    # The same client Studio's gate and deployment registry use: registration writes
-    # ``live_deployments``, which the bridge's read-only query client may not do.
+    # The same client Studio's gate uses; the gate only reads ``strategy_runs``.
     from screens.ch import get_ch_client
 
     return get_ch_client()
@@ -54,10 +58,6 @@ def _backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     return get_backtest_report(client, run_id)
 
 
-def _register_paper_deployment(client: Any, **kwargs: Any) -> dict[str, Any]:
-    from screens.live_promotion import register_paper_deployment
-
-    return register_paper_deployment(client, **kwargs)
 
 
 def check_v3_promotion_gate(
@@ -160,7 +160,8 @@ def register_deployment_response(
 ) -> InProcessResponse:
     """``POST live/deployments`` for a version 3 strategy: gate the approval run, then register.
 
-    The gate result is passed to the registration, so Studio's schema 2 lookup never runs.
+    The view has already created the PostgreSQL record; on a refusal it deletes it. Nothing is
+    written to ClickHouse, and nothing starts: the status is ``registered`` until a start request.
     """
     try:
         client = _clickhouse_client()
@@ -172,18 +173,15 @@ def register_deployment_response(
         if not gate.get("ok"):
             code = str(gate.get("code"))
             return _response({"detail": f"{code}: {gate.get('error')}", "code": code}, _gate_status(code))
-        registered = _register_paper_deployment(
-            client,
-            deployment_id=deployment_id,
-            ir_id=strategy.ir_id,
-            approval_backtest_run_id=gate["run_id"],
-            promotion_gate=gate,
-        )
-    except ValueError as exc:
-        return _response({"detail": str(exc)}, 400)
-    except Exception as exc:  # noqa: BLE001 - same mapping as Studio's deployment view
-        logger.exception("Paper deployment registration failed")
+    except Exception as exc:  # noqa: BLE001 - a warehouse failure must not read as a refusal
+        logger.exception("Promotion gate failed")
         return _response({"detail": f"ClickHouse error: {exc}"}, 502)
     finally:
         client.close()
-    return _response(registered, 201)
+    return _response({
+        "deployment_id": deployment_id,
+        "ir_id": strategy.ir_id,
+        "approval_backtest_run_id": gate["run_id"],
+        "status": "registered",
+        "promotion_gate": gate,
+    }, 201)

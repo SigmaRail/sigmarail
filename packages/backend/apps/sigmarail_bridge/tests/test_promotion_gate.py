@@ -228,12 +228,11 @@ def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved):
     deployment = WorkspaceDeploymentReference.objects.get(deployment_id=body["deployment_id"])
     assert deployment.strategy_snapshot == saved.document
     assert deployment.strategy_content_hash == saved.first_hash
-    assert deployment.status == "running"
-    (table, rows, columns), = fake.inserts
-    assert table == "live_deployments"
-    row = dict(zip(columns, rows[0]))
-    assert row["deployment_id"] == body["deployment_id"]
-    assert row["ir_id"] == "leaders" and row["approval_backtest_run_id"] == "approval"
+    # ADR 0100 rule 1: PostgreSQL is the record; nothing is written to ClickHouse, and
+    # registering starts nothing (a start is a request the paper runner acts on).
+    assert deployment.status == "registered" and body["status"] == "registered"
+    assert deployment.requested_action == ""
+    assert fake.inserts == []
     assert not any("strategy_algorithm_specs" in sql for sql in fake.queries)
 
 

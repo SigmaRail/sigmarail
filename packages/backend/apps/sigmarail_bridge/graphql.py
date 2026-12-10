@@ -32,6 +32,15 @@ RUN_EVIDENCE_NOT_RECORDED = {
 }
 
 
+def _runner_fields(row) -> dict:
+    """The request and the paper runner's report on a deployment (ADR 0100 rule 1)."""
+    from .deployments import deployment_fields
+
+    fields = deployment_fields(row)
+    return {key: fields[key] for key in
+            ("requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at")}
+
+
 def _authorize_tenant(info, tenant_id):
     """Require an authenticated user with accepted membership in tenant_id."""
     user = getattr(info.context, "user", None)
@@ -1416,6 +1425,7 @@ class Query(graphene.ObjectType):
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
                 "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
+                **_runner_fields(row),
             })
         return {"deployments": deployments, "count": len(deployments)}
 
@@ -1447,6 +1457,7 @@ class Query(graphene.ObjectType):
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
+            **_runner_fields(row),
             "latest_snapshot": None,
             "snapshot_status": "unavailable",
         }
@@ -1828,6 +1839,24 @@ class Mutation(graphene.ObjectType):
             "it does not affect live deployments or broker orders."
         ),
     )
+    sigmarail_request_deployment = GenericScalar(
+        action=graphene.String(required=True),
+        deployment_id=graphene.String(),
+        ir_id=graphene.String(),
+        approval_run_id=graphene.String(),
+        account_profile_id=graphene.String(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is "
+            "start, stop or stop_and_liquidate. This records the request on the deployment; the paper runner "
+            "starts or stops its LEAN container, and the deployment's runnerStatus says what it did. To start a "
+            "new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId "
+            "(a paper broker account in this workspace); the deployment runs the approval run's stored document. "
+            "To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on "
+            "the approval run first, and at most 2 deployments run at once. stop leaves positions and orders at "
+            "the broker as they are; stop_and_liquidate also closes them. Paper accounts only."
+        ),
+    )
     sigmarail_record_experiment_decision = GenericScalar(
         job_id=graphene.String(required=True),
         decision=graphene.String(required=True),
@@ -2051,6 +2080,23 @@ class Mutation(graphene.ObjectType):
                 result["job_id"] = job_id
                 result["status"] = reference.status
             return result
+
+    @staticmethod
+    def resolve_sigmarail_request_deployment(root, info, tenant_id, action, deployment_id=None, ir_id=None,
+                                             approval_run_id=None, account_profile_id=None):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import promotion_gate
+        from .deployments import request_deployment_action
+
+        try:
+            return request_deployment_action(
+                tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
+                approval_run_id=approval_run_id, account_profile_id=account_profile_id,
+                client_factory=promotion_gate._clickhouse_client,
+            )
+        except Exception as exc:  # noqa: BLE001 - a warehouse failure is not a refusal
+            logger.exception("Deployment request failed")
+            return {"ok": False, "code": "unavailable", "message": f"The promotion gate could not be read: {exc}"}
 
     @staticmethod
     def resolve_sigmarail_record_experiment_decision(
