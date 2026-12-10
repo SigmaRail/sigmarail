@@ -504,6 +504,9 @@ def _sim_progress_line(progress: dict[str, Any] | None) -> str:
     """The plain status under the bar while LEAN runs; the raw log stays behind Live log (#861)."""
     if progress is None:
         return "Starting the LEAN engine"
+    if progress["sessions_done"] >= progress["sessions_total"]:
+        # LEAN still writes its results and shuts down after the last session.
+        return f"Simulated all {progress['sessions_total']} sessions; LEAN is finishing"
     return (f"Simulating {progress['session']}, session {progress['sessions_done']} "
             f"of {progress['sessions_total']}")
 
@@ -1281,6 +1284,7 @@ def run_job(
             if not _update_postgres_job(
                 job_id, status="running", runner_id=runner_id, started_at=started_at,
                 lean_output_path=str(output_path), last_heartbeat=started_at, stage="backtest",
+                last_log_line=_sim_progress_line(None),
             ):
                 raise RuntimeError(f"PostgreSQL backtest record was not found for job {job_id}")
         else:
@@ -1666,7 +1670,7 @@ def _take_docker_slot(
     if postgres_control:
         _update_postgres_job(job_id, status="running", runner_id=runner_id, started_at=started_at,
                              lean_output_path=str(output_path), last_heartbeat=datetime.utcnow(),
-                             stage="backtest")
+                             stage="backtest", last_log_line=_sim_progress_line(None))
     return owner
 
 

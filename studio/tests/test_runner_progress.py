@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import types
+from datetime import datetime
 
 import pytest
 from sigmarail_studio_mcp.backtest_runner import runner
 from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
+from sigmarail_studio_mcp.backtest_runner import worker
 
 
 def _progress(tmp_path, **fields):
@@ -25,6 +28,13 @@ def test_the_harness_progress_file_gives_the_session_being_simulated(tmp_path):
     progress = runner._read_sim_progress(tmp_path)
     assert progress == {"sessions_done": 70, "sessions_total": 122, "session": "2025-03-14"}
     assert runner._sim_progress_line(progress) == "Simulating 2025-03-14, session 70 of 122"
+
+
+def test_after_the_last_session_lean_is_finishing(tmp_path):
+    """LEAN writes its results and shuts down after the last session (18 s on a staging run)."""
+    _progress(tmp_path, sessions_done=42, sessions_total=42, session="2025-04-30")
+    assert runner._sim_progress_line(runner._read_sim_progress(tmp_path)) == (
+        "Simulated all 42 sessions; LEAN is finishing")
 
 
 def test_before_the_first_session_the_engine_is_starting(tmp_path):
@@ -69,6 +79,49 @@ def test_the_stored_progress_keeps_the_session_counts_and_the_report_stage(monke
                                        sessions_total=122, current_sim_date="2025-03-14", unlisted=1)
     assert stored["progress"] == {"stage": "report", "sessions_done": 70, "sessions_total": 122,
                                   "current_sim_date": "2025-03-14"}
+
+
+def _stub_django(monkeypatch, models):
+    db = types.ModuleType("django.db")
+    db.transaction = types.SimpleNamespace(atomic=contextlib.nullcontext)
+    utils = types.ModuleType("django.utils")
+    utils.timezone = types.SimpleNamespace(now=lambda: datetime(2026, 12, 10, 0, 18))
+    monkeypatch.setitem(sys.modules, "django", types.ModuleType("django"))
+    monkeypatch.setitem(sys.modules, "django.db", db)
+    monkeypatch.setitem(sys.modules, "django.utils", utils)
+    monkeypatch.setitem(sys.modules, "apps", types.ModuleType("apps"))
+    monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge", types.ModuleType("apps.sigmarail_bridge"))
+    monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", models)
+
+
+def test_a_claimed_job_reads_as_being_prepared_from_the_claim(monkeypatch):
+    """Without a stage a running job read as "Simulating" until its capture began (live check)."""
+    reference = types.SimpleNamespace(
+        job_id="job", ir_id="ir", status="pending", progress={}, error_message="",
+        configuration={"start_date": "2025-03-03", "end_date": "2025-04-30", "strategy_schema_version": 1},
+        strategy_snapshot={"kind": "legacy"}, save=lambda update_fields: None)
+
+    class _Query:
+        def select_for_update(self, **kw):
+            return self
+
+        def filter(self, **kw):
+            return self
+
+        def order_by(self, *a):
+            return self
+
+        def first(self):
+            return reference
+
+    _stub_django(monkeypatch, types.SimpleNamespace(
+        WorkspaceBacktestReference=types.SimpleNamespace(objects=_Query())))
+    try:
+        worker._claim_pending_job()
+    except Exception:
+        pass  # what follows the claim's save isn't under test
+    assert reference.status == "running"
+    assert (reference.progress["stage"], reference.progress["last_log_line"]) == ("capture", "Preparing the run")
 
 
 # ----- #862: the code version a run used ---------------------------------------------------------
