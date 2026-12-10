@@ -35,6 +35,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
+from sigmarail_lab.v3.decision import split_shares
+
 #: ADR 0099 (amended): before the open, a held sale is sent by 09:25 ET or not at all.
 BEFORE_OPEN_DEADLINE = (9, 25, 0)
 #: ADR 0098 rule 5: at the close, by 15:48:30 ET.
@@ -209,10 +211,10 @@ class Protection:
         with self.lock:
             for waiting in self.held_sales.get(ticker, ()):
                 intent = waiting.intent
-                waiting.intent = replace(intent, quantity=round(intent.quantity * ratio))
+                waiting.intent = replace(intent, quantity=split_shares(intent.quantity, ratio))
             change = self.changes.get(ticker)
             if change is not None:
-                self.changes[ticker] = replace(change, target=round(change.target * ratio),
+                self.changes[ticker] = replace(change, target=split_shares(change.target, ratio),
                                                price=None if change.price is None else change.price / ratio)
             self._dirty.add(ticker)
             self._save()

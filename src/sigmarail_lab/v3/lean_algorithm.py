@@ -33,6 +33,7 @@ from sigmarail_lab.v3.decision import (
     OrderIntent,
     OrderState,
     Position,
+    split_shares,
 )
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
@@ -229,7 +230,7 @@ def _live_brokerage_model(base, account_type=None):
 def _rescaled_shares(shares, factor):
     """``shares`` after a split of ``factor`` (old/new): never rounded to none, so a reverse
     split leaves an order that has filled still marked as filled (#896)."""
-    value = round(shares / factor)
+    value = split_shares(shares, 1.0 / factor)
     return value if value or not shares else (1 if shares > 0 else -1)
 
 
@@ -542,7 +543,7 @@ class _LeanDesk:
         for order_id in order_ids:
             if order_id in self.asked:
                 total, price = self.asked[order_id]
-                self.asked[order_id] = (round(total / factor), price * factor)
+                self.asked[order_id] = (split_shares(total, 1.0 / factor), price * factor)
 
     def events_tagged(self):
         """Whether order events carry the client order id of the request they answer (#900
@@ -975,6 +976,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             tag = str(getattr(open_order, "Tag", "") or "")
             if order_id in known or tag.startswith("v3:attach_stop:"):
                 continue
+            # LEAN's copy: live, in old shares after a split (``_live_brokerage_model``). The
+            # runtime only reports these orders; it sizes nothing from them.
             out.append(OrderState(
                 order_id=order_id, symbol=self._ticker_of(open_order.Symbol),
                 quantity=int(open_order.Quantity), order_type=None, status="pending",
@@ -1939,7 +1942,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             for name in ("limit", "stop", "attach_stop"):
                 if record.get(name) is not None:
                     record[name] = float(record[name]) * factor
-            record["quantity"] = round(record["quantity"] / factor)
+            record["quantity"] = split_shares(record["quantity"], 1.0 / factor)  # rounded down, as the broker
             if record.get("fill_quantity"):
                 # The part filled before the split, in today's shares like the broker's order.
                 record["fill_quantity"] = _rescaled_shares(record["fill_quantity"], factor)
@@ -2040,8 +2043,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         end = getattr(self, "_started_at", None) or self.Time
         if end < start:
             return
-        for ticker in sorted(set(book.positions)):
-            symbol = self._symbols.get(ticker)
+        # Every ticker that may hold shares: held at the last decision, entered or ordered since
+        # (the book's orders and the saved fills), or held at the broker (#896 review of 1e2bb195).
+        protection = getattr(self, "_protection", None)
+        desk = protection.desk if protection is not None else _LeanDesk(self)
+        tickers = (set(book.positions) | set(getattr(book, "orders", None) or {})
+                   | {f.symbol for f in desk._fills()} | set(desk.tickers()))
+        for ticker in sorted(tickers):
+            symbol = self._symbols.get(ticker) or desk.symbols.get(ticker)
             if symbol is None:
                 continue
             try:

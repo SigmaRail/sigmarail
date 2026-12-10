@@ -384,16 +384,17 @@ class FakeBroker:
         now = self.algorithm.Time if self.algorithm is not None else self.time
         at = now if self.algorithm is not None else datetime(now.year, now.month, now.day)
         self.history.setdefault(ticker, []).append((at, 1.0 / ratio))
-        self.positions[ticker] = round(self.positions.get(ticker, 0) * ratio)
+        # A fraction of a share is paid in cash (cash in lieu): every size rounds toward zero.
+        self.positions[ticker] = int(self.positions.get(ticker, 0) * ratio)
         for order_id, held in self.orders.items():
             if held.ticker != ticker:
                 continue
-            held.quantity = round(held.quantity * ratio)
+            held.quantity = int(held.quantity * ratio)
             held.stop = None if held.stop is None else held.stop / ratio
-            self.filled[order_id] = round(self.filled.get(order_id, 0) * ratio)
+            self.filled[order_id] = int(self.filled.get(order_id, 0) * ratio)
             if order_id in self.pending_update:
                 total, stop = self.pending_update[order_id]
-                self.pending_update[order_id] = (round(total * ratio), stop / ratio)
+                self.pending_update[order_id] = (int(total * ratio), stop / ratio)
         if self.algorithm is None:
             return
         model = getattr(self.algorithm, "BrokerageModel", None) or LeanDefaultBrokerageModel()

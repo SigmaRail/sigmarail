@@ -67,7 +67,7 @@ from sigmarail_spec.rules import effects as fx
 
 from . import universe_step
 from .allocation import AllocationConfig, Desired, allocate
-from .decision import DecisionContext, Fill, OrderIntent, whole_shares
+from .decision import DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
 from .state import ClosedTrade, StateBook
@@ -353,14 +353,16 @@ class StrategyRuntime:
         own = [int(f.quantity) for f in fills if f.symbol == symbol]
         shares, done = stored, 0
         for before, step in (points or {}).get(symbol) or (((len(own), ratio),) if ratio != 1.0 else ()):
-            shares = round((shares + sum(own[done:before])) * step)
+            # Rounded down as the broker holds them (cash in lieu): the same rounding on both
+            # sides, so a fraction paid in cash is never a gap a stop sale would have to explain.
+            shares = split_shares(shares + sum(own[done:before]), step)
             done = before
         expected = shares + sum(own[done:])
         delta = broker - expected
         if not delta:
             return None
         order = self.book.orders.get(symbol)
-        pending = round(order.pending_quantity * ratio) if order is not None else 0
+        pending = split_shares(order.pending_quantity, ratio) if order is not None else 0
         if pending and delta * pending > 0 and abs(delta) <= abs(pending):
             return None  # the recorded order filled, wholly or partly, while the deployment was down
         held = self.book.positions.get(symbol)

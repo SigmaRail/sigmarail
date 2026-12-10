@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
+from fractions import Fraction
 from typing import Any, Callable, Literal, Mapping
 
 #: Order lifecycle states the hook sees. LEAN's Invalid maps to ``rejected``.
@@ -156,6 +157,13 @@ def whole_shares(weight: float, equity: float, price: float) -> int:
         raise ValueError("price must be positive")
     value = Decimal(str(weight)) * Decimal(str(equity)) / Decimal(str(price))
     return int(value.to_integral_value(rounding=ROUND_FLOOR))
+
+
+def split_shares(shares: int, ratio: float) -> int:
+    """``shares`` after a split of ``ratio`` new shares per old, as a broker holds them: the
+    fraction left over is paid in cash (cash in lieu), so the size is rounded toward zero, in
+    exact arithmetic (a 1-for-3 split of 3 shares is 1)."""
+    return int(Fraction(shares) * Fraction(ratio).limit_denominator(10**6))
 
 
 REFERENCE_SYMBOL = "SPY"

@@ -352,14 +352,24 @@ class World:
     answers every change it still holds within five minutes, refuses a second change, and
     shares may be bought outside the strategy (ADR 0012)."""
 
-    def __init__(self, harness, rng, mode):  # noqa: F811
+    def __init__(self, harness, rng, mode, extra_actions=(), split_chance=0.3):  # noqa: F811
         self.harness, self.rng, self.store, self.mode = harness, rng, _Store(), mode
+        self.extra_actions = list(extra_actions)  # actions made likelier: a world of one kind
+        self.split_chance = split_chance
         self.day, self.time = 4, self._start()
         self.decided_day = None  # the last decision's day
         self.read_refusals = 0
         self.splits = 0
+        self.entry_splits_down = 0
         self.split_days: set = set()
-        self.intents = []
+        self.since_decision: dict[str, float] = {}  # ticker -> its splits' product since the last decision
+        # The book as the last decision left it: the tickers held then, and those it entered
+        # (ticker -> (shares, attach_stop)); None before a decision, both tickers held.
+        self.book_state = None
+        self.desk_updates: set = set()  # indices of broker.updates the desk asked for
+        self.state = {"fills": [], "splits": {}}
+        self.add_stops: dict[str, float] = {}  # ticker -> the stop its last add attaches  # the runtime's saved state, as a restart restores it
+        self.picked = []
         self.external: dict[str, int] = {}  # ticker -> minute passes since shares came from outside
         self.suspect_from: dict[str, int] = {}  # ticker -> stop actions before its first pass after
         self.halted = False
@@ -390,6 +400,15 @@ class World:
     def _wire_reads(self, algorithm):
         protection = algorithm._live_protection()
         desk = protection.desk
+        replace_stop = desk.replace_stop
+
+        def asked(order_id, quantity, price, tag):  # the broker's updates the desk sent
+            before = len(self.broker.updates)
+            result = replace_stop(order_id, quantity, price, tag)
+            self.desk_updates.update(range(before, len(self.broker.updates)))
+            return result
+
+        desk.replace_stop = asked
         desk.events_tagged = lambda: self.tagged
         if self.reads:
             desk.read_order = lambda order_id: self.broker.read(order_id)
@@ -407,10 +426,20 @@ class World:
     def _process(self, broker, **kwargs):
         algorithm = _restarted(self.harness, broker=broker, store=self.store, decide=self._decide,
                                day=self.day, at=self.time, **kwargs)
-        stops = getattr(self, "stops", None) or dict(TICKERS)
-        self.stops = stops
-        algorithm._runtime.book.positions["AAA"].stop = stops["AAA"]
-        algorithm._runtime.book.positions["SATS"] = types.SimpleNamespace(stop=stops["SATS"])
+        self.stops = getattr(self, "stops", None) or dict(TICKERS)
+        self._apply_book(algorithm)
+        # The runtime's state: saved at each fill, split and decision, restored by a new process.
+        runtime = algorithm._runtime
+        runtime._held_fills = list(self.state["fills"])
+        runtime._held_splits = {t: [dict(p) for p in points] for t, points in self.state["splits"].items()}
+
+        def snapshot(fills, splits=None):
+            self.state = {"fills": [*runtime._held_fills, *fills], "splits": dict(splits or {})}
+            return {}
+
+        runtime.snapshot = snapshot
+        algorithm._state_key = "state"
+        algorithm._restore_splits()
         if self.decided_day is not None:  # the state's last decision: splits since it are caught up
             algorithm._runtime.book.decision_date = date(2025, 6, self.decided_day)
         algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None, points=None: (
@@ -426,12 +455,36 @@ class World:
             self._wire_reads(algorithm)
         return algorithm
 
+    def _apply_book(self, algorithm):
+        book = algorithm._runtime.book
+        if self.book_state is None:
+            book.positions = {t: types.SimpleNamespace(stop=self.stops[t]) for t in TICKERS}
+            return
+        held, entries = self.book_state
+        book.positions = {t: types.SimpleNamespace(stop=self.stops[t]) for t in held}
+        book.orders = {t: types.SimpleNamespace(pending_quantity=q, attach_stop=stop) for t, (q, stop) in entries.items()}
+
     def _decide(self, context):
-        # The book takes a split at the next decision (ADR 0015): the rules' stops with it.
+        # The book takes a split at the next decision (ADR 0015): the rules' stops with it, and
+        # the intents are sized from them.
         for ticker, ratio in context.splits.items():
             self.stops[ticker] /= ratio
-            self.algorithm._runtime.book.positions[ticker].stop = self.stops[ticker]
-        return list(self.intents)
+        self.algorithm._runtime._held_fills = []  # the decision counted them
+        intents = [i for t in self.picked for i in self._intents(t)]
+        held = [t for t in TICKERS if self.broker.positions.get(t, 0) > 0]
+        # A ticker the decision enters is in the book's orders, not its positions, until the next.
+        self.add_stops.update({i.symbol: i.attach_stop for i in intents if i.quantity > 0})
+        entries = {i.symbol: (i.quantity, i.attach_stop) for i in intents
+                   if i.quantity > 0 and i.symbol not in held}
+        # An earlier decision's buy that still rests at the broker stays in the book's orders.
+        for ticker in TICKERS:
+            resting = sum(o.quantity for o in self.broker.orders.values()
+                          if o.ticker == ticker and o.quantity > 0 and o.status in ("new", "open"))
+            if ticker not in held and ticker not in entries and resting:
+                entries[ticker] = (resting, self.add_stops[ticker])
+        self.book_state = (held, entries)
+        self._apply_book(self.algorithm)
+        return intents
 
     def _now(self):
         return datetime(2025, 6, self.day, *self.time)
@@ -467,7 +520,7 @@ class World:
         broker.time = self._now()
         actions = ["minute", "minute", "decide", "confirm", "confirm", "fill", "fill", "reject", "drop", "lose",
                    "fail_update", "refuse_cancel", "restart", "next_day", "refuse", "price", "ack", "external",
-                   "split"]
+                   "split", *self.extra_actions]
         action = rng.choice(actions)
         self.log.append(action)
         if algorithm is None and action not in ("restart", "confirm", "fill", "drop", "lose", "next_day",
@@ -477,13 +530,14 @@ class World:
             self._advance(rng.choice([1, 3, 10, 25]))
             self._pass()
         elif action == "decide":
-            self.intents = [i for t in rng.sample(sorted(TICKERS), rng.randint(1, 2)) for i in self._intents(t)]
+            self.picked = rng.sample(sorted(TICKERS), rng.randint(1, 2))
             algorithm.Time = self._now()
             if self.mode == "at_close":
                 session = algorithm.Time.date()
                 algorithm._last_bars = {t: Bar(session, 50.0, 51.0, 49.0, 50.0, 1e5) for t in TICKERS}
             algorithm._decide_session()
             self.decided_day = self.day
+            self.since_decision = {}
             self.fresh = False
         elif action == "confirm":
             pending = sorted(broker.pending_cancel) + sorted(broker.pending_update)
@@ -530,13 +584,24 @@ class World:
             # At the start of a day, before its decision: to a running process (which may still
             # hold yesterday's sales and a change with no answer), or while none runs, which the
             # next process reads from LEAN's split history (#896 review of e270d661, m-c).
-            if self.decided_day != self.day and (ticker, self.day) not in self.split_days and rng.random() < 0.3:
+            if self.decided_day != self.day and (ticker, self.day) not in self.split_days \
+                    and rng.random() < self.split_chance:
                 self.split_days.add((ticker, self.day))  # a ticker splits at most once a day
-                even = all(q % 2 == 0 for q in [broker.positions.get(ticker, 0), *broker.filled.values(),
-                                                    *(o.quantity for o in broker.orders.values())])
-                ratio = rng.choice([2.0, 0.5]) if even else 2.0  # a reverse split leaves no fraction here
+                # Odd sizes too: a reverse split leaves a fraction the broker pays in cash. Not one
+                # that would take a size to none (an order of one share, say): undefined at the broker.
+                sizes = [broker.positions.get(ticker, 0)]
+                for order_id, held in broker.orders.items():
+                    if held.ticker == ticker:
+                        filled = broker.filled.get(order_id, 0)
+                        sizes += [held.quantity, filled, abs(held.quantity) - filled]
+                        sizes += [t for t, _ in [broker.pending_update.get(order_id, (0, 0))]]
+                reverse = all(q == 0 or abs(q) >= 2 for q in sizes)
+                ratio = rng.choice([2.0, 0.5]) if reverse else 2.0
                 broker.split(ticker, ratio)
                 self.splits += 1
+                self.since_decision[ticker] = self.since_decision.get(ticker, 1.0) * ratio
+                if algorithm is None and self.book_state and ticker in self.book_state[1]:
+                    self.entry_splits_down += 1  # an entry since the decision, split while none runs
                 if broker.prices.get(ticker):
                     broker.prices[ticker] /= ratio
                     if algorithm is not None:
@@ -594,6 +659,15 @@ class World:
         # which needs tagged events (ADR 0028 rule 6); LEAN's own split replace never sends one.
         allowed = self.read_refusals if self.reads and self.tagged else 0
         assert self.broker.second_changes <= allowed, "a change asked of an order with one pending"
+        # Only the desk changes stops: every update the broker got, the desk asked for.
+        foreign = sorted(set(range(len(self.broker.updates))) - self.desk_updates)
+        assert not foreign, f"updates the desk didn't ask for: {[self.broker.updates[i] for i in foreign]}"
+        # Every split since the last decision is counted once its process has loaded, a ticker
+        # entered since included, and one that split while no process ran (m-c).
+        if self.algorithm is not None and not self.fresh and self.decided_day is not None and not self.halted:
+            noted = {t: r for t, r in self.algorithm._pending_splits.items() if r != 1.0}
+            expected = {t: r for t, r in self.since_decision.items() if r != 1.0}
+            assert noted == expected, f"splits since the decision: {noted}, not {expected}"
         for ticker, passes in self.external.items():
             if passes >= 2:
                 assert self.halted, f"{ticker}: shares from outside, no halt after {passes} passes"
@@ -653,6 +727,28 @@ class World:
 @pytest.mark.parametrize("seed", range(300))
 def test_random_events_and_restarts_never_oversell_and_never_leave_shares_unguarded(harness, seed):  # noqa: F811
     world = World(harness, random.Random(seed), "at_close" if seed % 3 == 0 else "before_open")
+    for _ in range(40):
+        world.step()
+        try:
+            world.check()
+        except AssertionError as error:
+            raise AssertionError(f"seed {seed} ({world.mode}) after {world.log}: {error}") from None
+        if world.halted:
+            break
+    try:
+        world.settle()
+    except AssertionError as error:
+        raise AssertionError(f"seed {seed} ({world.mode}) settling after {world.log}: {error}") from None
+
+
+# Entries, nights and splits made likelier: a ticker the last decision entered splits while no
+# process runs, and the next process counts that split (#896 review of 1e2bb195).
+ENTRY_SPLITS = ("decide", "fill", "fill", "next_day", "split", "split", "split", "restart")
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_random_entries_split_while_down_are_counted_and_stay_guarded(harness, seed):  # noqa: F811
+    world = World(harness, random.Random(seed), "at_close" if seed % 3 == 0 else "before_open", ENTRY_SPLITS, 1.0)
     for _ in range(40):
         world.step()
         try:
@@ -1250,3 +1346,55 @@ def test_r6_a_refusal_heard_before_the_deadline_is_alerted_after_it(harness):  #
 
     assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "cancel_unconfirmed"
     assert any("AAA: the broker refused the stop's change" in alert for alert in algorithm.alerts)
+
+
+# --- the review of 1e2bb195 (#896) -------------------------------------------------------------
+
+
+def _entered_bbb(algorithm):
+    """The state after a decision on 2025-06-04 bought 10 BBB (its stop to attach at 40), which
+    filled: the book holds the order, the saved fills the fill."""
+    from sigmarail_lab.v3.decision import Fill
+
+    book = algorithm._runtime.book
+    book.decision_date = date(2025, 6, 4)
+    book.orders["BBB"] = types.SimpleNamespace(pending_quantity=10, attach_stop=40.0)
+    algorithm._runtime._held_fills = [Fill(5, "BBB", 10, 42.0, 0.0, date(2025, 6, 4))]
+
+
+def test_r7_1_a_ticker_entered_since_the_decision_that_splits_while_down_is_caught_up(harness):  # noqa: F811
+    algorithm = _checked(_restarted(harness))
+    broker = algorithm.broker
+    _entered_bbb(algorithm)
+    broker.positions["BBB"] = 10
+    broker.rest(32, "BBB", -10, 40.0, "v3:attach_stop:BBB:x-1")
+    broker.price("BBB", 42.0)
+    broker.down()
+    broker.time = datetime(2025, 6, 5, 0, 0)
+    broker.split("BBB", 2.0)  # 20 held, the stop 20 at 20, while no process runs
+    broker.prices["BBB"] = 21.0
+
+    restarted = _checked(_restarted(harness, broker=broker, at=(9, 0), day=5), held=10)
+    _entered_bbb(restarted)
+    restarted._symbols.setdefault("BBB", broker.symbols["BBB"])
+    broker.price("BBB", 21.0)
+    for minute in (1, 2, 3):
+        restarted.Time = datetime(2025, 6, 5, 9, minute)
+        restarted._protection_pass()
+
+    assert restarted._pending_splits == {"BBB": 2.0} and broker.halts == []
+    assert broker.updates == [] and broker.stops("BBB") == [(_stop_id(broker, "BBB"), 20, 20.0)]  # not 40
+
+
+def test_r7_2_a_split_rounds_down_as_the_broker_pays_cash_in_lieu(harness):  # noqa: F811
+    from sigmarail_lab.v3.decision import split_shares
+
+    assert [split_shares(q, 0.5) for q in (5, -5, 3, -3, 4)] == [2, -2, 1, -1, 2]
+    assert split_shares(3, 1 / 3) == 1 and split_shares(-7, 1 / 3) == -2 and split_shares(5, 2.0) == 10
+    algorithm = _restarted(harness, decide=lambda context: [OrderIntent("AAA", -3, "moo", "v3:trim")])
+    algorithm._decide_session()  # a sale of 3 held for the stop's replace to 7
+    protection = algorithm._live_protection()
+    protection.split("AAA", 0.5)
+
+    assert protection.held_sales["AAA"][0].intent.quantity == -1  # 1.5: not 2, to even
+    assert protection.changes["AAA"].target == 3  # 3.5: not 4
