@@ -3,6 +3,7 @@
 - **Status:** Accepted (2026-12-01, #112)
 - **Date:** 2026-12-01
 - **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): rule 1's `mkt` and the regime are read as of the data date. Under `at_close` that is the decision session D itself (0096 rule 3).
+- **Refined by:** [0098](0098-live-decisions-at-the-close.md) (proposed, 2026-12-09, #819): live `at_close` reads a stand-in market row built at 15:45; fields with no live source (`s_vix`, `s_risk_off` and their raw values) are refused at deploy, not filled in.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.2 (namespaces) and 4.6 (slots); [example-strategies.md](../architecture/reference/example-strategies.md) section 6
 
 ## Decision
