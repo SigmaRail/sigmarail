@@ -230,10 +230,16 @@ services:
       SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d}
       SIGMARAIL_PAPER_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
-      SIGMARAIL_PAPER_LEAN_CONFIG: /workspace/deploy/lean/lean.json
       SIGMARAIL_PAPER_BROKER_KEYS: /run/secrets/paper_broker_keys
-      # ADR 0100 rule 5 (amended): the LEAN CLI's temporary copies of the config, keys included.
-      TMPDIR: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
+      # ADR 0100 (amended in #898): the runner starts the engine itself, with backtests' engine
+      # settings, data folder, network, ClickHouse address and oom_score_adj (#447).
+      SIGMARAIL_PAPER_LEAN_CONFIG: /workspace/trading_lab/lean_config_template.json
+      SIGMARAIL_PAPER_DATA_FOLDER: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean/data
+      SIGMARAIL_PAPER_DOCKER_NETWORK: sigmarail_default
+      CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      SIGMARAIL_LEAN_OOM_SCORE_ADJ: "-500"
+      # Each deployment's engine config, keys included: mode 600 in a mode-700 folder, a host path.
+      SIGMARAIL_PAPER_CONFIG_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
     secrets:
       - paper_broker_keys
     volumes:

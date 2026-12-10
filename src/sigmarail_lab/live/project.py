@@ -23,7 +23,12 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, PAPER_MODE, build_run_package
+from sigmarail_lab.v3.run_package import (
+    LEAN_PARAMETER_PATH,
+    LEAN_PARAMETER_SHA256,
+    PAPER_MODE,
+    build_run_package,
+)
 
 RUN_PACKAGE_FILE = "sigmarail-run-package.json"
 ALGORITHM_TYPE = "SigmaRailV3Algorithm"
@@ -45,6 +50,16 @@ class DeploymentFolder:
     @property
     def output(self) -> Path:
         return self.root / "output"
+
+    @property
+    def storage(self) -> Path:
+        """LEAN's object store, ``/Storage``: the live state kept across restarts (ADR 0012)."""
+        return self.root / "storage"
+
+    @property
+    def engine_log(self) -> Path:
+        """Each stopped container's exit and log, appended (ADR 0100, amended in #898)."""
+        return self.output / "engine.log"
 
     @property
     def package_path(self) -> Path:
@@ -113,8 +128,8 @@ def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, An
     shutil.copyfile(tmp / "sigmarail_lab" / "v3" / "lean_main.py", tmp / "main.py")
     template = tmp / "config.json.template"
     config = json.loads(template.read_text(encoding="utf-8")) if template.is_file() else {}
-    # ADR 0007: LEAN parameters carry only the run identity. ``lean live deploy`` has no
-    # ``--parameter``; it reads the project's config.json parameters, fixed per deployment.
+    # ADR 0007: LEAN parameters carry only the run identity, fixed per deployment. The runner
+    # copies them from here into the engine's config at every start (ADR 0100, amended in #898).
     config.update({"algorithm-language": "Python", "algorithm-location": "main.py",
                    "algorithm-type-name": ALGORITHM_TYPE,
                    "parameters": {LEAN_PARAMETER_PATH: RUN_PACKAGE_FILE,
@@ -124,6 +139,7 @@ def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, An
     (tmp / RUN_PACKAGE_FILE).write_text(json.dumps(dict(package), indent=2, sort_keys=True), encoding="utf-8")
     (tmp / "capture").mkdir(exist_ok=True)
     folder.output.mkdir(parents=True, exist_ok=True)
+    folder.storage.mkdir(parents=True, exist_ok=True)
     tmp.replace(project)
 
 

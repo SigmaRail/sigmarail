@@ -4,28 +4,31 @@ Each pass (:meth:`PaperRunner.tick`) reads the deployments with something to do 
 canonical record (``WorkspaceDeploymentReference``) and:
 
 * **start**: checks the host clock against the broker's (rule 4), stages the project and
-  builds the package at the first start (ADR 0099 rule 5, cash from the broker), and launches
-  the LEAN live container ``sigmarail-live-<8>`` (rule 2). A running container is reported with
-  a heartbeat. One that stopped unexpectedly is started again, up to :data:`MAX_RESTARTS` a day;
-  after a host restart every deployment whose request is ``start`` is started again, and its
-  state restores as ADR 0012 says.
-* **stop** / **stop_and_liquidate**: stops the container, closes the positions and orders only
-  when asked, deletes the deployment's temporary folder (its LEAN config, keys included), and
-  reports ``stopped``.
+  builds the package at the first start (ADR 0099 rule 5, cash from the broker), and starts
+  the LEAN engine container ``sigmarail-live-<8>`` itself, through the Docker SDK, with no LEAN
+  CLI and no QuantConnect account (rule 2, amended in #898; :mod:`sigmarail_lab.live.engine`).
+  A running container is reported with a heartbeat. One that stopped unexpectedly has its exit
+  and log kept in the output folder, is removed, and is started again, up to
+  :data:`MAX_RESTARTS` a day; after a host restart every deployment whose request is ``start``
+  is started again, and its state restores as ADR 0012 says.
+* **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
+  exit and log, removes it, closes the positions and orders only when asked, deletes the
+  deployment's engine config (keys included), and reports ``stopped``.
 * **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
   session's capture file in date order, from the session before its first decision.
 
 At most :data:`MAX_LIVE` containers run at once on this host. Containers outlive the runner: a
-rebuilt or restarted runner finds them by name. Agents never handle keys: the runner reads them
-from the mounted secret and passes them only to the ``lean`` call that starts the container.
+rebuilt or restarted runner finds them by name, and at its start removes only the engine configs
+whose deployment has no running container. Agents never handle keys: the runner reads them from
+the mounted secret and writes them only into the engine's mode-600 config, at every start.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
-import subprocess
-import sys
+import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -33,7 +36,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
-from sigmarail_lab.live import lean_live, project
+from sigmarail_lab.live import engine, project
 from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, load_keys
 
 logger = logging.getLogger("sigmarail.paper_runner")
@@ -77,15 +80,23 @@ class Docker(Protocol):
 
     def running_live(self) -> set[str]: ...  # names of running containers labelled purpose=live
 
+    def run(self, launch: engine.EngineLaunch) -> None: ...  # create and start it, detached
+
+    def logs(self, name: str) -> tuple[int | None, str]: ...  # a stopped container's exit code and log
+
 
 @dataclass
 class Settings:
     root: Path  # deployments' folders; the same path on the host and in the runner
-    tmp_root: Path  # the runner's TMPDIR: mode 700, outside the repository
+    tmp_root: Path  # the engine configs' root: mode 700, outside the repository, a host path
     repo_root: Path
-    lean_config: Path  # the stack's lean.json, without secrets
-    image: str
+    lean_config: Path  # the engine settings backtests use, without secrets (trading_lab/lean_config_template.json)
+    image: str  # the one pinned LEAN fork image, as backtests
+    data_folder: Path  # the host's LEAN data folder, mounted at /Lean/Data as backtests
+    clickhouse: engine.ClickHouse
     keys_file: Path | None = None
+    network: str | None = None  # the stack's network, so the engine reaches ClickHouse as backtests do
+    oom_score_adj: int | None = None  # as backtests (#447)
 
 
 @dataclass
@@ -94,7 +105,6 @@ class PaperRunner:
     docker: Docker
     settings: Settings
     broker_for: Callable[[str], AlpacaPaper]
-    launch: Callable[[list[str], Mapping[str, str]], int]
     produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], list[str]]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
@@ -103,10 +113,14 @@ class PaperRunner:
     clock_checked: dict[str, date] = field(default_factory=dict)
     captured_at: dict[str, datetime] = field(default_factory=dict)
     corrections_checked: dict[str, date] = field(default_factory=dict)
+    swept: bool = False
 
     # ----- one pass ------------------------------------------------------------------------
 
     def tick(self) -> None:
+        if not self.swept:
+            self._sweep()
+            self.swept = True
         for deployment in self.store.deployments():
             try:
                 if deployment.requested_action == "start":
@@ -117,7 +131,7 @@ class PaperRunner:
                 logger.exception("paper deployment %s: the pass failed", deployment.deployment_id)
 
     def _run(self, deployment: Deployment) -> None:
-        name = lean_live.container_name(deployment.deployment_id)
+        name = engine.container_name(deployment.deployment_id)
         state = self.docker.state(name)
         if state == "running":
             if not self._clock_ok(deployment, daily=True):
@@ -128,7 +142,7 @@ class PaperRunner:
             return
         if state is not None:
             # It stopped though its request is still start: start it again, a few times a day.
-            self.docker.remove(name)
+            self._retire(deployment, name)
             if self._gave_up(deployment, name, "stopped"):
                 return
         if len(self.docker.running_live() - {name}) >= MAX_LIVE:
@@ -158,19 +172,70 @@ class PaperRunner:
             return
         self.store.report(deployment.deployment_id, "starting", name)
         self._capture(deployment, force=True)  # the session before the first decision, if it's loaded
-        tmp = lean_live.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
-        config = lean_live.write_lean_config(self.settings.lean_config, tmp, keys)
-        command = lean_live.launch_command(
-            python=sys.executable, project=folder.project, output=folder.output, image=self.settings.image,
-            lean_config=config)
-        code = self.launch(command, lean_live.launch_env(os.environ, tmp=tmp, deployment_id=deployment.deployment_id))
-        if code != 0 or self.docker.state(name) != "running":
-            logger.error("paper deployment %s: lean live deploy exited %s", deployment.deployment_id, code)
-            if self.docker.state(name) is None and self._gave_up(deployment, name, "failed to start"):
-                return  # a container that exited is counted when the next pass finds it
+        try:
+            self.docker.run(self._launch(deployment, folder, keys))
+        except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
+            logger.error("paper deployment %s: the engine container didn't start: %s", deployment.deployment_id, exc)
+        if self.docker.state(name) != "running":
+            if self.docker.state(name) is None:
+                engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)  # no container, no keys
+                if self._gave_up(deployment, name, "failed to start"):
+                    return
+            # A container that exited is kept, counted and removed when the next pass finds it.
             self.store.report(deployment.deployment_id, "start_failed", name)
             return
         self.store.report(deployment.deployment_id, "running", name)
+
+    def _launch(self, deployment: Deployment, folder: project.DeploymentFolder, keys: Any) -> engine.EngineLaunch:
+        """The engine's config, written afresh from the secret at every start, and the container."""
+        staged = json.loads((folder.project / "config.json").read_text(encoding="utf-8"))
+        template = json.loads(self.settings.lean_config.read_text(encoding="utf-8"))
+        tmp = engine.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
+        config = engine.write_config(tmp, engine.engine_config(
+            template, keys=keys, clickhouse=self.settings.clickhouse, deployment_id=deployment.deployment_id,
+            parameters=staged["parameters"], algorithm_type=staged["algorithm-type-name"]))
+        folder.storage.mkdir(parents=True, exist_ok=True)
+        return engine.EngineLaunch(
+            deployment_id=deployment.deployment_id, image=self.settings.image, config=config,
+            project=folder.project, output=folder.output, storage=folder.storage,
+            data_folder=self.settings.data_folder, network=self.settings.network,
+            oom_score_adj=self.settings.oom_score_adj)
+
+    def _retire(self, deployment: Deployment, name: str) -> None:
+        """A stopped container: keep its exit and log in the output folder, remove it, and
+        delete its config (ADR 0100, amended in #898)."""
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        try:
+            code, log = self.docker.logs(name)
+            folder.output.mkdir(parents=True, exist_ok=True)
+            with folder.engine_log.open("a", encoding="utf-8") as handle:
+                handle.write(f"=== {name} exited {code}, read {self.now().isoformat()} ===\n")
+                handle.write(engine.redact(log, self._secrets(deployment)))
+                handle.write("\n")
+        except Exception:
+            logger.exception("paper deployment %s: the engine's log can't be kept", deployment.deployment_id)
+        self.docker.remove(name)
+        engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
+
+    def _secrets(self, deployment: Deployment) -> list[str]:
+        secrets = [self.settings.clickhouse.password]
+        try:
+            keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
+            secrets += [keys.key_id, keys.secret_key]
+        except BrokerKeysError:
+            pass
+        return secrets
+
+    def _sweep(self) -> None:
+        """At the runner's start, remove an engine config only when its deployment has no
+        running container: a running engine keeps its own."""
+        root = self.settings.tmp_root
+        if not root.is_dir():
+            return
+        for path in root.iterdir():
+            if path.is_dir() and _DEPLOYMENT_ID.fullmatch(path.name) and \
+                    self.docker.state(engine.container_name(path.name)) != "running":
+                engine.wipe_tmp(root, path.name)
 
     def _gave_up(self, deployment: Deployment, name: str, what: str) -> bool:
         """Count a stop or failed start today; after :data:`MAX_RESTARTS`, report ``failed``."""
@@ -187,14 +252,14 @@ class PaperRunner:
     def _stop(self, deployment: Deployment) -> None:
         if deployment.runner_status == "stopped":
             return
-        name = lean_live.container_name(deployment.deployment_id)
+        name = engine.container_name(deployment.deployment_id)
         if self.docker.state(name) is not None:
             self.docker.stop(name)
-            self.docker.remove(name)
+            self._retire(deployment, name)
         if deployment.requested_action == "stop_and_liquidate":
             self.broker_for(deployment.account_profile_id).liquidate()
-        # ADR 0100 rule 5 (amended): the LEAN config with the keys goes when the container stops.
-        lean_live.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
+        # ADR 0100 rule 5 (amended): the engine config with the keys goes when the container stops.
+        engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
         self.restarts.pop(deployment.deployment_id, None)
         self.store.report(deployment.deployment_id, "stopped", name)
 
@@ -233,7 +298,7 @@ class PaperRunner:
         try:
             held = self.broker_for(deployment.account_profile_id).held_tickers()
             written = self.produce(folder, package, held)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("paper deployment %s: the capture job failed; tried again", deployment.deployment_id)
             return
         if written:
@@ -243,7 +308,7 @@ class PaperRunner:
             # alert; the file stays, and a correction needs a new deployment.
             try:
                 messages = self.corrections(folder)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("paper deployment %s: the corrections check failed; tried again",
                                  deployment.deployment_id)
                 return
@@ -339,7 +404,7 @@ class DockerSdk:
     def stop(self, name: str) -> None:
         container = self._get(name)
         if container is not None:
-            container.stop(timeout=60)
+            container.stop(timeout=engine.STOP_TIMEOUT)
 
     def remove(self, name: str) -> None:
         container = self._get(name)
@@ -347,23 +412,37 @@ class DockerSdk:
             container.remove(force=True)
 
     def running_live(self) -> set[str]:
-        return {c.name for c in self.client.containers.list(filters={"label": f"{lean_live.PURPOSE_LABEL}=live"})}
+        return {c.name for c in self.client.containers.list(filters={"label": f"{engine.PURPOSE_LABEL}=live"})}
+
+    def run(self, launch: engine.EngineLaunch) -> None:
+        self.client.containers.run(launch.image, **launch.run_kwargs())
+
+    def logs(self, name: str) -> tuple[int | None, str]:
+        container = self._get(name)
+        if container is None:
+            return None, ""
+        container.reload()
+        code = (container.attrs.get("State") or {}).get("ExitCode")
+        return code, container.logs().decode("utf-8", errors="replace")
 
 
-def _launch(command: list[str], env: Mapping[str, str]) -> int:
-    # The output can name the config path but never its contents (no --verbose); it goes to the log.
-    return subprocess.run(command, env=dict(env), check=False, timeout=900).returncode
+_DEPLOYMENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 
 def main() -> int:  # pragma: no cover - the service's entry point
     from sigmarail_lab.live.store import DjangoStore
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    oom = (os.environ.get("SIGMARAIL_LEAN_OOM_SCORE_ADJ") or "").strip()
     settings = Settings(
-        root=Path(os.environ["SIGMARAIL_PAPER_ROOT"]), tmp_root=Path(os.environ["TMPDIR"]),
+        root=Path(os.environ["SIGMARAIL_PAPER_ROOT"]), tmp_root=Path(os.environ["SIGMARAIL_PAPER_CONFIG_ROOT"]),
         repo_root=Path(os.environ.get("SIGMARAIL_REPO_ROOT", "/workspace")),
         lean_config=Path(os.environ["SIGMARAIL_PAPER_LEAN_CONFIG"]), image=os.environ["LEAN_IMAGE"],
-        keys_file=Path(os.environ["SIGMARAIL_PAPER_BROKER_KEYS"]))
+        data_folder=Path(os.environ["SIGMARAIL_PAPER_DATA_FOLDER"]),
+        clickhouse=engine.ClickHouse.from_env(os.environ),
+        keys_file=Path(os.environ["SIGMARAIL_PAPER_BROKER_KEYS"]),
+        network=os.environ.get("SIGMARAIL_PAPER_DOCKER_NETWORK") or None,
+        oom_score_adj=int(oom) if oom else None)
 
     def client_factory() -> Any:
         from sigmarail.database import get_client
@@ -373,7 +452,6 @@ def main() -> int:  # pragma: no cover - the service's entry point
     runner = PaperRunner(
         store=DjangoStore(), docker=DockerSdk(), settings=settings,
         broker_for=lambda profile: AlpacaPaper(load_keys(profile, settings.keys_file)),
-        launch=_launch,
         produce=lambda folder, package, held: produce_due(folder, package, held, client_factory=client_factory),
         corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))

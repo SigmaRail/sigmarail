@@ -6,12 +6,11 @@ import json
 import logging
 import stat
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from sigmarail_lab.live import lean_live, project
+from sigmarail_lab.live import engine, project
 from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, Keys, load_keys
 from sigmarail_lab.live.paper_runner import (
     Deployment,
@@ -26,6 +25,7 @@ NOW = datetime(2026, 12, 11, 23, 0, tzinfo=timezone.utc)
 DEPLOYMENT = "3f2a9c41-5b6d-4e7f-8a9b-0c1d2e3f4a5b"
 NAME = "sigmarail-live-3f2a9c41"
 SECRET = "PKSECRETVALUE-not-for-logs"
+CH_PASSWORD = "CHPASSWORD-not-for-logs"
 APPROVAL = {"start": "2025-01-02", "end": "2025-12-31", "cash": 100000.0, "benchmark": "SPY",
             "costs": {"commission_per_share": 0, "commission_minimum": 0, "slippage_bps": 5},
             "brokerage": {"model": "default", "account_type": "cash"}}
@@ -46,8 +46,18 @@ class FakeStore:
 
 
 class FakeDocker:
-    def __init__(self, states=None, others=()):
+    def __init__(self, states=None, others=(), on_run="running", log=""):
         self.states, self.others, self.calls = dict(states or {}), set(others), []
+        self.on_run, self.launches, self.log = on_run, [], log
+
+    def run(self, launch):
+        self.launches.append(launch)
+        if self.on_run:
+            self.states[launch.name] = self.on_run
+
+    def logs(self, name):
+        self.calls.append(("logs", name))
+        return 137, self.log
 
     def state(self, name):
         return self.states.get(name)
@@ -90,15 +100,21 @@ def setup(tmp_path):
     (repo / "trading_lab" / "config.json.template").write_text('{"description": "lab"}')
     (repo / "src" / "sigmarail_lab" / "v3").mkdir(parents=True)
     (repo / "src" / "sigmarail_lab" / "v3" / "lean_main.py").write_text("# v3 entry\n")
-    lean_json = tmp_path / "lean.json"
-    lean_json.write_text(json.dumps({"data-folder": "/Lean/Data"}))
+    lean_json = tmp_path / "lean_config_template.json"
+    lean_json.write_text(json.dumps({
+        "data-folder": "data", "map-file-provider": "QuantConnect.Lean.Engine.DataFeeds.ClickHouseMapFileProvider",
+        "data-provider": "QuantConnect.Lean.Engine.DataFeeds.CompositeDataProvider",
+        "composite-data-providers": '["QuantConnect.Lean.Engine.DataFeeds.ClickHouseDataProvider"]',
+        "clickhouse-password": "a template never has one", "environments": {"backtesting": {}}}))
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"alpaca-paper-1": {"key_id": "PKID", "secret_key": SECRET}}))
     keys.chmod(0o600)
     tmp_root = tmp_path / "tmp"
     tmp_root.mkdir(mode=0o700)
     settings = Settings(root=tmp_path / "deployments", tmp_root=tmp_root, repo_root=repo, lean_config=lean_json,
-                        image="lean-live:test", keys_file=keys)
+                        image="lean-live:test", data_folder=tmp_path / "lean-data",
+                        clickhouse=engine.ClickHouse("10.0.0.2", 8123, "sigmarail", "lean", CH_PASSWORD),
+                        keys_file=keys, network="sigmarail_default", oom_score_adj=-500)
     return settings
 
 
@@ -108,21 +124,14 @@ def _deployment(action="start", status=""):
                       params={}, approval_spec=APPROVAL)
 
 
-def _runner(settings, deployment, docker, broker, *, launched=None, on_launch="running", corrections=None):
-    launched = launched if launched is not None else []
-
-    def launch(command, env):
-        launched.append((command, env))
-        if on_launch:
-            docker.states[NAME] = on_launch
-        return 0
-
+def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None):
+    docker.on_run = on_launch
     captured = []
     runner = PaperRunner(store=FakeStore([deployment]), docker=docker, settings=settings,
-                         broker_for=lambda profile: broker, launch=launch,
+                         broker_for=lambda profile: broker,
                          produce=lambda folder, package, held: captured.append(sorted(held)) or [], now=lambda: NOW,
                          corrections=corrections)
-    return runner, launched, captured
+    return runner, docker.launches, captured
 
 
 def test_a_start_stages_the_package_and_launches_the_named_container(setup):
@@ -141,15 +150,15 @@ def test_a_start_stages_the_package_and_launches_the_named_container(setup):
     assert (folder.project / "main.py").read_text() == "# v3 entry\n"
     config = json.loads((folder.project / "config.json").read_text())
     assert config["algorithm-type-name"] == "SigmaRailV3Algorithm"
-    # lean live deploy has no --parameter: the run identity is the project's, fixed per deployment.
+    # The run identity is the project's, fixed per deployment; the runner copies it at each start.
     assert config["parameters"] == {"sigmarail-run-package": project.RUN_PACKAGE_FILE,
                                     "sigmarail-run-package-sha256": folder.package()["hashes"]["package"],
                                     "deployment-id": DEPLOYMENT}
     assert (folder.project / "capture").is_dir()
-    ((command, env),) = launched
-    assert "--parameter" not in command and command[command.index("--output") + 1] == str(folder.output)
-    assert "--detach" in command and "--verbose" not in command
-    assert (env[lean_live.NAME_ENV], env["TMPDIR"]) == (NAME, str(setup.tmp_root / DEPLOYMENT))
+    (launch,) = launched
+    assert (launch.name, launch.project, launch.output, launch.image) == (
+        NAME, folder.project, folder.output, "lean-live:test")
+    assert json.loads(launch.config.read_text())["parameters"] == config["parameters"]
     assert captured == [["AAA"]]  # the capture job ran for the first decision's session
 
 
@@ -160,16 +169,17 @@ def test_the_keys_are_only_in_the_mode_600_config_in_the_deployments_mode_700_fo
 
     runner.tick()
 
-    ((command, env),) = launched
-    config = Path(command[command.index("--lean-config") + 1])
+    (launch,) = launched
+    config = launch.config
     assert config.parent == setup.tmp_root / DEPLOYMENT
     assert stat.S_IMODE(config.stat().st_mode) == 0o600 and stat.S_IMODE(config.parent.stat().st_mode) == 0o700
     assert json.loads(config.read_text())["alpaca-api-secret"] == SECRET
     folder = project.deployment_folder(setup.root, DEPLOYMENT)
     in_project = [p.read_text(errors="ignore") for p in folder.root.rglob("*") if p.is_file()]
     assert not any(SECRET in text for text in in_project)  # not in the package or the project
-    assert SECRET not in json.dumps(command) and SECRET not in caplog.text
-    assert not any(SECRET in str(v) for k, v in env.items() if k != "TMPDIR")
+    kwargs = launch.run_kwargs()
+    assert SECRET not in json.dumps(kwargs) and SECRET not in caplog.text and CH_PASSWORD not in caplog.text
+    assert kwargs["volumes"][str(config)] == {"bind": "/Lean/Launcher/config.json", "mode": "ro"}
 
 
 def test_a_running_container_is_reported_with_a_heartbeat_and_captured(setup):
@@ -194,7 +204,7 @@ def test_a_restart_reuses_the_package_and_never_reads_the_cash_again(setup):
 
     runner.tick()
 
-    assert ("remove", NAME) in docker.calls and len(launched) == 2 and broker.cash_reads == 1
+    assert docker.calls == [("logs", NAME), ("remove", NAME)] and len(launched) == 2 and broker.cash_reads == 1
     config = json.loads((project.deployment_folder(setup.root, DEPLOYMENT).project / "config.json").read_text())
     assert config["parameters"]["sigmarail-run-package-sha256"] == first
 
@@ -258,9 +268,9 @@ def test_a_stop_stops_the_container_and_wipes_its_temporary_folder(setup, action
     runner.tick()
     runner.tick()  # already stopped: nothing more
 
-    assert docker.calls == [("stop", NAME), ("remove", NAME)]
+    assert docker.calls == [("stop", NAME), ("logs", NAME), ("remove", NAME)]
     assert broker.liquidated is liquidated
-    assert not (setup.tmp_root / DEPLOYMENT).exists()  # the LEAN config with the keys is gone
+    assert not (setup.tmp_root / DEPLOYMENT).exists()  # the engine config with the keys is gone
     assert runner.store.reports[-1] == ("stopped", NAME)
     assert project.deployment_folder(setup.root, DEPLOYMENT).package() is not None  # its record stays
 
@@ -283,7 +293,7 @@ def test_every_start_of_a_deployment_writes_to_the_same_output_folder(setup):
     runner.tick()
     docker.states.clear()  # the container is recreated, not restarted
     runner.tick()
-    outputs = {command[command.index("--output") + 1] for command, _ in launched}
+    outputs = {str(launch.output) for launch in launched}
     assert outputs == {str(project.deployment_folder(setup.root, DEPLOYMENT).output)}
 
 
@@ -346,6 +356,100 @@ def test_a_corrections_check_that_fails_is_tried_again_the_same_day(setup):
     assert len(calls) == 2
 
 
+# ----- the engine container (ADR 0100, amended in #898) ----------------------------------------
+
+
+def test_the_engine_config_is_the_whole_live_config_with_no_quantconnect_account(setup):
+    docker = FakeDocker()
+    runner, launched, _ = _runner(setup, _deployment(), docker, FakeBroker())
+    runner.tick()
+
+    (launch,) = launched
+    config = json.loads(launch.config.read_text())
+    live = config["environments"][config["environment"]]
+    assert list(config["environments"]) == [config["environment"]]  # no backtesting block
+    assert live["live-mode"] is True and live["live-mode-brokerage"] == engine.BROKERAGE
+    assert live["transaction-handler"].endswith("BrokerageTransactionHandler")
+    assert live["data-queue-handler"] == [engine.DATA_QUEUE_HANDLER]
+    assert live["data-provider"].endswith("CompositeDataProvider")  # the active environment's, as backtests
+    assert (config["alpaca-api-key"], config["alpaca-api-secret"], config["alpaca-paper-trading"]) == (
+        "PKID", SECRET, True)
+    assert (config["job-user-id"], config["api-access-token"]) == ("0", "")  # no QuantConnect account
+    assert (config["algorithm-location"], config["algorithm-type-name"]) == ("/LeanCLI/main.py", "SigmaRailV3Algorithm")
+    assert (config["data-folder"], config["results-destination-folder"], config["object-store-root"]) == (
+        "/Lean/Data", "/Results", "/Storage")
+    assert config["map-file-provider"].endswith("ClickHouseMapFileProvider")
+    assert (config["clickhouse-host"], config["clickhouse-password"]) == ("10.0.0.2", CH_PASSWORD)
+    assert "lean-cli" not in json.dumps(config) and config["parameters"]["deployment-id"] == DEPLOYMENT
+
+
+def test_the_container_is_named_labelled_and_mounted_as_a_backtest_and_supervised_by_the_runner(setup):
+    docker = FakeDocker()
+    runner, launched, _ = _runner(setup, _deployment(), docker, FakeBroker())
+    runner.tick()
+
+    (launch,) = launched
+    kwargs = launch.run_kwargs()
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    assert kwargs["name"] == NAME and kwargs["command"] == ["--config", "/Lean/Launcher/config.json"]
+    assert kwargs["labels"] == {"org.sigmarail.purpose": "live", "org.sigmarail.deployment": DEPLOYMENT}
+    assert kwargs["volumes"] == {
+        str(folder.project): {"bind": "/LeanCLI", "mode": "rw"},
+        str(folder.output): {"bind": "/Results", "mode": "rw"},
+        str(setup.data_folder): {"bind": "/Lean/Data", "mode": "rw"},
+        str(folder.storage): {"bind": "/Storage", "mode": "rw"},
+        str(launch.config): {"bind": "/Lean/Launcher/config.json", "mode": "ro"},
+    }
+    assert folder.storage.is_dir() and kwargs["environment"]["PYTHONPATH"] == "/LeanCLI"
+    assert (kwargs["network"], kwargs["oom_score_adj"]) == ("sigmarail_default", -500)
+    assert kwargs["detach"] is True and kwargs["auto_remove"] is False and kwargs["restart_policy"] == {"Name": "no"}
+
+
+def test_a_stopped_container_keeps_its_exit_and_log_without_keys_and_its_config_is_written_again(setup):
+    docker = FakeDocker(log=f"engine started\nkey {SECRET} host password {CH_PASSWORD}\nexiting")
+    runner, launched, _ = _runner(setup, _deployment(), docker, FakeBroker())
+    runner.tick()
+    first = launched[0].config
+    first.write_text("{}")  # the restart writes it afresh from the secret
+    docker.states[NAME] = "exited"
+
+    runner.tick()
+
+    log = project.deployment_folder(setup.root, DEPLOYMENT).engine_log.read_text()
+    assert f"{NAME} exited 137" in log and "engine started" in log and "exiting" in log
+    assert SECRET not in log and CH_PASSWORD not in log and log.count("[redacted]") == 2
+    assert docker.calls == [("logs", NAME), ("remove", NAME)] and len(launched) == 2
+    assert json.loads(launched[1].config.read_text())["alpaca-api-secret"] == SECRET
+
+
+def test_at_its_start_the_runner_removes_only_configs_whose_deployment_has_no_running_container(setup):
+    other = "aaaaaaaa-0000-4000-8000-000000000000"
+    for deployment_id in (DEPLOYMENT, other):
+        (engine.deployment_tmp(setup.tmp_root, deployment_id) / engine.CONFIG_FILE).write_text("{}")
+    docker = FakeDocker({NAME: "running"})
+    runner, _, _ = _runner(setup, _deployment(status="running"), docker, FakeBroker())
+
+    runner.tick()
+
+    assert (setup.tmp_root / DEPLOYMENT / engine.CONFIG_FILE).exists()  # its engine is running
+    assert not (setup.tmp_root / other).exists()
+
+
+def test_a_container_that_cant_be_created_leaves_no_config(setup, caplog):
+    class Refusing(FakeDocker):
+        def run(self, launch):
+            self.launches.append(launch)
+            raise RuntimeError("409 Conflict: the name is in use")
+
+    docker = Refusing()
+    runner, launched, _ = _runner(setup, _deployment(), docker, FakeBroker())
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports[-1] == ("start_failed", NAME)
+    assert not (setup.tmp_root / DEPLOYMENT).exists() and "the name is in use" in caplog.text
+    assert SECRET not in caplog.text
+
+
 # ----- the capture job -------------------------------------------------------------------------
 
 
@@ -372,21 +476,6 @@ def test_the_capture_job_writes_loaded_sessions_in_order_from_the_one_before_the
 
 
 # ----- pieces ----------------------------------------------------------------------------------
-
-
-def test_the_launcher_names_and_labels_the_container():
-    seen = {}
-    wrapped = lean_live._named(lambda self, image, **kwargs: seen.update(kwargs), NAME, DEPLOYMENT)
-    wrapped(None, "lean-live:test", name="lean_cli_123", labels={"x": "1"})
-    assert seen["name"] == NAME
-    assert seen["labels"] == {"x": "1", "org.sigmarail.purpose": "live", "org.sigmarail.deployment": DEPLOYMENT}
-
-
-def test_the_launcher_refuses_verbose(monkeypatch):
-    monkeypatch.setenv(lean_live.NAME_ENV, NAME)
-    monkeypatch.setenv(lean_live.DEPLOYMENT_ENV, DEPLOYMENT)
-    with pytest.raises(SystemExit, match="--verbose"):
-        lean_live.main(["project", "--verbose"])
 
 
 def test_the_broker_reads_and_keeps_its_keys_out_of_its_repr(tmp_path):
