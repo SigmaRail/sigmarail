@@ -23,6 +23,7 @@ from typing import Any
 
 from django.http import JsonResponse
 
+from . import promotion_records
 from .in_process_api import InProcessResponse
 from .models import WorkspaceBacktestReference, WorkspaceStrategyReference
 
@@ -39,6 +40,10 @@ _RUN_COLUMNS = (
 #: The ``schedule.decide`` values live paper trading runs (ADR 0096 rule 7). Live at the close
 #: waits for its own issue (#819); every other value is refused before anything is registered.
 LIVE_DECIDE = frozenset({"before_open"})
+
+#: The refusals of ADR 0037 rule 3's checks (``promotion_records``): the run isn't approved.
+PROMOTION_CODES = frozenset({"not_promoted", "risk_sign_off_missing", "risk_sign_off_withdrawn",
+                             "validator_rejected", "costs_not_stated"})
 
 
 def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
@@ -70,7 +75,9 @@ def check_v3_promotion_gate(
 
     The run must belong to the strategy, its job must be done, and the hash the runner recorded
     in ``strategy_runs`` must equal the hash of the copy stored with the run, which is the
-    document a deployment runs. The strategy's current revision is not compared.
+    document a deployment runs. The strategy's current revision is not compared. Then the run's
+    sign-offs must pass ADR 0037 rule 3 (``promotion_records``); the gate fails closed, so while
+    those records aren't stored every run is refused as ``not_promoted``.
     """
     run_id = (run.run_id or run.job_id or "").strip()
     ir_id = strategy.ir_id
@@ -104,6 +111,10 @@ def check_v3_promotion_gate(
                        "the backtest's recorded strategy hash differs from the copy stored with the run; "
                        "rerun the backtest before promotion")
 
+    refused = promotion_records.refusal(promotion_records.load(run))
+    if refused is not None:
+        return _denied(*refused)
+
     report = _backtest_report(client, run_id)
     report = report if isinstance(report, dict) else {}
     return {
@@ -128,6 +139,8 @@ def _gate_status(code: str) -> int:
         return 404
     if code in {"job_not_done", "ir_mismatch", "approval_run_without_snapshot"}:
         return 409
+    if code in PROMOTION_CODES:
+        return 403
     return 400
 
 

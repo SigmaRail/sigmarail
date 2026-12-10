@@ -18,7 +18,8 @@ def _codes(module, function_name):
 
 
 def test_every_refusal_code_has_words():
-    codes = _codes(deployments, "_refused") | _codes(promotion_gate, "_denied") | {"gate_unavailable"}
+    codes = (_codes(deployments, "_refused") | _codes(promotion_gate, "_denied") | {"gate_unavailable"}
+             | promotion_gate.PROMOTION_CODES)
     assert codes <= set(REFUSAL_WORDS), sorted(codes - set(REFUSAL_WORDS))
 
 
@@ -32,3 +33,13 @@ def test_a_refusal_carries_the_words_and_the_detail():
 def test_the_words_name_no_codes_or_fields():
     for words in REFUSAL_WORDS.values():
         assert "_" not in words and "Id" not in words, words
+
+
+def test_the_gate_fails_closed_without_sign_off_records():
+    from types import SimpleNamespace
+
+    from apps.sigmarail_bridge import promotion_records
+
+    assert promotion_records.load(SimpleNamespace()) is None  # #904 builds the stores
+    code, _ = promotion_records.refusal(None)
+    assert code == "not_promoted" and code in promotion_gate.PROMOTION_CODES

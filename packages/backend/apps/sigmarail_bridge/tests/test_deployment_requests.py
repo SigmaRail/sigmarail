@@ -22,15 +22,23 @@ from apps.sigmarail_bridge.models import (
     WorkspaceStrategyReference,
 )
 
-from .test_promotion_gate import FakeClickHouse, _run_row
+from .test_promotion_gate import PROMOTED, FakeClickHouse, _run_row
 from .v3_examples import at_the_open, example
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def setup(user, tenant, tenant_membership_factory):
-    """A saved version 3 strategy, a finished approval run of it, and a paper account."""
+def promoted():
+    """The 0036/0037 stores (#904) say the approval run may be promoted."""
+    with patch("apps.sigmarail_bridge.promotion_records.load", return_value=PROMOTED):
+        yield
+
+
+@pytest.fixture
+def setup(user, tenant, tenant_membership_factory, promoted):
+    """A saved version 3 strategy, a finished approval run of it that may be promoted, and a
+    paper account."""
     tenant_membership_factory(user=user, tenant=tenant)
     api = APIClient()
     api.force_authenticate(user=user)
@@ -123,6 +131,15 @@ def test_a_repeated_start_rechecks_the_gate(setup):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     setup.fake.runs["approval"] = _run_row("approval", "f" * 64)
     assert _ask(setup, action="start", deployment_id=deployment_id)["code"] == "run_snapshot_mismatch"
+
+
+def test_a_start_is_refused_while_sign_offs_arent_stored(setup):
+    """Fail closed (ADR 0037 rule 3): the mutation refuses exactly as the GET gate does."""
+    with patch("apps.sigmarail_bridge.promotion_records.load", return_value=None):
+        result = _start_new(setup)
+    assert (result["ok"], result["code"]) == (False, "not_promoted")
+    assert result["message"] == REFUSAL_WORDS["not_promoted"]
+    assert not WorkspaceDeploymentReference.objects.exists()
 
 
 def test_a_warehouse_failure_is_its_own_refusal(setup):
