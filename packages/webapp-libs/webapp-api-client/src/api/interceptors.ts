@@ -2,7 +2,7 @@ import axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { StatusCodes } from 'http-status-codes';
 
 import { Emitter } from '../utils/eventEmitter';
-import { AUTH_URL, refreshToken } from './auth';
+import { AUTH_URL, refreshRefusedSession, refreshTokenWhenReachable } from './auth';
 import { ApiClientEvents, PendingRequest } from './types';
 
 let pendingRequests: PendingRequest[] = [];
@@ -54,12 +54,13 @@ export const createRefreshTokenInterceptor = (props?: CreateRefreshTokenIntercep
       return Promise.reject(error);
     }
 
+    let requestPromise: Promise<unknown> | null = null;
     try {
       const isRequestQueueEmpty = pendingRequests.length === 0;
-      const requestPromise = delayRequest(error.config);
+      requestPromise = delayRequest(error.config);
 
       if (isRequestQueueEmpty) {
-        await refreshToken();
+        await refreshTokenWhenReachable();
         await Promise.all(
           pendingRequests.map(async ({ request, resolve, reject }: PendingRequest) => {
             try {
@@ -73,8 +74,13 @@ export const createRefreshTokenInterceptor = (props?: CreateRefreshTokenIntercep
       }
       return requestPromise;
     } catch (ex) {
+      const waiting = pendingRequests;
       pendingRequests = [];
-      return forceLogout();
+      // Only a refused refresh ends the session; a backend that stayed away fails the waiting
+      // requests and the next one tries again (#874).
+      if (refreshRefusedSession(ex)) return forceLogout();
+      waiting.forEach(({ reject }) => reject(error));
+      return requestPromise ?? Promise.reject(error);
     }
   },
 });

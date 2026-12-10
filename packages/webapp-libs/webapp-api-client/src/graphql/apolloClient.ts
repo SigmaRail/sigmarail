@@ -263,7 +263,7 @@ const refreshTokenLink = onError((error: any) => {
 
       (async () => {
         try {
-          await auth.refreshToken();
+          await auth.refreshTokenWhenReachable();
           IS_LOCAL_ENV && console.log('[refreshTokenLink] Token refresh successful');
 
           // Process any queued requests
@@ -284,9 +284,9 @@ const refreshTokenLink = onError((error: any) => {
           // Clear pending requests
           pendingRequests = [];
 
-          // If refresh token fails, redirect to login
-          // Page reload will clear cache automatically
-          redirectToLogin();
+          // Only a refused refresh signs out; a backend that stayed away through a restart fails
+          // this request and leaves the session for the next one (#874).
+          if (auth.refreshRefusedSession(err)) redirectToLogin();
           observer.error(err);
         } finally {
           isRefreshing = false;
