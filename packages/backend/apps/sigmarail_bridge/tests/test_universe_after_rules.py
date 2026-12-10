@@ -6,7 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from graphql_relay import to_global_id
 from rest_framework.exceptions import ValidationError
+from rest_framework.test import APIClient
 
 from apps.sigmarail_bridge.graphql import Query
 from apps.sigmarail_bridge.universe_preview import ONCE_REFUSED, TOO_LONG, universe_after_rules
@@ -126,7 +128,32 @@ def test_the_regime_replays_from_the_window_start():
     # On from 2 June; one off day isn't enough to switch off (confirm_off 2); the second is.
     assert [p["members_after_rules"] for p in result["points"]] == [3, 3, 0]
     assert result["members"]["regime"] == {"score": 0.0, "on": False}
-    assert "replayed from 2025-06-02" in result["regime_note"]
+    # confirm_on 1: the first session's own score settles the regime, whatever came before.
+    assert result["regime_note"] == (
+        "The regime is replayed from 2025-06-02, as a backtest over this range starts. Its first session "
+        "already confirms the regime, so a run that started earlier reads the same.")
+
+
+def test_the_regime_note_names_the_first_session_that_settles_it():
+    doc = _regime_doc()
+    doc["regime"]["confirm_on"] = 2
+    # 2 June is one session on (not enough to switch on); 3 and 4 June are two off: settled on 4 June.
+    assert "can read a different regime before 2025-06-04" in _preview(doc)["regime_note"]
+    doc["regime"]["confirm_off"] = 3
+    assert "throughout" in _preview(doc)["regime_note"]
+
+
+def test_a_date_that_isnt_a_session_reads_the_latest_session_before_it():
+    members = _preview(example("trend-template-breakout"), end="2025-06-05", as_of="2025-06-05")["members"]
+    assert (members["as_of"], members["requested_as_of"]) == ("2025-06-04", "2025-06-05")
+    assert "requested_as_of" not in _preview(example("trend-template-breakout"), as_of="2025-06-03")["members"]
+
+
+def test_a_reversed_window_or_a_date_outside_it_is_an_error():
+    with pytest.raises(ValueError, match="on or before endDate"):
+        _preview(example("trend-template-breakout"), start="2025-06-04", end="2025-06-02")
+    with pytest.raises(ValueError, match="from startDate to endDate"):
+        _preview(example("trend-template-breakout"), as_of="2025-06-09")
 
 
 def test_the_preview_and_a_run_agree_on_the_same_document_date_and_rows():
@@ -165,3 +192,25 @@ def test_the_resolver_checks_dates_and_returns_refusals():
         doc["universe"]["query"] = None
         result = Query.resolve_sigmarail_universe_after_rules(None, INFO, doc, "2025-06-02", "2025-06-04", "t")
     assert result["refused"]["code"] == "check_problems"
+
+
+AFTER_RULES = """
+  query AfterRules($tenantId: ID!, $document: GenericScalar!) {
+    sigmarailUniverseAfterRules(tenantId: $tenantId, document: $document, startDate: "2025-06-02", endDate: "2025-06-04")
+  }
+"""
+
+
+def _ask(tenant, user=None):
+    client = APIClient()
+    if user is not None:
+        client.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "document": example("trend-template-breakout")}
+    return client.post("/api/graphql/", {"query": AFTER_RULES, "variables": variables}, format="json").json()
+
+
+def test_the_query_needs_a_signed_in_member_of_the_tenant(user, tenant):
+    with patch("apps.sigmarail_bridge.universe_preview.universe_after_rules") as preview:
+        for body in (_ask(tenant), _ask(tenant, user)):  # signed out; signed in but not a member
+            assert body.get("errors") and not (body.get("data") or {}).get("sigmarailUniverseAfterRules")
+    preview.assert_not_called()

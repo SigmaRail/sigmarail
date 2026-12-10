@@ -113,15 +113,34 @@ def _rule_rows(outcome) -> dict[str, Any]:
     }
 
 
+def _regime_note(first: str, settled: str | None) -> str:
+    """Say from which session the replayed regime reads as a run that started earlier would.
+
+    The replay starts off. Once a run of confirm_on sessions at or above the threshold, or
+    confirm_off below it, has passed, the state is the same whatever came before.
+    """
+    replayed = f"The regime is replayed from {first}, as a backtest over this range starts."
+    if settled == first:
+        return f"{replayed} Its first session already confirms the regime, so a run that started earlier reads the same."
+    if settled is not None:
+        return (f"{replayed} A run that started earlier can read a different regime before {settled}, "
+                "the first session that confirms it on its own.")
+    return (f"{replayed} No session in this range confirms the regime on its own, so a run that started "
+            "earlier can read a different regime throughout.")
+
+
 def universe_after_rules(
     document: Mapping[str, Any], start: str, end: str, *, as_of: str | None = None, bucket: str | None = None,
     client_factory: Callable[[], Any],
 ) -> dict[str, Any]:
     """The members after the Universe rules over ``[start, end]``, and each row's outcome on ``as_of``.
 
-    ``as_of`` is a data date in the window (default its last session). ``bucket`` defaults to
-    the finest with at most 260 points. Refusals (ADR 0097 rules 1, 3 and 4) come back as
-    ``{"refused": {code, reason, problems}}`` before any session is read.
+    ``as_of`` is a date in the window (default its last session). A date that is not a session
+    reads the latest session before it: ``members.as_of`` names that session and
+    ``members.requested_as_of`` the date asked for. ``bucket`` defaults to the finest with at most
+    260 points. Refusals (ADR 0097 rules 1, 3 and 4) come back as ``{"refused": {code, reason,
+    problems}}`` before any session is read. A start after the end, or an ``as_of`` outside the
+    window, raises ``ValueError``.
     """
     from sigmarail.screen_store import pick_bucket
     from sigmarail.universe_v3_results import document_query, sessions_between
@@ -134,6 +153,10 @@ def universe_after_rules(
 
     if bucket is not None and bucket not in _BUCKETS:
         raise ValueError(f"bucket must be one of {', '.join(_BUCKETS)}")
+    if start > end:
+        raise ValueError("startDate must be on or before endDate.")
+    if as_of is not None and not start <= as_of <= end:
+        raise ValueError("asOf must be a date from startDate to endDate.")
     problems = _universe_problems(document)
     if problems:
         return _refused("check_problems", "Fix the Universe's problems to see its members after the rules.", problems)
@@ -147,8 +170,6 @@ def universe_after_rules(
     reads_regime = _reads(rule_json, "regime")
     reads_mkt = _reads(rule_json, "mkt")
 
-    if date.fromisoformat(start) > date.fromisoformat(end):
-        start, end = end, start
     client = client_factory()
     try:
         sessions = sessions_between(start, end, client=client)
@@ -176,13 +197,20 @@ def universe_after_rules(
     block = RegimeBlock.model_validate(resolved["regime"]) if resolved.get("regime") else None
     # ADR 0097 rule 2: the regime replays from the window's first session, as a backtest starts.
     regime = RegimeState(block) if (block is not None and reads_regime) else None
-    as_of = as_of if as_of in rows_by_day else (sessions[-1] if sessions else None)
+    requested = as_of
+    # The latest session on or before the date asked for; a window's first days may hold none.
+    as_of = max((d for d in sessions if requested is None or d <= requested), default=None)
+    settled: str | None = None
     days: list[dict[str, Any]] = []
     members: dict[str, Any] | None = None
     for day in sessions:
         market_row = market.get(day)
         # Without a regime read, nothing is replayed and no rule reads regime.
         state = regime.update(market_row) if regime is not None else None
+        if regime is not None and settled is None and (
+                regime.consecutive_on >= block.confirm_on or regime.consecutive_off >= block.confirm_off):
+            # From here the replay's state no longer depends on where it started.
+            settled = day
         common = common_values(params, market_row, state)
         outcomes, _ = run_universe(ruleset, fields, rows_by_day[day], common, OnceState())
         days.append({"session": day, "query_members": len(outcomes),
@@ -190,6 +218,7 @@ def universe_after_rules(
         if day == as_of:
             members = {
                 "as_of": day,
+                **({"requested_as_of": requested} if requested not in (None, day) else {}),
                 "fields": fields,
                 "rows": [{**_rule_rows(o), "row": row} for o, row in zip(outcomes, rows_by_day[day])],
                 "count": sum(o.included for o in outcomes),
@@ -197,7 +226,6 @@ def universe_after_rules(
             }
 
     chosen = bucket or pick_bucket(len(sessions))
-    warm_up = max(block.confirm_on, block.confirm_off) if regime is not None else 0
     return {
         "start_date": start,
         "end_date": end,
@@ -207,10 +235,7 @@ def universe_after_rules(
         "points": _buckets(days, chosen),
         "members": members,
         "note": PREVIEW_NOTE,
-        "regime_note": (
-            f"The regime is replayed from {sessions[0]}, as a backtest over this range starts; a run that "
-            f"started earlier can differ in the first {warm_up} sessions."
-        ) if regime is not None and sessions else None,
+        "regime_note": _regime_note(sessions[0], settled) if regime is not None and sessions else None,
     }
 
 
