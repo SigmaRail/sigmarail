@@ -6,3 +6,4 @@ EditSigmaRailStrategy
 SubmitSigmaRailBacktest
 RecordSigmaRailExperimentDecision
 CancelSigmaRailBacktest
+StopSigmaRailDeployment

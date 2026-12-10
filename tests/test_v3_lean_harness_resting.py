@@ -217,17 +217,6 @@ def test_a_position_a_market_sale_closed_gets_no_stop_back(harness):
     assert algorithm.placed == [] and algorithm._closed_by_sale == {}
 
 
-def test_live_a_full_exit_by_a_day_sell_limit_cancels_the_stop_and_gets_it_back_if_unfilled(harness):
-    """#763 review: the broker would fill both the stop and the limit, so live keeps rule 6's
-    cancel and re-places the stop at the next decision when the position is still held."""
-    algorithm = _held_with_stop(harness)
-    algorithm.LiveMode = True
-    algorithm._sync_protective_stops([OrderIntent("AAA", -100, "limit_day", limit=110.0)])
-    assert algorithm.Transactions.canceled[-1][0] == 7 and "AAA" not in algorithm._protective
-    algorithm._sync_protective_stops([])
-    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 95.0, False, "v3:attach_stop:replaced-AAA"))]
-
-
 def test_a_limit_that_filled_leaves_no_stop_to_sell_the_next_bar(harness):
     """#763 review: no double sale across bars. The limit sells 100 on D; the next decision
     cancels the stop before D+1, and a stop judged with nothing held fills nothing."""
@@ -419,6 +408,8 @@ def test_a_limit_entry_during_the_session_records_its_stop_as_a_known_fill(harne
 
 
 def _restored(harness, broker_open=()):
+    """A live process after a restart. Live, the stops are kept by the per-ticker protection
+    (``sigmarail_lab.v3.live_protection``; #896 redesign), not by the backtest's stop sync."""
     algorithm = _algorithm(harness)
     algorithm.LiveMode = True
     algorithm.Time = datetime(2025, 6, 4, 9, 0)
@@ -428,12 +419,14 @@ def _restored(harness, broker_open=()):
     return algorithm
 
 
-def test_a_position_that_filled_while_down_gets_its_stop_at_the_first_decision(harness):
-    """The entry filled while no process could place its stop: the first decision places it."""
+def test_a_position_that_filled_while_down_gets_its_stop_at_the_first_pass(harness):
+    """The entry filled while no process could place its stop: the first minute places it."""
     algorithm = _restored(harness)
-    algorithm._restore_protection([])
-    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 95.0, False, "v3:attach_stop:restored-AAA"))]
-    order_id = algorithm._protective["AAA"]
+    algorithm._protection_pass()
+    ((kind, (symbol, quantity, stop, asynchronous, tag)),) = algorithm.placed
+    assert (kind, symbol, quantity, stop, asynchronous) == ("StopMarketOrder", "sym-AAA", -100, 95.0, True)
+    assert tag.startswith("v3:attach_stop:AAA:")  # its client order id, saved before it is sent
+    order_id = algorithm.placed and 1
     assert algorithm._orders[order_id]["order_type"] == harness.PROTECTIVE_STOP
     assert algorithm._orders[order_id]["restored"] == "placed"
 
@@ -442,10 +435,9 @@ def test_a_stop_an_earlier_process_left_is_adopted_not_doubled(harness):
     earlier = types.SimpleNamespace(Id=31, Symbol=types.SimpleNamespace(Value="AAA"), Quantity=-100,
                                     StopPrice=92.0, Tag="v3:attach_stop:12")
     algorithm = _restored(harness, broker_open=[earlier])
-    algorithm._restore_protection([])
-    assert algorithm.placed == [] and algorithm._protective == {"AAA": 31}
-    # The usual sync then moves it to the state's stop.
-    algorithm._sync_protective_stops([])
+    algorithm._protection_pass()
+    assert algorithm.placed == [] and algorithm._orders[31]["restored"] == "adopted"
+    # It is moved to the state's stop.
     assert algorithm.Transactions.updates == [(31, -100, 95.0)]
 
 
@@ -457,14 +449,14 @@ def test_a_fill_of_an_earlier_processs_entry_still_places_its_attached_stop(harn
     algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=100, Tag="p_entry")
     hours = types.SimpleNamespace(GetNextMarketOpen=lambda t, extended: datetime(2025, 6, 4, 9, 30))
     algorithm.Securities = {"sym-AAA": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))}
-    protected = []
-    algorithm._protect = lambda ticker, record: protected.append((ticker, record["attach_stop"]))
     event = types.SimpleNamespace(
         OrderId=12, Symbol="sym-AAA", Status=harness.OrderStatus.Filled, FillQuantity=100, FillPrice=100.0,
         OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=1.0)), Message="")
     algorithm._ticker_of = lambda symbol: "AAA"
     algorithm.OnOrderEvent(event)
-    assert protected == [("AAA", 95.0)]
+    ((kind, (symbol, quantity, stop, asynchronous, tag)),) = algorithm.placed
+    assert (kind, symbol, quantity, stop, asynchronous) == ("StopMarketOrder", "sym-AAA", -100, 95.0, True)
+    assert tag.startswith("v3:attach_stop:AAA:")  # its client order id, saved before it is sent
 
 
 def _slipped_fill(harness, algorithm, order_type, quantity, slippage, bar, **prices):
@@ -592,7 +584,22 @@ def _event(harness, order_id, status, fill_quantity=0):
         FillPrice=0.0, OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)), Message="")
 
 
-@pytest.mark.parametrize("live", [False, True])
+def test_live_an_earlier_processs_stop_whose_event_comes_first_is_recorded_as_a_stop(harness):
+    """Live, an event for a protective stop this process has no record of is adopted as the stop
+    it is (its tag says so), never taken for a sale (#824 review, #896 redesign)."""
+    algorithm = _held_with_stop(harness)
+    algorithm.LiveMode = True
+    del algorithm._orders[7]
+    algorithm.Transactions.GetOpenOrders = lambda: []
+    algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(
+        Quantity=-100, Tag="v3:attach_stop:3", StopPrice=95.0)
+    algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm.OnOrderEvent(_event(harness, 7, "Submitted"))
+    assert algorithm._orders[7]["order_type"] == harness.PROTECTIVE_STOP and algorithm._orders[7]["stop"] == 95.0
+    assert algorithm._pending_sales("AAA") == 0
+
+
+@pytest.mark.parametrize("live", [False])
 def test_a_stop_whose_submission_event_came_first_is_not_its_own_pending_sale(harness, live):
     """#824 review: LEAN reports the stop's submission while StopMarketOrder runs, so
     OnOrderEvent records it first as an unknown sale; _protect then overwrites the record.
@@ -661,12 +668,14 @@ def test_an_order_with_no_record_has_no_assumed_type(harness):
     assert record["events"][-1]["time"] == record["events"][-1]["processed_at"] == "2025-06-03T16:00:00"
 
 
-def test_the_stop_of_an_entry_of_unknown_type_is_assumed_in_the_entry_bar(harness):
-    """The entry may not have filled at the open, so a low through the stop with a close above
-    it leaves the order unknown (rule 4): assumed, not a known fill at the open."""
+def test_live_the_stop_of_an_entry_of_unknown_type_is_placed_at_its_attached_stop(harness):
+    """Live, the broker fills the stop: no fill model judges it on the entry's bar (rule 4 is
+    the backtest's). The earlier process's entry gets its attached stop for the shares held."""
     algorithm = _earlier_processs_entry_filled(harness, DailyBar(99, 101, 95, 99))
-    stop_fill = algorithm._orders[algorithm._protective["AAA"]]["entry_bar_fill"]
-    assert (stop_fill["price"], stop_fill["assumed"]) == (96.0, True)
+    ((kind, (symbol, quantity, stop, asynchronous, tag)),) = algorithm.placed
+    assert (kind, symbol, quantity, stop, asynchronous) == ("StopMarketOrder", "sym-AAA", -100, 96.0, True)
+    assert tag.startswith("v3:attach_stop:AAA:")  # its client order id, saved before it is sent
+    assert algorithm._orders[1]["entry_bar_fill"] is None
 
 
 def test_a_broker_order_with_no_record_has_no_assumed_type(harness):

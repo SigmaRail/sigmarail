@@ -1,0 +1,146 @@
+import { setActiveTenantId } from "../lib/tenantRequest";
+import { authenticatedFetch } from "./authenticatedFetch";
+import {
+  fetchPaperDeployments,
+  holdsSlot,
+  refusalWords,
+  requestDeployment,
+  alertWords,
+  canRestart,
+  canSell,
+  clockSkew,
+  orderWords,
+  refusalSentence,
+  sessionMembers,
+  unreadableWords,
+  runnerWords,
+  type PaperDeployment,
+} from "./paperDeployments";
+
+jest.mock("./authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
+const fetchMock = jest.mocked(authenticatedFetch);
+
+function reply(data: unknown): Response {
+  return new Response(JSON.stringify({ data }), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+const base: PaperDeployment = {
+  deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
+  requested_action: "start", requested_at: null, runner_status: null, container_name: null,
+  heartbeat_at: null, created_at: null, stopped_at: null,
+};
+
+describe("paper deployments client (#883)", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    setActiveTenantId("tenant-1");
+  });
+
+  it("asks for a start through sigmarailRequestDeployment with the workspace", async () => {
+    fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: true, deployment: base } }));
+    const result = await requestDeployment({ action: "start", irId: "s1", approvalRunId: "r1", accountProfileId: "a1" });
+    expect(result).toEqual({ ok: true, deployment: base });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.query).toContain("sigmarailRequestDeployment(");
+    expect(body.variables).toEqual({
+      tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1", accountProfileId: "a1",
+    });
+  });
+
+  it("returns a refusal's code, and its words never show the code", async () => {
+    fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: false, code: "deployment_limit", message: "At most 2" } }));
+    const result = await requestDeployment({ action: "start", deploymentId: "d1" });
+    expect(result).toEqual({ ok: false, code: "deployment_limit", message: "At most 2" });
+    expect(refusalWords("deployment_limit")).toBe("At most 2 paper deployments run at once. Stop one first.");
+    expect(refusalWords("something_new")).not.toMatch(/something_new/);
+  });
+
+  it("reads the deployment list", async () => {
+    fetchMock.mockResolvedValue(reply({ sigmarailLiveDeployments: { deployments: [base], count: 1 } }));
+    expect(await fetchPaperDeployments()).toEqual([base]);
+  });
+
+  it("counts a slot as the backend does: a start the runner hasn't ended", () => {
+    expect(holdsSlot(base)).toBe(true);
+    expect(holdsSlot({ ...base, runner_status: "running" })).toBe(true);
+    expect(holdsSlot({ ...base, runner_status: "failed" })).toBe(false);
+    expect(holdsSlot({ ...base, requested_action: "stop", runner_status: "running" })).toBe(false);
+  });
+
+  it("says each runner status in plain words, from the runner's answer to the latest request", () => {
+    const now = new Date("2026-12-10T15:00:00Z");
+    const asked = { ...base, requested_at: "2026-12-10T14:58:00Z" };
+    const heard = { ...asked, heartbeat_at: "2026-12-10T14:59:30Z" };
+    expect(runnerWords(asked, now).text).toBe("Requested, waiting for the runner");
+    expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
+      .toBe("Requested, waiting for the runner");
+    expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
+    expect(runnerWords({ ...heard, runner_status: "waiting_slot" }, now).text).toMatch(/^Waiting for a free slot/);
+    expect(runnerWords({ ...heard, runner_status: "running" }, new Date("2026-12-10T15:10:00Z")).text)
+      .toMatch(/^No word from the runner since \d\d:\d\d$/);
+    expect(runnerWords({ ...heard, requested_action: "stop", runner_status: "running" }, now).text).toBe("Stopping");
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidated" }, now).text)
+      .toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
+    for (const status of ["starting", "clock_alert", "clock_skew", "start_failed", "failed", "stopped"]) {
+      expect(runnerWords({ ...heard, runner_status: status }, now).text).not.toContain("_");
+    }
+  });
+
+  it("says a finished stop and sell, and a sale still waiting on the broker", () => {
+    const d = { ...base, requested_action: "stop_and_liquidate" as const, requested_at: new Date(Date.now() - 300_000).toISOString(), heartbeat_at: new Date(Date.now() - 60_000).toISOString() };
+    expect(runnerWords({ ...d, runner_status: "liquidated" }).text).toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
+    expect(runnerWords({ ...d, runner_status: "stopped" }).text).toBe("Stopped; selling everything");
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "liquidated" })).toBe(false);
+    expect(canRestart({ ...d, runner_status: "liquidated" })).toBe(true);
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
+      .toMatch(/asks again each minute.*The broker's answer: stop and sell: rejected: account restricted$/);
+    expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
+    expect(refusalSentence({ code: "not_allowed", message: "" })).toMatch(/^Only someone with access/);
+  });
+
+  it("offers a sale until stopped with no positions, and a restart once ended", () => {
+    const d = { ...base, requested_at: null };
+    expect(canSell({ ...d, requested_action: "start", runner_status: "running" })).toBe(true);
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: null })).toBe(true);
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(false);
+    expect(canSell({ ...d, requested_action: "stop_and_liquidate", runner_status: "running" })).toBe(false);
+    expect(canRestart({ ...d, runner_status: "failed" })).toBe(true);
+    expect(canRestart({ ...d, runner_status: "running" })).toBe(false);
+  });
+
+  it("reads how far off the clock is from the runner's numeric check", () => {
+    const skewed = { ...base, requested_at: null, heartbeat_at: new Date().toISOString(), runner_status: "clock_skew", clock_skew_seconds: -3.42 };
+    expect(clockSkew(skewed)).toBe("3.4 seconds");
+    expect(runnerWords(skewed).text).toMatch(/^Refused for now: this server's clock is 3.4 seconds off the broker's/);
+    expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text).toMatch(/more than 2 seconds/);
+  });
+
+  it("shows the server's refusal sentence, the MCP's too, and its own words only when none came", () => {
+    expect(refusalSentence({ code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." }))
+      .toBe("At most 2 paper deployments run at once. Stop one first.");
+    expect(refusalSentence({ code: "not_promoted", message: "" })).toMatch(/^Not approved for paper yet/);
+  });
+
+  it("says a recorded order in words and lists a session's members", () => {
+    expect(orderWords({ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 120, fill_price: 101.25 }))
+      .toBe("Buy 120 AAPL, at the open, filled 120 at 101.25");
+    expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
+      .toBe("Sell 40 MSFT, protective stop, submitted");
+    expect(unreadableWords([
+      { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
+      { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
+      { line: 4, reason: "not JSON" },
+    ])).toEqual(["The record of 2026-12-10 can't be read: it doesn't match its sha256 in the index", "A line of the session index can't be read"]);
+    expect(sessionMembers([{ session: "2026-12-11", traces: [{ symbol: "A", included: true }, { symbol: "B", included: false }] }])).toEqual(["A"]);
+  });
+
+  it("says each alert kind in plain words, with what was done and whether to act", () => {
+    const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
+      message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
+    expect(skip).toEqual({ what: "Skipped 12-11: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
+    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "new_kind"]) {
+      const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
+      expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
+    }
+  });
+});

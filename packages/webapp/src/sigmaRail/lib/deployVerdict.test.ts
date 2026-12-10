@@ -1,24 +1,15 @@
 import { ApiError } from "../api/httpErrors";
-import type { BacktestRunSummary, LocalLiveRuntime } from "../types";
+import type { BacktestRunSummary } from "../types";
 import { deployVerdict } from "./deployVerdict";
 
 const open: BacktestRunSummary = { run_id: "r1", ir_id: "s1", status: "done", schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } };
 const close: BacktestRunSummary = { ...open, schedule: { decide: "at_close", title: "Trade at the close" } };
-const on = { enabled: true } as LocalLiveRuntime;
-const off = { enabled: false } as LocalLiveRuntime;
 const v = (args: Partial<Parameters<typeof deployVerdict>[0]>) =>
-  deployVerdict({ run: open, runtime: on, gate: { ok: true }, gateError: null, gateLoading: false, ...args });
+  deployVerdict({ run: open, gate: { ok: true }, gateError: null, gateLoading: false, ...args });
 
 describe("whether a run can be deployed, said first (#869)", () => {
-  it("lets a Trade at the open run deploy on paper when the server can", () => {
+  it("lets a Trade at the open run deploy on paper", () => {
     expect(v({})).toEqual({ kind: "can_deploy", text: "This strategy trades at the open. You can run it on a paper account." });
-  });
-
-  it("says paper deployment is off, with no environment variable or old name", () => {
-    const verdict = v({ runtime: off });
-    expect(verdict.kind).toBe("controls_off");
-    expect(verdict.text).toBe("Paper deployment isn't turned on for this server. Backtests work as usual.");
-    expect(v({ runtime: undefined }).kind).toBe("controls_off");
   });
 
   it("says Trade at the close can't trade on paper yet, from the run's schedule or the gate", () => {
@@ -35,5 +26,13 @@ describe("whether a run can be deployed, said first (#869)", () => {
       "This run can't approve a deployment: the strategy it ran differs from the copy saved with it. Run a new backtest of this strategy and choose that run.",
     );
     expect(verdict.text).not.toMatch(/run_snapshot_mismatch|ADR|ir_id/);
+  });
+
+  it("says a version that isn't approved for paper in the designer's words, not 'run a new backtest'", () => {
+    expect(v({ gate: { ok: false, code: "not_promoted" } }).text).toBe(
+      "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
+    );
+    expect(v({ gate: { ok: false, code: "risk_sign_off_missing" } }).text).toMatch(/^Not approved for paper yet: Risk/);
+    expect(v({ gate: { ok: false, code: "costs_not_stated" } }).text).toMatch(/trading costs haven.t been stated/);
   });
 });

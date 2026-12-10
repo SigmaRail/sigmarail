@@ -34,10 +34,16 @@ PACKAGE_FIELDS = frozenset({"kind", "version", "strategy", "params", "run_spec",
 RUN_SPEC_FIELDS = frozenset(
     {"start", "end", "cash", "benchmark", "data_snapshot", "costs", "brokerage"}
 )
+#: ADR 0099 rule 5 (amended): a paper deployment's spec. Only it carries ``mode``, whose one
+#: value is ``paper``; it has no ``end`` (the run is open-ended) and no ``data_snapshot`` (the
+#: per-session capture files stand in for one). A backtest spec has no ``mode``.
+PAPER_RUN_SPEC_FIELDS = frozenset({"mode", "start", "cash", "benchmark", "costs", "brokerage"})
+PAPER_MODE = "paper"
 HASH_FIELDS = frozenset({"strategy", "params", "run_spec", "capture", "package"})
 BROKERAGE_FIELDS = frozenset({"model", "account_type"})
-#: Brokerage models the harness can map to LEAN. Extend deliberately.
-BROKERAGE_MODELS = frozenset({"default"})
+#: Brokerage models the harness can map to LEAN. Extend deliberately: ``alpaca`` is the
+#: paper broker (ADR 0099 rule 5).
+BROKERAGE_MODELS = frozenset({"default", "alpaca"})
 ACCOUNT_TYPES = frozenset({"cash", "margin"})
 
 
@@ -67,18 +73,35 @@ class Brokerage:
 
 @dataclass(frozen=True)
 class RunSpec:
+    """A backtest's spec (``mode`` None, with ``end`` and ``data_snapshot``) or a paper
+    deployment's (``mode`` ``paper``, without them)."""
+
     start: date
-    end: date
+    end: date | None
     cash: float
     benchmark: str
-    data_snapshot: str
+    data_snapshot: str | None
     costs: RunCosts
     brokerage: Brokerage
+    mode: str | None = None
+
+    @property
+    def is_paper(self) -> bool:
+        return self.mode == PAPER_MODE
 
     def to_dict(self) -> dict[str, Any]:
+        if self.is_paper:
+            return {
+                "mode": PAPER_MODE,
+                "start": self.start.isoformat(),
+                "cash": self.cash,
+                "benchmark": self.benchmark,
+                "costs": self.costs.to_dict(),
+                "brokerage": self.brokerage.to_dict(),
+            }
         return {
             "start": self.start.isoformat(),
-            "end": self.end.isoformat(),
+            "end": self.end.isoformat(),  # type: ignore[union-attr]
             "cash": self.cash,
             "benchmark": self.benchmark,
             "data_snapshot": self.data_snapshot,
@@ -149,16 +172,23 @@ def _parse_date(where: str, value: Any, problems: list[str]) -> date | None:
 def parse_run_spec(value: Any) -> RunSpec:
     """Validate a run spec; raise RunPackageError listing every problem."""
     problems: list[str] = []
-    if not _check_fields("run_spec", value, RUN_SPEC_FIELDS, problems):
+    # ADR 0099 rule 5 (amended): ``mode`` names a paper spec; a backtest spec has none, so
+    # ``mode: backtest`` (or any other value) is refused rather than read as a backtest.
+    paper = isinstance(value, dict) and "mode" in value
+    if paper and value["mode"] != PAPER_MODE:
+        raise RunPackageError(
+            f"Invalid run spec: run_spec.mode must be {PAPER_MODE!r}; a backtest spec has no mode."
+        )
+    if not _check_fields("run_spec", value, PAPER_RUN_SPEC_FIELDS if paper else RUN_SPEC_FIELDS, problems):
         raise RunPackageError("Invalid run spec: " + "; ".join(problems) + ".")
     start = _parse_date("run_spec.start", value["start"], problems)
-    end = _parse_date("run_spec.end", value["end"], problems)
+    end = None if paper else _parse_date("run_spec.end", value["end"], problems)
     if start and end and end < start:
         problems.append("run_spec.end is before run_spec.start")
     cash = value["cash"]
     if isinstance(cash, bool) or not isinstance(cash, (int, float)) or not math.isfinite(cash) or cash <= 0:
         problems.append("run_spec.cash must be a positive number")
-    for name in ("benchmark", "data_snapshot"):
+    for name in ("benchmark",) if paper else ("benchmark", "data_snapshot"):
         if not isinstance(value[name], str) or not value[name].strip():
             problems.append(f"run_spec.{name} must be a non-empty string")
     costs: RunCosts | None = None
@@ -182,9 +212,10 @@ def parse_run_spec(value: Any) -> RunSpec:
         end=end,  # type: ignore[arg-type]
         cash=float(cash),
         benchmark=value["benchmark"].strip(),
-        data_snapshot=value["data_snapshot"].strip(),
+        data_snapshot=None if paper else value["data_snapshot"].strip(),
         costs=costs,  # type: ignore[arg-type]
         brokerage=brokerage,  # type: ignore[arg-type]
+        mode=PAPER_MODE if paper else None,
     )
 
 

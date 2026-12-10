@@ -1,0 +1,315 @@
+"""A paper deployment's per-session capture files (ADR 0099 rules 1-3, as amended; issue #883).
+
+The producer writes one data date's inputs into the deployment's project:
+
+* ``capture/<D>.json``: one date of the ``sigmarail.universe_capture`` version 2 format
+  (:func:`sigmarail.v3_capture.capture_date`) plus ``loaded``, the daily-load marker's
+  fingerprint of each table the date's queries read. The bytes are canonical JSON (sorted keys,
+  no whitespace, UTF-8, as ``sigmarail_lab.v3.run_package.canonical_json``), so the sha256 of the
+  file equals the run package's ``content_hash`` of its content.
+* one line ``{"date": "<D>", "sha256": "sha256:<hex>"}`` appended to ``capture/index.jsonl``,
+  which is only ever appended to. The hash is of the file's bytes.
+
+A file is written once and never rewritten. The file is complete before its name exists (it is
+written under a temporary name, synced, then hard-linked, which fails if the name exists), and
+its index line is appended after it. A stop between the two leaves a file without a line, which
+the harness skips (rule 3); the next run for that date appends the line for the file as it is.
+
+**The daily-load marker** (rule 1, as amended). The producer starts for D only when
+``build_state`` (ADR 0068) holds a date piece for D of every table that the date's queries read:
+``screener_price_tech_daily`` (the Universe and held-rows queries, the classification counts and
+the cost rows) and, for a strategy that reads the market, ``regime_signals_canonical``. The
+populate driver writes a table's date piece after it has written and fingerprinted that date's
+rows, and deletes a per-ticker table's date pieces before it rewrites them, so a missing piece
+means the date isn't loaded or is being rebuilt. The marker is read before and after the
+queries; if it changed, nothing is written and the run can be repeated.
+
+A rebuild of ``regime_signals_canonical`` keeps D's date piece while it rewrites D's market row
+in place. If the strategy reads the market, the piece is there, and D's market row is not (say,
+between a delete and its insert), the producer writes nothing: an empty market would be read as
+the regime's ``missing`` setting, turning the race into silent behaviour. The next run retries.
+
+**Corrections.** Each file records the marker's ``fp`` for each table it read. If a later
+marker for D has a different ``fp``, or no piece, D was loaded again after the file was written:
+:func:`find_corrections` (and a repeated :func:`produce_session_capture`) reports it as an alert,
+and the file stays.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from sigmarail_spec.document import MARKET_TABLE, reads_market
+from sigmarail_spec.lang.screener import SCREENER_TABLE
+
+from sigmarail.v3_capture import capture_date
+
+#: The deployment's capture folder, relative to its project.
+CAPTURE_DIR = "capture"
+#: The append-only list of written dates and their file hashes.
+INDEX_NAME = "index.jsonl"
+#: The key of the per-table marker fingerprints in a date's file.
+LOADED_KEY = "loaded"
+
+
+class NotLoaded(RuntimeError):
+    """The daily-load marker doesn't say every table the date reads is loaded through it."""
+
+    def __init__(self, data_date: str, missing: Iterable[str], reason: str = "no date piece in build_state"):
+        self.data_date = data_date
+        self.missing = sorted(missing)
+        super().__init__(f"{data_date}: {reason}: {', '.join(self.missing)}")
+
+
+class CaptureIndexError(RuntimeError):
+    """The deployment's capture folder doesn't match its index; nothing is written."""
+
+
+@dataclass(frozen=True)
+class Correction:
+    """A table whose marker for ``data_date`` differs from the one the file recorded."""
+
+    data_date: str
+    table: str
+    recorded: str
+    current: str | None  # None: the table has no date piece for the date now
+
+    def message(self) -> str:
+        now = "no date piece" if self.current is None else f"fp {self.current}"
+        return (f"{self.data_date}: {self.table} was loaded again after the capture file was written "
+                f"(fp {self.recorded}, now {now}); the file stays")
+
+
+@dataclass(frozen=True)
+class ProduceResult:
+    """``status``: ``written`` (new file and line), ``exists`` (file and line already there),
+    ``indexed`` (the file was there without its line, which was appended) or ``corrected`` (the
+    file stays and ``corrections`` says which tables were loaded again)."""
+
+    data_date: str
+    status: str
+    path: Path
+    sha256: str
+    corrections: tuple[Correction, ...] = field(default_factory=tuple)
+
+
+# --- the marker ------------------------------------------------------------------------------
+
+
+def marker_tables(document: Mapping[str, Any]) -> list[str]:
+    """The tables a date's capture reads: the screener, and the market table when the strategy
+    reads the market (ADR 0033). Cost rows and classification counts read the screener."""
+    return sorted({SCREENER_TABLE} | ({MARKET_TABLE} if reads_market(dict(document)) else set()))
+
+
+def loaded_marker(client: Any, tables: Iterable[str], data_date: date | str) -> dict[str, str]:
+    """``{table: fp}`` for each of ``tables`` that has a ``build_state`` date piece for the date.
+
+    ``fp`` is the piece's fingerprint as decimal text. A table without a piece is absent.
+    """
+    wanted = sorted(set(tables))
+    day = data_date if isinstance(data_date, date) else date.fromisoformat(str(data_date))
+    result = client.query(
+        "SELECT `table`, toString(fp) FROM build_state FINAL "
+        "WHERE kind = 'date' AND `table` IN {tables:Array(String)} AND period_start = {day:Date}",
+        parameters={"tables": wanted, "day": day},
+    )
+    return {str(t): str(fp) for t, fp in result.result_rows}
+
+
+def _corrections(data_date: str, recorded: Mapping[str, str], current: Mapping[str, str]) -> tuple[Correction, ...]:
+    return tuple(Correction(data_date, t, str(recorded[t]), current.get(t))
+                 for t in sorted(recorded) if current.get(t) != str(recorded[t]))
+
+
+# --- files -----------------------------------------------------------------------------------
+
+
+def canonical_bytes(value: Any) -> bytes:
+    """Canonical JSON, as the run package hashes it."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                      allow_nan=False).encode("utf-8")
+
+
+def file_hash(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def capture_path(project: Path, data_date: str) -> Path:
+    return Path(project) / CAPTURE_DIR / f"{data_date}.json"
+
+
+def read_index(project: Path) -> list[dict[str, str]]:
+    """The index lines in order; ``[]`` when there is no index yet."""
+    path = Path(project) / CAPTURE_DIR / INDEX_NAME
+    if not path.exists():
+        return []
+    lines = []
+    for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not text.strip():
+            continue
+        try:
+            line = json.loads(text)
+            lines.append({"date": str(line["date"]), "sha256": str(line["sha256"])})
+        except (ValueError, KeyError, TypeError) as exc:
+            raise CaptureIndexError(f"{path}: line {number} is not {{date, sha256}}") from exc
+    return lines
+
+
+def _indexed(project: Path) -> dict[str, str]:
+    """``{date: sha256}``; a date with two lines is an error (rule 3 skips it)."""
+    out: dict[str, str] = {}
+    for line in read_index(project):
+        if line["date"] in out:
+            raise CaptureIndexError(f"{line['date']} has more than one line in {CAPTURE_DIR}/{INDEX_NAME}")
+        out[line["date"]] = line["sha256"]
+    return out
+
+
+def _read_checked(project: Path, data_date: str, expected: str) -> dict[str, Any]:
+    data = capture_path(project, data_date).read_bytes()
+    if file_hash(data) != expected:
+        raise CaptureIndexError(f"{CAPTURE_DIR}/{data_date}.json does not match its index line")
+    return json.loads(data)
+
+
+def _fsync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _write_once(path: Path, data: bytes) -> None:
+    """Write ``path`` whole, or not at all; never over an existing file."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    try:
+        os.link(tmp, path)  # FileExistsError if the name exists: the file is never replaced
+    finally:
+        tmp.unlink()
+    _fsync_dir(path.parent)
+
+
+def _append_index(project: Path, data_date: str, sha256: str) -> None:
+    line = json.dumps({"date": data_date, "sha256": sha256}, sort_keys=True, separators=(",", ":")) + "\n"
+    fd = os.open(Path(project) / CAPTURE_DIR / INDEX_NAME, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(fd, line.encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+# --- the producer ----------------------------------------------------------------------------
+
+
+def produce_session_capture(
+    project: Path, document: Mapping[str, Any], params: Mapping[str, Any] | None, *,
+    data_date: date | str, held: Iterable[str], client: Any, cost_fields: Iterable[str] = (),
+) -> ProduceResult:
+    """Write data date D's capture file and its index line in the deployment's ``project``.
+
+    ``params`` are the deployment's parameter values, ``held`` the tickers it holds or has an
+    open order in, and ``cost_fields`` the screener fields its expression costs read (ADR 0046).
+    ``client`` reads ClickHouse; the producer only reads.
+
+    Raises :class:`NotLoaded` when the marker doesn't cover D, or when D's market row is
+    missing while it is marked loaded, and :class:`CaptureIndexError` when the folder doesn't
+    match its index, when a later date is already written, or when the query's statement
+    differs from the one the deployment's earlier files were captured under.
+    For a date already written, the file is never rewritten: the result says whether its
+    tables were loaded again since (``corrected``).
+    """
+    day = (data_date if isinstance(data_date, date) else date.fromisoformat(str(data_date))).isoformat()
+    project = Path(project)
+    folder = project / CAPTURE_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    tables = marker_tables(document)
+
+    marker = loaded_marker(client, tables, day)
+    if set(marker) != set(tables):
+        raise NotLoaded(day, set(tables) - set(marker))
+
+    index = _indexed(project)
+    path = capture_path(project, day)
+    if path.exists():
+        data = path.read_bytes()
+        sha = file_hash(data)
+        status = "exists"
+        if day not in index:
+            _append_index(project, day, sha)
+            status = "indexed"
+        elif index[day] != sha:
+            raise CaptureIndexError(f"{CAPTURE_DIR}/{day}.json does not match its index line")
+        corrections = _corrections(day, json.loads(data).get(LOADED_KEY) or {}, marker)
+        return ProduceResult(day, "corrected" if corrections else status, path, sha, corrections)
+    if day in index:
+        raise CaptureIndexError(f"{day} has an index line but no file")
+    later = sorted(d for d in index if d > day)
+    if later:
+        raise CaptureIndexError(f"{day} is before dates already written ({later[0]}): files are written in date order")
+
+    earlier_members: set[str] = set()
+    sql_hashes: set[str] = set()
+    for d in sorted(index):
+        earlier = _read_checked(project, d, index[d])
+        earlier_members |= {str(row["ticker"]) for rows in earlier["members"].values() for row in rows}
+        sql_hashes.add(str(earlier["query_sql_hash"]))
+
+    payload = capture_date(document, params, data_date=day, earlier_members=earlier_members, held=held,
+                           client=client, cost_fields=cost_fields)
+    if sql_hashes and sql_hashes != {payload["query_sql_hash"]}:
+        raise CaptureIndexError(
+            f"{day}: the query compiles to {payload['query_sql_hash']}, but the deployment's files were "
+            f"captured under {', '.join(sorted(sql_hashes))}")
+
+    # The date's rows may have been rewritten while the queries ran: then write nothing.
+    after = loaded_marker(client, tables, day)
+    if after != marker:
+        if set(after) != set(tables):
+            raise NotLoaded(day, set(tables) - set(after))
+        raise NotLoaded(day, [t for t in tables if after.get(t) != marker.get(t)],
+                        "loaded again while the capture ran; nothing was written")
+
+    # D is marked loaded, so its market row must be there; without it, write nothing.
+    if MARKET_TABLE in tables and day not in (payload.get("market") or {}):
+        raise NotLoaded(day, [MARKET_TABLE], "market row missing while marked loaded")
+
+    payload[LOADED_KEY] = {t: marker[t] for t in tables}
+    data = canonical_bytes(payload)
+    sha = file_hash(data)
+    _write_once(path, data)
+    _append_index(project, day, sha)
+    return ProduceResult(day, "written", path, sha)
+
+
+def find_corrections(project: Path, client: Any) -> list[Correction]:
+    """Every written date whose tables' markers differ now from the ones its file recorded.
+
+    Each is an alert (rule 2): the file stays, and a correction needs a new deployment.
+    """
+    project = Path(project)
+    out: list[Correction] = []
+    for day, sha in sorted(_indexed(project).items()):
+        recorded = _read_checked(project, day, sha).get(LOADED_KEY) or {}
+        out.extend(_corrections(day, recorded, loaded_marker(client, recorded, day)))
+    return out
+
+
+__all__ = ["CAPTURE_DIR", "INDEX_NAME", "LOADED_KEY", "CaptureIndexError", "Correction", "NotLoaded",
+           "ProduceResult", "canonical_bytes", "capture_path", "file_hash", "find_corrections", "loaded_marker",
+           "marker_tables", "produce_session_capture", "read_index"]

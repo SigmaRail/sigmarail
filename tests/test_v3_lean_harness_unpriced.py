@@ -33,7 +33,9 @@ def harness(monkeypatch):
     stub.FeeModel = _Base
     stub.OrderStatus = types.SimpleNamespace(New=0, Submitted=1, PartiallyFilled=2, Filled=3, Canceled=5,
                                              None_=6, Invalid=7, CancelPending=8, UpdateSubmitted=9)
-    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus"]
+    stub.UpdateOrderFields = types.SimpleNamespace
+    stub.SplitType = types.SimpleNamespace(Warning=0, SplitOccurred=1)
+    stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields", "SplitType"]
     monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
     monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
     yield importlib.import_module("sigmarail_lab.v3.lean_algorithm")

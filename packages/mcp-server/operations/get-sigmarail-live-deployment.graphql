@@ -1,4 +1,4 @@
-# Inspect one tenant-owned deployment and its most recent analytical snapshot.
+# Inspect one tenant-owned deployment, its most recent analytical snapshot and, for a paper deployment, its monitor: alerts, sessions (skipped ones with their reasons), open positions, the next session and the clock skew.
 query GetSigmaRailLiveDeployment($tenantId: ID!, $deploymentId: String!) {
   sigmarailLiveDeployment(tenantId: $tenantId, deploymentId: $deploymentId)
 }

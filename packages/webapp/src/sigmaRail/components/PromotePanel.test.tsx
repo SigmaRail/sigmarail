@@ -1,11 +1,23 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
+import * as paper from "../api/paperDeployments";
+import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
+import { LearnProvider } from "../learn/LearnProvider";
+import { learnContentFromSpec } from "../learn/specContent";
+import { DEPLOY_TOPICS, DEPLOY_TOUR_ID, deployTours } from "../learn/tours";
 
 jest.mock("../api/live");
 jest.mock("../api/backtests");
+jest.mock("../api/paperDeployments", () => ({
+  ...jest.requireActual("../api/paperDeployments"),
+  fetchPaperDeployments: jest.fn(),
+  fetchPaperDeployment: jest.fn(),
+  requestDeployment: jest.fn(),
+  fetchPaperSession: jest.fn(),
+}));
 
 const RUN = {
   run_id: "ce1f55b4-04d0-4afa-b796-186cdb201edc",
@@ -16,24 +28,58 @@ const RUN = {
   sharpe_ratio: 1.1,
   max_drawdown: -0.08,
 };
+const AT_OPEN = { decide: "before_open", minutes: 30, title: "Trade at the open" };
+const PAPER = { id: "acct-1", provider: "alpaca", data_provider: "alpaca", environment: "paper", display_name: "Alpaca paper", account_identifier: "", active: true };
+const LIVE_ACCOUNT = { ...PAPER, id: "acct-live", environment: "live", display_name: "Real money" };
 
-function renderPanel(run: Record<string, unknown>, enabled: boolean) {
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
+  return {
+    deployment_id: "d1d1d1d1-0000-4000-8000-000000000001",
+    ir_id: RUN.ir_id,
+    approval_run_id: RUN.run_id,
+    status: "registered",
+    requested_action: "start",
+    requested_at: ago(3),
+    runner_status: "running",
+    container_name: "sigmarail-live-d1d1d1d1",
+    heartbeat_at: ago(0),
+    created_at: ago(3),
+    strategy_content_hash: "abcdef0123456789",
+    stopped_at: null,
+    ...over,
+  };
+}
+
+function renderPanel({
+  run = { ...RUN, schedule: AT_OPEN } as Record<string, unknown>,
+  accounts = [PAPER] as unknown[],
+  deployments = [] as PaperDeployment[],
+  learn = null as ReturnType<typeof learnContentFromSpec> | null,
+  gate = { ok: true } as Record<string, unknown>,
+} = {}) {
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run as never]);
-  jest.mocked(live.fetchLiveDeployments).mockResolvedValue([]);
-  jest.mocked(live.fetchLiveAccountProfiles).mockResolvedValue([]);
-  jest.mocked(live.fetchLiveBrokerages).mockResolvedValue({ brokerages: [], data_providers: [] } as never);
-  jest.mocked(live.fetchLocalLiveRuntime).mockResolvedValue({ enabled, deployments: [], active_count: 0, max_concurrent: 2 } as never);
-  jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
+  jest.mocked(live.fetchLiveAccountProfiles).mockResolvedValue(accounts as never);
+  jest.mocked(live.fetchPromotionGate).mockResolvedValue(gate as never);
+  jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments);
+  jest.mocked(paper.fetchPaperDeployment).mockImplementation(async (id) => deployments.find((d) => d.deployment_id === id) ?? deployment({ deployment_id: id }));
+  const panel = <PromotePanel />;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <PromotePanel />
+      {learn ? <LearnProvider content={learn} storage={null}>{panel}</LearnProvider> : panel}
     </QueryClientProvider>,
   );
 }
 
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(window, "confirm").mockReturnValue(true);
+});
+
 describe("Deploy says first whether a run can be deployed (#869)", () => {
   it("names the run by strategy, timing and result, and shows no raw field or table names", async () => {
-    renderPanel({ ...RUN, schedule: { decide: "at_close", title: "Trade at the close" } }, false);
+    renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" } } });
     expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("This strategy trades at the close.");
     const selected = screen.getByTestId("deploy-selected-run");
     expect(selected).toHaveTextContent("RS leaders");
@@ -42,29 +88,341 @@ describe("Deploy says first whether a run can be deployed (#869)", () => {
     for (const raw of ["run_id", "ir_id", "live_deployments", "ClickHouse", "ADR", "VERA_", "strat-mxgs5djb-6iza"]) {
       expect(text).not.toContain(raw);
     }
-    // No account fields and no start button for a run that can't be deployed.
-    expect(screen.queryByText("Brokerage account")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Start paper/ })).toBeNull();
+    // No deploy control for a run that can't be deployed.
+    expect(screen.queryByTestId("deploy-paper")).toBeNull();
   });
 
   it("stacks the runs in one list and dates each, so same-named runs tell apart (#869 review)", async () => {
-    renderPanel({ ...RUN, run_timestamp: "2026-12-09 23:58:00" }, false);
+    renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" }, run_timestamp: "2026-12-09 23:58:00" } });
     const list = await screen.findByTestId("deploy-runs");
     expect(list.className).not.toMatch(/overflow-x-auto/);
     await waitFor(() => expect(list).toHaveTextContent(/ran 2026-12-(09|10) \d\d:58/));
-    await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/text-warn/));
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/border-warn bg-surface-sunk text-ink/));
+  });
+});
+
+describe("Deploy to paper (#883)", () => {
+  it("offers paper accounts only, never a live account or a key field", async () => {
+    renderPanel({ accounts: [PAPER, LIVE_ACCOUNT] });
+    const card = await screen.findByTestId("deploy-paper");
+    expect(card).toHaveTextContent("Alpaca paper");
+    expect(card).not.toHaveTextContent("Real money");
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/credential|API key|secret/i);
+    expect(within(card).getByTestId("deploy-slots")).toHaveTextContent("0 of 2 paper deployments running.");
   });
 
-  it("with the runtime controls off, says paper deployment isn't turned on and asks for no account", async () => {
-    renderPanel({ ...RUN, schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } }, false);
-    expect(await screen.findByText("Paper deployment isn't turned on for this server. Backtests work as usual.")).toBeTruthy();
-    expect(screen.queryByText("Brokerage account")).toBeNull();
+  it("reviews the start in one step, then asks through the request mutation", async () => {
+    const started = deployment({ runner_status: null, heartbeat_at: null });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: started });
+    renderPanel({ run: { ...RUN, schedule: AT_OPEN, ir_content_hash: "0123456789abcdef", run_timestamp: "2026-12-09 19:17:00" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    const review = screen.getByTestId("deploy-review");
+    for (const words of ["RS leaders", "revision #01234567", "Alpaca paper: paper account, no real money", "Trade at the open", "The next trading session, after that day's data loads"]) {
+      expect(review).toHaveTextContent(words);
+    }
+    expect(paper.requestDeployment).not.toHaveBeenCalled();
+    fireEvent.click(within(review).getByRole("button", { name: "Start on paper" }));
+    await waitFor(() =>
+      expect(paper.requestDeployment).toHaveBeenCalledWith({
+        action: "start", irId: RUN.ir_id, approvalRunId: RUN.run_id, accountProfileId: "acct-1",
+      }),
+    );
+    expect(await screen.findByTestId("deploy-outcome")).toHaveTextContent("Requested.");
+    expect(screen.queryByTestId("deploy-review")).toBeNull();
   });
 
-  it("shows the account and the start button only when the run can be deployed", async () => {
-    renderPanel({ ...RUN, schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } }, true);
-    expect(await screen.findByText("This strategy trades at the open. You can run it on a paper account.")).toBeTruthy();
-    expect(screen.getByText("Brokerage account")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Start paper/ })).toBeTruthy();
+  it("says a gate or cap refusal in plain words, never the code", async () => {
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "run_snapshot_mismatch", message: "" });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start on paper" }));
+    const outcome = await screen.findByTestId("deploy-outcome");
+    expect(outcome).toHaveTextContent("The strategy this run ran differs from the copy saved with it.");
+    expect(outcome.textContent).not.toMatch(/run_snapshot_mismatch|hash differs/);
+  });
+
+  it("with 2 deployments running, names them, offers to show each to stop it, and won't deploy a third", async () => {
+    renderPanel({
+      deployments: [
+        deployment(),
+        deployment({ deployment_id: "d2d2d2d2-0000-4000-8000-000000000002", runner_status: "waiting_slot" }),
+        deployment({ deployment_id: "d3d3d3d3-0000-4000-8000-000000000003", requested_action: "stop", runner_status: "stopped" }),
+      ],
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("deploy-slots")).toHaveTextContent("2 of 2 paper deployments are running, the most this server runs at once."),
+    );
+    expect(within(screen.getByTestId("deploy-slots")).getAllByRole("button", { name: "Show RS leaders to stop it" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Deploy to paper" })).toBeDisabled();
+  });
+
+  it("with no paper account, says a person adds its key file and offers no deploy", async () => {
+    renderPanel({ accounts: [LIVE_ACCOUNT] });
+    expect(await screen.findByTestId("no-paper-account")).toHaveTextContent(
+      "There is no paper account on this server. A person must add the account's key file; Studio never asks for keys.",
+    );
+    expect(screen.getByRole("button", { name: "Deploy to paper" })).toBeDisabled();
+  });
+});
+
+describe("Monitor and stop a paper deployment (#883)", () => {
+  it("shows the runner's status, how long since it reported, and the account", async () => {
+    renderPanel({ deployments: [deployment({ runner_status: "clock_alert", configuration: { account_profile_id: "acct-1" } })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("clock is more than 2 seconds off the broker's"));
+    expect(within(monitor).getByTestId("runner-heartbeat")).toHaveTextContent("just now");
+    expect(monitor).toHaveTextContent("Alpaca paper, paper: no real money");
+    expect(monitor.textContent).not.toMatch(/clock_alert|sigmarail-live/);
+  });
+
+  it("says Requested, waiting for the runner until the runner answers, never Running", async () => {
+    renderPanel({ deployments: [deployment({ runner_status: "stopped", requested_at: ago(0), heartbeat_at: ago(30) })] });
+    const status = await screen.findAllByTestId("runner-status");
+    expect(status[0]).toHaveTextContent("Requested, waiting for the runner");
+  });
+
+  it("says when the runner has gone quiet instead of keeping an old status", async () => {
+    renderPanel({ deployments: [deployment({ requested_at: ago(60), heartbeat_at: ago(20) })] });
+    const status = await screen.findAllByTestId("runner-status");
+    expect(status[0]).toHaveTextContent(/^No word from the runner since \d\d:\d\d$/);
+  });
+
+  it("lists alerts in plain words with what was done and whether to act, and the skipped sessions", async () => {
+    renderPanel({
+      deployments: [
+        deployment({
+          paper_record: "available",
+          alerts: [
+            { at: ago(5), source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
+              message: "session 2026-12-11 skipped, capture/2026-12-10.json is missing; not tried again today (ADR 0099 rule 3)" },
+            { at: ago(9), source: "runner", kind: "correction", ticker: null, session: null, message: "fp changed for 2026-12-09" },
+          ],
+          skipped_sessions: [{ session: "2026-12-11", reason: "capture/2026-12-10.json is missing" }],
+        }),
+      ],
+    });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
+    const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
+    expect(skip).toHaveTextContent("Skipped 12-11: that day's members file was missing");
+    expect(skip).toHaveTextContent("resting orders and stops kept");
+    expect(skip).toHaveTextContent("Nothing to do.");
+    expect(correction).toHaveTextContent("A person should look at this.");
+    const skipped = within(monitor).getByTestId("deployment-skipped");
+    expect(skipped).toHaveTextContent("Skipped sessions (1)");
+    expect(skipped).toHaveTextContent("2026-12-11: that day's members file was missing");
+    expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
+  });
+
+  it("says when the record can't be read, or hasn't started, rather than 'no alerts'", async () => {
+    renderPanel({ deployments: [deployment({ paper_record: "unavailable", alerts: [], skipped_sessions: [] })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getByTestId("paper-record-unavailable")).toHaveTextContent("can't read this deployment's record"));
+    expect(within(monitor).queryByText("No alerts.")).toBeNull();
+  });
+
+  it("Stop and Stop and sell everything each ask on their own before the request", async () => {
+    const running = deployment({ open_positions: 3 });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...running, requested_action: "stop" } });
+    renderPanel({ deployments: [running] });
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("positions and open orders stay at the broker");
+    expect(paper.requestDeployment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, stop it" }));
+    await waitFor(() =>
+      expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop", deploymentId: running.deployment_id }),
+    );
+    expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("positions and orders stay at the broker");
+    fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("includes any other deployment trading the same account");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("That sells 3 positions at market.");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
+    await waitFor(() =>
+      expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
+    );
+  });
+
+  it("shows Stopped at the time the runner reported, and offers no stop", async () => {
+    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(10), runner_status: "stopped", heartbeat_at: ago(2) })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent(/^Stopped at \d\d:\d\d$/));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("an ended deployment offers Sell its positions and Start again, each behind its own confirm (#896 review 1, 7)", async () => {
+    const failed = deployment({ runner_status: "failed", open_positions: 2 });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: failed });
+    renderPanel({ deployments: [failed] });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.click(within(controls).getByRole("button", { name: "Sell its positions" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
+      "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone. That sells 2 positions at market.",
+    );
+    expect(paper.requestDeployment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, sell everything" }));
+    await waitFor(() =>
+      expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: failed.deployment_id }),
+    );
+    expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("Sale requested");
+    fireEvent.click(within(controls).getByRole("button", { name: "Start again" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("takes one of the 2 slots");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
+    await waitFor(() => expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: failed.deployment_id }));
+  });
+
+  it("after a plain stop, keeps selling on offer until the runner reports it stopped with no positions", async () => {
+    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(1), runner_status: "running", heartbeat_at: ago(0) })] });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).getByRole("button", { name: "Sell its positions" })).toBeTruthy();
+    expect(within(controls).queryByRole("button", { name: "Start again" })).toBeNull();
+  });
+
+  it("offers no sale once stopped with no positions, nor while a sale is already asked for", async () => {
+    renderPanel({
+      deployments: [
+        deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0 }),
+        deployment({ deployment_id: "d3", requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "running" }),
+      ],
+    });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
+    expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  it("shows the refusal's own sentence, as for a sale without access to the strategy", async () => {
+    const failed = deployment({ runner_status: "failed" });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "strategy_not_found", message: "You don't have access to this deployment's strategy, so you can't sell its positions." });
+    renderPanel({ deployments: [failed] });
+    fireEvent.click(await screen.findByRole("button", { name: "Sell its positions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, sell everything" }));
+    expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("You don't have access to this deployment's strategy, so you can't sell its positions.");
+  });
+
+  it("with no deployments, says so and points to Deploy", async () => {
+    renderPanel();
+    expect(await screen.findByTestId("no-deployments")).toHaveTextContent("Choose a finished run above and deploy it to paper.");
+  });
+});
+
+describe("Deploy's notes and Learn topics (#896 review)", () => {
+  it("says an unpromoted run isn't approved, from the gate's refusal, and offers no deploy", async () => {
+    renderPanel({ gate: { ok: false, code: "not_promoted" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(
+        "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
+      ),
+    );
+    expect(screen.queryByTestId("deploy-paper")).toBeNull();
+    expect(document.body.textContent).not.toContain("You can run it on a paper account");
+  });
+
+  it("writes every note in ink on its warning colour, never warning text on it", async () => {
+    renderPanel({ accounts: [] });
+    const note = await screen.findByTestId("no-paper-account");
+    expect(note.className).toMatch(/text-ink\b/);
+    expect(note.className).not.toMatch(/text-warn\b/);
+  });
+
+  it("hides the empty right pane when there is no deployment to select", async () => {
+    renderPanel();
+    await screen.findByTestId("no-deployments");
+    expect(screen.queryByText("Select a deployment.")).toBeNull();
+  });
+
+  it("marks the page's parts as Learn targets once the Spec serves their topics, and offers the Deploy tour", async () => {
+    const learn = learnContentFromSpec({
+      glossary: [
+        { id: "promotion", term: "Promotion", definition: "Only a promoted version can be deployed.", records: [] },
+        { id: "deployment_slots", term: "Two deployments at most", definition: "At most two run at once.", records: [] },
+      ],
+    });
+    renderPanel({ learn });
+    expect(await screen.findByTestId("deploy-verdict")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict").getAttribute("data-learn")).toBe(DEPLOY_TOPICS.promotion));
+    expect(screen.getByTestId("deploy-slots").getAttribute("data-learn")).toBe(DEPLOY_TOPICS.slots);
+    // A topic the Spec doesn't serve makes no target.
+    expect(document.querySelector(`[data-learn="${DEPLOY_TOPICS.paperTrading}"]`)).toBeNull();
+    const [tour] = deployTours("/en/deploy", learn, true);
+    expect(tour.id).toBe(DEPLOY_TOUR_ID);
+    expect(tour.steps.map((step) => step.target)).toEqual(["deploy:verdict", "deploy:slots"]);
+    expect(deployTours("/en/deploy", { topics: {} }, true)).toEqual([]);
+  });
+});
+
+describe("The engine's report and each session's record (#883)", () => {
+  it("shows open positions and the next decision, or says they aren't reported yet", async () => {
+    renderPanel({ deployments: [deployment({ open_positions: 2, next_session: "2026-12-11" })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("2"));
+    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("2026-12-11, after that day's data loads");
+  });
+
+  it("says unknown, not zero, when the engine hasn't reported", async () => {
+    renderPanel({ deployments: [deployment()] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("Not reported yet");
+  });
+
+  it("lists sessions and opens a decided one's members and orders", async () => {
+    jest.mocked(paper.fetchPaperSession).mockResolvedValue({
+      members: ["AAPL"],
+      orders: [{ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 0, status: "submitted" }],
+      unreadable: ["The record of 2026-12-09 can't be read: missing"],
+    });
+    renderPanel({
+      deployments: [
+        deployment({
+          paper_record: "available", alerts: [], skipped_sessions: [{ session: "2026-12-10", reason: "data not loaded" }],
+          sessions: [
+            { session: "2026-12-11", skipped: false, reason: null, record: { run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" } },
+            { session: "2026-12-10", skipped: true, reason: "no completed 2026-12-09 bar for any symbol: data not loaded", record: null },
+          ],
+        }),
+      ],
+    });
+    const sessions = await screen.findByTestId("deployment-sessions");
+    expect(sessions).toHaveTextContent("Sessions, newest first (2)");
+    const [decided, skipped] = within(sessions).getAllByTestId("session-line");
+    expect(skipped).toHaveTextContent("2026-12-10: skipped, that day's market data hadn't loaded");
+    fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
+    const record = await within(decided).findByTestId("session-record");
+    expect(record).toHaveTextContent("Members (1): AAPL");
+    expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
+    expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
+    expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
+  });
+
+  it("says a session's record can't be opened yet while runFacts doesn't serve it, and drops the link", async () => {
+    jest.mocked(paper.fetchPaperSession).mockRejectedValue(new Error("not_found"));
+    renderPanel({
+      deployments: [deployment({ paper_record: "available", alerts: [], skipped_sessions: [],
+        sessions: [{ session: "2026-12-11", skipped: false, reason: null, record: { run: "paper:x", from: "2026-12-11", to: "2026-12-11" } }] })],
+    });
+    const line = await screen.findByTestId("session-line");
+    fireEvent.click(within(line).getByRole("button", { name: "Members and orders" }));
+    expect(await within(line).findByText("This session's record can't be opened yet.")).toBeTruthy();
+    expect(within(line).queryByRole("button")).toBeNull();
+  });
+
+  it("shows the server's refusal sentence", async () => {
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start on paper" }));
+    expect(await screen.findByTestId("deploy-outcome")).toHaveTextContent("At most 2 paper deployments run at once. Stop one first.");
+  });
+
+  it("selects the deployment named in the address, as Monitor's rows link it", async () => {
+    window.history.pushState({}, "", "/en/deploy?deployment=dep-second");
+    try {
+      renderPanel({ deployments: [deployment(), deployment({ deployment_id: "dep-second", open_positions: 7 })] });
+      const monitor = await screen.findByTestId("deployment-monitor");
+      await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("7"));
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
   });
 });

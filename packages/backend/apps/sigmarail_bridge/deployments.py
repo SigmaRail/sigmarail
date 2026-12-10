@@ -1,0 +1,278 @@
+"""Start and stop requests for version 3 paper deployments (ADR 0100 rule 1, #883).
+
+The backend never launches a container. A request is recorded on the deployment's
+``WorkspaceDeploymentReference``, the canonical record, and the ``paper-runner`` service acts
+on it and writes back ``runner_status``, ``container_name`` and ``heartbeat_at``. A start
+passes only through the version 3 promotion gate, on the deployment's approval run (rule 6).
+Version 3 never writes ClickHouse ``live_deployments``.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Any, Callable
+
+from django.db import connection, transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from . import strategy_store
+from .models import (
+    WorkspaceBacktestReference,
+    WorkspaceBrokerAccountReference,
+    WorkspaceDeploymentReference,
+    WorkspaceStrategyReference,
+)
+from .promotion_gate import check_v3_promotion_gate
+
+logger = logging.getLogger(__name__)
+
+#: At most this many deployments hold a slot at once on this host (ADR 0100 rule 2).
+MAX_RUNNING = 2
+
+#: Runner statuses that mean the deployment's container is not running and won't be restarted.
+#: The paper runner writes one of these when a deployment stops or it gives up on one.
+RUNNER_ENDED = frozenset({"stopped", "failed", "liquidated"})
+
+#: Every start takes this transaction-scoped advisory lock before it counts slots, so two
+#: starts can't both see a free slot (a row lock doesn't stop a concurrent insert).
+START_LOCK = 8830100
+
+#: Requests that reopen an ended deployment. The runner lists a stop-and-sell whatever its
+#: status (until it reports ``liquidated``), so only a start needs its status cleared.
+REOPENS = frozenset({"start"})
+
+
+#: Each refusal in plain words, the sentence Studio shows and the MCP returns (#883 item 12):
+#: never a code, field name or record number. ``detail`` keeps the technical reason.
+REFUSAL_WORDS = {
+    "unknown_action": "Only start, stop, or stop and sell everything can be asked for.",
+    "deployment_limit": f"At most {MAX_RUNNING} paper deployments run at once. Stop one first.",
+    "account_not_found": ("That paper account isn't active on this server. A person must add the account's key "
+                          "file; Studio never asks for keys."),
+    "account_missing": ("There is no paper account on this server. A person must add the account's key file; "
+                        "Studio never asks for keys."),
+    "account_mismatch": "This deployment already trades another account. Deploy the strategy again to use this one.",
+    "missing_fields": "Choose a finished backtest and a paper account first.",
+    "not_allowed": "Only someone who may run this strategy can sell its deployment's positions.",
+    "not_found": "The strategy, run or deployment wasn't found in this workspace.",
+    "gate_unavailable": "The deployment check couldn't be read just now. Try again in a minute.",
+    "job_not_done": "This run hasn't finished, so it can't approve a deployment.",
+    "ir_mismatch": "This run belongs to a different strategy.",
+    "approval_run_without_snapshot": ("This run has no saved copy of its strategy. Run a new backtest and deploy "
+                                      "that run."),
+    "run_strategy_hash_missing": ("This run didn't record which version of the strategy it ran. Run a new "
+                                  "backtest and deploy that run."),
+    "run_snapshot_mismatch": ("The strategy this run ran differs from the copy saved with it. Run a new backtest "
+                              "and deploy that run."),
+    "live_schedule_not_built": "This strategy trades at the close. Paper trading at the close isn't available yet.",
+    "not_promoted": ("Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no "
+                     "run can be approved."),
+    "risk_sign_off_missing": "Not approved for paper yet: Risk hasn't signed off this run's limits.",
+    "risk_sign_off_withdrawn": "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
+    "validator_rejected": "Not approved for paper: the Validator rejected this version of the strategy.",
+    "costs_not_stated": "Not approved for paper yet: this run's trading costs haven't been stated.",
+}
+REFUSAL_FALLBACK = "The server refused this request. Nothing was changed."
+
+
+def _refused(code: str, detail: str, **extra: Any) -> dict[str, Any]:
+    """A refusal: ``message`` is the plain sentence for ``code``, ``detail`` the technical reason."""
+    return {"ok": False, "code": code, "message": refusal_message(code), "detail": detail, **extra}
+
+
+def deployment_fields(row: WorkspaceDeploymentReference) -> dict[str, Any]:
+    """What the record says about a deployment, request and runner included."""
+    config = row.configuration if isinstance(row.configuration, dict) else {}
+
+    def when(value):
+        return value.isoformat() if value else None
+
+    return {
+        "deployment_id": row.deployment_id,
+        "ir_id": row.ir_id,
+        "strategy_content_hash": row.strategy_content_hash,
+        "approval_run_id": row.approval_run_id or None,
+        "account_profile_id": config.get("account_profile_id"),
+        "status": row.status,
+        "requested_action": row.requested_action or None,
+        "requested_at": when(row.requested_at),
+        "runner_status": row.runner_status or None,
+        "container_name": row.container_name or None,
+        "heartbeat_at": when(row.heartbeat_at),
+        "created_at": when(row.created_at),
+        "updated_at": when(row.updated_at),
+        "stopped_at": when(row.stopped_at),
+    }
+
+
+def holds_slot(row: WorkspaceDeploymentReference) -> bool:
+    """A deployment holds a slot while a start is its request and the runner hasn't ended it.
+
+    A stop request frees the slot at once; so does the runner reporting ``stopped`` or
+    ``failed``. A deployment whose runner died without reporting keeps its slot until someone
+    asks it to stop, which is always allowed.
+    """
+    return row.requested_action == "start" and row.runner_status not in RUNNER_ENDED
+
+
+def _slots_held(exclude_pk=None) -> int:
+    rows = WorkspaceDeploymentReference.objects.filter(requested_action="start").exclude(
+        runner_status__in=RUNNER_ENDED)
+    if exclude_pk is not None:
+        rows = rows.exclude(pk=exclude_pk)
+    return rows.count()
+
+
+def _accessible_strategy(tenant, user, ir_id: str) -> WorkspaceStrategyReference | None:
+    """The workspace's version 3 strategy, if this user may run it (owner, shared or template)."""
+    strategy = WorkspaceStrategyReference.objects.filter(tenant=tenant, ir_id=ir_id).first()
+    if strategy is None or not strategy_store.is_v3_reference(strategy):
+        return None
+    if strategy.owner_user_id != user.id and not strategy.is_shared and not strategy.is_template:
+        return None
+    return strategy
+
+
+def _approval_run(tenant, ir_id: str, run_id: str) -> WorkspaceBacktestReference | None:
+    return WorkspaceBacktestReference.objects.filter(tenant=tenant, ir_id=ir_id).filter(
+        Q(run_id=run_id) | Q(job_id=run_id)
+    ).first()
+
+
+def _gate(client_factory: Callable[[], Any], strategy, run) -> dict[str, Any]:
+    """The promotion gate on ``run``; a warehouse that can't be read is a refusal of its own."""
+    try:
+        client = client_factory()
+        try:
+            return check_v3_promotion_gate(client, strategy=strategy, run=run)
+        finally:
+            client.close()
+    except Exception as exc:  # noqa: BLE001 - an unreadable warehouse is not the gate's answer
+        logger.exception("Promotion gate could not be read for a deployment start")
+        return {"ok": False, "code": "gate_unavailable", "error": f"The promotion gate could not be read: {exc}"}
+
+
+def _record(row: WorkspaceDeploymentReference, action: str) -> None:
+    """Record the request. A start of an ended deployment reopens it: its runner status is
+    cleared, as a new deployment's is, so the runner lists it, starts it as a person's new start
+    and it holds a slot again (#896 review, point 1). The runner carries out a stop-and-sell of
+    an ended deployment as it is."""
+    row.requested_action, row.requested_at = action, timezone.now()
+    fields = ["requested_action", "requested_at", "updated_at"]
+    if action in REOPENS and row.runner_status in RUNNER_ENDED:
+        row.runner_status, row.heartbeat_at = "", None
+        fields += ["runner_status", "heartbeat_at"]
+    row.save(update_fields=fields)
+
+
+def refusal_message(code: str) -> str:
+    """The plain sentence for a refusal ``code``, for every path that refuses (#883 item 12)."""
+    return REFUSAL_WORDS.get(code, REFUSAL_FALLBACK)
+
+
+def request_deployment_action(
+    tenant,
+    user,
+    *,
+    action: str,
+    client_factory: Callable[[], Any],
+    deployment_id: str | None = None,
+    ir_id: str | None = None,
+    approval_run_id: str | None = None,
+    account_profile_id: str | None = None,
+) -> dict[str, Any]:
+    """Record ``start``, ``stop`` or ``stop_and_liquidate`` for a deployment in ``tenant``.
+
+    A start of a new deployment names the strategy (``ir_id``), the approval run and the paper
+    broker account; it registers the deployment with the approval run's stored document. A start
+    of an existing deployment re-checks the gate on that deployment's approval run, every time;
+    ``account_profile_id`` sets its account if it has none yet. The user must be allowed to run
+    the strategy (its owner, or it is shared or a template); so must a stop-and-sell. A plain stop
+    needs only membership and always succeeds, which is how a slot is freed, and never replaces a
+    pending stop-and-sell. A start of an ended deployment reopens it. Refusals
+    return ``{"ok": False, "code", "message", "detail"}`` and change nothing: ``message`` is the
+    plain sentence Studio shows.
+    """
+    action = str(action or "").strip().lower()
+    if action not in WorkspaceDeploymentReference.ACTIONS:
+        return _refused("unknown_action", "action must be start, stop or stop_and_liquidate.")
+    deployment_id = str(deployment_id or "").strip()
+    existing = (WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).first()
+                if deployment_id else None)
+    if deployment_id and existing is None:
+        return _refused("not_found", "Deployment not found in this workspace.")
+
+    if action != "start":
+        if existing is None:
+            return _refused("not_found", "Stopping needs the deploymentId.")
+        # Any member may stop: stopping is always safe. Selling places orders, so it needs the
+        # same access as a start (#896 review, point 2).
+        if action == "stop_and_liquidate" and _accessible_strategy(tenant, user, existing.ir_id) is None:
+            return _refused("not_allowed", "Only a user who may run the strategy can stop and sell its deployment.")
+        with transaction.atomic():
+            row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk)
+            # A plain stop never downgrades a pending stop-and-sell (#896 review, point 3).
+            if not (action == "stop" and row.requested_action == "stop_and_liquidate"):
+                _record(row, action)
+            return {"ok": True, "deployment": deployment_fields(row)}
+
+    # Read and check everything first; the gate reads ClickHouse, so no lock is held across it.
+    if existing is None:
+        ir_id = str(ir_id or "").strip()
+        approval_run_id = str(approval_run_id or "").strip()
+        if not (ir_id and approval_run_id and str(account_profile_id or "").strip()):
+            return _refused("missing_fields",
+                            "Starting a new deployment needs irId, approvalRunId and accountProfileId.")
+    else:
+        ir_id, approval_run_id = existing.ir_id, existing.approval_run_id
+    current_account = str(((existing.configuration if existing else None) or {}).get("account_profile_id") or "")
+    account_profile_id = str(account_profile_id or "").strip() or current_account
+    if existing is not None and current_account and account_profile_id != current_account:
+        return _refused("account_mismatch", "This deployment already trades another account; register a new one.")
+    if not account_profile_id:
+        return _refused("account_missing",
+                        "This deployment has no paper broker account yet; pass accountProfileId to start it.")
+
+    strategy = _accessible_strategy(tenant, user, ir_id)
+    if strategy is None:
+        return _refused("not_found", "No version 3 strategy with that irId that you may run in this workspace.")
+    run = _approval_run(tenant, ir_id, approval_run_id)
+    if run is None:
+        return _refused("not_found", "No backtest run with that approvalRunId for this strategy.")
+    account = WorkspaceBrokerAccountReference.objects.filter(
+        tenant=tenant, profile_id=account_profile_id, active=True).first()
+    if account is None or account.environment != "paper":
+        return _refused("account_not_found", "No active paper broker account with that accountProfileId.")
+    gate = _gate(client_factory, strategy, run)
+    if not gate.get("ok"):
+        return _refused(str(gate.get("code")), str(gate.get("error")), promotion_gate=gate)
+
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [START_LOCK])
+        row = None
+        if existing is not None:
+            row = WorkspaceDeploymentReference.objects.select_for_update().filter(pk=existing.pk).first()
+            if row is None:
+                return _refused("not_found", "Deployment not found in this workspace.")
+        if not (row is not None and holds_slot(row)) and _slots_held(row.pk if row else None) >= MAX_RUNNING:
+            return _refused("deployment_limit",
+                            f"{MAX_RUNNING} deployments already hold this host's slots.")
+        if row is None:
+            row = WorkspaceDeploymentReference.objects.create(
+                tenant=tenant, created_by=user, ir_id=ir_id, deployment_id=str(uuid.uuid4()),
+                strategy_content_hash=run.strategy_content_hash, strategy_snapshot=run.strategy_snapshot,
+                approval_run_id=gate["run_id"], configuration={"account_profile_id": account.profile_id},
+                status="registered", requested_action="start", requested_at=timezone.now(),
+            )
+        else:
+            if not current_account:
+                row.configuration = {**(row.configuration or {}), "account_profile_id": account.profile_id}
+                row.save(update_fields=["configuration", "updated_at"])
+            _record(row, "start")
+    return {"ok": True, "deployment": deployment_fields(row), "promotion_gate": gate}
+
+
+__all__ = ["MAX_RUNNING", "RUNNER_ENDED", "deployment_fields", "holds_slot", "request_deployment_action"]

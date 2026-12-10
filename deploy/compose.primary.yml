@@ -74,10 +74,15 @@ services:
       # #882: finished runs' reports and captured benchmarks are kept here (report_cache.py). The
       # service user creates it 0700 on first use; it lives in the container, so a rebuild empties it.
       SIGMARAIL_REPORT_CACHE_DIR: /tmp/sigmarail-report-cache
+      # #883: paper deployments' monitor files (alerts, sessions index copy), read-only. Never
+      # the deployments' own folders, beside the engine configs that hold the keys.
+      SIGMARAIL_PAPER_MONITOR_ROOT: /paper/monitor
     ports:
       - "127.0.0.1:5001:80"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor:/paper/monitor:ro
     depends_on:
       db:
         condition: service_healthy
@@ -207,6 +212,56 @@ services:
       org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
+  # ADR 0100: launches and supervises paper deployments, one LEAN live container each
+  # (sigmarail-live-<8>, labelled org.sigmarail.purpose=live), and writes each session's capture
+  # file after the daily load (ADR 0099). Only with the paper profile:
+  #   docker compose -p sigmarail -f deploy/compose.primary.yml --profile paper up -d paper-runner
+  # Its folders live outside the repository (SIGMARAIL_PAPER_ROOT): deployments/ and tmp/
+  # (mode 700), mounted at the same path so Docker can mount them into the LEAN containers, and
+  # keys/alpaca-paper.json (mode 600), which a person creates and agents never read.
+  paper-runner:
+    image: sigmarail/backtest-worker:main
+    profiles: ["paper"]
+    # Its own entrypoint: the image's starts the backtest worker with any command as arguments.
+    entrypoint: ["python", "-m", "sigmarail_lab.live.paper_runner"]
+    env_file:
+      - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
+    environment:
+      PYTHONPATH: /app:/workspace:/workspace/src:/pkgs/.venv/lib/python3.11/site-packages
+      DJANGO_SETTINGS_MODULE: config.settings
+      DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
+      REDIS_CONNECTION: redis://redis:6379
+      SIGMARAIL_REPO_ROOT: /workspace
+      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d}
+      SIGMARAIL_PAPER_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
+      SIGMARAIL_PAPER_BROKER_KEYS: /run/secrets/paper_broker_keys
+      # ADR 0100 (amended in #898): the runner starts the engine itself, with backtests' engine
+      # settings, data folder, network, ClickHouse address and oom_score_adj (#447).
+      SIGMARAIL_PAPER_LEAN_CONFIG: /workspace/trading_lab/lean_config_template.json
+      SIGMARAIL_PAPER_DATA_FOLDER: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean/data
+      SIGMARAIL_PAPER_DOCKER_NETWORK: sigmarail_default
+      CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      SIGMARAIL_LEAN_OOM_SCORE_ADJ: "-500"
+      # Each deployment's engine config, keys included: mode 600 in a mode-700 folder, a host path.
+      SIGMARAIL_PAPER_CONFIG_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
+      # #883: what Studio's monitor reads, one folder per deployment, nothing else; a host path.
+      SIGMARAIL_PAPER_MONITOR_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor
+    secrets:
+      - paper_broker_keys
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor
+    depends_on:
+      db:
+        condition: service_healthy
+    # Restarting the runner never stops a deployment: containers outlive it (ADR 0100 rule 2).
+    restart: unless-stopped
+    labels:
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
+      org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
   # One sequential scheduler for all SigmaRail source loads and derived-data
   # population. It deliberately has no Docker socket and is independent of the
   # LEAN backtest worker.
@@ -329,6 +384,9 @@ volumes:
   sigmarail_data_updater:
 
 secrets:
+  # ADR 0100 rule 5: the paper accounts' keys, a file outside the repository; paper-runner only.
+  paper_broker_keys:
+    file: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/keys/alpaca-paper.json
   clickhouse_password:
     environment: SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD
   sharadar_api_key:

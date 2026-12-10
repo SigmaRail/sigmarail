@@ -1,0 +1,4 @@
+# Ask for a tenant-owned version 3 paper deployment to stop (ADR 0100). This only records the request; the paper runner stops the deployment's LEAN container, and GetSigmaRailLiveDeployment's runner_status shows when it has. Positions and open orders stay at the broker as they are: this tool never liquidates or places orders. Starting a deployment, and stopping with liquidation, are done in Studio only, by the owner. Find the deploymentId with ListSigmaRailLiveDeployments.
+mutation StopSigmaRailDeployment($tenantId: ID!, $deploymentId: String!) {
+  sigmarailRequestDeployment(tenantId: $tenantId, action: "stop", deploymentId: $deploymentId)
+}

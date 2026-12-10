@@ -29,6 +29,7 @@ from apps.sigmarail_bridge.models import (
     WorkspaceStrategyReference,
 )
 
+from .test_promotion_gate import PROMOTED
 from .v3_examples import at_the_open, example
 
 pytestmark = pytest.mark.django_db
@@ -443,6 +444,8 @@ def test_a_deployment_uses_its_approval_runs_copy_after_the_strategy_changed(
     with (
         patch("apps.sigmarail_bridge.promotion_gate._clickhouse_client", return_value=clickhouse),
         patch("apps.sigmarail_bridge.promotion_gate._backtest_report", return_value={}),
+        # The 0036/0037 sign-off stores (#904) say the run may be promoted; the gate fails closed.
+        patch("apps.sigmarail_bridge.promotion_records.load", return_value=PROMOTED),
     ):
         response, upstream = _deploy(client, tenant, {"ir_id": "leaders", "approval_backtest_run_id": "approval"})
 

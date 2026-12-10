@@ -19,6 +19,7 @@ from sigmarail_lab.run_failure import failure_reason
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
+from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,15 @@ RUN_EVIDENCE_NOT_RECORDED = {
     "sign_off_id": None,
     "note": "Risk sign-off (ADR 0036) is not recorded yet, so no run is admitted as evidence.",
 }
+
+
+def _runner_fields(row) -> dict:
+    """The request and the paper runner's report on a deployment (ADR 0100 rule 1)."""
+    from .deployments import deployment_fields
+
+    fields = deployment_fields(row)
+    return {key: fields[key] for key in
+            ("requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at")}
 
 
 def _authorize_tenant(info, tenant_id):
@@ -369,7 +379,9 @@ class Query(graphene.ObjectType):
         description=(
             "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, "
             "portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor "
-            "through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it."
+            "through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it. "
+            "A paper deployment's sessions read the same way with run \"paper:<deploymentId>\" (ADR 0099 rule 6), "
+            "as each session's record in sigmarailLiveDeployment gives it."
         ),
     )
     sigmarail_backtest_order_events = GenericScalar(
@@ -398,7 +410,14 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Read one tenant-owned deployment and its latest analytical account snapshot. "
-            "The snapshot may lag the broker/runtime mark; its timestamp is returned separately."
+            "The snapshot may lag the broker/runtime mark; its timestamp is returned separately. "
+            "A paper deployment also returns its newest 50 alerts ({at, source, kind, message, "
+            "ticker, session}, from the engine and the paper runner) and skipped sessions "
+            "({session, reason}), newest first, read from its monitor folder; paper_record says "
+            "whether that folder was available, not_started or unavailable. It also returns sessions "
+            "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
+            "session's record), open_positions, "
+            "next_session and clock_skew_seconds (host minus broker), each null when not yet reported."
         ),
     )
     sigmarail_live_performance = GenericScalar(
@@ -1325,6 +1344,8 @@ class Query(graphene.ObjectType):
     def resolve_run_facts(root, info, tenant_id, run, view, from_=None, to=None, tickers=None, cursor=None):
         from sigmarail.features.run_facts import get_run_facts
 
+        if str(run).strip().startswith(PAPER_RUN_PREFIX):
+            return Query._paper_run_facts(info, tenant_id, str(run).strip(), view, from_, to, tickers, cursor)
         client = Query._owned_run_client(info, tenant_id, run)
         if client is None:
             return {"error": "Backtest run not found.", "code": "not_found"}
@@ -1333,6 +1354,23 @@ class Query(graphene.ObjectType):
                                  evidence=RUN_EVIDENCE_NOT_RECORDED)
         finally:
             client.close()
+
+    @staticmethod
+    def _paper_run_facts(info, tenant_id, run, view, from_, to, tickers, cursor):
+        """A paper deployment's sessions, read from its monitor folder (ADR 0099 rule 6, 0061 rule 3):
+        the tenant's access is the deployment's ownership, and no warehouse is read."""
+        tenant = _authorize_tenant(info, tenant_id)
+        from sigmarail.features.run_facts import get_paper_run_facts
+        from .models import WorkspaceDeploymentReference
+
+        deployment_id = run[len(PAPER_RUN_PREFIX):]
+        if not WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).exists():
+            return {"error": "Paper deployment not found.", "code": "not_found"}
+        folder, state = monitor_folder(deployment_id)
+        if folder is None:
+            return {"error": "The deployment's record can't be read.", "code": state}
+        return get_paper_run_facts(folder, view, from_, to, tickers, cursor, evidence=RUN_EVIDENCE_NOT_RECORDED,
+                                   run_id=run)
 
     @staticmethod
     def resolve_sigmarail_backtest_order_events(root, info, run_id, tenant_id, limit=None):
@@ -1416,6 +1454,7 @@ class Query(graphene.ObjectType):
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
                 "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
+                **_runner_fields(row),
             })
         return {"deployments": deployments, "count": len(deployments)}
 
@@ -1447,6 +1486,8 @@ class Query(graphene.ObjectType):
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
+            **_runner_fields(row),
+            **read_paper_record(row.deployment_id),
             "latest_snapshot": None,
             "snapshot_status": "unavailable",
         }
@@ -1828,6 +1869,30 @@ class Mutation(graphene.ObjectType):
             "it does not affect live deployments or broker orders."
         ),
     )
+    sigmarail_request_deployment = GenericScalar(
+        action=graphene.String(required=True),
+        deployment_id=graphene.String(),
+        ir_id=graphene.String(),
+        approval_run_id=graphene.String(),
+        account_profile_id=graphene.String(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is "
+            "start, stop or stop_and_liquidate. This records the request on the deployment; the paper runner "
+            "starts or stops its LEAN container, and the deployment's runnerStatus says what it did. To start a "
+            "new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId "
+            "(a paper broker account in this workspace); the deployment runs the approval run's stored document. "
+            "To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on "
+            "the approval run first; you must be allowed to run the strategy, and so must stop_and_liquidate; any "
+            "member may stop. At most 2 deployments hold a slot at once: one holds a slot from its start request "
+            "until a stop request, or until the runner reports it stopped, failed or liquidated; stopping one frees "
+            "its slot, and starting an ended one takes a slot again. A deployment registered without an account "
+            "takes accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
+            "stop_and_liquidate also closes them, even for a deployment that has ended, and a later stop doesn't "
+            "undo it. Paper accounts only. A refusal returns ok false, a code, "
+            "message (the plain sentence to show a person, as Studio does) and detail (the technical reason)."
+        ),
+    )
     sigmarail_record_experiment_decision = GenericScalar(
         job_id=graphene.String(required=True),
         decision=graphene.String(required=True),
@@ -2051,6 +2116,19 @@ class Mutation(graphene.ObjectType):
                 result["job_id"] = job_id
                 result["status"] = reference.status
             return result
+
+    @staticmethod
+    def resolve_sigmarail_request_deployment(root, info, tenant_id, action, deployment_id=None, ir_id=None,
+                                             approval_run_id=None, account_profile_id=None):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import promotion_gate
+        from .deployments import request_deployment_action
+
+        return request_deployment_action(
+            tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
+            approval_run_id=approval_run_id, account_profile_id=account_profile_id,
+            client_factory=promotion_gate._clickhouse_client,
+        )
 
     @staticmethod
     def resolve_sigmarail_record_experiment_decision(

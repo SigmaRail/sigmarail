@@ -154,7 +154,7 @@ def test_live_mode_passes_the_brokers_open_orders_and_saves_the_state_after_a_de
     saved = {}
     algorithm.ObjectStore = SimpleNamespace(Save=lambda key, text: saved.__setitem__(key, text))
     algorithm._state_key = "sigmarail/v3-state/dep-1.json"
-    algorithm._runtime = SimpleNamespace(records=[], snapshot=lambda fills=(): {"kind": "sigmarail.v3_runtime_state", "book": {}})
+    algorithm._runtime = SimpleNamespace(records=[], snapshot=lambda fills=(), splits=None: {"kind": "sigmarail.v3_runtime_state", "book": {}})
 
     algorithm._decide_session()
 
@@ -278,6 +278,20 @@ def test_a_state_stored_before_fills_were_persisted_restores_with_none():
     assert again.rt.snapshot()["fills"] == []
 
 
+def test_splits_since_the_decision_survive_a_restart():
+    """#896 review of 147a48cd, 7: a split LEAN applied since the last decision is in the state,
+    with its place among the fills, until the next decision applies it."""
+    run = Run([D[2], D[3], D[4], D[5]])
+    run.decide(D[3], D[2])
+    point = {"fills_before": 1, "ratio": 2.0, "session": "2024-12-04"}
+    stored = json.loads(json.dumps(run.rt.snapshot((), splits={"SPY": [point]})))
+    assert stored["splits"] == {"SPY": [point]}
+    again = Run([D[2], D[3], D[4], D[5]])
+    again.rt.restore(stored)
+    assert again.rt._held_splits == {"SPY": [point]}
+    assert "splits" not in run.rt.snapshot()  # none since the decision: no key, as before
+
+
 def test_live_mode_saves_the_state_after_each_fill(harness):  # noqa: F811
     bars = {"AAA": Bar(date(2025, 6, 3), 50.0, 51.0, 49.0, 50.0, 1e5)}
     algorithm = _algorithm(harness, bars)
@@ -286,9 +300,10 @@ def test_live_mode_saves_the_state_after_each_fill(harness):  # noqa: F811
     algorithm.ObjectStore = SimpleNamespace(Save=lambda key, text: saved.append((key, json.loads(text))))
     algorithm._state_key = "sigmarail/v3-state/dep-1.json"
     algorithm._runtime = SimpleNamespace(
-        records=[], snapshot=lambda fills=(): {"fills": [(f.symbol, f.quantity, f.price) for f in fills]})
+        records=[], snapshot=lambda fills=(), splits=None: {"fills": [(f.symbol, f.quantity, f.price) for f in fills]})
     algorithm._fills_since_decision = []
     algorithm._count_record_bytes = lambda *items: None
+    algorithm.Transactions = SimpleNamespace(GetOpenOrders=list)  # live events reconcile the stops (#896)
     algorithm._orders = {7: {"order_id": 7, "symbol": "AAA", "quantity": 10, "order_type": "market",
                              "status": "submitted", "submitted_for": "2025-06-03", "tag": "p_entry",
                              "fill_price": None, "fill_quantity": 0, "fees": 0.0, "events": []}}

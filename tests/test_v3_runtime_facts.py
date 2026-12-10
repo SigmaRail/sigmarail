@@ -12,7 +12,7 @@ import pytest
 
 from sigmarail_lab.v3.decision import Bar, DecisionContext, Fill, Position as BrokerPosition
 from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
-from sigmarail_lab.v3.state import StateBook
+from sigmarail_lab.v3.state import Position, StateBook
 from sigmarail_lab.v3.state_store import book_from_json, book_to_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -362,3 +362,35 @@ def test_the_new_facts_survive_a_restart():
     run.decide(D[5], D[4], held={"SPY": (60, 50.0)}, closes={"SPY": 52.0}, cash=102_040.0)
     restored = book_from_json(json.loads(json.dumps(book_to_json(run.rt.book))))
     assert restored == run.rt.book
+
+
+# ----- #896 review of baf38ad1: cash in lieu at a split -------------------------------------
+
+
+@pytest.mark.parametrize("decide, close", [("at_close", 20.0), ("before_open", 10.0)])
+def test_cash_in_lieu_is_paid_at_the_price_after_the_split(decide, close):
+    """N1: 5 held through a 1-for-2 split pay half a share at 20. Under at_close the data date's
+    close is already after the split; under before_open it is before it (ADR 0096 rule 4)."""
+    run = Run([D[2], D[3], D[4]])
+    run.decide(D[3], D[2], held={"SPY": (5, 10.0)}, closes={"SPY": 10.0}, fills=[("SPY", 5, 10.0, 0.0)])
+    # The schedule's split rule (``_split_after_data``), whichever the example document has.
+    run.rt._split_after_data = (lambda context, symbol: 1.0) if decide == "at_close" else (
+        lambda context, symbol: float(context.splits.get(symbol, 1.0)))
+    credits, split = [], run.rt.book.split
+    run.rt.book.split = lambda *args: credits.append(split(*args))
+    run.decide(D[4], D[3], held={"SPY": (2, 20.0)}, closes={"SPY": close}, splits={"SPY": 0.5})
+
+    assert credits == [10.0]  # half a share at 20
+
+
+def test_cash_in_lieu_counts_in_the_trades_sales():
+    """N2 (ADR 0091 rule 3): buy 5 at 10, a 1-for-2 split pays half a share at 20 in cash,
+    then 2 sell at 20. The trade broke even: no false loss."""
+    book = StateBook(cash=1000.0)
+    book.positions["SPY"] = Position(5, 10.0, date(2025, 6, 4), 1, 10.0, 10.0, 10.0, stop=9.0)
+    book.trade_fill("SPY", 5, 10.0, 0.0, date(2025, 6, 4))
+    book.last_prices["SPY"] = 10.0
+    assert book.split("SPY", 0.5) == 10.0
+    trade = book.trade_fill("SPY", -2, 20.0, 0.0, date(2025, 6, 6))
+
+    assert trade.pnl == 0.0 and trade.return_ == 0.0

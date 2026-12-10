@@ -190,3 +190,17 @@ def test_a_capped_order_takes_no_second_fill_before_it_expires(harness):
 def test_a_limit_that_allows_no_shares_fills_nothing(harness):
     algorithm = _algorithm(harness, {**V2, "max_fill_quantity": lit(0)})
     assert _fill(algorithm, 1000).FillQuantity == 0
+
+
+def test_a_paper_deployment_reads_its_cost_rows_from_the_date_files(harness):
+    """ADR 0099 rule 2: live, the cost rows come from each session's capture file, not the package."""
+    from sigmarail_lab.v3.runtime import Capture
+
+    algorithm = _algorithm(harness, V2)
+    algorithm._paper = True
+    algorithm._package.capture = {}  # a paper package's capture holds no dates
+    algorithm._runtime = types.SimpleNamespace(capture=Capture.from_json({
+        "kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"], "members": {},
+        "cost_fields": ["avg_vol_20d"], "cost_rows": {"2025-06-02": {"AAA": {"avg_vol_20d": 50_000.0}}}}))
+    buy = _fill(algorithm, 1000)
+    assert buy.FillQuantity == 500  # 1% of the file's 50,000 shares

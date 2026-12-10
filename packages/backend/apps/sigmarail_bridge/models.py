@@ -262,6 +262,13 @@ class WorkspaceDeploymentReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     configuration = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=24, default="pending")
     stopped_at = models.DateTimeField(null=True, blank=True)
+    # ADR 0100 rule 1: the backend records what is asked; the paper-runner service acts on it
+    # and writes what it sees. Blank requested_action: nothing asked since registration.
+    requested_action = models.CharField(max_length=24, blank=True, default="")
+    requested_at = models.DateTimeField(null=True, blank=True)
+    runner_status = models.CharField(max_length=24, blank=True, default="")
+    container_name = models.CharField(max_length=128, blank=True, default="")
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -271,6 +278,9 @@ class WorkspaceDeploymentReference(WorkspaceOwnedModelMixin, TimestampedMixin):
 
     class Meta:
         ordering = ["-created_at"]
+
+    #: The actions a start/stop request may record (ADR 0100 rule 1).
+    ACTIONS = ("start", "stop", "stop_and_liquidate")
 
     def __str__(self):
         return self.deployment_id

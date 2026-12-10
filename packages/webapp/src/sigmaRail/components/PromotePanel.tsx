@@ -1,67 +1,45 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { fetchLiveAccountProfiles, fetchPromotionGate } from "../api/live";
 import {
-  controlLocalLiveRuntime,
-  fetchLiveAccountProfiles,
-  fetchLiveBrokerages,
-  fetchLiveDeploymentStatus,
-  fetchLiveDeployments,
-  fetchLocalLiveRuntime,
-  fetchPromotionGate,
-  registerPaperDeployment,
-  saveLiveAccountProfile,
-  verifyLiveAccountProfile,
-  setLiveAccountProfileActive,
-  deleteLiveAccountProfile,
-} from "../api/live";
+  MAX_RUNNING,
+  ageWords,
+  alertWords,
+  canStop,
+  canSell,
+  canRestart,
+  fetchPaperDeployment,
+  fetchPaperDeployments,
+  holdsSlot,
+  orderWords,
+  refusalSentence,
+  fetchPaperSession,
+  requestDeployment,
+  runnerWords,
+  skipReasonWords,
+  type DeploymentAction,
+  type PaperAlert,
+  type PaperSessionLine,
+  type DeploymentRequestResult,
+  type PaperDeployment,
+  type RunnerState,
+} from "../api/paperDeployments";
 import { fetchBacktestRuns } from "../api/backtests";
-import type {
-  BacktestRunSummary,
-  LiveDeploymentSummary,
-  LiveAccountProfile,
-  LiveBrokerageDescriptor,
-  LocalLiveRuntime,
-  PromotionGateResult,
-} from "../types";
+import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 import { deployVerdict } from "../lib/deployVerdict";
-import { runHeadline, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
+import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
+import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
+import { useLearn } from "../learn/LearnProvider";
+import { DEPLOY_TOPICS } from "../learn/tours";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
-import { Badge } from "@sb/webapp-core/components/ui/badge";
-import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 
-function ProfileSelectField({
-  label,
-  value,
-  onValueChange,
-  options,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  onValueChange: (value: string) => void;
-  options: { value: string; label: string }[];
-  disabled?: boolean;
-}) {
-  return (
-    <div className="min-w-0">
-      <label className="mb-1.5 block text-sm font-medium">{label}</label>
-      <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-        <SelectTrigger className="h-9 w-full text-sm"><SelectValue /></SelectTrigger>
-        <SelectContent>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function truncateId(id: string, head = 8, tail = 6): string {
-  if (id.length <= head + tail + 1) return id;
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
-}
+/** While any deployment is starting, running or stopping, its record is read this often. */
+const MONITOR_EVERY_MS = 10_000;
 
 function formatPct(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return "—";
@@ -95,41 +73,413 @@ function MetricChip({ label, value }: { label: string; value: string }) {
   );
 }
 
-function DeploymentRow({
+const TONE: Record<RunnerState["tone"], string> = {
+  ok: "bg-accent-soft text-ink",
+  wait: "bg-surface-sunk text-ink-muted",
+  warn: "border border-warn bg-surface-sunk text-ink",
+  off: "bg-surface-sunk text-ink-faint",
+};
+
+/** Phone-sized controls are at least 44 px tall (#883 Done when 11). */
+const TOUCH = "max-sm:min-h-11";
+
+export function RunnerBadge({ deployment }: { deployment: PaperDeployment }) {
+  const state = runnerWords(deployment);
+  return (
+    <Learnable topic={DEPLOY_TOPICS.runnerStatus} value={state.text}>
+      <span data-testid="runner-status" className={`inline-block rounded px-1.5 py-0.5 ${TONE[state.tone]}`}>
+        {state.text}
+      </span>
+    </Learnable>
+  );
+}
+
+function versionWords(hash: string | null | undefined): string | null {
+  return hash ? `version #${hash.slice(0, 8)}` : null;
+}
+
+/** One paper deployment in a list: Deploy and the nav's Monitor show the same row (#896). */
+export function DeploymentRow({
   deployment,
   name,
   selected,
   onSelect,
 }: {
-  deployment: LiveDeploymentSummary;
+  deployment: PaperDeployment;
   /** The strategy's name, when the runs list knows it (#869). */
   name?: string;
   selected: boolean;
   onSelect: () => void;
 }) {
+  const heard = ageWords(deployment.heartbeat_at);
   return (
     <Button
       type="button"
       onClick={onSelect}
       variant={selected ? "secondary" : "ghost"}
-      className="h-auto w-full justify-start rounded-none border-b px-3 py-2.5 text-left"
+      className="h-auto w-full flex-col items-start justify-start rounded-none border-b px-3 py-2.5 text-left"
     >
-      <div className="truncate text-[12px] font-medium text-ink">
-        {name ?? "Strategy not recorded"}
+      <div className="w-full truncate text-[12px] font-medium text-ink">{name ?? "Strategy not recorded"}</div>
+      <div className="mt-0.5 text-[10px] text-ink-faint">
+        {[versionWords(deployment.strategy_content_hash), "paper", heard ? `heard from ${heard}` : null]
+          .filter(Boolean)
+          .join(" · ")}
       </div>
-      <div className="mt-0.5 truncate font-mono text-[10px] text-ink-faint">
-        deployment {truncateId(deployment.deployment_id)}
-      </div>
-      <div className="mt-1 flex flex-wrap gap-2 text-[10px]">
-        <span className="rounded bg-surface-sunk px-1.5 py-0.5 text-ink-muted">
-          {deployment.status ?? "unknown"}
-        </span>
-        {deployment.is_shared ? <Badge variant="muted">Shared</Badge> : null}
-        {deployment.lean_environment ? (
-          <span className="text-ink-faint">{deployment.lean_environment}</span>
-        ) : null}
+      <div className="mt-1 whitespace-normal text-[10px]">
+        <RunnerBadge deployment={deployment} />
       </div>
     </Button>
+  );
+}
+
+/** What the server said back about a request, in plain words. */
+function requestOutcome(
+  action: DeploymentAction,
+  result: DeploymentRequestResult,
+  running = true,
+): { ok: boolean; text: string } {
+  if (!result.ok) return { ok: false, text: refusalSentence(result) };
+  if (action === "start") return { ok: true, text: "Requested. The paper runner picks it up within a minute; its status shows below." };
+  if (action === "stop_and_liquidate" && !running) {
+    return { ok: true, text: "Sale requested. The runner cancels the account's open orders and sells every position at market." };
+  }
+  if (action === "stop_and_liquidate") return { ok: true, text: "Stop requested. The runner stops it and sells every position at market." };
+  return { ok: true, text: "Stop requested. The runner stops it; its positions and orders stay at the broker." };
+}
+
+type Choice = "stop" | "stop_and_liquidate" | "start";
+
+const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
+  stop: {
+    ask: "Stop this deployment? Its positions and open orders stay at the broker as they are; nothing is sold.",
+    confirm: "Yes, stop it",
+  },
+  stop_and_liquidate: {
+    ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
+    confirm: "Yes, stop and sell everything",
+  },
+  start: {
+    ask: "Start this deployment again, with the same strategy, run and paper account? It takes one of the 2 slots for deployments running at once.",
+    confirm: "Yes, start it again",
+  },
+};
+
+/** Selling once it no longer runs: nothing to stop, only orders to cancel and positions to sell. */
+const SELL_ENDED = {
+  ask: "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
+  confirm: "Yes, sell everything",
+};
+
+/** The confirm's question; selling says how many positions when the engine reported it. */
+function stopQuestion(action: Choice, positions: number | null | undefined, running: boolean): string {
+  if (action !== "stop_and_liquidate") return STOP_CHOICES[action].ask;
+  const ask = running ? STOP_CHOICES.stop_and_liquidate.ask : SELL_ENDED.ask;
+  if (positions == null) return ask;
+  const held =
+    positions === 0
+      ? "It holds no positions now, so this only cancels the account's open orders."
+      : `That sells ${positions === 1 ? "1 position" : `${positions} positions`} at market.`;
+  return `${ask} ${held}`;
+}
+
+function confirmWords(action: Choice, running: boolean): string {
+  return action === "stop_and_liquidate" && !running ? SELL_ENDED.confirm : STOP_CHOICES[action].confirm;
+}
+
+/** One session: decided (with its members and orders on demand) or skipped, with the reason. */
+function SessionLine({ deploymentId, line }: { deploymentId: string; line: PaperSessionLine }) {
+  const [open, setOpen] = useState(false);
+  const recordQuery = useQuery({
+    queryKey: ["paper-session", deploymentId, line.record],
+    queryFn: () => fetchPaperSession(line.record!),
+    enabled: open && Boolean(line.record),
+    staleTime: Infinity,
+  });
+  const members = recordQuery.data?.members ?? [];
+  const orders = recordQuery.data?.orders ?? [];
+  return (
+    <li data-testid="session-line" className="rounded bg-surface-sunk px-2 py-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <span>
+          <span className="font-medium tabular-nums">{line.session}</span>
+          {line.skipped ? `: skipped, ${skipReasonWords(line.reason)}` : ": decided"}
+        </span>
+        {line.record && !recordQuery.isError ? (
+          <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? "Hide record" : "Members and orders"}
+          </Button>
+        ) : null}
+      </div>
+      {open ? (
+        recordQuery.isPending ? (
+          <p className="mt-1 text-ink-muted">Loading the record…</p>
+        ) : recordQuery.isError ? (
+          <p className="mt-1 text-ink-muted">This session's record can't be opened yet.</p>
+        ) : (
+          <div data-testid="session-record" className="mt-1 space-y-1 text-[11px]">
+            {(recordQuery.data?.unreadable ?? []).map((text) => (
+              <p key={text} data-testid="session-unreadable" className="font-medium text-ink">{text}</p>
+            ))}
+            <p>
+              <span className="text-ink-muted">Members ({members.length}): </span>
+              {members.length ? members.join(", ") : "none"}
+            </p>
+            <div>
+              <span className="text-ink-muted">Orders ({orders.length}){orders.length ? ":" : ": none"}</span>
+              {orders.length ? (
+                <ul className="ml-3 list-disc">
+                  {orders.map((order, index) => (
+                    <li key={`${order.order_id ?? index}`}>{orderWords(order)}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </div>
+        )
+      ) : null}
+    </li>
+  );
+}
+
+function AlertList({ alerts }: { alerts: PaperAlert[] }) {
+  if (alerts.length === 0) return <p className="mt-1 text-ink-muted">No alerts.</p>;
+  return (
+    <ul className="mt-1 space-y-1.5">
+      {alerts.map((alert, index) => {
+        const words = alertWords(alert);
+        return (
+          <Learnable key={`${alert.at ?? ""}-${index}`} topic={alert.kind === "protection" ? DEPLOY_TOPICS.confirmedCancel : DEPLOY_TOPICS.alert}>
+          <li data-testid="deployment-alert" className="rounded border border-line bg-surface-sunk px-2 py-1.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="font-medium text-ink">{words.what}</span>
+              <span className="text-[10px] tabular-nums text-ink-faint">{runTimeLabel(alert.at) ?? alert.session ?? ""}</span>
+            </div>
+            <div className="mt-0.5 text-ink-muted">{words.did}</div>
+            <div className={`mt-0.5 text-[11px] ${words.act ? "font-semibold text-ink" : "text-ink-muted"}`}>
+              {words.act ? "A person should look at this." : "Nothing to do."}
+            </div>
+          </li>
+          </Learnable>
+        );
+      })}
+    </ul>
+  );
+}
+
+function DeploymentMonitor({
+  deploymentId,
+  summary,
+  name,
+  accounts,
+}: {
+  deploymentId: string;
+  summary: PaperDeployment | undefined;
+  name?: string;
+  accounts: LiveAccountProfile[];
+}) {
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
+  const [asking, setAsking] = useState<Choice | null>(null);
+  useEffect(() => {
+    setOutcome(null);
+    setAsking(null);
+  }, [deploymentId]);
+
+  const detailQuery = useQuery({
+    queryKey: ["paper-deployment", deploymentId],
+    queryFn: () => fetchPaperDeployment(deploymentId),
+    refetchInterval: (query) => (query.state.data && holdsSlot(query.state.data) ? MONITOR_EVERY_MS : false),
+  });
+  const deployment = detailQuery.data ?? summary;
+
+  const stopMutation = useMutation({
+    mutationFn: (action: DeploymentAction) => requestDeployment({ action, deploymentId }),
+    onSuccess: (result, action) => {
+      setAsking(null);
+      setOutcome(requestOutcome(action, result, Boolean(deployment && holdsSlot(deployment))));
+      void queryClient.invalidateQueries({ queryKey: ["paper-deployments"] });
+      void queryClient.invalidateQueries({ queryKey: ["paper-deployment", deploymentId] });
+    },
+    onError: (err: Error) => {
+      setAsking(null);
+      setOutcome({ ok: false, text: `The request wasn't recorded: ${err.message}` });
+    },
+  });
+
+  if (!deployment) {
+    if (detailQuery.isError) return <p className="text-[12px] text-danger">{(detailQuery.error as Error).message}</p>;
+    return <p className="text-[12px] text-ink-muted">Loading status…</p>;
+  }
+  const running = holdsSlot(deployment);
+
+  const accountId = deployment.configuration?.account_profile_id;
+  const account = accounts.find((item) => item.id === accountId);
+  const heard = ageWords(deployment.heartbeat_at);
+  const record = deployment.paper_record;
+  const skipped = deployment.skipped_sessions ?? [];
+
+  return (
+    <div data-testid="deployment-monitor" className="space-y-3 text-[12px]">
+      <div>
+        <h4 className="text-sm font-semibold text-ink">{name ?? "Strategy not recorded"}</h4>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+          {versionWords(deployment.strategy_content_hash) ? <span>{versionWords(deployment.strategy_content_hash)}</span> : null}
+          <CopyIdBadge id={deployment.deployment_id} label="Deployment" head={10} tail={8} />
+        </div>
+      </div>
+
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
+        <dt className="text-ink-muted">Status</dt>
+        <dd><RunnerBadge deployment={deployment} /></dd>
+        <dt className="text-ink-muted">Last heard from</dt>
+        <dd data-testid="runner-heartbeat">
+          {heard ? `${heard} (${runTimeLabel(deployment.heartbeat_at)})` : "Not yet"}
+        </dd>
+        <dt className="text-ink-muted">Account</dt>
+        <dd>{account ? `${account.display_name}, paper` : "Paper account"}: no real money</dd>
+        <dt className="text-ink-muted">Open positions</dt>
+        <dd data-testid="open-positions">{deployment.open_positions ?? "Not reported yet"}</dd>
+        <dt className="text-ink-muted">Next decision</dt>
+        <dd data-testid="next-session">
+          {deployment.next_session ? `${deployment.next_session}, after that day's data loads` : "Not reported yet"}
+        </dd>
+      </dl>
+
+      {canStop(deployment) || canSell(deployment) || canRestart(deployment) ? (
+        <div className="space-y-2" data-testid="deployment-controls">
+          <div className="flex flex-wrap gap-2">
+            {canStop(deployment) ? (
+              <Learnable topic={DEPLOY_TOPICS.stop} id="deploy:stop">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={TOUCH}
+                  disabled={stopMutation.isPending}
+                  onClick={() => setAsking("stop")}
+                >
+                  Stop
+                </Button>
+              </Learnable>
+            ) : null}
+            {canSell(deployment) ? (
+              <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={`${TOUCH} border-danger text-danger`}
+                  disabled={stopMutation.isPending}
+                  onClick={() => setAsking("stop_and_liquidate")}
+                >
+                  {running ? "Stop and sell everything" : "Sell its positions"}
+                </Button>
+              </Learnable>
+            ) : null}
+            {canRestart(deployment) ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={TOUCH}
+                disabled={stopMutation.isPending}
+                onClick={() => setAsking("start")}
+              >
+                Start again
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-[11px] text-ink-muted">
+            {running
+              ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
+              : "It no longer runs. Its positions and orders stay at the broker until you sell them."}
+          </p>
+          {asking ? (
+            <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
+              <p className="text-ink">{stopQuestion(asking, deployment.open_positions, running)}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={asking === "stop_and_liquidate" ? "destructive" : "default"}
+                  className={TOUCH}
+                  disabled={stopMutation.isPending}
+                  onClick={() => stopMutation.mutate(asking)}
+                >
+                  {stopMutation.isPending ? "Asking…" : confirmWords(asking, running)}
+                </Button>
+                <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAsking(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {outcome ? (
+        <p role="status" data-testid="stop-outcome" className={`text-[12px] ${outcome.ok ? "text-accent" : "font-medium text-ink"}`}>
+          {outcome.text}
+        </p>
+      ) : null}
+
+      {record === "unavailable" ? (
+        <p data-testid="paper-record-unavailable" className="rounded border border-warn bg-surface-sunk px-2 py-1.5 text-ink">
+          Studio can't read this deployment's record just now, so its alerts and skipped sessions can't be shown.
+        </p>
+      ) : record === "not_started" ? (
+        <p data-testid="paper-record-not-started" className="border-t border-line pt-2 text-ink-muted">
+          Nothing recorded yet. Its alerts and skipped sessions show here once it has run.
+        </p>
+      ) : record === "available" ? (
+        <>
+          <section data-testid="deployment-alerts" className="border-t border-line pt-2">
+            <Learnable topic={DEPLOY_TOPICS.alert} id="deploy:alerts">
+              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Alerts, newest first</h5>
+            </Learnable>
+            <AlertList alerts={deployment.alerts ?? []} />
+          </section>
+          <section data-testid="deployment-skipped" className="border-t border-line pt-2">
+            <Learnable topic={DEPLOY_TOPICS.skipped} id="deploy:skipped">
+              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                Skipped sessions ({skipped.length})
+              </h5>
+            </Learnable>
+            {skipped.length === 0 ? (
+              <p className="mt-1 text-ink-muted">No session was skipped.</p>
+            ) : (
+              <>
+                <Learnable topic={DEPLOY_TOPICS.skippedOrders} id="deploy:skipped-orders">
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    A skipped session places no new orders; its resting orders and stops keep working.
+                  </p>
+                </Learnable>
+                <ul className="mt-1 space-y-1">
+                  {skipped.map((item) => (
+                    <li key={item.session} className="rounded bg-surface-sunk px-2 py-1">
+                      <span className="font-medium tabular-nums">{item.session}</span>: {skipReasonWords(item.reason)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+          <section data-testid="deployment-sessions" className="border-t border-line pt-2">
+            <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+              Sessions, newest first ({(deployment.sessions ?? []).length})
+            </h5>
+            {(deployment.sessions ?? []).length === 0 ? (
+              <p className="mt-1 text-ink-muted">No session has been decided yet.</p>
+            ) : (
+              <ul className="mt-1 space-y-1">
+                {(deployment.sessions ?? []).map((line) => (
+                  <SessionLine key={line.session} deploymentId={deployment.deployment_id} line={line} />
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      ) : null}
+    </div>
   );
 }
 
@@ -139,27 +489,19 @@ export function PromotePanel({
   initialRunId?: string | null;
 }) {
   const queryClient = useQueryClient();
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(
-    initialRunId ?? null,
-  );
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(initialRunId ?? null);
+  // Monitor's rows open Deploy on their deployment: /deploy?deployment=<id> (#896).
   const [selectedDeploymentId, setSelectedDeploymentId] = useState<string | null>(
-    null,
+    () => new URLSearchParams(window.location.search).get("deployment"),
   );
-  const [selectedLocalDeploymentId, setSelectedLocalDeploymentId] = useState<string | null>(null);
-  const [registerError, setRegisterError] = useState<string | null>(null);
-  const [registerSuccess, setRegisterSuccess] = useState<string | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
-  const [creatingAccount, setCreatingAccount] = useState(false);
-  const [accountProvider, setAccountProvider] = useState("alpaca");
-  const [accountDataProvider, setAccountDataProvider] = useState("alpaca");
-  const [accountEnvironment, setAccountEnvironment] = useState<"paper" | "live">("paper");
-  const [accountName, setAccountName] = useState("Alpaca paper");
-  const [accountIdentifier, setAccountIdentifier] = useState("");
-  const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
-  const [accountMessage, setAccountMessage] = useState<string | null>(null);
-  const [accountError, setAccountError] = useState<string | null>(null);
-  const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
-  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [startOutcome, setStartOutcome] = useState<{ ok: boolean; text: string } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const selectedRunRef = useRef<HTMLDivElement>(null);
+  const learn = useLearn();
+  // The slots line is two elements (plain or warning), so it takes Learnable's attributes directly.
+  const learnTargetAttrs = (topic: string, id: string) =>
+    !learn || topicHasText(learn.topic(topic)) ? learnAttrs(topic, null, id) : { "data-learn-id": id };
 
   // Only finished runs can approve a deployment.
   const runsQuery = useQuery({
@@ -168,58 +510,26 @@ export function PromotePanel({
   });
 
   const deploymentsQuery = useQuery({
-    queryKey: ["live-deployments"],
-    queryFn: () => fetchLiveDeployments(20),
+    queryKey: ["paper-deployments"],
+    queryFn: () => fetchPaperDeployments(50),
+    refetchInterval: (query) => ((query.state.data ?? []).some(holdsSlot) ? MONITOR_EVERY_MS : false),
   });
 
+  // Paper accounts only: Studio never lists, asks for or stores keys (ADR 0100 rule 5).
   const accountQuery = useQuery({
     queryKey: ["live-account-profiles"],
     queryFn: fetchLiveAccountProfiles,
   });
-  const brokerageQuery = useQuery({ queryKey: ["live-brokerages"], queryFn: fetchLiveBrokerages });
-  const brokerages = brokerageQuery.data?.brokerages ?? [];
-  const dataProviders = brokerageQuery.data?.data_providers ?? [];
-  const accounts = accountQuery.data ?? [];
-  const account: LiveAccountProfile | undefined = creatingAccount ? undefined : (accounts.find((item) => item.id === selectedAccountId) ?? accounts[0]);
-  const selectedBrokerage: LiveBrokerageDescriptor | undefined = brokerages.find((item) => item.id === accountProvider);
-  const selectedDataProvider = dataProviders.find((item) => item.id === accountDataProvider);
-  const credentialFields = Array.from(new Map(
-    [...(selectedBrokerage?.credentials ?? []), ...(selectedDataProvider?.credentials ?? [])].map((field) => [field.key, field]),
-  ).values());
-
-  const runtimeQuery = useQuery({
-    queryKey: ["local-live-runtime"],
-    queryFn: fetchLocalLiveRuntime,
-    refetchInterval: (query) =>
-      ["starting", "running", "stopping"].includes(query.state.data?.status ?? "") ? 5000 : false,
-  });
-  const runtime: LocalLiveRuntime | undefined = runtimeQuery.data;
-
-  useEffect(() => {
-    const localDeployments = runtime?.deployments ?? [];
-    if (localDeployments.length === 0) {
-      setSelectedLocalDeploymentId(null);
-      return;
-    }
-    if (!selectedLocalDeploymentId || !localDeployments.some((item) => item.deployment_id === selectedLocalDeploymentId)) {
-      setSelectedLocalDeploymentId(localDeployments[0].deployment_id ?? null);
-    }
-  }, [runtime?.deployments, selectedLocalDeploymentId]);
-
-  useEffect(() => {
-    if (account) {
-      setVerificationMessage(null);
-      setSelectedAccountId(account.id);
-      setAccountProvider(account.provider);
-      setAccountDataProvider(account.data_provider);
-      setAccountEnvironment(account.environment);
-      setAccountName(account.display_name);
-      setAccountIdentifier(account.account_identifier);
-    }
-  }, [account?.id]);
+  const paperAccounts: LiveAccountProfile[] = useMemo(
+    () => (accountQuery.data ?? []).filter((item) => item.environment === "paper" && item.active),
+    [accountQuery.data],
+  );
+  const account = paperAccounts.find((item) => item.id === selectedAccountId) ?? paperAccounts[0];
 
   const runs = runsQuery.data ?? [];
   const deployments = deploymentsQuery.data ?? [];
+  const slotsHeld = deployments.filter(holdsSlot).length;
+  const slotsFull = slotsHeld >= MAX_RUNNING;
 
   const selectedRun: BacktestRunSummary | undefined = useMemo(
     () => runs.find((r) => r.run_id === selectedRunId),
@@ -235,9 +545,7 @@ export function PromotePanel({
   }, [runs]);
 
   useEffect(() => {
-    if (initialRunId) {
-      setSelectedRunId(initialRunId);
-    }
+    if (initialRunId) setSelectedRunId(initialRunId);
   }, [initialRunId]);
 
   useEffect(() => {
@@ -251,17 +559,16 @@ export function PromotePanel({
   }, [runs, selectedRunId, initialRunId]);
 
   useEffect(() => {
+    // Only once the list has loaded: a deployment named in the address stays chosen meanwhile.
+    if (!deploymentsQuery.isSuccess) return;
     if (deployments.length === 0) {
       setSelectedDeploymentId(null);
       return;
     }
-    if (
-      !selectedDeploymentId ||
-      !deployments.some((d) => d.deployment_id === selectedDeploymentId)
-    ) {
+    if (!selectedDeploymentId || !deployments.some((d) => d.deployment_id === selectedDeploymentId)) {
       setSelectedDeploymentId(deployments[0].deployment_id);
     }
-  }, [deployments, selectedDeploymentId]);
+  }, [deployments, selectedDeploymentId, deploymentsQuery.isSuccess]);
 
   const gateQuery = useQuery({
     queryKey: ["promotion-gate", selectedRunId, irId],
@@ -270,132 +577,42 @@ export function PromotePanel({
     retry: false,
   });
 
-  const statusQuery = useQuery({
-    queryKey: ["live-deployment-status", selectedDeploymentId],
-    queryFn: () => fetchLiveDeploymentStatus(selectedDeploymentId!),
-    enabled: Boolean(selectedDeploymentId),
-  });
-
-  const saveAccountMutation = useMutation({
-    mutationFn: () => saveLiveAccountProfile({
-      ...(account && account.id === selectedAccountId ? { id: account.id } : {}),
-      provider: accountProvider,
-      data_provider: accountDataProvider,
-      environment: accountEnvironment,
-      display_name: accountName,
-      account_identifier: accountIdentifier,
-      ...(Object.values(credentialValues).some(Boolean) ? { credentials: credentialValues } : {}),
-    }),
-    onSuccess: (profile) => {
-      setAccountError(null);
-      setAccountMessage(profile.credentials_configured ? "Account details saved; credentials are secured in the OS vault." : "Account details saved. Add the required broker credentials to enable deployment.");
-      setVerificationMessage(null);
-      setSelectedAccountId(profile.id);
-      setCreatingAccount(false);
-      setCredentialValues({});
-      void queryClient.invalidateQueries({ queryKey: ["live-account-profiles"] });
+  const startMutation = useMutation({
+    mutationFn: () =>
+      requestDeployment({ action: "start", irId, approvalRunId: selectedRunId!, accountProfileId: account!.id }),
+    onSuccess: (result) => {
+      setReviewing(false);
+      setStartOutcome(requestOutcome("start", result));
+      void queryClient.invalidateQueries({ queryKey: ["paper-deployments"] });
+      if (result.ok) setSelectedDeploymentId(result.deployment.deployment_id);
     },
     onError: (err: Error) => {
-      setAccountMessage(null);
-      setAccountError(err.message);
+      setReviewing(false);
+      setStartOutcome({ ok: false, text: `The start wasn't recorded: ${err.message}` });
     },
   });
 
-  const verifyAccountMutation = useMutation({
-    mutationFn: (profileId: string) => verifyLiveAccountProfile(profileId),
-    onSuccess: (result) => {
-      setAccountError(null);
-      setVerificationMessage(result.message);
-    },
-    onError: (err: Error) => setAccountError(err.message),
-  });
-
-  const accountActiveMutation = useMutation({
-    mutationFn: ({ profileId, active }: { profileId: string; active: boolean }) => setLiveAccountProfileActive(profileId, active),
-    onSuccess: (profile) => {
-      setAccountError(null);
-      setAccountMessage(profile.active ? "Account enabled for new launches." : "Account disabled for new launches; deployment history and credentials are preserved.");
-      void queryClient.invalidateQueries({ queryKey: ["live-account-profiles"] });
-    },
-    onError: (err: Error) => setAccountError(err.message),
-  });
-
-  const deleteAccountMutation = useMutation({
-    mutationFn: (profileId: string) => deleteLiveAccountProfile(profileId),
-    onSuccess: () => {
-      setAccountError(null);
-      setAccountMessage("Account profile and its OS-vault credentials were removed.");
-      setSelectedAccountId(null);
-      setCreatingAccount(true);
-      setVerificationMessage(null);
-      void queryClient.invalidateQueries({ queryKey: ["live-account-profiles"] });
-    },
-    onError: (err: Error) => setAccountError(err.message),
-  });
-
-  const runtimeAction = useMutation({
-    mutationFn: (body:
-      | { action: "start-paper" | "start-live"; ir_id: string; approval_backtest_run_id: string; account_profile_id: string; live_confirmation?: string }
-      | { action: "stop" | "liquidate"; deployment_id: string; confirmation?: string }) => controlLocalLiveRuntime(body),
-    onSuccess: (result) => {
-      setRuntimeError(null);
-      const deploymentId = result.deployment.deployment_id;
-      setRegisterSuccess(result.deployment.last_action === "liquidate_orders_submitted"
-        ? `Liquidation orders submitted for ${deploymentId ? truncateId(deploymentId) : "the deployment"}; LEAN remains running.`
-        : `${result.deployment.mode === "live" ? "Live" : "Paper"} runtime ${result.deployment.status}: ${deploymentId ? truncateId(deploymentId) : "unknown"}`);
-      void queryClient.invalidateQueries({ queryKey: ["local-live-runtime"] });
-      void queryClient.invalidateQueries({ queryKey: ["live-deployments"] });
-      if (deploymentId) {
-        setSelectedDeploymentId(deploymentId);
-        setSelectedLocalDeploymentId(deploymentId);
-      }
-    },
-    onError: (err: Error) => setRuntimeError(err.message),
-  });
-
-  const canPromote = Boolean(gateQuery.data?.ok && irId && selectedRunId);
   // Whether this run can be deployed here, said before any account field (#869).
   const verdict = selectedRun
     ? deployVerdict({
         run: selectedRun,
-        runtime,
         gate: gateQuery.data,
         gateError: gateQuery.error,
         gateLoading: gateQuery.isLoading,
       })
     : null;
   const canDeploy = verdict?.kind === "can_deploy";
-  const runtimeDeployments = runtime?.deployments ?? [];
-  const runtimeDeployment = runtimeDeployments.find((item) => item.deployment_id === selectedLocalDeploymentId) ?? runtime?.deployment;
-  const runtimeLimitReached = runtime?.status === "external_running" || (runtime?.active_count ?? 0) >= (runtime?.max_concurrent ?? 2);
 
-  // --- WebMCP action bindings (Component 3: agent control of the deploy panel) ---
+  // --- WebMCP action bindings (agent control of the deploy panel). Starting a paper
+  // deployment is a person's step in Studio only (ADR 0100), so agents can only select a run.
   useEffect(() => {
-    const unregSelect = studioAgentBridge.registerAction(
-      "deploySelectRun",
-      ({ run_id }: { run_id: string }) => {
-        setRegisterError(null);
-        setRegisterSuccess(null);
-        setSelectedRunId(run_id);
-        return { selected_run_id: run_id };
-      }
-    );
-    const unregRegister = studioAgentBridge.registerAction("deployRegisterPaper", async () => {
-      const data = await registerPaperDeployment({
-        ir_id: irId,
-        approval_backtest_run_id: selectedRunId!,
-      });
-      setRegisterError(null);
-      setRegisterSuccess(`Registered paper deployment ${truncateId(data.deployment_id)}`);
-      void queryClient.invalidateQueries({ queryKey: ["live-deployments"] });
-      setSelectedDeploymentId(data.deployment_id);
-      return { registered: true, run_id: selectedRunId, ir_id: irId, deployment_id: data.deployment_id };
+    return studioAgentBridge.registerAction("deploySelectRun", ({ run_id }: { run_id: string }) => {
+      setStartOutcome(null);
+      setReviewing(false);
+      setSelectedRunId(run_id);
+      return { selected_run_id: run_id };
     });
-    return () => {
-      unregSelect();
-      unregRegister();
-    };
-  }, [queryClient, irId, selectedRunId]);
+  }, []);
 
   useEffect(() => {
     studioAgentBridge.updateState({
@@ -404,15 +621,20 @@ export function PromotePanel({
     });
   }, [selectedDeploymentId, gateQuery.data]);
 
+  const slotTarget = learnTargetAttrs(DEPLOY_TOPICS.slots, "deploy:slots");
+  const selectedDeployment = deployments.find((d) => d.deployment_id === selectedDeploymentId);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="shrink-0 border-b px-3 py-3 sm:px-4">
-        <PageHeadline
-          header="Deploy"
-          subheader="Choose a finished backtest to see whether its strategy can run on a paper account."
-          className="space-y-1"
-        />
-      </header>
+      <Learnable topic={DEPLOY_TOPICS.paperTrading} id="deploy:header">
+        <header className="shrink-0 border-b px-3 py-3 sm:px-4">
+          <PageHeadline
+            header="Deploy"
+            subheader="Choose a finished backtest to run its strategy on a paper account, then watch and stop it here."
+            className="space-y-1"
+          />
+        </header>
+      </Learnable>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       {/* On a phone the runs stack in a list about half the screen tall, not one sideways row (#869). */}
       <aside data-testid="deploy-runs" className="flex max-h-[45vh] w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
@@ -424,18 +646,20 @@ export function PromotePanel({
           {runsQuery.isLoading ? (
             <div className="px-3 py-6 text-sm text-muted-foreground">Loading runs…</div>
           ) : runs.length === 0 ? (
-            <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-              No completed runs yet.
-            </div>
+            <div className="px-3 py-6 text-center text-sm text-muted-foreground">No completed runs yet.</div>
           ) : (
             runs.map((run) => (
               <Button
                 key={run.run_id}
                 type="button"
                 onClick={() => {
-                  setRegisterError(null);
-                  setRegisterSuccess(null);
+                  setStartOutcome(null);
+                  setReviewing(false);
                   setSelectedRunId(run.run_id);
+                  // Below the large breakpoint the verdict sits under the runs list: bring it into view.
+                  if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                    requestAnimationFrame(() => selectedRunRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }));
+                  }
                 }}
                 variant={run.run_id === selectedRunId ? "secondary" : "ghost"}
                 className="h-auto w-full min-w-0 justify-start rounded-none border-x-0 border-t-0 border-b px-3 py-2.5 text-left"
@@ -457,7 +681,7 @@ export function PromotePanel({
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised p-4">
         <section className="mb-6 max-w-5xl space-y-3">
           {selectedRun ? (
-            <div data-testid="deploy-selected-run" className="rounded border border-line bg-surface p-3">
+            <div ref={selectedRunRef} data-testid="deploy-selected-run" className="scroll-mt-2 rounded border border-line bg-surface p-3">
               <h2 className="text-base font-semibold text-ink">{runStrategyName(selectedRun)}</h2>
               <p className="mt-0.5 text-[12px] text-ink-muted">
                 {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
@@ -466,6 +690,7 @@ export function PromotePanel({
                 <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
               </div>
               {verdict ? (
+                <Learnable topic={DEPLOY_TOPICS.promotion} id="deploy:verdict">
                 <p
                   data-testid="deploy-verdict"
                   role="status"
@@ -474,11 +699,12 @@ export function PromotePanel({
                       ? "border-accent/40 bg-accent-soft text-ink"
                       : verdict.kind === "checking"
                         ? "border-line bg-surface-sunk text-ink-muted"
-                        : "border-warn/40 bg-warn-soft text-warn"
+                        : "border-warn bg-surface-sunk text-ink"
                   }`}
                 >
                   {verdict.text}
                 </p>
+                </Learnable>
               ) : null}
               {canDeploy ? (
                 <>
@@ -486,7 +712,7 @@ export function PromotePanel({
                   {gateQuery.data?.warnings && gateQuery.data.warnings.length > 0 ? (
                     <ul className="mt-3 space-y-1">
                       {gateQuery.data.warnings.map((w) => (
-                        <li key={w} className="rounded border border-warn/40 bg-warn-soft px-2 py-1 text-[11px] text-warn">
+                        <li key={w} className="rounded border border-warn bg-surface-sunk px-2 py-1 text-[11px] text-ink">
                           {w}
                         </li>
                       ))}
@@ -500,187 +726,129 @@ export function PromotePanel({
           )}
 
           {canDeploy ? (
-          <Card className="p-3 shadow-none sm:p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold">Brokerage account</h3>
-                <p className="mt-1 text-xs text-muted-foreground">Account settings are stored locally. Broker credentials go to the operating-system credential vault.</p>
-              </div>
-              <Badge variant={account?.credentials_configured ? "success" : "muted"}>
-                {account?.credentials_configured ? "Credentials secured" : "Not connected"}
-              </Badge>
-            </div>
-            <div className="mt-4 max-w-lg">
-              <ProfileSelectField
-                label="Account profile"
-                value={creatingAccount ? "new" : (account?.id ?? "new")}
-                onValueChange={(value) => {
-                  if (value === "new") {
-                    setCreatingAccount(true); setSelectedAccountId(null); setAccountProvider("alpaca"); setAccountDataProvider("alpaca"); setAccountEnvironment("paper"); setAccountName("Alpaca paper"); setAccountIdentifier(""); setCredentialValues({});
-                  } else {
-                    setCreatingAccount(false); setSelectedAccountId(value);
-                  }
-                }}
-                options={[
-                  ...accounts.map((item) => ({ value: item.id, label: `${item.display_name} · ${item.provider} · ${item.environment}` })),
-                  { value: "new", label: "Add account" },
-                ]}
-              />
-            </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <ProfileSelectField label="Brokerage" value={accountProvider} disabled={!creatingAccount && Boolean(account)} onValueChange={(value) => {
-                  const next = brokerages.find((item) => item.id === value);
-                  setAccountProvider(value);
-                  setAccountDataProvider(next?.default_data_provider ?? "alpaca");
-                  const nextEnv = next?.environments.paper ? "paper" : "live";
-                  setAccountEnvironment(nextEnv);
-                  setAccountName(`${next?.label ?? value} ${nextEnv}`);
-                  setCredentialValues({});
-                }} options={brokerages.map((item) => ({ value: item.id, label: item.label }))} />
-              <ProfileSelectField label="Market data provider" value={accountDataProvider} disabled={!creatingAccount && Boolean(account)} onValueChange={(value) => { setAccountDataProvider(value); setCredentialValues({}); }} options={dataProviders.map((item) => ({ value: item.id, label: item.label }))} />
-              <ProfileSelectField label="Account environment" value={accountEnvironment} disabled={!creatingAccount && Boolean(account)} onValueChange={(value) => { setAccountEnvironment(value as "paper" | "live"); setAccountName(`${selectedBrokerage?.label ?? accountProvider} ${value}`); }} options={(Object.keys(selectedBrokerage?.environments ?? { paper: "paper" }) as Array<"paper" | "live">).filter((env) => env === "paper").map((env) => ({ value: env, label: "Paper / test account" }))} />
-              <label className="block text-sm font-medium">Account name
-                <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} className="mt-1.5 h-9" />
-              </label>
-              <label className="block text-sm font-medium">Account ID or label (optional)
-                <Input value={accountIdentifier} onChange={(e) => setAccountIdentifier(e.target.value)} className="mt-1.5 h-9" />
-              </label>
-              {credentialFields.map((field) => <div key={field.key}>
-                {field.choices ? (
-                  <ProfileSelectField label={field.label} value={credentialValues[field.key] || "__unset__"} onValueChange={(value) => setCredentialValues((current) => ({ ...current, [field.key]: value === "__unset__" ? "" : value }))} options={[{ value: "__unset__", label: "Choose…" }, ...field.choices.map((choice) => ({ value: choice, label: choice }))]} />
-                ) : (
-                  <label className="block text-sm font-medium">{field.label}<Input type={field.secret ? "password" : "text"} autoComplete="new-password" value={credentialValues[field.key] ?? ""} onChange={(e) => setCredentialValues((current) => ({ ...current, [field.key]: e.target.value }))} className="mt-1.5 h-9 font-mono" /></label>
-                )}
-              </div>)}
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground">Market-data coverage depends on your provider plan and instrument entitlements. Paper trading can use a separate market-data provider.</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={saveAccountMutation.isPending || !accountName.trim()} onClick={() => saveAccountMutation.mutate()}>
-                {saveAccountMutation.isPending ? "Saving…" : "Save account and vault credentials"}
-              </Button>
-              {account ? (
-                <>
-                  {account.connection_verification_available ? (
-                    <Button type="button" variant="outline" size="sm" disabled={!account.credentials_configured || verifyAccountMutation.isPending} onClick={() => verifyAccountMutation.mutate(account.id)}>
-                      {verifyAccountMutation.isPending ? "Verifying…" : "Verify broker connection"}
+            <Card data-testid="deploy-paper" className="p-3 shadow-none sm:p-4">
+              <h3 className="text-sm font-semibold">Deploy to paper</h3>
+              <Learnable topic={DEPLOY_TOPICS.paperLimits} id="deploy:no-real-money">
+                <p className="mt-1 text-xs text-muted-foreground">
+                  It trades the strategy exactly as this run saved it, on a paper account: no real money.
+                </p>
+              </Learnable>
+              {accountQuery.isLoading ? (
+                <p className="mt-3 text-[12px] text-ink-muted">Loading paper accounts…</p>
+              ) : paperAccounts.length === 0 ? (
+                <p data-testid="no-paper-account" className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
+                  There is no paper account on this server. A person must add the account's key file; Studio never
+                  asks for keys.
+                </p>
+              ) : (
+                <div className="mt-3 max-w-sm">
+                  <label className="mb-1.5 block text-sm font-medium" htmlFor="deploy-paper-account">Paper account</label>
+                  <Select value={account?.id} onValueChange={(value) => { setSelectedAccountId(value); setReviewing(false); }}>
+                    <SelectTrigger id="deploy-paper-account" className={`h-9 w-full text-sm ${TOUCH}`}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {paperAccounts.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>{item.display_name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {slotsFull ? (
+                <div data-testid="deploy-slots" {...slotTarget} className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
+                  <p>{slotsHeld} of {MAX_RUNNING} paper deployments are running, the most this server runs at once. Stop one to deploy this:</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {deployments.filter(holdsSlot).map((d) => (
+                      <Button
+                        key={d.deployment_id}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className={TOUCH}
+                        onClick={() => setSelectedDeploymentId(d.deployment_id)}
+                      >
+                        Show {(d.ir_id && strategyNames[d.ir_id]) || "deployment"} to stop it
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p data-testid="deploy-slots" {...slotTarget} className="mt-3 text-[12px] text-ink-muted">
+                  {slotsHeld} of {MAX_RUNNING} paper deployments running.
+                </p>
+              )}
+              {reviewing && account && selectedRun ? (
+                <div data-testid="deploy-review" role="alertdialog" className="mt-3 rounded border border-accent/40 bg-surface p-3">
+                  <h4 className="text-[12px] font-semibold text-ink">Start this on paper?</h4>
+                  <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
+                    <dt className="text-ink-muted">Strategy</dt>
+                    <dd>{[runStrategyName(selectedRun), runRevision(selectedRun)].filter(Boolean).join(", ")}</dd>
+                    <dt className="text-ink-muted">Approved by</dt>
+                    <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the backtest run ${runTimeLabel(selectedRun.run_timestamp)}` : "this backtest run"}</dd>
+                    <dt className="text-ink-muted">Account</dt>
+                    <dd>{account.display_name}: paper account, no real money</dd>
+                    <dt className="text-ink-muted">Trades</dt>
+                    <dd>{runTiming(selectedRun.schedule) ?? "at the open"}</dd>
+                    <dt className="text-ink-muted">First decision</dt>
+                    <dd>The next trading session, after that day's data loads</dd>
+                  </dl>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className={TOUCH}
+                      disabled={slotsFull || startMutation.isPending}
+                      onClick={() => {
+                        setStartOutcome(null);
+                        startMutation.mutate();
+                      }}
+                    >
+                      {startMutation.isPending ? "Asking…" : "Start on paper"}
                     </Button>
-                  ) : null}
-                  <Button type="button" variant="outline" size="sm" disabled={accountActiveMutation.isPending} onClick={() => accountActiveMutation.mutate({ profileId: account.id, active: !account.active })}>
-                    {account.active ? "Disable account" : "Enable account"}
+                    <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setReviewing(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className={TOUCH}
+                    disabled={!account || !irId || slotsFull}
+                    onClick={() => {
+                      setStartOutcome(null);
+                      setReviewing(true);
+                    }}
+                  >
+                    Deploy to paper
                   </Button>
-                  <Button type="button" variant="destructive" size="sm" disabled={deleteAccountMutation.isPending} onClick={() => {
-                    if (window.confirm(`Remove ${account.display_name} and its credentials from the OS vault? This cannot be undone.`)) deleteAccountMutation.mutate(account.id);
-                  }}>
-                    Remove account
-                  </Button>
-                </>
-              ) : null}
-              {account?.account_identifier ? <span className="text-[10px] text-ink-faint">Account: {account.account_identifier}</span> : null}
-            </div>
-            {accountError ? <p className="mt-2 text-[11px] text-danger">{accountError}</p> : null}
-            {accountMessage ? <p className="mt-2 text-[11px] text-accent">{accountMessage}</p> : null}
-            {verificationMessage ? <p className="mt-2 text-[11px] text-accent">{verificationMessage}</p> : account?.credentials_configured ? <p className="mt-2 text-[11px] text-ink-muted">Credentials configured; connection not verified. A broker check does not confirm market-data entitlement.</p> : null}
-          </Card>
-          ) : null}
-
-          {canDeploy ? (
-            <Card className="p-3 shadow-none sm:p-4">
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  disabled={!canPromote || account?.environment !== "paper" || !runtime?.enabled || runtime?.remote_start_supported === false || !account?.active || !account?.credentials_configured || runtimeLimitReached || runtimeAction.isPending}
-                  onClick={() => {
-                    // Paper only (#869): no real-money path exists.
-                    if (!account || account.environment !== "paper") return;
-                    if (window.confirm(`Start a paper deployment for ${account.display_name}? It will send orders to this paper account.`)) {
-                      runtimeAction.mutate({ action: "start-paper", ir_id: irId, approval_backtest_run_id: selectedRunId!, account_profile_id: account.id });
-                    }
-                  }}
-                  size="sm"
-                >
-                  {runtimeAction.isPending ? "Starting…" : `Start paper ${selectedBrokerage?.label ?? ""} deployment`.replace("  ", " ")}
-                </Button>
-                {runtimeLimitReached ? <span className="text-[11px] text-warn">{runtime?.status === "external_running" ? "Stop the unmanaged LEAN runtime before starting a Studio deployment." : `Stop a managed run before starting another (limit ${runtime?.max_concurrent ?? 2}).`}</span> : null}
-                {runtime?.remote_start_supported === false ? <span className="text-[11px] text-warn">Starting a deployment from Studio isn't available on this server.</span> : null}
-                {!account?.credentials_configured ? <span className="text-[11px] text-warn">Save this account and its credentials first</span> : null}
-                {account?.environment === "live" ? <span className="text-[11px] text-warn">Only paper accounts can be used. Choose or add a paper account.</span> : null}
-                {!irId ? (
-                  <span className="text-[11px] text-warn">This run has no strategy recorded.</span>
-                ) : null}
-              </div>
-
-              {registerError ? (
-                <p className="mt-2 text-[12px] text-danger">{registerError}</p>
-              ) : null}
-              {registerSuccess ? (
-                <p className="mt-2 text-[12px] text-accent">{registerSuccess}</p>
+                </div>
+              )}
+              {startOutcome ? (
+                <p role="status" data-testid="deploy-outcome" className={`mt-2 text-[12px] ${startOutcome.ok ? "text-accent" : "rounded border border-warn bg-surface-sunk px-3 py-2 text-ink"}`}>
+                  {startOutcome.text}
+                </p>
               ) : null}
             </Card>
-          ) : null}
-
-          {runtime?.enabled ? (
-          <Card className="p-3 shadow-none sm:p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-[12px] font-semibold text-ink">Runtime: {runtime?.status ?? "checking"}</div>
-                <div className="mt-0.5 text-[10px] text-ink-muted">{runtime?.active_count ?? 0}/{runtime?.max_concurrent ?? 2} local deployments active · {runtimeDeployment ? `${runtimeDeployment.account_name ?? "Unmanaged runtime"} · ${runtimeDeployment.project} · ${runtimeDeployment.mode}` : "SigmaRail LEAN runtime · local Docker"}</div>
-                {runtimeDeployment?.container_name ? <div className="mt-0.5 font-mono text-[10px] text-ink-faint">{runtimeDeployment.container_name} · Docker {runtimeDeployment.container_status ?? "unknown"}</div> : null}
-              </div>
-              {runtimeDeployment?.deployment_id && runtimeDeployment.account_profile_id && runtimeDeployment.status === "running" ? (
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" size="sm" disabled={runtimeAction.isPending || runtime?.remote_stop_supported === false} onClick={() => {
-                    const deploymentId = runtimeDeployment.deployment_id!;
-                    if (runtimeDeployment.mode === "live") {
-                      const expected = `STOP ${deploymentId.slice(-8)}`;
-                      if (window.prompt(`This stops the LIVE algorithm; any open positions remain at the broker. Type ${expected} to continue.`) === expected) runtimeAction.mutate({ action: "stop", deployment_id: deploymentId, confirmation: expected });
-                    } else if (window.confirm("Stop this LEAN algorithm and Docker container? Existing paper positions will remain open.")) {
-                      runtimeAction.mutate({ action: "stop", deployment_id: deploymentId });
-                    }
-                  }}>Stop selected</Button>
-                  {runtime?.remote_liquidation_supported !== false ? <Button type="button" variant="destructive" size="sm" disabled={runtimeAction.isPending} onClick={() => {
-                    const deploymentId = runtimeDeployment.deployment_id!;
-                    const isLive = runtimeDeployment.mode === "live";
-                    if (isLive) {
-                      const expected = `LIQUIDATE ${deploymentId.slice(-8)}`;
-                      if (window.prompt(`This submits liquidation orders to a LIVE account. Type ${expected} to continue.`) === expected) runtimeAction.mutate({ action: "liquidate", deployment_id: deploymentId, confirmation: expected });
-                    } else if (window.confirm("Send market liquidation orders for all open paper positions? LEAN will stay running so you can confirm fills.")) {
-                      runtimeAction.mutate({ action: "liquidate", deployment_id: deploymentId });
-                    }
-                  }}>Liquidate selected</Button> : null}
-                </div>
-              ) : null}
-            </div>
-            {runtime?.status === "external_running" ? <p className="mt-2 text-[11px] text-warn">A LEAN container is running outside Studio’s managed state. Studio will not stop or liquidate it.</p> : null}
-            {runtimeError ? <p className="mt-2 text-[11px] text-danger">{runtimeError}</p> : null}
-            {runtimeDeployment?.output_dir ? <p className="mt-2 break-all font-mono text-[10px] text-ink-faint">LEAN output: {runtimeDeployment.output_dir}</p> : null}
-            {runtimeDeployments.length > 0 ? (
-              <div className="mt-3 space-y-1 border-t border-line pt-2">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-faint">Managed deployments</div>
-                {runtimeDeployments.map((deployment) => (
-                  <Button key={deployment.deployment_id} type="button" variant={deployment.deployment_id === selectedLocalDeploymentId ? "secondary" : "ghost"} onClick={() => setSelectedLocalDeploymentId(deployment.deployment_id ?? null)} className="flex h-auto w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs">
-                    <span className="min-w-0 truncate">{deployment.account_name ?? "Paper account"} · {(deployment.ir_id && strategyNames[deployment.ir_id]) || "Strategy not recorded"}</span>
-                    <span className="shrink-0 font-mono">{deployment.status}</span>
-                  </Button>
-                ))}
-              </div>
-            ) : null}
-          </Card>
           ) : null}
         </section>
 
         <section className="flex min-h-0 flex-1 flex-col border-t border-line pt-4">
-          <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
-          <p className="mt-0.5 text-[11px] text-ink-muted">Deployments registered from this workspace.</p>
+          <Learnable topic={DEPLOY_TOPICS.runner} id="deploy:monitor">
+            <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
+          </Learnable>
+          <p className="mt-0.5 text-[11px] text-ink-muted">What the paper runner last said about each deployment, refreshed every 10 seconds while one runs.</p>
 
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
           <div data-testid="paper-deployments" className="mt-3 flex min-h-0 flex-1 flex-col gap-0 rounded border border-line bg-surface md:flex-row">
             <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
               {deploymentsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading…</div>
+              ) : deploymentsQuery.isError ? (
+                <div className="px-3 py-6 text-[12px] text-danger">{(deploymentsQuery.error as Error).message}</div>
               ) : deployments.length === 0 ? (
-                <div className="px-3 py-8 text-center text-[11px] text-ink-muted">
-                  No paper deployments registered.
-                </div>
+                <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">No paper deployments yet. Choose a finished run above and deploy it to paper.</div>
               ) : (
                 deployments.map((d) => (
                   <DeploymentRow
@@ -693,41 +861,20 @@ export function PromotePanel({
                 ))
               )}
             </div>
+            {deployments.length > 0 ? (
             <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
-              {!selectedDeploymentId ? (
+              {selectedDeploymentId ? (
+                <DeploymentMonitor
+                  deploymentId={selectedDeploymentId}
+                  summary={selectedDeployment}
+                  name={selectedDeployment?.ir_id ? strategyNames[selectedDeployment.ir_id] : undefined}
+                  accounts={accountQuery.data ?? []}
+                />
+              ) : (
                 <p className="text-[12px] text-ink-muted">Select a deployment.</p>
-              ) : statusQuery.isLoading ? (
-                <p className="text-[12px] text-ink-muted">Loading status…</p>
-              ) : statusQuery.isError ? (
-                <p className="text-[12px] text-danger">
-                  {(statusQuery.error as Error).message}
-                </p>
-              ) : statusQuery.data ? (
-                <div className="space-y-3 text-[12px]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <CopyIdBadge
-                      id={selectedDeploymentId}
-                      label="Deployment"
-                      head={10}
-                      tail={8}
-                    />
-                  </div>
-                  {statusQuery.data.highlights?.map((h) => (
-                    <div
-                      key={h}
-                      className="rounded border border-line bg-surface-sunk px-2.5 py-1.5 text-ink"
-                    >
-                      {h}
-                    </div>
-                  ))}
-                  {statusQuery.data.latest_snapshot ? (
-                    <pre className="overflow-x-auto rounded border border-line bg-surface-sunk p-2 font-mono text-[10px] text-ink-muted">
-                      {JSON.stringify(statusQuery.data.latest_snapshot, null, 2)}
-                    </pre>
-                  ) : null}
-                </div>
-              ) : null}
+              )}
             </div>
+            ) : null}
           </div>
         </section>
       </main>

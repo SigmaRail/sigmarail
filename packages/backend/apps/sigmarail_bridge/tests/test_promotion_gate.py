@@ -18,6 +18,7 @@ from graphql_relay import to_global_id
 from rest_framework.test import APIClient
 
 from apps.sigmarail_bridge import strategy_store
+from apps.sigmarail_bridge.promotion_records import PromotionRecord
 from apps.sigmarail_bridge.models import (
     WorkspaceBacktestReference,
     WorkspaceDeploymentReference,
@@ -29,6 +30,9 @@ from .v3_examples import at_the_open, example
 pytestmark = pytest.mark.django_db
 
 LEADERS = "liquid-rs-leaders"
+#: A run that passes ADR 0037 rule 3: Risk-signed evidence, no standing rejection, costs stated.
+PROMOTED = PromotionRecord(evidence_status="evidence", sign_off_id="sign-off-1", sign_off_withdrawn=False,
+                           standing_decision=None, rejection_overridden=False, costs_stated=True)
 GATE = "/api/live/promotion-gate?ir_id=leaders&approval_backtest_run_id=approval"
 
 
@@ -63,6 +67,17 @@ def _run_row(run_id: str, content_hash: str, ir_id: str = "leaders") -> dict:
         "period_start": date(2025, 1, 2), "period_end": date(2025, 12, 31),
         "run_timestamp": datetime(2026, 1, 2, 3, 4, 5),
     }
+
+
+def _with_record(record):
+    return patch("apps.sigmarail_bridge.promotion_records.load", return_value=record)
+
+
+@pytest.fixture
+def promoted():
+    """The 0036/0037 stores (#904) say the approval run may be promoted."""
+    with _with_record(PROMOTED):
+        yield
 
 
 @pytest.fixture
@@ -121,7 +136,7 @@ def _get_gate(client, fake):
 
 # --- GET live/promotion-gate -----------------------------------------------------------------
 
-def test_a_run_on_the_current_revision_passes(client, saved):
+def test_a_run_on_the_current_revision_passes(client, saved, promoted):
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
     response = _get_gate(client, fake)
     assert response.status_code == 200, response.json()
@@ -134,7 +149,7 @@ def test_a_run_on_the_current_revision_passes(client, saved):
     assert body["warnings"] == []
 
 
-def test_a_run_on_an_older_revision_passes(client, saved):
+def test_a_run_on_an_older_revision_passes(client, saved, promoted):
     _edit(client, saved)
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
     response = _get_gate(client, fake)
@@ -213,7 +228,7 @@ def _deploy(client, fake):
     return response
 
 
-def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved):
+def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved, promoted):
     _edit(client, saved)
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
 
@@ -228,12 +243,11 @@ def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved):
     deployment = WorkspaceDeploymentReference.objects.get(deployment_id=body["deployment_id"])
     assert deployment.strategy_snapshot == saved.document
     assert deployment.strategy_content_hash == saved.first_hash
-    assert deployment.status == "running"
-    (table, rows, columns), = fake.inserts
-    assert table == "live_deployments"
-    row = dict(zip(columns, rows[0]))
-    assert row["deployment_id"] == body["deployment_id"]
-    assert row["ir_id"] == "leaders" and row["approval_backtest_run_id"] == "approval"
+    # ADR 0100 rule 1: PostgreSQL is the record; nothing is written to ClickHouse, and
+    # registering starts nothing (a start is a request the paper runner acts on).
+    assert deployment.status == "registered" and body["status"] == "registered"
+    assert deployment.requested_action == ""
+    assert fake.inserts == []
     assert not any("strategy_algorithm_specs" in sql for sql in fake.queries)
 
 
@@ -270,3 +284,51 @@ def test_a_strategy_that_trades_at_the_close_is_refused_live(client, saved):
     assert response.json()["code"] == "live_schedule_not_built"
     assert fake.inserts == []
     assert not WorkspaceDeploymentReference.objects.exists()
+
+
+# --- fail closed: ADR 0037 rule 3, ADR 0036, ADR 0065 rule 8 (#883) ---------------------------
+
+def test_a_finished_run_at_the_open_is_refused_while_sign_offs_arent_stored(client, saved):
+    """The #816 control run: done, at the open, hashes matching. Without the 0036/0037 stores
+    the gate must refuse it, on GET and on deploy alike, and register nothing."""
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+
+    response = _get_gate(client, fake)
+    assert response.status_code == 403 and response.json()["ok"] is False
+    assert response.json()["code"] == "not_promoted"
+
+    from apps.sigmarail_bridge.deployments import REFUSAL_WORDS
+
+    assert response.json()["message"] == REFUSAL_WORDS["not_promoted"]  # GraphQL's sentence (#896 point 4)
+
+    deployed = _deploy(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
+    assert deployed.status_code == 403 and deployed.json()["code"] == "not_promoted"
+    assert deployed.json()["message"] == REFUSAL_WORDS["not_promoted"]
+    assert not WorkspaceDeploymentReference.objects.exists()
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ({"evidence_status": "exploratory", "sign_off_id": None}, "risk_sign_off_missing"),
+    ({"sign_off_id": None}, "risk_sign_off_missing"),
+    ({"sign_off_withdrawn": True}, "risk_sign_off_withdrawn"),
+    ({"standing_decision": "reject"}, "validator_rejected"),
+    ({"costs_stated": False}, "costs_not_stated"),
+])
+def test_each_missing_sign_off_is_its_own_refusal(client, saved, change, code):
+    from dataclasses import replace
+
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    with _with_record(replace(PROMOTED, **change)):
+        response = _get_gate(client, fake)
+    assert response.status_code == 403 and response.json()["code"] == code
+
+
+def test_an_overridden_rejection_and_no_accept_pass(client, saved):
+    """0037 rule 4: an owner override names the rejection; Consequences: no accept is needed."""
+    from dataclasses import replace
+
+    for record in (replace(PROMOTED, standing_decision="reject", rejection_overridden=True),
+                   replace(PROMOTED, standing_decision=None)):
+        fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+        with _with_record(record):
+            assert _get_gate(client, fake).json()["ok"] is True

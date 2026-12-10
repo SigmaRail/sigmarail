@@ -17,8 +17,12 @@ This module does not change the legacy ``sigmarail_lab.lean.algorithm`` runtime.
 # region imports
 from AlgorithmImports import *
 # endregion
+import hashlib
 import json
+import os
+import re
 from collections import deque
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -26,12 +30,15 @@ from sigmarail_lab.v3.decision import (
     Bar,
     DecisionContext,
     Fill,
+    OrderIntent,
     OrderState,
     Position,
+    split_shares,
 )
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
-from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
+from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
+from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_PATH,
     LEAN_PARAMETER_SHA256,
@@ -39,6 +46,8 @@ from sigmarail_lab.v3.run_package import (
     resolve_package_path,
 )
 
+#: ``sessions/<session>.decided``: the session was decided and its orders may be at the broker.
+DECIDED_SUFFIX = ".decided"
 #: Strategy section 4.7 decides 30 minutes before the open.
 DECISION_MINUTES_BEFORE_OPEN = 30
 SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
@@ -48,8 +57,23 @@ PROGRESS_ARTIFACT = "sigmarail-progress.json"
 PROGRESS_KIND = "sigmarail.v3.progress"
 #: LEAN's results folder, which the worker mounts as the run's output; progress is written only there.
 RESULTS_DIR = Path("/Results")
+#: The deployment's monitor folder (#883): only the alerts and a copy of the sessions index,
+#: which the backend reads; never the output folder, beside the engine's keyed config.
+MONITOR_DIR = Path("/Monitor")
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
+#: ADR 0099 rule 2: a paper deployment's capture files, one per data date, and their index.
+CAPTURE_DIR = "capture"
+CAPTURE_INDEX = "index.jsonl"
+#: ADR 0099 rule 6: a paper deployment's session record, one file per decision and an index.
+PAPER_SESSIONS_DIR = "sessions"
+PAPER_SESSIONS_INDEX = "index.json"
+#: The engine's alerts, one JSON line each, in the deployment's monitor folder; the backend
+#: serves them (#883). The paper runner writes its own file there.
+ALERTS_FILE = "alerts.jsonl"
+#: The engine's status for the monitor (#883): its open positions and next session, replaced
+#: whole (temp file, then rename) so the backend never reads half of it.
+ENGINE_STATUS_FILE = "engine-status.json"
 
 
 
@@ -185,6 +209,68 @@ def _decision_time_rule(time_rules, anchor, decide, live):
     raise ValueError(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
 
 
+def _brokerage_name(model: str):
+    """The run spec's brokerage model as LEAN's ``BrokerageName`` (ADR 0099 rule 5)."""
+    return {"default": BrokerageName.Default, "alpaca": BrokerageName.Alpaca}[model]
+
+
+_LIVE_MODELS: dict = {}
+
+
+def _live_brokerage_model(base, account_type=None):
+    """LEAN's brokerage model ``base`` (``DefaultBrokerageModel`` or ``AlpacaBrokerageModel``)
+    for a live deployment: as LEAN's, except that a split changes no order. LEAN live sends its
+    own replace of every open order at a split (``AlgorithmManager``, ``ApplySplit``), built
+    from its copy of the order, which keeps a refused change's values: a second change on the
+    order, and a stop that may no longer cover the shares. Only the desk changes stops: after a
+    split the reconcile resizes them, one change at a time (#896 review of e270d661). A
+    backtest keeps LEAN's: its raw prices need the orders rescaled. ``account_type`` is given
+    to the default model only; LEAN makes Alpaca's with none."""
+    model = _LIVE_MODELS.get(base)
+    if model is None:
+        class SigmaRailLiveBrokerageModel(base):
+            def ApplySplit(self, tickets, split):
+                return None  # the desk resizes the stops after the split
+
+        model = _LIVE_MODELS[base] = SigmaRailLiveBrokerageModel
+    return model() if account_type is None else model(account_type)
+
+
+def _complete_lines(path):
+    """A JSON-lines file's complete lines: one a crash cut short (no newline) isn't one."""
+    if not path.exists():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").split("\n")[:-1] if line.strip()]
+
+
+def _append_line(path, line):
+    """Append one JSON line to ``path`` and fsync it (#896). A last line a crash cut short was
+    never a record: it is cut off first, so the new line starts a line of its own. One writer
+    per file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = (json.dumps(line, separators=(",", ":"), sort_keys=True, default=str) + "\n").encode("utf-8")
+    with path.open("a+b") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        if size:
+            handle.seek(size - 1)
+            if handle.read(1) != b"\n":
+                handle.seek(0)
+                kept = handle.read().rfind(b"\n") + 1
+                handle.truncate(kept)
+                handle.seek(kept)
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if not size:
+        _fsync_dir(path.parent)  # a new file's name is on disk too
+
+
+def _has_filled(record):
+    """Whether the order filled, wholly or in part: a reverse split can round its filled
+    shares to none in today's shares, as the broker counts them (#896)."""
+    return bool(record.get("fill_quantity") or record.get("filled_before_split"))
+
+
 def _trading_sessions(hours, start: date, end: date) -> int:
     """The exchange's trading sessions from ``start`` to ``end``, inclusive: the run's decisions."""
     count, day = 0, start
@@ -215,6 +301,41 @@ def _as_datetime(value) -> datetime:
     )
 
 
+def _fsync_dir(directory) -> None:
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _write_durable(path, data: bytes) -> None:
+    """Write ``path`` whole or not at all, and on disk: the file synced, renamed into place, and
+    its folder synced so the new name survives a hard crash (#896 round 2, finding 5)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".tmp")
+    with partial.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    partial.replace(path)
+    _fsync_dir(path.parent)
+
+
+def _event_kind(order_event, status) -> str:
+    """An order event, as live protection reads it. Our brokerage raises ``UpdateSubmitted``
+    only once the broker's open orders show the replaced order (#896 plan), and LEAN reports a
+    brokerage's refusal to update or cancel as an event with its message."""
+    message = str(getattr(order_event, "Message", "") or "")
+    if order_event.Status == OrderStatus.UpdateSubmitted:
+        return "update_confirmed"
+    if message.startswith("Brokerage failed to update"):
+        return "update_failed"
+    if message.startswith("Brokerage failed to cancel"):
+        return "cancel_failed"
+    return status if status in ("canceled", "filled", "partially_filled", "rejected") else "other"
+
+
 def _status_name(status) -> str:
     """Map LEAN's OrderStatus to the hook's vocabulary (Invalid -> rejected)."""
     mapping = {
@@ -228,6 +349,353 @@ def _status_name(status) -> str:
         OrderStatus.Invalid: "rejected",
     }
     return mapping.get(status, "pending")
+
+
+def _event_client_id(order_event):
+    """The client order id of the request an order event answers, when the brokerage reports
+    it (#900 item 8); None until then."""
+    value = getattr(order_event, "ClientOrderId", None)
+    return str(value) if value else None
+
+
+#: A broker's refusal of a sell stop priced on the wrong side of the market: Alpaca's says the
+#: stop price must be below the base (current) price. Other refusals that mention the stop
+#: price don't mean the market has passed it.
+_PASSED_STOP = re.compile(r"stop[ _]price\b.*\b(less|lower|below|greater|higher|above)\b.*\b(base|current|market)"
+                          r"[ _]price", re.IGNORECASE)
+
+
+class _LeanDesk:
+    """The algorithm and LEAN's transactions, as live protection sees them (ADR 0028 rule 6 as
+    amended, #899)."""
+
+    def __init__(self, algorithm):
+        self.algorithm = algorithm
+        self.symbols = {}  # tickers seen only in the broker's open orders
+        self.asked = {}  # order id -> (the whole quantity, the stop price) a replace asked for (LEAN's convention)
+        self.untagged = set()  # open orders with no tag, alerted once each
+        # The process's mark in its client ids: a restart within the same second differs too.
+        self.started = datetime.now().strftime("%y%m%d%H%M%S") + os.urandom(4).hex()
+        self.count = 0
+
+    def _symbol(self, ticker):
+        return self.algorithm._symbols.get(ticker) or self.symbols.get(ticker)
+
+    def tickers(self):
+        """The strategy's tickers, and any other the broker holds shares of (ADR 0012 checks
+        those too)."""
+        algorithm = self.algorithm
+        out = list(algorithm._symbols)
+        for holding in list(getattr(algorithm.Portfolio, "Values", None) or ()):
+            if int(getattr(holding, "Quantity", 0) or 0) != 0:
+                ticker = algorithm._ticker_of(holding.Symbol)
+                if ticker not in out:
+                    self.symbols.setdefault(ticker, holding.Symbol)
+                    out.append(ticker)
+        return out
+
+    def held(self, ticker):
+        symbol = self._symbol(ticker)
+        return int(self.algorithm.Portfolio[symbol].Quantity) if symbol is not None else 0
+
+    def open_orders(self):
+        algorithm, out = self.algorithm, []
+        for order in algorithm.Transactions.GetOpenOrders():
+            ticker = algorithm._ticker_of(order.Symbol)
+            self.symbols.setdefault(ticker, order.Symbol)
+            record = algorithm._orders.get(int(order.Id))
+            # LEAN's CancelOrder with a tag rewrites the order's tag; this process's own record
+            # keeps the one it was placed with.
+            tag = str((record or {}).get("tag") or getattr(order, "Tag", "") or "")
+            if not tag and int(order.Id) not in self.untagged:
+                # Upstream's Alpaca brokerage neither sends the tag as the client order id nor
+                # restores it: an order an earlier process placed comes back untagged, so a
+                # protective stop counts as a working sale (#896: the brokerage must carry it).
+                self.untagged.add(int(order.Id))
+                algorithm._alert("order", f"{ticker}: open order {int(order.Id)} has no tag (no client order id); "
+                                 "it is counted as a working sale, not as a protective stop", ticker=ticker)
+            is_stop = tag.startswith(STOP_TAG)
+            if is_stop:
+                algorithm._adopt_stop(order, ticker)
+            price = getattr(order, "StopPrice", None)
+            filled = int(record.get("fill_quantity") or 0) if record is not None else 0
+            quantity = int(order.Quantity) - filled
+            if record is None:
+                quantity, _ = algorithm._as_today(order)  # LEAN's copy may be in old shares
+            if record is not None:
+                # This process's record, not LEAN's copy: LEAN changes its copy when an update is
+                # asked for and keeps the change if the broker refuses it, and live it doesn't
+                # rescale it at a split (``_live_brokerage_model``). A stop's size and price are
+                # what the broker last confirmed; any order's size follows a split (#896).
+                quantity = int(record["quantity"]) - filled
+                if is_stop:
+                    price = record.get("stop", price)
+            acknowledged = getattr(order, "Status", None) != OrderStatus.New
+            out.append(OpenOrder(int(order.Id), ticker, quantity, is_stop,
+                                 None if price is None else float(price), tag, acknowledged))
+        return out
+
+    def _fills(self):
+        """The fills the next decision hasn't counted: this process's and, after a restart,
+        those the stored state kept."""
+        runtime = getattr(self.algorithm, "_runtime", None)
+        return [*getattr(runtime, "_held_fills", ()), *getattr(self.algorithm, "_fills_since_decision", ())]
+
+    def _filled_entries(self, ticker):
+        algorithm = self.algorithm
+        since = {fill.order_id for fill in getattr(algorithm, "_fills_since_decision", ())}
+        return [r for i, r in sorted(algorithm._orders.items()) if i in since and r["symbol"] == ticker
+                and r["quantity"] > 0 and r.get("attach_stop") is not None]
+
+    def stop_price(self, ticker):
+        """The rules' stop: the attached stop of the last entry filled since the decision, else
+        the position's (``attach_stop`` or ``set_stop``), else, after a restart, the attached
+        stop of the entry the stored state has pending. A split since the decision, which the
+        book applies only at the next one, divides it as LEAN divided the broker's prices."""
+        algorithm = self.algorithm
+        ratio = float((getattr(algorithm, "_pending_splits", None) or {}).get(ticker, 1.0))
+        entries = self._filled_entries(ticker)
+        if entries:
+            entry = entries[-1]
+            # An entry still open at a split had its record rescaled with the order (#896 review
+            # of 147a48cd, 1): it is divided only by the splits that found it filled.
+            divisor = 1.0
+            for point in (getattr(algorithm, "_split_marks", None) or {}).get(ticker) or ():
+                if entry["order_id"] not in point["rescaled"]:
+                    divisor *= float(point["ratio"])
+            return float(entry["attach_stop"]) / divisor
+        stop = self._rules_stop(ticker)
+        return None if stop is None else stop / ratio
+
+    def _rules_stop(self, ticker):
+        book = getattr(getattr(self.algorithm, "_runtime", None), "book", None)
+        position = book.positions.get(ticker) if book is not None else None
+        stop = getattr(position, "stop", None) if position is not None else None
+        if stop is None and book is not None:
+            pending = book.orders.get(ticker)
+            if pending is not None and getattr(pending, "attach_stop", None) is not None \
+                    and pending.pending_quantity > 0:
+                stop = pending.attach_stop
+        return None if stop is None else float(stop)
+
+    def stop_due(self, ticker):
+        """An entry filled at a session's close gets its stop from the next session (ADR 0096
+        rule 5, 0098)."""
+        entries = self._filled_entries(ticker)
+        if not entries or entries[-1]["order_type"] != "moc":
+            return True
+        return _as_date(self.algorithm.Time) > date.fromisoformat(entries[-1]["submitted_for"])
+
+    def unexplained(self, ticker, held):
+        runtime = getattr(self.algorithm, "_runtime", None)
+        check = getattr(runtime, "unexplained_shares", None)
+        if check is None:
+            return None
+        # A split LEAN applied to the holdings since the last decision, which the book applies
+        # only at the next one, explains its shares; the fills before it are in old shares.
+        algorithm = self.algorithm
+        return check(ticker, held, self._fills(), dict(getattr(algorithm, "_pending_splits", None) or {}),
+                     algorithm._split_points())
+
+    def restarted(self):
+        """A new process: the splits since the last decision that no process saw (#896)."""
+        self.algorithm._splits_while_down()
+
+    def fills_of(self, ticker):
+        """How many of ``ticker``'s fills no decision has counted yet."""
+        return sum(1 for f in self._fills() if f.symbol == ticker)
+
+    def new_client_id(self, ticker):
+        """A client order id (the LEAN tag's last part, Alpaca's ``client_order_id``), unique
+        to the deployment and the process."""
+        self.count += 1
+        deployment = (getattr(self.algorithm, "_state_key", None) or "").rsplit("/", 1)[-1][:8]
+        return f"{deployment}{self.started}-{self.count}"
+
+    def place_stop(self, ticker, quantity, price, client_id):
+        algorithm = self.algorithm
+        tag = f"{STOP_TAG}{ticker}:{client_id}"
+        ticket = algorithm.StopMarketOrder(self._symbol(ticker), -int(quantity), float(price), True, tag)
+        order_id = int(ticket.OrderId)
+        if order_id <= 0:
+            return None
+        early = algorithm._orders.get(order_id) or {}
+        algorithm._orders[order_id] = {
+            "order_id": order_id, "symbol": ticker, "quantity": -int(quantity), "order_type": PROTECTIVE_STOP,
+            "tag": tag, "setup": None, "submitted_for": _as_date(algorithm.Time).isoformat(),
+            "status": early.get("status", "pending"), "fill_price": early.get("fill_price"),
+            "fill_quantity": early.get("fill_quantity", 0), "fees": early.get("fees", 0.0),
+            "events": early.get("events", []), "stop": float(price), "entry_order_id": None,
+            "entry_session": None, "entry_bar_fill": None, "restored": "placed",
+        }
+        algorithm._count_record_bytes(algorithm._orders[order_id])
+        return order_id
+
+    def replace_stop(self, order_id, quantity, price, tag):
+        """Ask the broker to replace the stop's quantity and price (Alpaca's PATCH), under the
+        replace's own tag (its client order id, #900). LEAN's quantity is the order's whole, the
+        part already filled included."""
+        record = self.algorithm._orders.get(order_id) or {}
+        total = -int(quantity) + int(record.get("fill_quantity") or 0)
+        self.asked[order_id] = (total, float(price))
+        fields = UpdateOrderFields()  # LEAN's
+        fields.Quantity = total
+        fields.StopPrice = float(price)
+        fields.Tag = tag
+        # Its record keeps the old size until the broker confirms the change.
+        ticket = self.algorithm.Transactions.GetOrderTicket(order_id)
+        before = len(list(getattr(ticket, "UpdateRequests", None) or []))
+        ticket.Update(fields)
+        return ("update", before)  # this request's place among the ticket's update requests
+
+    def cancel(self, order_id, reason):
+        # No tag: LEAN would write it over the stop's own (the reason stays in the record).
+        self.algorithm.Transactions.CancelOrder(order_id)
+        record = self.algorithm._orders.get(order_id)
+        if record is not None:
+            record["cancel_requested"] = True
+            record["cancel_reason"] = reason
+        return ("cancel", None)
+
+    def change_refused(self, order_id, request):
+        """LEAN reports some refusals with no order event, only on the request's answer on the
+        ticket: the message when ``request`` (the one :meth:`replace_stop` or :meth:`cancel`
+        returned) was refused. A request from an earlier process has no ticket here."""
+        ticket = self.algorithm.Transactions.GetOrderTicket(order_id)
+        if ticket is None or request is None:
+            return None
+        kind, index = request
+        if kind == "cancel":
+            request = getattr(ticket, "CancelRequest", None)
+        else:
+            updates = list(getattr(ticket, "UpdateRequests", None) or [])
+            request = updates[index] if 0 <= index < len(updates) else None
+        response = getattr(request, "Response", None) if request is not None else None
+        if response is None or not getattr(response, "IsError", False):
+            return None
+        return str(getattr(response, "ErrorMessage", "") or "refused")
+
+    def rescale_asked(self, filled_before, factor):
+        """A pending update at a split, as the broker holds the order: its filled and its
+        remaining shares each rounded down (``filled_before``: order id -> filled shares)."""
+        for order_id, filled in filled_before.items():
+            if order_id in self.asked:
+                total, price = self.asked[order_id]
+                self.asked[order_id] = (split_shares(filled, 1.0 / factor) + split_shares(total - filled, 1.0 / factor),
+                                        price * factor)
+
+    def events_tagged(self):
+        """Whether order events carry the client order id of the request they answer (#900
+        item 8). Until they do, the five-minute read never counts a change refused: a late
+        answer could otherwise be credited to the next change (ADR 0028 rule 6)."""
+        return False
+
+    def adopt_read(self, order_id, order):
+        """A stop's size, price and client id from the broker's order (ADR 0028 rule 6: the
+        reconcile goes on from what the broker shows)."""
+        record = self.algorithm._orders.get(order_id)
+        if record is not None and order.open:
+            record["quantity"] = int(order.quantity) + int(record.get("fill_quantity") or 0)
+            record["stop"] = order.stop_price
+            record["tag"] = order.tag or record.get("tag")
+        # What a change still in flight on the order asked for stays: its own answer uses it.
+
+    def read_order(self, order_id):
+        """The stop order as the broker holds it (ADR 0028 rule 6, five minutes with no answer).
+        Unknown (None) until the brokerage reports orders as Alpaca holds them (#900 item 5):
+        LEAN's own copy keeps changes the broker refused, so it can't stand in."""
+
+    def confirmed(self, order_id, quantity, price, tag):
+        record = self.algorithm._orders.get(order_id)
+        if record is not None:
+            record["tag"] = tag
+            asked = self.asked.pop(order_id, None)
+            if asked is None:
+                # A replace an earlier process asked for: shares filled since it asked change what
+                # the broker applied, so the size is the broker's order as reported (#900).
+                order = self.algorithm.Transactions.GetOrderById(order_id)
+                asked = ((int(order.Quantity), float(order.StopPrice)) if order is not None
+                         else (-int(quantity), float(price)))
+            # A split since the replace was asked rescaled what it asked for (see
+            # ``_rescale_open_orders``): the size and price confirmed are in today's shares.
+            record["quantity"], record["stop"] = asked
+
+    def send_sale(self, waiting, quantity):
+        algorithm, intent = self.algorithm, waiting.intent
+        # The client id the protection saved, in the order's tag.
+        intent = replace(intent, quantity=-int(quantity), tag=f"{intent.tag}#{waiting.client_id}")
+        order_id = algorithm._submit(intent, waiting.session)
+        decision = next((r for r in reversed(algorithm._decisions)
+                         if r.get("session") == waiting.session.isoformat() and "order_ids" in r), None)
+        if decision is not None:
+            decision["order_ids"].append(order_id)
+        if order_id <= 0 or algorithm._orders[order_id]["status"] == "rejected":
+            return None
+        return order_id
+
+    def market_sale(self, ticker, quantity, client_id):
+        algorithm = self.algorithm
+        intent = OrderIntent(ticker, -int(quantity), "market", f"v3:stop_restored_triggered#{client_id}")
+        session = _as_date(algorithm.Time)
+        algorithm._placing = (intent, session)
+        try:
+            ticket = algorithm.MarketOrder(self._symbol(ticker), -int(quantity), True, intent.tag)
+        finally:
+            algorithm._placing = None
+        order_id = int(ticket.OrderId)
+        if order_id <= 0:
+            return None
+        algorithm._record_intent(order_id, intent, session)
+        return order_id
+
+    def passed(self, ticker, price, message):
+        """Whether the broker refused the stop because the market is already through it: its
+        rejection says so, or the last price is at or below the stop."""
+        if _PASSED_STOP.search(message or ""):
+            return True
+        symbol = self._symbol(ticker)
+        security = getattr(self.algorithm, "Securities", {}).get(symbol) if symbol is not None else None
+        last = float(getattr(security, "Price", 0.0) or 0.0) if security is not None else 0.0
+        return 0.0 < last <= float(price)
+
+    def resolved(self, waiting, outcome, order_id=None):
+        self.algorithm._resolve_held(waiting, outcome, order_id)
+
+    def note(self, ticker, outcome, **facts):
+        self.algorithm._note_protection(ticker, outcome, facts)
+
+    def halt(self, message):
+        algorithm = self.algorithm
+        prefix = message.split(":", 1)[0]
+        algorithm._alert("halt", f"{message}; the deployment stops instead of guessing (ADR 0012)",
+                         ticker=prefix if prefix in algorithm._symbols or prefix in self.symbols else None)
+        quit_ = getattr(algorithm, "Quit", None)
+        if quit_ is not None:
+            quit_(message)
+
+    def now(self):
+        return self.algorithm.Time
+
+    def load(self):
+        key = getattr(self.algorithm, "_held_key", None)
+        if key is None:
+            return None
+        store = self.algorithm.ObjectStore
+        return store.Read(key) if store.ContainsKey(key) else None
+
+    def save(self, payload):
+        key = getattr(self.algorithm, "_held_key", None)
+        if key is not None:
+            self.algorithm.ObjectStore.Save(key, payload)
+
+    def alert(self, message):
+        """Protection's alerts each start with the ticker they are about."""
+        prefix = message.split(":", 1)[0]
+        ticker = prefix if prefix in self.algorithm._symbols or prefix in self.symbols else None
+        self.algorithm._alert("protection", message, ticker=ticker)
+
+    def intent_from(self, data):
+        return OrderIntent(**data)
 
 
 class SigmaRailV3Algorithm(QCAlgorithm):
@@ -247,12 +715,24 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.Log(f"SigmaRail v3 run package {self._package.package_hash}")
         self.Log(f"SigmaRail run costs: {spec.costs.to_json()}")
 
+        # ADR 0099 rule 5: a paper spec runs only live, and a live deployment only on a paper spec.
+        self._paper = bool(getattr(spec, "is_paper", False))
+        if type(self).decide is None and self._paper != bool(getattr(self, "LiveMode", False)):
+            raise RuntimeError("a paper run spec runs only as a live deployment" if self._paper
+                               else "a live deployment needs a paper run spec (ADR 0099 rule 5)")
+
         self.Settings.DailyPreciseEndTime = True
         self.SetStartDate(spec.start.year, spec.start.month, spec.start.day)
-        self.SetEndDate(spec.end.year, spec.end.month, spec.end.day)
+        if spec.end is not None:  # a paper deployment is open-ended
+            self.SetEndDate(spec.end.year, spec.end.month, spec.end.day)
         self.SetCash(spec.cash)
         account_type = AccountType.Cash if spec.brokerage.account_type == "cash" else AccountType.Margin
-        self.SetBrokerageModel(BrokerageName.Default, account_type)
+        if getattr(self, "LiveMode", False):
+            alpaca = spec.brokerage.model == "alpaca"
+            self.SetBrokerageModel(_live_brokerage_model(AlpacaBrokerageModel if alpaca else DefaultBrokerageModel,
+                                                         None if alpaca else account_type))
+        else:
+            self.SetBrokerageModel(_brokerage_name(spec.brokerage.model), account_type)
         self.SetSecurityInitializer(_security_initializer_for(spec.costs, self))
 
         capture = Capture.from_json(self._package.capture)
@@ -268,19 +748,24 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "LiveMode", False) and type(self).decide is None:
             deployment = self.GetParameter("deployment-id") or self._package.package_hash
             self._state_key = f"sigmarail/v3-state/{deployment}.json"
+            # The sales waiting on their stop's shrink or cancel, kept apart from the runtime's
+            # state: the only protection state a restart needs (#896 redesign).
+            self._held_key = f"sigmarail/v3-held/{deployment}.json"
+            self._started_at = self.Time  # splits before it are read from LEAN's history
             if self.ObjectStore.ContainsKey(self._state_key):
                 self._runtime.restore(json.loads(self.ObjectStore.Read(self._state_key)))
                 self.Log(f"SigmaRail v3: restored the live state {self._state_key}")
-        # Subscribe every symbol the run could hold: the captured members and others.
+        # Subscribe every symbol the run could hold: the captured members and others. A paper
+        # deployment's capture starts empty; it also subscribes what its restored state holds or
+        # has ordered, and each session's new tickers as their files arrive (ADR 0099 rule 4).
         tickers = sorted(
             {str(r["ticker"]) for rows in capture.members.values() for r in rows}
             | {t for rows in capture.others.values() for t in rows}
+            | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
         )
         self._symbols = {}
         for ticker in tickers:
-            equity = self.AddEquity(ticker, Resolution.Daily)
-            equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
-            self._symbols[ticker] = equity.Symbol
+            self._symbols[ticker] = self._subscribe(ticker)
         # The benchmark is a run setting and the schedule anchor; it never trades on its own.
         if spec.benchmark not in self._symbols:
             bench = self.AddEquity(spec.benchmark, Resolution.Daily)
@@ -304,14 +789,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # the exchange's sessions in the run's dates, which the schedule below decides.
         self._record_bytes = 0
         self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)
-        self._total_sessions = _trading_sessions(self.Securities[anchor].Exchange.Hours, spec.start, spec.end)
-        if len(capture.members) != self._total_sessions:
+        # A paper deployment has no end, so no session count and no size projection (ADR 0099 rule 6).
+        self._total_sessions = (None if spec.end is None else
+                                _trading_sessions(self.Securities[anchor].Exchange.Hours, spec.start, spec.end))
+        if self._total_sessions is not None and len(capture.members) != self._total_sessions:
             self.Log(f"SigmaRail v3: the capture has {len(capture.members)} data dates for "
                      f"{self._total_sessions} sessions; the record size is projected over the sessions")
         # The benchmark's raw closes and corporate actions, captured with the run (ADR 0014)
         # so its total return is computed from the run's own evidence.
         self._benchmark = {"symbol": spec.benchmark, "price_basis": "raw", "closes": [], "corporate_actions": []}
-        self._pending_splits = {}
+        self._restore_splits()
         self._fills_since_decision = []
         self._decide_mode = self._runtime.doc.schedule.decide
         _enable_close_fills(self._decide_mode)
@@ -320,6 +807,227 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             _decision_time_rule(self.TimeRules, anchor, self._decide_mode, getattr(self, "LiveMode", False)),
             self._decide_session_or_record_failure,
         )
+        if getattr(self, "LiveMode", False):
+            # Every minute, every ticker is reconciled with the broker's open orders: a stop for
+            # the held shares, a held sale sent or expired at its deadline (ADR 0028 rule 6, #899).
+            self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.Every(timedelta(minutes=1)),
+                             self._protection_pass)
+
+    def _subscribe(self, ticker):
+        equity = self.AddEquity(ticker, Resolution.Daily)
+        equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
+        return equity.Symbol
+
+    # -- a paper deployment's inputs (ADR 0099) ---------------------------------
+
+    def _read_capture_file(self, data_date):
+        """Add the data date's capture file (rules 2 and 3); return ``(sha256, None)``, or
+        ``(None, reason)`` when the session must be skipped. Stale data is never used."""
+        as_of = data_date.isoformat()
+        directory = _PROJECT_ROOT / CAPTURE_DIR
+        try:
+            lines = (directory / CAPTURE_INDEX).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return None, f"no {CAPTURE_DIR}/{CAPTURE_INDEX}: the capture for {as_of} is missing"
+        entries = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue  # a line that names no date says nothing about this one
+            if isinstance(entry, dict) and entry.get("date") == as_of:
+                entries.append(entry)
+        if not entries:
+            return None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has no line for {as_of}: the capture is missing"
+        if len(entries) > 1:
+            return None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has {len(entries)} lines for {as_of}"
+        try:
+            raw = (directory / f"{as_of}.json").read_bytes()
+        except OSError:
+            return None, f"{CAPTURE_DIR}/{as_of}.json is missing"
+        try:
+            return self._runtime.add_capture_file(raw, data_date=data_date, sha256=str(entries[0].get("sha256"))), None
+        except CaptureFileError as exc:
+            return None, str(exc)
+
+    def _subscribe_new_tickers(self, data_date):
+        """Rule 4: subscribe a ticker first seen in the date's file, with its data date's bar
+        from LEAN's own history. Without that bar it reads as having no price (ADR 0042).
+        Returns ``{ticker: whether its bar was found}``."""
+        capture = self._runtime.capture
+        tickers = ({str(r["ticker"]) for r in capture.rows(data_date) or ()}
+                   | set(capture.others.get(data_date.isoformat(), {})))
+        added = {}
+        for ticker in sorted(tickers - set(self._symbols)):
+            symbol = self._symbols[ticker] = self._subscribe(ticker)
+            bar = self._history_bar(symbol, data_date)
+            if bar is not None:
+                self._last_bars[ticker] = bar
+            added[ticker] = bar is not None
+        return added
+
+    def _history_bar(self, symbol, data_date):
+        try:
+            bars = list(self.History[TradeBar](symbol, 5, Resolution.Daily))
+        except Exception as exc:  # LEAN's history request failed: the symbol is unpriced today
+            self.Debug(f"SigmaRail v3: no history for {symbol}: {exc}")
+            return None
+        for bar in reversed(bars):
+            if _as_date(bar.Time) == data_date:
+                return Bar(session=data_date, open=float(bar.Open), high=float(bar.High), low=float(bar.Low),
+                           close=float(bar.Close), volume=float(bar.Volume))
+        return None
+
+    def _write_paper_session(self, record, *, interrupted=False):
+        """Rule 6: each decision of a paper deployment writes its own file and appends a line to
+        the index, so the record of an open-ended run is read while it runs. No file is rewritten:
+        a session decided again after a restart keeps its first file."""
+        directory = self._paper_sessions_dir()
+        name = f"{record['session']}.json"
+        if (directory / name).exists():
+            self._alert("session_record", f"{PAPER_SESSIONS_DIR}/{name} exists; the session's first record stands",
+                        session=record["session"])
+            return
+        runtime = self._runtime
+        decided = not record.get("skipped")
+        as_of = record.get("data_through")
+        document = {
+            "kind": "sigmarail.v3.paper_session",
+            "version": 1,
+            "run_package": dict(self._package.hashes),
+            "decision": record,
+            "slot_record": runtime.records[-1] if decided and runtime.records and not interrupted else None,
+            "orders": [self._orders[i] for i in record.get("order_ids", ()) if i in self._orders],
+            "universe_classification": _classification_totals(
+                {"classification": {as_of: runtime.capture.classification[as_of]}}
+                if as_of in runtime.capture.classification else {}),
+        }
+        text = json.dumps(document, separators=(",", ":"), sort_keys=True, default=str)
+        _write_durable(directory / name, text.encode("utf-8"))
+        self._append_paper_index({
+            "kind": "decision", "session": record["session"], "file": name, "skipped": not decided,
+            **({"reason": record.get("reason")} if not decided else {}),
+            "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()})
+        self._write_engine_status(force=True)
+
+    def _append_paper_index(self, line):
+        """Append one line to the sessions index and fsync it (#896), then to the monitor's
+        copy (#883). The copy catches up from the index, so a crash between the two leaves no
+        line out for long."""
+        _append_line(self._paper_sessions_dir() / PAPER_SESSIONS_INDEX, line)
+        monitor = self._monitor_dir()
+        if monitor is None:
+            return
+        try:
+            path = monitor / PAPER_SESSIONS_DIR / PAPER_SESSIONS_INDEX
+            copied = len(_complete_lines(path))
+            for missing in self._read_paper_index()[copied:]:
+                # A session's file is copied, the same bytes, before its line: an index line
+                # never names a file the monitor doesn't have.
+                name = missing.get("file")
+                if name and not (path.parent / name).exists():
+                    _write_durable(path.parent / name, (self._paper_sessions_dir() / name).read_bytes())
+                _append_line(path, missing)
+        except OSError as error:
+            self.Debug(f"SigmaRail v3: the monitor's sessions index couldn't be written ({error})")
+
+    def _write_engine_status(self, *, force=False):
+        """``engine-status.json`` in the monitor folder (#883): after each session and fill
+        (``force``), and at a protection pass when it changed, so a restart writes it within a
+        minute. Never stops the algorithm."""
+        monitor = self._monitor_dir()
+        if monitor is None:
+            return
+        try:
+            fields = {"open_positions": sum(1 for holding in self.Portfolio.Values if int(holding.Quantity) != 0),
+                      "next_session": self._next_session()}
+            if not force and fields == getattr(self, "_engine_status", None):
+                return
+            status = {"at": self._utc_stamp(), **fields}
+            _write_durable(monitor / ENGINE_STATUS_FILE,
+                           json.dumps(status, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+            self._engine_status = fields
+        except Exception as error:  # noqa: BLE001 - a monitor file never stops a deployment
+            self.Debug(f"SigmaRail v3: {ENGINE_STATUS_FILE} couldn't be written ({error})")
+
+    def _next_session(self):
+        """The next session this deployment decides, from the exchange's calendar: the next
+        open whose decision time is still ahead and that isn't decided. None when unknown."""
+        if getattr(self, "_decide_mode", None) != "before_open":
+            return None  # the only schedule a live deployment runs (ADR 0096 rule 7)
+        try:
+            hours = self.Securities[self._anchor].Exchange.Hours
+            opening = _as_datetime(hours.GetNextMarketOpen(self.Time, False))
+            for _ in range(3):
+                decided_at = opening - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
+                if decided_at > self.Time and _as_date(opening) not in self._decided_sessions:
+                    return _as_date(opening).isoformat()
+                opening = _as_datetime(hours.GetNextMarketOpen(opening + timedelta(minutes=1), False))
+        except Exception:  # noqa: BLE001 - unknown, never guessed
+            return None
+        return None
+
+    def _utc_stamp(self):
+        at = getattr(self, "UtcTime", None) or self.Time
+        return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def _monitor_dir(self):
+        """The deployment's monitor folder, when the runner mounted one (#883)."""
+        return MONITOR_DIR if getattr(self, "_paper", False) and MONITOR_DIR.is_dir() else None
+
+    def _alert(self, kind, message, *, ticker=None, session=None):
+        """An alert: LEAN's log and, for a paper deployment, a line of ``alerts.jsonl`` in its
+        output folder, which the backend serves (#883). Never stops the algorithm."""
+        self.Debug(f"SigmaRail v3 alert: {message}")
+        monitor = self._monitor_dir()
+        if monitor is None:
+            return
+        line = {"at": self._utc_stamp(), "source": "engine", "kind": kind, "message": message,
+                **({"ticker": ticker} if ticker else {}), **({"session": session} if session else {})}
+        try:
+            _append_line(monitor / ALERTS_FILE, line)
+        except OSError as error:
+            self.Debug(f"SigmaRail v3: the alert couldn't be written to {ALERTS_FILE} ({error})")
+
+    def _read_paper_index(self):
+        """The index's lines; a last line without its newline (cut short by a crash) is skipped."""
+        return [json.loads(line) for line in _complete_lines(self._paper_sessions_dir() / PAPER_SESSIONS_INDEX)]
+
+    def _index_session_file(self, session):
+        """A session file the index doesn't list (stopped between the two writes) gets its line,
+        with the file's hash, as the capture producer does (#896, Architect point 2)."""
+        if any(line.get("kind") == "decision" and line.get("session") == session for line in self._read_paper_index()):
+            return
+        name = f"{session}.json"
+        raw = (self._paper_sessions_dir() / name).read_bytes()
+        document = json.loads(raw)
+        decision = document.get("decision") or {}
+        self._append_paper_index({
+            "kind": "decision", "session": session, "file": name, "skipped": bool(decision.get("skipped")),
+            **({"reason": decision.get("reason")} if decision.get("skipped") else {}),
+            "sha256": "sha256:" + hashlib.sha256(raw).hexdigest()})
+        self._alert("session_record", f"{PAPER_SESSIONS_DIR}/{name} had no index line; added", session=session)
+
+    def _write_decided_marker(self, record):
+        """``sessions/<session>.decided``, written and synced before the first order is sent: a
+        restart after it never decides the session again (#896 finding 4)."""
+        path = self._paper_sessions_dir() / f"{record['session']}{DECIDED_SUFFIX}"
+        _write_durable(path, json.dumps(record, separators=(",", ":"), sort_keys=True, default=str).encode("utf-8"))
+
+    def _write_interrupted_session(self, session):
+        """The process stopped after deciding and before the session's file: its orders may be
+        at the broker, so it isn't decided again. Its file records the decision as interrupted;
+        the orders it did send come back as orders of an earlier process (#224)."""
+        record = json.loads((self._paper_sessions_dir() / f"{session}{DECIDED_SUFFIX}").read_text(encoding="utf-8"))
+        record.update({"interrupted": True, "order_ids": []})
+        self._alert("session_record", f"session {session} stopped while placing its orders; not decided again",
+                    session=session)
+        self._write_paper_session(record, interrupted=True)
+
+    def _paper_sessions_dir(self):
+        """In /Results, the deployment's output folder on the host. The runner gives every start
+        of a deployment the same folder, so a recreated container keeps it (#896 finding 9)."""
+        return (RESULTS_DIR if RESULTS_DIR.is_dir() else _PROJECT_ROOT) / PAPER_SESSIONS_DIR
 
     # -- decision -------------------------------------------------------------
 
@@ -368,6 +1076,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             tag = str(getattr(open_order, "Tag", "") or "")
             if order_id in known or tag.startswith("v3:attach_stop:"):
                 continue
+            # LEAN's copy: live, in old shares after a split (``_live_brokerage_model``). The
+            # runtime only reports these orders; it sizes nothing from them.
             out.append(OrderState(
                 order_id=order_id, symbol=self._ticker_of(open_order.Symbol),
                 quantity=int(open_order.Quantity), order_type=None, status="pending",
@@ -375,6 +1085,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         return out
 
     def _decide_session(self):
+        if getattr(self, "LiveMode", False):
+            # One pass at a time over the orders and the stops: the broker's events wait (#896).
+            return self._live_protection().run(self._decide_session_now)
+        return self._decide_session_now()
+
+    def _decide_session_now(self):
         session = _as_date(self.Time)
         if session in self._decided_sessions:
             # LEAN fires a scheduled event again at the next time step when its callback raised.
@@ -398,6 +1114,28 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             raise ValueError(f"schedule.decide {mode!r} is not run by this runtime (ADR 0096)")
         record = {"session": session.isoformat(), "data_through": previous.isoformat()}
         self._last_data_through = previous.isoformat()
+        if getattr(self, "LiveMode", False):
+            # The resting stops are adopted and the waiting sales settled before any sale is judged.
+            self._live_protection().reconcile_all()
+        if getattr(self, "_paper", False):
+            directory = self._paper_sessions_dir()
+            if (directory / f"{session.isoformat()}.json").exists():
+                # Decided before a restart today: its orders are at the broker and in the state.
+                self.Debug(f"SigmaRail v3: session {session.isoformat()} was decided before the restart")
+                self._index_session_file(session.isoformat())
+                return
+            if (directory / f"{session.isoformat()}{DECIDED_SUFFIX}").exists():
+                # #896 finding 4: stopped while placing; what was sent stands and isn't sent again.
+                return self._write_interrupted_session(session.isoformat())
+            # ADR 0099 rule 3: no file, no decision. Resting orders and stops keep working.
+            sha256, reason = self._read_capture_file(previous)
+            if reason is not None:
+                self._runtime.note_skipped_data_date(previous)
+                return self._skip_session(record, reason)
+            record["capture_sha256"] = sha256
+            added = self._subscribe_new_tickers(previous)
+            if added:
+                record["subscribed"] = added
         closes = self._benchmark["closes"]
         loaded = any(b.session == previous for b in self._last_bars.values()) or (
             bool(closes) and closes[-1]["session"] == previous.isoformat())
@@ -406,12 +1144,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # skip the session and alert. A single symbol without a bar is the rules' to handle
             # (sym.price_known, acct.stale_positions); the session is decided.
             reason = f"no completed {previous.isoformat()} bar for any symbol: data not loaded"
-            record.update({"skipped": True, "reason": reason})
-            self._decisions.append(record)
-            self.Debug(f"SigmaRail v3 alert: session {session.isoformat()} skipped, {reason}")
-            self._count_record_bytes(record)
-            self._check_record_size()
-            return
+            return self._skip_session(record, reason)
 
         self._expire_day_orders(session)
         orders = self._order_states()
@@ -441,9 +1174,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             open_orders=tuple(o for o in orders if o.is_pending) + tuple(broker_open),
             last_orders=last_orders,
             splits=dict(self._pending_splits),
+            split_points=self._split_points(),
             fills=tuple(getattr(self, "_fills_since_decision", ())),
         )
         self._pending_splits = {}
+        self._split_marks = {}
         self._fills_since_decision = []
         intents = list(self._decide(context))
         if getattr(self, "_state_key", None) is not None:
@@ -461,43 +1196,63 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "order_ids": [],
             }
         )
+        if getattr(self, "_paper", False):
+            # #896 finding 4: the session counts as decided before its first order is sent.
+            self._write_decided_marker(record)
         placed = []
+        protection = self._live_protection() if getattr(self, "LiveMode", False) else None
         for intent in intents:
-            symbol = self._symbols[intent.symbol]
-            # LEAN scans its orders while it processes the submission, so an order can fill
-            # inside this call, a market at close one at once (ADR 0096 rule 2): its record
-            # must exist, from the intent, before its first event (OnOrderEvent reads this).
-            self._placing = (intent, session)
-            try:
-                ticket = self._place(symbol, intent)
-            finally:
-                self._placing = None
-            order_id = int(ticket.OrderId)
-            if order_id <= 0:
-                # LEAN refused the order before giving it an id (its pre-order checks, for
-                # example a security that has never had a price: SecurityPriceZero). No order
-                # event follows; record the refusal under an id of its own (ADR 0042 §3).
-                self._invalid_orders += 1
-                order_id = -self._invalid_orders
-                self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
-                self._count_record_bytes(self._orders[order_id])
-            else:
-                self._record_intent(order_id, intent, session)
-                # A submission-time rejection may already have arrived as an order event.
-                if _status_name(ticket.Status) == "rejected":
-                    self._orders[order_id]["status"] = "rejected"
+            if protection is not None and intent.quantity < 0 and protection.guarded(intent.symbol):
+                # ADR 0028 rule 6 (live, as amended): a sale of a guarded position, closing or a
+                # trim, is sent once the broker confirms the stop's replace or cancel.
+                trace = {"symbol": intent.symbol, "tag": intent.tag, "outcome": "waiting"}
+                stops = [o.order_id for o in protection.desk.open_orders() if o.ticker == intent.symbol and o.is_stop]
+                if stops:
+                    trace["stop_order_id"] = stops[0]
+                record.setdefault("held_for_cancel", []).append(trace)
+                protection.hold(intent, session, trace)
+                continue
+            if protection is not None and intent.quantity < 0:
+                # No stop guards it: it goes now, for no more than is held and not already selling.
+                intent = self._unguarded_sale(intent, protection, record)
+                if intent is None:
+                    continue
+                client_id = protection.sending(intent.symbol)  # saved before it is sent
+                order_id = self._submit(replace(intent, tag=f"{intent.tag}#{client_id}"), session)
+                protection.sent(client_id)
+                record["order_ids"].append(order_id)
+                placed.append((intent, order_id))
+                continue
+            order_id = self._submit(intent, session)
             record["order_ids"].append(order_id)
             placed.append((intent, order_id))
-        if getattr(self, "LiveMode", False) and not getattr(self, "_protection_restored", False):
-            self._restore_protection(intents)
-            self._protection_restored = True
-        self._sync_after_placement(placed)
+        if protection is not None:
+            protection.reconcile_all()  # sends what may go now; stops for the rest
+        else:
+            self._sync_after_placement(placed)
         self._decisions.append(record)
         if mode == "at_close":
             self._rerecord_session()  # with the orders the decision placed at the close
         runtime = getattr(self, "_runtime", None)
         self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
         self._check_record_size()
+        if getattr(self, "_paper", False):
+            self._write_paper_session(record)
+
+    def _skip_session(self, record, reason):
+        """Skip the session with an alert (ADR 0015, 0099 rule 3)."""
+        record.update({"skipped": True, "reason": reason})
+        self._decisions.append(record)
+        # #896 finding 8: a paper session's file says it was skipped, so it isn't tried again today.
+        retry = "; not tried again today (ADR 0099 rule 3)" if getattr(self, "_paper", False) else ""
+        self._alert("session_skipped", f"session {record['session']} skipped, {reason}{retry}",
+                    session=record["session"])
+        self._count_record_bytes(record)
+        self._check_record_size()
+        if getattr(self, "_paper", False):
+            if getattr(self, "_state_key", None) is not None:
+                self._save_state()  # the skipped date is still counted after a restart
+            self._write_paper_session(record)
 
     def _count_record_bytes(self, *items):
         self._record_bytes = getattr(self, "_record_bytes", 0) + sum(
@@ -592,21 +1347,119 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _place(self, symbol, intent):
         quantity, tag = intent.quantity, intent.tag
+        # Live, sent asynchronously: the protection's lock is held while orders are placed,
+        # and LEAN's synchronous wait would hold up the broker's thread (#896 redesign).
+        asynchronous = bool(getattr(self, "LiveMode", False))
         if intent.order_type == "moo":
-            return self.MarketOnOpenOrder(symbol, quantity, False, tag)
+            return self.MarketOnOpenOrder(symbol, quantity, asynchronous, tag)
         if intent.order_type == "moc":
             # ADR 0096 rule 2: sent at D's close, for that close. The SigmaRail LEAN image fills
             # a daily-data market-on-close order sent at a close in that step: in the scan LEAN
             # runs as it processes this submission, before OnData (a market order would become
             # a market-on-open one). An attached stop placed at its fill rests from D+1.
-            return self.MarketOnCloseOrder(symbol, quantity, False, tag)
+            return self.MarketOnCloseOrder(symbol, quantity, asynchronous, tag)
         if intent.order_type == "limit_day":
-            return self.LimitOrder(symbol, quantity, intent.limit, False, tag)
+            return self.LimitOrder(symbol, quantity, intent.limit, asynchronous, tag)
         if intent.order_type == "stop_day":
-            return self.StopMarketOrder(symbol, quantity, intent.stop, False, tag)
+            return self.StopMarketOrder(symbol, quantity, intent.stop, asynchronous, tag)
         if intent.order_type == "stop_limit_day":
-            return self.StopLimitOrder(symbol, quantity, intent.stop, intent.limit, False, tag)
+            return self.StopLimitOrder(symbol, quantity, intent.stop, intent.limit, asynchronous, tag)
         raise ValueError(f"unsupported order type {intent.order_type!r}")
+
+    def _submit(self, intent, session):
+        """Place one intent and record it; return its order id."""
+        symbol = self._symbols[intent.symbol]
+        # LEAN scans its orders while it processes the submission, so an order can fill
+        # inside this call, a market at close one at once (ADR 0096 rule 2): its record
+        # must exist, from the intent, before its first event (OnOrderEvent reads this).
+        self._placing = (intent, session)
+        try:
+            ticket = self._place(symbol, intent)
+        finally:
+            self._placing = None
+        order_id = int(ticket.OrderId)
+        if order_id <= 0:
+            # LEAN refused the order before giving it an id (its pre-order checks, for
+            # example a security that has never had a price: SecurityPriceZero). No order
+            # event follows; record the refusal under an id of its own (ADR 0042 §3).
+            self._invalid_orders += 1
+            order_id = -self._invalid_orders
+            self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
+            self._count_record_bytes(self._orders[order_id])
+        else:
+            self._record_intent(order_id, intent, session)
+            # A submission-time rejection may already have arrived as an order event.
+            if _status_name(ticket.Status) == "rejected":
+                self._orders[order_id]["status"] = "rejected"
+        return order_id
+
+    # -- live stop protection (ADR 0028 rule 6, as amended; 0099 amended; #896 redesign) -----
+
+    def _live_protection(self):
+        """The live per-ticker stop protection (:mod:`sigmarail_lab.v3.live_protection`)."""
+        protection = getattr(self, "_protection", None)
+        if protection is None:
+            mode = getattr(self, "_decide_mode", "before_open")
+            protection = self._protection = Protection(
+                _LeanDesk(self), deadline=BEFORE_OPEN_DEADLINE if mode == "before_open" else AT_CLOSE_DEADLINE)
+        return protection
+
+    def _protection_pass(self):
+        """Every minute, live: settle every ticker against the broker's open orders."""
+        protection = self._live_protection()
+        protection.run(lambda: protection.reconcile_all(minute=True))
+        self._write_engine_status()
+
+    def _unguarded_sale(self, intent, protection, record):
+        """A live sale of a ticker no stop guards, clamped to the shares held and not already
+        selling (the no-oversell invariant); None when there are none."""
+        ticker = intent.symbol
+        working = sum(-o.quantity for o in protection.desk.open_orders()
+                      if o.ticker == ticker and not o.is_stop and o.quantity < 0)
+        shares = min(-int(intent.quantity), protection.desk.held(ticker) - working)
+        if shares <= 0:
+            record.setdefault("held_for_cancel", []).append(
+                {"symbol": ticker, "tag": intent.tag, "outcome": "already_selling" if working else "nothing_held"})
+            return None
+        return intent if shares == -int(intent.quantity) else replace(intent, quantity=-shares)
+
+    def _note_protection(self, ticker, outcome, facts):
+        """A protection outcome outside a decision (``stop_restored_triggered``): an alert and,
+        for a paper deployment, an index line."""
+        line = {"kind": "protection", "session": _as_date(self.Time).isoformat(), "symbol": ticker,
+                "outcome": outcome, **facts}
+        self._alert("protection", f"{ticker}: {outcome} {json.dumps(facts, default=str)}", ticker=ticker)
+        if getattr(self, "_paper", False):
+            self._append_paper_index(line)
+
+    def _resolve_held(self, waiting, outcome, order_id=None):
+        """A held sale's outcome: in its decision's trace and, for a paper deployment, as an
+        index line with the sale's order, since the session's file is already written (#896
+        finding 2)."""
+        trace = waiting.trace
+        trace["outcome"] = outcome
+        if order_id is not None:
+            trace["order_id"] = order_id
+        if getattr(self, "_paper", False):
+            line = {"kind": "held_sale", "session": waiting.session.isoformat(), **trace}
+            if order_id is not None and order_id in self._orders:
+                line["order"] = self._orders[order_id]
+            self._append_paper_index(line)
+
+    def _adopt_stop(self, open_order, ticker, order_id=None):
+        """A resting protective stop this process has no record of (an earlier process's)."""
+        order_id = int(open_order.Id) if order_id is None else int(order_id)
+        if order_id in self._orders:
+            return
+        quantity, price = self._as_today(open_order, order_id)
+        self._orders[order_id] = {
+            "order_id": order_id, "symbol": ticker, "quantity": quantity,
+            "order_type": PROTECTIVE_STOP, "tag": str(getattr(open_order, "Tag", "") or ""), "setup": None,
+            "submitted_for": _as_date(self.Time).isoformat(), "status": "pending", "fill_price": None,
+            "fill_quantity": 0, "fees": 0.0, "events": [], "stop": None if price is None else float(price),
+            "entry_order_id": None, "entry_session": None, "entry_bar_fill": None, "restored": "adopted",
+        }
+        self._count_record_bytes(self._orders[order_id])
 
     def _expire_day_orders(self, session):
         """A day order rests for its session only (ADR 0028 rule 1): before the next decision,
@@ -676,47 +1529,6 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._protective[ticker] = order_id
         self._count_record_bytes(self._orders[order_id])
 
-    def _restore_protection(self, intents):
-        """After a restart, give every held position whose state has a stop a resting
-        protective stop (#224, ADR 0028 rule 3): adopt one an earlier process left at the
-        broker, or place one when an entry filled while no process could place it."""
-        book = getattr(getattr(self, "_runtime", None), "book", None)
-        if book is None:
-            return
-        self._protective = getattr(self, "_protective", {})
-        resting = {}
-        for open_order in self.Transactions.GetOpenOrders():
-            tag = str(getattr(open_order, "Tag", "") or "")
-            if tag.startswith("v3:attach_stop:"):
-                resting[self._ticker_of(open_order.Symbol)] = open_order
-        selling = {i.symbol for i in intents if i.quantity < 0}
-        for ticker, position in sorted(book.positions.items()):
-            if position.stop is None or ticker in self._protective or ticker in selling:
-                continue
-            symbol = self._symbols.get(ticker)
-            held = int(self.Portfolio[symbol].Quantity) if symbol is not None else 0
-            if held <= 0:
-                continue
-            found = resting.get(ticker)
-            if found is not None:
-                order_id = int(found.Id)
-                quantity, stop = int(found.Quantity), float(getattr(found, "StopPrice", position.stop))
-            else:
-                ticket = self.StopMarketOrder(symbol, -held, float(position.stop), False, f"v3:attach_stop:restored-{ticker}")
-                order_id = int(ticket.OrderId)
-                if order_id <= 0:
-                    continue
-                quantity, stop = -held, float(position.stop)
-            self._orders[order_id] = {
-                "order_id": order_id, "symbol": ticker, "quantity": quantity, "order_type": PROTECTIVE_STOP,
-                "tag": str(getattr(found, "Tag", "") or f"v3:attach_stop:restored-{ticker}"), "setup": None,
-                "submitted_for": _as_date(self.Time).isoformat(), "status": "pending", "fill_price": None,
-                "fill_quantity": 0, "fees": 0.0, "events": [], "stop": stop, "entry_order_id": None,
-                "entry_session": None, "entry_bar_fill": None, "restored": "placed" if found is None else "adopted",
-            }
-            self._protective[ticker] = order_id
-            self._count_record_bytes(self._orders[order_id])
-
     def _sync_after_placement(self, placed):
         """#763: sync the protective stops with this decision's ``(intent, order_id)`` pairs; an
         order refused at submission sells nothing, so it doesn't close a position."""
@@ -733,15 +1545,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         by them and cancelled when they close the position. A resting sale (a day sell limit)
         may not fill, so it doesn't shrink the stop: the fill model lets only one of the stop
         and the limit fill in a bar (rule 4), and a stop never sells more than is held and the
-        pending market sales leave (``_resting_fill``). Live, the broker fills both, so every
-        sale shrinks the stop, and one that would close the position cancels it, as rule 6
-        leaves it. A market sale that doesn't fill gives the stop its shares back at once
-        (``_restore_stop``); a position a closing sale didn't close gets its stop back at the
-        next decision."""
-        keep_for_resting = not getattr(self, "LiveMode", False)
+        pending market sales leave (``_resting_fill``). A market sale that doesn't fill gives the
+        stop its shares back at once (``_restore_stop``); a position a closing sale didn't close
+        gets its stop back at the next decision. Backtests only: live, the broker fills both, and
+        the per-ticker protection keeps the stops (``_live_protection``, #896 redesign)."""
         market_selling = {}
         for intent in intents:
-            if intent.quantity < 0 and (intent.order_type in MARKET_ORDER_TYPES or not keep_for_resting):
+            if intent.quantity < 0 and intent.order_type in MARKET_ORDER_TYPES:
                 market_selling[intent.symbol] = market_selling.get(intent.symbol, 0) + int(intent.quantity)
         book = getattr(getattr(self, "_runtime", None), "book", None)
         self._protective = getattr(self, "_protective", {})
@@ -768,12 +1578,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self._update_stop(order_id, -certain, stop)
 
     def _pending_sales(self, ticker, exclude=None):
-        """Shares the symbol's open sale orders have yet to sell: market sales only in a
-        backtest, every sale live (see ``_sync_protective_stops``). Protective stops aren't sales
-        here, and an order this algorithm canceled sells nothing (#807). A stop whose submission
-        event arrived before its record was written was indexed as an unknown sale; its record
-        now says it is a stop, so it leaves the index (#824 review)."""
-        market_only = not getattr(self, "LiveMode", False)
+        """Shares the symbol's open market sales have yet to sell, for the backtest's stops (see
+        ``_sync_protective_stops``). Protective stops aren't sales here, and an order this
+        algorithm canceled sells nothing (#807). A stop whose submission event arrived before its
+        record was written was indexed as an unknown sale; its record now says it is a stop, so
+        it leaves the index (#824 review)."""
         open_sales = getattr(self, "_open_sales", {}).get(ticker, set())
         pending = 0
         for order_id in list(open_sales):
@@ -782,7 +1591,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     or record.get("order_type") == PROTECTIVE_STOP):
                 open_sales.discard(order_id)  # ended, or a stop: it sells nothing more as a sale
                 continue
-            if order_id == exclude or (market_only and record.get("order_type") not in MARKET_ORDER_TYPES):
+            if order_id == exclude or record.get("order_type") not in MARKET_ORDER_TYPES:
                 continue
             pending += -int(record["quantity"]) + int(record.get("fill_quantity") or 0)
         return max(pending, 0)
@@ -887,7 +1696,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
         record = self._orders.get(int(order.Id), {})
         if (order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending) or record.get("cancel_requested")
-                or record.get("fill_quantity") or record.get("decision_close") is None):
+                or _has_filled(record) or record.get("decision_close") is None):
             return event
         close = float(record["decision_close"])
         # Version 1 slippage is a fraction of the price; LEAN's model would take today's.
@@ -903,7 +1712,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _save_state(self):
         """Persist the runtime's live state with the fills no decision has counted yet."""
         fills = tuple(getattr(self, "_fills_since_decision", ()))
-        self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(fills), sort_keys=True))
+        splits = {t: [{k: p[k] for k in ("fills_before", "ratio", "session")} for p in points]
+                  for t, points in (getattr(self, "_split_marks", None) or {}).items() if points}
+        self.ObjectStore.Save(self._state_key, json.dumps(self._runtime.snapshot(fills, splits=splits), sort_keys=True))
 
     def _note_stated_slippage(self, order, event, before):
         """#865: the costs block of a fill under version 1 costs, as expression costs record it
@@ -965,7 +1776,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if costs is None or hasattr(costs, "commission") or not event.FillQuantity:
             return event
         record = self._orders.get(int(order.Id), {})
-        if record.get("fill_quantity"):
+        if _has_filled(record):
             # ADR 0046 rule 4: a capped order's rest expires. LEAN may offer the order again
             # before the next decision cancels it; it takes no second fill.
             return OrderEvent(order, self.UtcTime, OrderFee.Zero)
@@ -974,8 +1785,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         authored = {"moo": ("market", "open"), "moc": ("market", "close"), "limit_day": ("limit", "day"), "stop_day": ("stop", "day"),
                     "stop_limit_day": ("stop_limit", "day"), PROTECTIVE_STOP: ("stop", "day")}
         order_type, session = authored.get(record.get("order_type"), ("market", "open"))
-        row = (self._package.capture.get("cost_rows") or {}).get(getattr(self, "_last_data_through", ""), {}).get(ticker, {})
-        row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
+        if getattr(self, "_paper", False):
+            # ADR 0099 rule 2: a paper deployment's cost rows come from each date's capture file.
+            row = self._runtime.capture.cost_row(getattr(self, "_last_data_through", ""), ticker)
+        else:
+            row = (self._package.capture.get("cost_rows") or {}).get(getattr(self, "_last_data_through", ""), {}).get(ticker, {})
+            row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
         try:
             fill = costs.apply(symbol=ticker, side=side, opens=side == "buy", order_type=order_type, session=session,
                                # The fill model's quantity: a protective stop never sells more
@@ -1039,6 +1854,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     # -- LEAN events ----------------------------------------------------------
 
     def OnOrderEvent(self, order_event):
+        if getattr(self, "LiveMode", False):
+            # LEAN calls this on the broker's thread, holding its order-event lock: the event is
+            # queued and handled by whoever holds the protection's lock (#896 redesign).
+            self._live_protection().post(lambda: self._handle_order_event(order_event))
+            return
+        self._handle_order_event(order_event)
+
+    def _handle_order_event(self, order_event):
+        """Record one order event; live, return the ticker to reconcile."""
+        live = getattr(self, "LiveMode", False)
         order_id = int(order_event.OrderId)
         record = self._orders.get(order_id)
         if record is None:
@@ -1052,6 +1877,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._orders[order_id] = record
             self._count_record_bytes(record)
             self._note_sale(order_id)
+        elif record is None and live and order is not None and str(getattr(order, "Tag", "") or "").startswith(STOP_TAG):
+            # An earlier process's protective stop, before the protection's pass adopted it.
+            self._adopt_stop(order, self._ticker_of(order_event.Symbol), order_id)
+            record = self._orders[order_id]
         elif record is None:
             # An order with no record: an earlier process's, or one whose submission event
             # arrived before its record was written (which the record then replaces). Its type
@@ -1059,7 +1888,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             record = {
                 "order_id": order_id,
                 "symbol": self._ticker_of(order_event.Symbol),
-                "quantity": int(order.Quantity) if order is not None else 0,
+                "quantity": self._as_today(order, order_id)[0] if order is not None else 0,
                 "order_type": None,
                 "tag": str(order.Tag) if order is not None else "",
                 "submitted_for": _as_date(self.Time).isoformat(),
@@ -1127,18 +1956,29 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 # ADR 0012: live state persists after each fill as well as each decision, so a
                 # restart before the next decision still counts this fill's trade (#804).
                 self._save_state()
+            if getattr(self, "_paper", False):
+                # ADR 0099 rule 6: the record is written after each fill as well as each decision.
+                self._append_paper_index({"kind": "fill", "session": record["submitted_for"],
+                                          "order_id": order_id, **record["events"][-1]})
+                self._write_engine_status(force=True)
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
         self._count_record_bytes(record["events"][-1])
-        if fill_quantity > 0 and record.get("attach_stop") is not None:
-            self._protect(record["symbol"], record)
+        if fill_quantity > 0 and record.get("attach_stop") is not None and not live:
+            self._protect(record["symbol"], record)  # live: reconcile places the stop
         if fill_quantity and record["order_type"] == "moc":
             self._rerecord_session()  # the session's state includes its close's fills
-        if (status in ("canceled", "rejected") and record["quantity"] < 0
+        if (not live and status in ("canceled", "rejected") and record["quantity"] < 0
                 and record.get("order_type") != PROTECTIVE_STOP
                 and record["quantity"] < (record.get("fill_quantity") or 0)):
             self._restore_stop(record["symbol"], order_id)  # a sale ended with shares unsold
+        if not live:
+            return None
+        self._live_protection().on_event(order_id, record["symbol"], _event_kind(order_event, status), message,
+                                         is_stop=record.get("order_type") == PROTECTIVE_STOP,
+                                         tag=_event_client_id(order_event))
+        return record["symbol"]
 
     def OnData(self, data):
         self._ingest_slice(data)
@@ -1194,16 +2034,146 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._count_record_bytes(self._benchmark["closes"][-1])
 
     def _rescale_open_orders(self, ticker, factor):
-        """LEAN adjusts an open order at a split: its prices times ``factor`` (old/new shares) and
-        its unfilled quantity divided by it. The records' copies, which the fill model and the
-        protective-stop sync read, follow (ADR 0096 Consequences: a split between D and D+1)."""
+        """An open order's record at a split: its prices times ``factor`` (old/new shares), and
+        its remaining and filled shares each divided by it and rounded down, as the broker holds
+        the order live (#900 item 10). The fill model and the protective-stop sync read these
+        records (ADR 0096 Consequences: a split between D and D+1). LEAN's own ``ApplySplit``,
+        which a backtest keeps, truncates the ticket's whole quantity instead and leaves its
+        filled quantity in old shares, so a partly filled order's LEAN copy can differ from its
+        record by a share; the record is what this algorithm reads."""
+        rescaled = {}  # order id -> its filled shares before the split
         for record in self._orders.values():
             if record.get("symbol") != ticker or record.get("status") not in ("pending", "partially_filled"):
                 continue
             for name in ("limit", "stop", "attach_stop"):
                 if record.get(name) is not None:
                     record[name] = float(record[name]) * factor
-            record["quantity"] = int(round(record["quantity"] / factor))
+            # One rule, as the broker holds the order (#900 item 10): its remaining shares and
+            # its filled shares each rounded down in today's shares (cash in lieu).
+            quantity, filled = int(record["quantity"]), int(record.get("fill_quantity") or 0)
+            remaining = split_shares(quantity - filled, 1.0 / factor)
+            record["fill_quantity"] = split_shares(filled, 1.0 / factor)
+            if filled and not record["fill_quantity"]:
+                record["filled_before_split"] = True
+            record["quantity"] = record["fill_quantity"] + remaining
+            rescaled[record["order_id"]] = filled
+        return rescaled
+
+    def _restore_splits(self):
+        """The splits since the last decision, as the restored live state holds them (#896
+        review of 147a48cd, 7); none for a new run."""
+        held = getattr(self._runtime, "_held_splits", None) or {}
+        self._split_marks = {t: [{"fills_before": int(p["fills_before"]), "ratio": float(p["ratio"]),
+                                  "session": p.get("session"), "rescaled": []} for p in points]
+                             for t, points in held.items()}
+        self._pending_splits = {}
+        for ticker, points in self._split_marks.items():
+            for point in points:
+                self._pending_splits[ticker] = self._pending_splits.get(ticker, 1.0) * point["ratio"]
+
+    def _split_points(self):
+        """Each ticker's splits since the last decision, in order: how many of its fills came
+        before each, and its ratio (new shares per old)."""
+        return {t: tuple((int(p["fills_before"]), float(p["ratio"])) for p in points)
+                for t, points in (getattr(self, "_split_marks", None) or {}).items() if points}
+
+    def _note_split(self, ticker, ratio, rescaled=(), session=None):
+        """A split since the last decision (``ratio`` new shares per old): its place among the
+        ticker's fills, so only those before it count in its old shares, and the records it
+        rescaled. Each split of a ticker is its own point (#896 review of e270d661, m-b). Kept
+        in the live state, so a restart before the next decision still applies it (review of
+        147a48cd, 2 and 7). Returns False for a split already noted for that session."""
+        marks = getattr(self, "_split_marks", None)
+        if marks is None:
+            marks = self._split_marks = {}
+        points = marks.setdefault(ticker, [])
+        if session is not None and any(p["session"] == session for p in points):
+            return False
+        rescaled = dict(rescaled) if isinstance(rescaled, dict) else dict.fromkeys(rescaled, 0)
+        self._pending_splits[ticker] = self._pending_splits.get(ticker, 1.0) * ratio
+        protection = getattr(self, "_protection", None)
+        desk = protection.desk if protection is not None else _LeanDesk(self)
+        points.append({"fills_before": desk.fills_of(ticker), "ratio": float(ratio), "session": session,
+                       "rescaled": sorted(rescaled)})
+        if protection is not None:
+            desk.rescale_asked(rescaled, 1.0 / ratio)
+            protection.split(ticker, ratio, session)  # the waiting sales and a change in flight, in new shares
+        if getattr(self, "LiveMode", False) and getattr(self, "_state_key", None) is not None:
+            self._save_state()
+        return True
+
+    def _on_split(self, ticker, split_factor, at=None):
+        """A split LEAN applied (``split_factor`` old/new shares, its time ``at``). Live, it is
+        handled under the protection's lock, after the protection has loaded what the last
+        process left (#896 review of e270d661, m-a); a split already noted (by its time, as LEAN's
+        split history has it) changes nothing."""
+        session = _as_date(at if at is not None else self.Time).isoformat()
+        if not getattr(self, "LiveMode", False):
+            self._note_split(ticker, 1.0 / split_factor, self._rescale_open_orders(ticker, split_factor), session)
+            return
+        def note():
+            if any(p["session"] == session for p in (getattr(self, "_split_marks", None) or {}).get(ticker, ())):
+                return
+            # LEAN live leaves its copies of the orders in old shares: an order this process has
+            # no record of (an earlier process's) keeps its size in today's shares here.
+            factors = getattr(self, "_split_factors", None)
+            if factors is None:
+                factors = self._split_factors = {}
+            for order in self.Transactions.GetOpenOrders():
+                if self._ticker_of(order.Symbol) == ticker and int(order.Id) not in self._orders:
+                    factors[int(order.Id)] = factors.get(int(order.Id), 1.0) * split_factor
+            self._note_split(ticker, 1.0 / split_factor, self._rescale_open_orders(ticker, split_factor), session)
+
+        # Under the lock, after the protection's load; then the ticker is reconciled at once: the
+        # split rounds the broker's stop and sales down, and can leave a share uncovered.
+        self._live_protection().run(note)
+
+    def _as_today(self, order, order_id=None):
+        """LEAN's copy of an order this process has no record of, in today's shares: its size
+        and stop price. Live, LEAN doesn't rescale its copies at a split
+        (``_live_brokerage_model``); the splits since this process saw the order do."""
+        order_id = int(order.Id) if order_id is None else int(order_id)
+        factor = (getattr(self, "_split_factors", None) or {}).get(order_id, 1.0)
+        price = getattr(order, "StopPrice", None)
+        quantity = int(order.Quantity) if factor == 1.0 else split_shares(int(order.Quantity), 1.0 / factor)
+        return quantity, (None if price is None else float(price) * factor)
+
+    def _split_history(self, symbol, start, end):
+        """LEAN's splits of ``symbol`` from ``start`` to before ``end``, as its data has them."""
+        return list(self.History[Split](symbol, start, end))
+
+    def _splits_while_down(self):
+        """At a restart, the splits since the last decision that no process saw: LEAN emits a
+        split only to a process that saw its warning, so a split while none ran would leave
+        shares the book can't explain (#896 review of e270d661, m-c). Read from LEAN's split
+        history up to this process's start (a later one reaches OnData), each is noted once, by
+        its session, before the shares are checked."""
+        book = getattr(getattr(self, "_runtime", None), "book", None)
+        decided = getattr(book, "decision_date", None)
+        if decided is None:
+            return
+        start = datetime(decided.year, decided.month, decided.day) + timedelta(days=1)
+        end = getattr(self, "_started_at", None) or self.Time
+        if end < start:
+            return
+        # Every ticker that may hold shares: held at the last decision, entered or ordered since
+        # (the book's orders and the saved fills), or held at the broker (#896 review of 1e2bb195).
+        protection = getattr(self, "_protection", None)
+        desk = protection.desk if protection is not None else _LeanDesk(self)
+        tickers = (set(book.positions) | set(getattr(book, "orders", None) or {})
+                   | {f.symbol for f in desk._fills()} | set(desk.tickers()))
+        for ticker in sorted(tickers):
+            symbol = self._symbols.get(ticker) or desk.symbols.get(ticker)
+            if symbol is None:
+                continue
+            try:
+                splits = self._split_history(symbol, start, end)
+            except Exception as error:  # noqa: BLE001 - the shares check then halts, with this alert
+                self._alert("split_history", f"{ticker}: LEAN's split history couldn't be read ({error})", ticker=ticker)
+                continue
+            for split in sorted(splits, key=lambda s: s.Time):
+                if split.Type == SplitType.SplitOccurred:
+                    self._note_split(ticker, 1.0 / float(split.SplitFactor), (), _as_date(split.Time).isoformat())
 
     def _record_corporate_actions(self, data):
         """Record splits and dividends LEAN applied before this slice reached OnData."""
@@ -1213,9 +2183,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 split = data.Splits[symbol]
                 if split.Type == SplitType.SplitOccurred:
                     # LEAN's SplitFactor is old/new (0.5 for 2-for-1); the runtime wants new/old.
-                    ratio = 1.0 / float(split.SplitFactor)
-                    self._pending_splits[ticker] = self._pending_splits.get(ticker, 1.0) * ratio
-                    self._rescale_open_orders(ticker, float(split.SplitFactor))
+                    self._on_split(ticker, float(split.SplitFactor), getattr(split, "Time", None))
                     self._corporate_actions.append(
                         {
                             "session": _as_date(self.Time).isoformat(),

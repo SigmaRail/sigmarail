@@ -9,6 +9,11 @@ the path for every other strategy (ADR 0029: one service function per operation)
 
 PostgreSQL holds the run's job status and its stored copy and hash. ClickHouse's
 ``strategy_runs`` holds the hash the runner recorded for the completed run and its metrics.
+
+A version 3 deployment's record is ``WorkspaceDeploymentReference`` alone (ADR 0100 rule 1):
+registering one writes nothing to ClickHouse, and starting it is a request the paper runner
+acts on (``deployments.request_deployment_action``). Studio's ``live_deployments`` registry
+stays for schema 2 strategies.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from typing import Any
 
 from django.http import JsonResponse
 
+from . import promotion_records
 from .in_process_api import InProcessResponse
 from .models import WorkspaceBacktestReference, WorkspaceStrategyReference
 
@@ -35,14 +41,17 @@ _RUN_COLUMNS = (
 #: waits for its own issue (#819); every other value is refused before anything is registered.
 LIVE_DECIDE = frozenset({"before_open"})
 
+#: The refusals of ADR 0037 rule 3's checks (``promotion_records``): the run isn't approved.
+PROMOTION_CODES = frozenset({"not_promoted", "risk_sign_off_missing", "risk_sign_off_withdrawn",
+                             "validator_rejected", "costs_not_stated"})
+
 
 def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "code": code, "error": error, **extra}
 
 
 def _clickhouse_client():
-    # The same client Studio's gate and deployment registry use: registration writes
-    # ``live_deployments``, which the bridge's read-only query client may not do.
+    # The same client Studio's gate uses; the gate only reads ``strategy_runs``.
     from screens.ch import get_ch_client
 
     return get_ch_client()
@@ -54,10 +63,6 @@ def _backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     return get_backtest_report(client, run_id)
 
 
-def _register_paper_deployment(client: Any, **kwargs: Any) -> dict[str, Any]:
-    from screens.live_promotion import register_paper_deployment
-
-    return register_paper_deployment(client, **kwargs)
 
 
 def check_v3_promotion_gate(
@@ -70,7 +75,9 @@ def check_v3_promotion_gate(
 
     The run must belong to the strategy, its job must be done, and the hash the runner recorded
     in ``strategy_runs`` must equal the hash of the copy stored with the run, which is the
-    document a deployment runs. The strategy's current revision is not compared.
+    document a deployment runs. The strategy's current revision is not compared. Then the run's
+    sign-offs must pass ADR 0037 rule 3 (``promotion_records``); the gate fails closed, so while
+    those records aren't stored every run is refused as ``not_promoted``.
     """
     run_id = (run.run_id or run.job_id or "").strip()
     ir_id = strategy.ir_id
@@ -104,6 +111,10 @@ def check_v3_promotion_gate(
                        "the backtest's recorded strategy hash differs from the copy stored with the run; "
                        "rerun the backtest before promotion")
 
+    refused = promotion_records.refusal(promotion_records.load(run))
+    if refused is not None:
+        return _denied(*refused)
+
     report = _backtest_report(client, run_id)
     report = report if isinstance(report, dict) else {}
     return {
@@ -128,6 +139,8 @@ def _gate_status(code: str) -> int:
         return 404
     if code in {"job_not_done", "ir_mismatch", "approval_run_without_snapshot"}:
         return 409
+    if code in PROMOTION_CODES:
+        return 403
     return 400
 
 
@@ -149,7 +162,16 @@ def promotion_gate_response(strategy: WorkspaceStrategyReference, run: Workspace
         return _response({"detail": f"ClickHouse error: {exc}"}, 502)
     finally:
         client.close()
+    if not gate.get("ok"):
+        gate = {**gate, "message": _message(str(gate.get("code")))}
     return _response(gate, 200 if gate.get("ok") else _gate_status(str(gate.get("code"))))
+
+
+def _message(code: str) -> str:
+    """The plain sentence GraphQL gives the same refusal (#896 review, point 4)."""
+    from .deployments import refusal_message  # deployments imports this module
+
+    return refusal_message(code)
 
 
 def register_deployment_response(
@@ -160,7 +182,8 @@ def register_deployment_response(
 ) -> InProcessResponse:
     """``POST live/deployments`` for a version 3 strategy: gate the approval run, then register.
 
-    The gate result is passed to the registration, so Studio's schema 2 lookup never runs.
+    The view has already created the PostgreSQL record; on a refusal it deletes it. Nothing is
+    written to ClickHouse, and nothing starts: the status is ``registered`` until a start request.
     """
     try:
         client = _clickhouse_client()
@@ -171,19 +194,17 @@ def register_deployment_response(
         gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
         if not gate.get("ok"):
             code = str(gate.get("code"))
-            return _response({"detail": f"{code}: {gate.get('error')}", "code": code}, _gate_status(code))
-        registered = _register_paper_deployment(
-            client,
-            deployment_id=deployment_id,
-            ir_id=strategy.ir_id,
-            approval_backtest_run_id=gate["run_id"],
-            promotion_gate=gate,
-        )
-    except ValueError as exc:
-        return _response({"detail": str(exc)}, 400)
-    except Exception as exc:  # noqa: BLE001 - same mapping as Studio's deployment view
-        logger.exception("Paper deployment registration failed")
+            return _response({"detail": f"{code}: {gate.get('error')}", "code": code, "message": _message(code)},
+                             _gate_status(code))
+    except Exception as exc:  # noqa: BLE001 - a warehouse failure must not read as a refusal
+        logger.exception("Promotion gate failed")
         return _response({"detail": f"ClickHouse error: {exc}"}, 502)
     finally:
         client.close()
-    return _response(registered, 201)
+    return _response({
+        "deployment_id": deployment_id,
+        "ir_id": strategy.ir_id,
+        "approval_backtest_run_id": gate["run_id"],
+        "status": "registered",
+        "promotion_gate": gate,
+    }, 201)

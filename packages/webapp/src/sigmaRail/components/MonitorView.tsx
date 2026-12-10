@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { fetchLiveDeploymentStatus, fetchLiveDeployments, fetchLocalLiveRuntime } from '../api/live';
+import { fetchLiveDeploymentStatus, fetchLocalLiveRuntime } from '../api/live';
+import { fetchBacktestRuns } from '../api/backtests';
+import { fetchPaperDeployments, holdsSlot } from '../api/paperDeployments';
+import { DeploymentRow } from './PromotePanel';
 import type { LiveDeploymentStatus, StrategyDecisionEvent, StudioMode } from '../types';
 import { PageHeadline } from '@sb/webapp-core/components/pageHeadline';
 import { Button } from '@sb/webapp-core/components/ui/button';
@@ -32,15 +35,13 @@ function snapshotAgeLabel(timestamp: string): string {
   return `${Math.floor(hours / 24)}d old`;
 }
 
-function truncateId(id: string, head = 8, tail = 6): string {
-  if (id.length <= head + tail + 1) return id;
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
-}
-
 export function MonitorView({
   onModeChange,
+  onOpenDeployment,
 }: {
   onModeChange: (mode: StudioMode) => void;
+  /** Opens Deploy with this deployment selected; without it a row opens Deploy. */
+  onOpenDeployment?: (deploymentId: string) => void;
 }) {
   const [selectedHolding, setSelectedHolding] = useState<{
     deploymentId: string;
@@ -49,10 +50,18 @@ export function MonitorView({
     snapshotAt: string;
     asOfDate: string;
   } | null>(null);
+  // The same paper deployments, read the same way, as Deploy's monitor (#896): one status for both.
   const deploymentsQuery = useQuery({
-    queryKey: ['live-deployments'],
-    queryFn: () => fetchLiveDeployments(30),
+    queryKey: ['paper-deployments'],
+    queryFn: () => fetchPaperDeployments(50),
+    refetchInterval: (query) => ((query.state.data ?? []).some(holdsSlot) ? 10_000 : false),
   });
+  const runsQuery = useQuery({
+    queryKey: ['backtest-runs', 'deploy'],
+    queryFn: () => fetchBacktestRuns({ limit: 30, status: 'done' }),
+  });
+  const strategyNames: Record<string, string> = {};
+  for (const run of runsQuery.data ?? []) if (run.ir_id && run.spec_title) strategyNames[run.ir_id] = run.spec_title;
   const runtimeQuery = useQuery({
     queryKey: ['local-live-runtime'],
     queryFn: fetchLocalLiveRuntime,
@@ -118,6 +127,9 @@ export function MonitorView({
         <Card className="overflow-hidden p-0 shadow-none">
           <div className="border-b px-3 py-2.5 sm:px-4">
             <h3 className="text-sm font-semibold">Runtime performance</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              From the older local launcher, which is being retired. Paper deployments started from Deploy are listed below.
+            </p>
           </div>
           {runtimeQuery.isLoading ? (
             <p className="px-4 py-6 text-sm text-muted-foreground">
@@ -362,14 +374,17 @@ export function MonitorView({
 
         <Card className="overflow-hidden p-0 shadow-none">
           <div className="border-b px-3 py-2.5 sm:px-4">
-            <h3 className="text-sm font-semibold">Deployment registry</h3>
+            <h3 className="text-sm font-semibold">Paper deployments</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              What the paper runner last said about each one. Its alerts, skipped sessions and Stop are on Deploy.
+            </p>
           </div>
           {deploymentsQuery.isLoading ? (
             <p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>
           ) : deploymentsQuery.isError ? (
             <div className="p-3 sm:p-4">
               <Alert variant="destructive">
-                <AlertTitle>Deployment registry is unavailable</AlertTitle>
+                <AlertTitle>Paper deployments can't be read just now</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
                   <span>{(deploymentsQuery.error as Error).message}</span>
                   <Button
@@ -399,27 +414,15 @@ export function MonitorView({
               </Button>
             </div>
           ) : (
-            <ul>
+            <ul data-testid="monitor-paper-deployments">
               {deployments.map((d) => (
-                <li
-                  key={d.deployment_id}
-                  className="border-b px-3 py-2.5 last:border-b-0 sm:px-4"
-                >
-                  <div className="break-all font-mono text-sm font-medium">
-                    {truncateId(d.deployment_id)}
-                  </div>
-                  <div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                    {d.ir_id ?? '—'}
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                    <Badge variant="muted">{d.status ?? 'unknown'}</Badge>
-                    {d.is_shared ? <Badge variant="muted">Shared</Badge> : null}
-                    {d.lean_environment ? (
-                      <span className="text-ink-faint">
-                        {d.lean_environment}
-                      </span>
-                    ) : null}
-                  </div>
+                <li key={d.deployment_id}>
+                  <DeploymentRow
+                    deployment={d}
+                    name={d.ir_id ? strategyNames[d.ir_id] : undefined}
+                    selected={false}
+                    onSelect={() => (onOpenDeployment ? onOpenDeployment(d.deployment_id) : onModeChange('deploy'))}
+                  />
                 </li>
               ))}
             </ul>

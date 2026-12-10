@@ -58,7 +58,7 @@ import math
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from sigmarail_spec.document import StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.lang import Ref, is_unknown
@@ -67,7 +67,7 @@ from sigmarail_spec.rules import effects as fx
 
 from . import universe_step
 from .allocation import AllocationConfig, Desired, allocate
-from .decision import DecisionContext, Fill, OrderIntent, whole_shares
+from .decision import DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
 from .state import ClosedTrade, StateBook
@@ -77,6 +77,10 @@ class NotRunnable(RuntimeError):
     """A target matched no Execution rule (ADR 0006), or an effect cannot be executed."""
 
 
+class CaptureFileError(ValueError):
+    """A live session's capture file can't be read: missing from the index, or not what it says (ADR 0099 rule 3)."""
+
+
 @dataclass(frozen=True)
 class Capture:
     """Universe query results captured for a run (ADR 0014).
@@ -84,6 +88,10 @@ class Capture:
     ``members[as_of]`` is the query result for decision data date ``as_of`` (ordered as
     the query returned it). ``others[as_of][symbol]`` is the query's fields for a symbol
     the filter or limit dropped that day.
+
+    A backtest's capture is fixed. A paper deployment's starts with no dates and gains one
+    per session from its capture file (ADR 0099 rule 2, :meth:`add_date_file`); a date, once
+    added, never changes.
     """
 
     fields: tuple[str, ...]
@@ -92,9 +100,17 @@ class Capture:
     #: ``market[as_of]`` is the decision date's market row (ADR 0033); ``None`` when the
     #: capture predates market rows.
     market: Mapping[str, Mapping[str, Any]] | None = None
+    #: ADR 0046: the fields the run's cost expressions read, and ``cost_rows[as_of][symbol]``.
+    cost_fields: tuple[str, ...] = ()
+    cost_rows: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
+    #: ADR 0047: ``classification[as_of]`` counts the date's rows and those not point-in-time.
+    classification: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    #: ADR 0099 (amended): the hash of the query's compiled statement; each session's file
+    #: must carry the same one. Extra keys a file carries (``loaded``) aren't read here.
+    query_sql_hash: str | None = None
 
-    @classmethod
-    def from_json(cls, data: Mapping[str, Any]) -> Capture:
+    @staticmethod
+    def _parse(data: Mapping[str, Any]) -> dict[str, Any]:
         # Version 2 differs only in how ``others`` ranks were computed (ADR 0041).
         if data.get("kind") != "sigmarail.universe_capture" or data.get("version") not in (1, 2):
             raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1 or 2}")
@@ -107,7 +123,58 @@ class Capture:
                 if missing:
                     raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
         market = data.get("market")
-        return cls(fields, members, others, None if market is None else dict(market))
+        return {
+            "fields": fields, "members": members, "others": others,
+            "market": None if market is None else dict(market),
+            "cost_fields": tuple(data.get("cost_fields") or ()),
+            "cost_rows": {d: dict(rows) for d, rows in (data.get("cost_rows") or {}).items()},
+            "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
+            "query_sql_hash": data.get("query_sql_hash"),
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> Capture:
+        return cls(**cls._parse(data))
+
+    def add_date_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
+        """Add one data date from a paper deployment's capture file (ADR 0099 rules 2 and 3).
+
+        ``raw`` is the file's bytes and ``sha256`` its line in ``capture/index.jsonl``. The file
+        is one date of the capture format, for this capture's fields. Returns the hash computed
+        from the bytes, which the decision records. Raises :class:`CaptureFileError` when the
+        hash doesn't match, the date is already here, or the file holds anything else.
+        """
+        as_of = data_date.isoformat()
+        computed = "sha256:" + hashlib.sha256(raw).hexdigest()
+        if computed != sha256:
+            raise CaptureFileError(f"capture/{as_of}.json hashes to {computed}, but the index says {sha256}")
+        if as_of in self.members:
+            raise CaptureFileError(f"capture {as_of} is already part of the run")
+        try:
+            parsed = self._parse(json.loads(raw))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise CaptureFileError(f"capture/{as_of}.json is not a capture: {exc}") from exc
+        if parsed["fields"] != self.fields:
+            raise CaptureFileError(f"capture/{as_of}.json has fields {list(parsed['fields'])}, "
+                                   f"not the run's {list(self.fields)}")
+        if parsed["cost_fields"] != self.cost_fields:
+            raise CaptureFileError(f"capture/{as_of}.json has cost fields {list(parsed['cost_fields'])}, "
+                                   f"not the run's {list(self.cost_fields)}")
+        if self.query_sql_hash is not None and parsed["query_sql_hash"] != self.query_sql_hash:
+            raise CaptureFileError(f"capture/{as_of}.json was queried with {parsed['query_sql_hash']}, "
+                                   f"not the run's {self.query_sql_hash}")
+        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"]]
+        if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
+            raise CaptureFileError(f"capture/{as_of}.json must hold the one date {as_of}")
+        # The frozen fields keep their mappings; a date is added once and never changes.
+        self.members[as_of] = parsed["members"][as_of]  # type: ignore[index]
+        for name in ("others", "cost_rows", "classification"):
+            if as_of in parsed[name]:
+                getattr(self, name)[as_of] = parsed[name][as_of]
+        # A date without a market row reads it as missing; the regime's ``missing`` decides (ADR 0033).
+        if self.market is not None and as_of in (parsed["market"] or {}):
+            self.market[as_of] = parsed["market"][as_of]  # type: ignore[index]
+        return computed
 
     def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
         return self.members.get(as_of.isoformat())
@@ -117,6 +184,11 @@ class Capture:
 
     def market_row(self, as_of: date) -> Mapping[str, Any] | None:
         return None if self.market is None else self.market.get(as_of.isoformat())
+
+    def cost_row(self, as_of: str, symbol: str) -> dict[str, Any]:
+        """ADR 0046: the cost fields' values for a symbol on a data date (``None`` when unknown)."""
+        row = self.cost_rows.get(as_of, {}).get(symbol, {})
+        return {f: row.get(f) for f in self.cost_fields}
 
 
 @dataclass
@@ -164,6 +236,7 @@ class StrategyRuntime:
         self._seen_orders: set[int] = set()
         #: Fills of a skipped decision, for the next one's closed trades (ADR 0091 rule 3).
         self._held_fills: list[Fill] = []
+        self._held_splits: dict[str, list[dict[str, Any]]] = {}  # splits since the decision, restored
         self._closed_trades: list[ClosedTrade] = []
         #: The state paths each rule's condition reads, by (slot, rule id).
         self._reads: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
@@ -176,7 +249,8 @@ class StrategyRuntime:
 
     # ----- live state (ADR 0012, #224) --------------------------------------------------
 
-    def snapshot(self, fills_since_decision: Sequence[Fill] = ()) -> dict[str, Any]:
+    def snapshot(self, fills_since_decision: Sequence[Fill] = (),
+                 splits: Mapping[str, Sequence[Mapping[str, Any]]] | None = None) -> dict[str, Any]:
         """The runtime's state as JSON: what a live deployment persists after each decision and fill.
 
         ``fills_since_decision`` are the fills LEAN reported since the last decision, which the
@@ -196,6 +270,12 @@ class StrategyRuntime:
                 "consecutive_off": self.regime.consecutive_off},
             # Not the seen order ids: a new LEAN process numbers its orders from 1 again.
             "fills": [_fill_to_json(f) for f in (*self._held_fills, *fills_since_decision)],
+            # Splits LEAN applied since the last decision, which the next one applies to the
+            # book: each with its ratio, its session and its place among the ticker's fills (#896).
+            **({"splits": {t: [dict(p) for p in s] for t, s in sorted(splits.items())}} if splits else {}),
+            # ADR 0099: a paper deployment's data dates, including those it skipped without a
+            # capture file, so sessions are still counted across them after a restart.
+            "data_dates": list(self._data_dates),
         }
 
     def restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -223,35 +303,75 @@ class StrategyRuntime:
         # The fills no decision has counted yet: the next decision counts them first. A state
         # saved before fills were persisted has none, as before.
         self._held_fills = [_fill_from_json(f) for f in snapshot.get("fills") or ()]
+        self._held_splits = {t: [dict(p) for p in s] for t, s in (snapshot.get("splits") or {}).items()}
+        for as_of in snapshot.get("data_dates") or ():
+            self._note_data_date(str(as_of))
         self._seen_orders = set()
         self._verify_after_restore = True
+
+    # ----- a paper deployment's capture, one date per session (ADR 0099) --------------------
+
+    def add_capture_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
+        """Add the data date's capture file; return the hash the decision records (rule 2).
+
+        Raises :class:`CaptureFileError` when the file isn't what the index says (rule 3)."""
+        computed = self.capture.add_date_file(raw, data_date=data_date, sha256=sha256)
+        self._note_data_date(data_date.isoformat())
+        return computed
+
+    def note_skipped_data_date(self, data_date: date) -> None:
+        """A paper session skipped without its file is still a session (ADR 0096 rule 3)."""
+        self._note_data_date(data_date.isoformat())
+
+    def _note_data_date(self, as_of: str) -> None:
+        index = bisect.bisect_left(self._data_dates, as_of)
+        if index == len(self._data_dates) or self._data_dates[index] != as_of:
+            self._data_dates.insert(index, as_of)
 
     def _check_restored(self, context: DecisionContext) -> None:
         """ADR 0012: the broker is authoritative; the stored state may differ from it only by
         fills of the orders it recorded as pending. Anything else halts the deployment."""
-        problems = []
-        for symbol in sorted(set(context.positions) | set(self.book.positions)):
-            broker = context.position(symbol).quantity
-            stored = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
-            delta = broker - stored
-            if not delta:
-                continue
-            order = self.book.orders.get(symbol)
-            pending = order.pending_quantity if order is not None else 0
-            if pending and delta * pending > 0 and abs(delta) <= abs(pending):
-                continue  # the recorded order filled, wholly or partly, while the deployment was down
-            held = self.book.positions.get(symbol)
-            if held is not None and held.stop is not None and delta < 0 and broker >= 0:
-                # The position's resting protective stop sold it, wholly or partly, while the
-                # deployment was down (ADR 0028 rule 3); the reconcile below records the sale.
-                continue
-            problems.append(f"{symbol}: the broker holds {broker} shares, the stored state {stored}"
-                            + (f" with {pending} pending" if pending else " and no pending order"))
+        problems = [problem for symbol in sorted(set(context.positions) | set(self.book.positions))
+                    if (problem := self.unexplained_shares(symbol, context.position(symbol).quantity)) is not None]
         if problems:
             raise ReconciliationError(
                 "the stored state does not match the broker, so the deployment stops instead of guessing "
                 "(ADR 0012); a split or a trade outside the strategy while it was down needs a decision: "
                 + "; ".join(problems))
+
+    def unexplained_shares(self, symbol: str, broker: int, fills: Iterable[Fill] = (),
+                           splits: Mapping[str, float] | None = None,
+                           points: Mapping[str, Sequence[tuple[int, float]]] | None = None) -> str | None:
+        """ADR 0012: what's wrong when the broker's ``broker`` shares of ``symbol`` differ from the
+        book's after ``fills`` (those since the last decision, in order) and ``splits`` (new
+        shares per old, applied by the broker since then, which the book applies at the next
+        decision), beyond what the book's pending order or the position's protective stop can
+        explain; None when nothing is. ``points``: each split in order, with how many of the
+        symbol's fills came before it (all, by default): the shares are rescaled split by split."""
+        ratio = float((splits or {}).get(symbol, 1.0))
+        stored = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
+        own = [int(f.quantity) for f in fills if f.symbol == symbol]
+        shares, done = stored, 0
+        for before, step in (points or {}).get(symbol) or (((len(own), ratio),) if ratio != 1.0 else ()):
+            # Rounded down as the broker holds them (cash in lieu): the same rounding on both
+            # sides, so a fraction paid in cash is never a gap a stop sale would have to explain.
+            shares = split_shares(shares + sum(own[done:before]), step)
+            done = before
+        expected = shares + sum(own[done:])
+        delta = broker - expected
+        if not delta:
+            return None
+        order = self.book.orders.get(symbol)
+        pending = split_shares(order.pending_quantity, ratio) if order is not None else 0
+        if pending and delta * pending > 0 and abs(delta) <= abs(pending):
+            return None  # the recorded order filled, wholly or partly, while the deployment was down
+        held = self.book.positions.get(symbol)
+        if held is not None and held.stop is not None and delta < 0 and broker >= 0:
+            # The position's resting protective stop sold it, wholly or partly, while the
+            # deployment was down (ADR 0028 rule 3); the reconcile records the sale.
+            return None
+        return (f"{symbol}: the broker holds {broker} shares, the stored state {expected}"
+                + (f" with {pending} pending" if pending else " and no pending order"))
 
     # ----- the hook ---------------------------------------------------------------------
 
@@ -750,18 +870,39 @@ class StrategyRuntime:
         for symbol in sorted(set(self.book.positions) | {f.symbol for f in fills}):
             held = self.book.positions.get(symbol)
             self.book.trade_sync(symbol, held.quantity if held is not None else 0)
-        for f in fills:
-            trade = self.book.trade_fill(f.symbol, int(f.quantity), float(f.price), float(f.fee), f.session)
-            if trade is not None:
-                closed.append(trade)
         # ADR 0015: a split rescales quantity, prices and stops in the book, matching
         # LEAN's quantity change, so it is not mistaken for a trade. Under before_open the D-1
         # bar is still pre-split; the rescaled last price is what sizing uses. Under at_close
         # the data date's bar is already post-split (ADR 0096 rule 4): its close is the mark.
-        for symbol, ratio in context.splits.items():
-            self.book.split(symbol, float(ratio))
-            if symbol in context.bars:
+        # It applies at its place among the fills: those after it are in new shares (#896).
+        points = {s: list(context.split_points.get(s) or [(len(fills), float(r))]) for s, r in context.splits.items()}
+        counted: dict[str, int] = {}
+
+        applied: dict[str, float] = {}  # the ratios applied so far, per symbol
+
+        def split(symbol: str, upto: float) -> None:
+            while points.get(symbol) and points[symbol][0][0] <= upto:
+                ratio = float(points[symbol].pop(0)[1])
+                applied[symbol] = applied.get(symbol, 1.0) * ratio
+                # The price after this split, for its cash in lieu: the data date's close is
+                # before every split under before_open, after them all under at_close.
+                bar = context.bars.get(symbol)
+                total = float(context.splits.get(symbol, 1.0))
+                price = (None if bar is None else
+                         bar.close * total / self._split_after_data(context, symbol) / applied[symbol])
+                self.book.split(symbol, ratio, price)
+            if not points.get(symbol, True) and symbol in context.bars:
                 self.book.mark(symbol, context.bars[symbol].close / self._split_after_data(context, symbol))
+                del points[symbol]
+
+        for f in fills:
+            split(f.symbol, counted.get(f.symbol, 0))
+            counted[f.symbol] = counted.get(f.symbol, 0) + 1
+            trade = self.book.trade_fill(f.symbol, int(f.quantity), float(f.price), float(f.fee), f.session)
+            if trade is not None:
+                closed.append(trade)
+        for symbol in list(points):
+            split(symbol, float("inf"))
         verify = self._verify_after_restore
         if verify:
             self._check_restored(context)

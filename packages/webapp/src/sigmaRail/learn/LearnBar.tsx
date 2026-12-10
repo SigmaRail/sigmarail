@@ -1,5 +1,5 @@
 import { useLearn } from "./LearnProvider";
-import { navButton } from "./LearnSidecar";
+import { navButton, tourForPage } from "./LearnSidecar";
 
 /**
  * Learn mode below 900px (#849): a slim bar at the bottom of the viewport instead of the
@@ -9,7 +9,7 @@ import { navButton } from "./LearnSidecar";
 export function LearnBar({ held }: { held: string | null }) {
   const learn = useLearn();
   if (!learn) return null;
-  const tour = learn.tours[0];
+  const tour = tourForPage(learn.tours);
   const saved = tour ? learn.savedStep(tour.id) : null;
   return (
     <div

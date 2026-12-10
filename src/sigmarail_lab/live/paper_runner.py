@@ -1,0 +1,578 @@
+"""The ``paper-runner`` service: launches and supervises paper deployments (ADR 0100, #883).
+
+Each pass (:meth:`PaperRunner.tick`) reads the deployments with something to do from the
+canonical record (``WorkspaceDeploymentReference``) and:
+
+* **start**: checks the host clock against the broker's (rule 4), stages the project and
+  builds the package at the first start (ADR 0099 rule 5, cash from the broker), and starts
+  the LEAN engine container ``sigmarail-live-<8>`` itself, through the Docker SDK, with no LEAN
+  CLI and no QuantConnect account (rule 2, amended in #898; :mod:`sigmarail_lab.live.engine`).
+  A running container is reported with a heartbeat. One that stopped unexpectedly has its exit
+  and log kept in the output folder, is removed, and is started again, up to
+  :data:`MAX_RESTARTS` a day; after a host restart every deployment whose request is ``start``
+  is started again, and its state restores as ADR 0012 says.
+* **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
+  exit and log, removes it, closes the positions and orders only when asked, deletes the
+  deployment's engine config (keys included), and reports ``stopped``.
+* **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
+  session's capture file in date order, from the session before its first decision.
+
+At most :data:`MAX_LIVE` containers run at once on this host. Containers outlive the runner: a
+rebuilt or restarted runner finds them by name, and at its start removes only the engine configs
+whose deployment has no running container. Agents never handle keys: the runner reads them from
+the mounted secret and writes them only into the engine's mode-600 config, at every start.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Protocol
+
+from sigmarail_lab.live import engine, project
+from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, load_keys
+
+logger = logging.getLogger("sigmarail.paper_runner")
+
+#: ADR 0100 rule 2: at most this many deployments run at once on this Mac.
+MAX_LIVE = 2
+#: ADR 0100 rule 4: the host clock may differ from the broker's by at most this.
+MAX_CLOCK_SKEW_SECONDS = 2.0
+#: Unexpected exits started again in one day before the runner gives up (``failed``).
+MAX_RESTARTS = 3
+#: How often a running deployment's capture job looks for a newly loaded session.
+CAPTURE_EVERY = timedelta(minutes=10)
+STOP_ACTIONS = ("stop", "stop_and_liquidate")
+#: The runner's status once a stop and sell is done: the broker sold everything (#896).
+LIQUIDATED = "liquidated"
+#: Runner statuses after which a start or a plain stop needs nothing more. The backend resets
+#: an ended deployment's status to "" on a person's start (#896).
+ENDED = ("stopped", "failed", LIQUIDATED)
+
+
+def listed(requested_action: str, runner_status: str) -> bool:
+    """Whether the runner acts on a deployment: a stop and sell on any deployment until it is
+    done, ended ones included; a start or plain stop until the deployment ended (#896)."""
+    if requested_action == "stop_and_liquidate":
+        return runner_status != LIQUIDATED
+    return requested_action in ("start", "stop") and runner_status not in ENDED
+#: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
+#: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
+RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
+#: The runner's status for the monitor (#883): the last clock check's signed skew, host minus
+#: broker, or null when the broker's clock couldn't be read. Replaced whole.
+RUNNER_STATUS_FILE = "runner-status.json"
+
+
+@dataclass
+class Deployment:
+    """What the runner reads of a deployment's record."""
+
+    deployment_id: str
+    requested_action: str
+    runner_status: str
+    account_profile_id: str
+    document: Mapping[str, Any]
+    params: Mapping[str, Any]
+    approval_spec: Mapping[str, Any]
+
+
+class Store(Protocol):
+    def deployments(self) -> list[Deployment]: ...
+
+    def report(self, deployment_id: str, runner_status: str, container_name: str | None = None) -> None: ...
+
+
+class Docker(Protocol):
+    def state(self, name: str) -> str | None: ...  # "running", "exited", ... or None (no container)
+
+    def stop(self, name: str) -> None: ...
+
+    def remove(self, name: str) -> None: ...
+
+    def running_live(self) -> set[str]: ...  # names of running containers labelled purpose=live
+
+    def run(self, launch: engine.EngineLaunch) -> None: ...  # create and start it, detached
+
+    def logs(self, name: str) -> tuple[int | None, str]: ...  # a stopped container's exit code and log
+
+
+@dataclass
+class Settings:
+    root: Path  # deployments' folders; the same path on the host and in the runner
+    tmp_root: Path  # the engine configs' root: mode 700, outside the repository, a host path
+    repo_root: Path
+    lean_config: Path  # the engine settings backtests use, without secrets (trading_lab/lean_config_template.json)
+    image: str  # the one pinned LEAN fork image, as backtests
+    data_folder: Path  # the host's LEAN data folder, mounted at /Lean/Data as backtests
+    clickhouse: engine.ClickHouse
+    keys_file: Path | None = None
+    network: str | None = None  # the stack's network, so the engine reaches ClickHouse as backtests do
+    oom_score_adj: int | None = None  # as backtests (#447)
+    #: What Studio's monitor reads (#883): ``<monitor_root>/<deployment>/`` holds the engine's
+    #: alerts and sessions index copy and the runner's alerts, and nothing else. The backend
+    #: mounts it read-only. None: no monitor files.
+    monitor_root: Path | None = None
+
+
+@dataclass
+class PaperRunner:
+    store: Store
+    docker: Docker
+    settings: Settings
+    broker_for: Callable[[str], AlpacaPaper]
+    produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], list[str]]
+    #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
+    corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
+    now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    restarts: dict[str, tuple[date, int]] = field(default_factory=dict)
+    clock_checked: dict[str, date] = field(default_factory=dict)
+    captured_at: dict[str, datetime] = field(default_factory=dict)
+    corrections_checked: dict[str, date] = field(default_factory=dict)
+    swept: bool = False
+
+    # ----- one pass ------------------------------------------------------------------------
+
+    def tick(self) -> None:
+        if not self.swept:
+            self._sweep()
+            self.swept = True
+        for deployment in self.store.deployments():
+            try:
+                if deployment.requested_action == "start":
+                    self._run(deployment)
+                elif deployment.requested_action in STOP_ACTIONS:
+                    self._stop(deployment)
+            except Exception:
+                logger.exception("paper deployment %s: the pass failed", deployment.deployment_id)
+
+    def _run(self, deployment: Deployment) -> None:
+        if not deployment.runner_status:
+            # A person's start, a new one or of an ended deployment (#896): not a restart.
+            self.restarts.pop(deployment.deployment_id, None)
+        name = engine.container_name(deployment.deployment_id)
+        state = self.docker.state(name)
+        if state == "running":
+            if not self._clock_ok(deployment, daily=True):
+                self.store.report(deployment.deployment_id, "clock_alert", name)
+            else:
+                self.store.report(deployment.deployment_id, "running", name)
+            self._capture(deployment)
+            return
+        if state is not None:
+            # It stopped though its request is still start: start it again, a few times a day.
+            self._retire(deployment, name)
+            if self._gave_up(deployment, name, "stopped"):
+                return
+        if len(self.docker.running_live() - {name}) >= MAX_LIVE:
+            self.store.report(deployment.deployment_id, "waiting_slot")
+            return
+        if not self._clock_ok(deployment, daily=False):
+            self.store.report(deployment.deployment_id, "clock_skew")  # refused; tried again next pass
+            return
+        self._start(deployment, name)
+
+    def _start(self, deployment: Deployment, name: str) -> None:
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        try:
+            keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
+            package = folder.package()
+            if package is None:
+                cash, account_type = self.broker_for(deployment.account_profile_id).cash_and_type()
+                package = project.build_package(deployment.document, deployment.params, deployment.approval_spec,
+                                                cash=cash, account_type=account_type, today=self.now().date())
+                project.stage(folder, repo_root=self.settings.repo_root, package=package,
+                              deployment_id=deployment.deployment_id)
+        except (BrokerKeysError, project.DeploymentSetupError) as exc:
+            # Only what can't change on a retry; a bad broker reply is tried again next pass.
+            # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
+            self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
+            self.store.report(deployment.deployment_id, "failed", name)
+            return
+        self.store.report(deployment.deployment_id, "starting", name)
+        # The session before the first decision, if it's loaded. A failed capture doesn't hold
+        # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
+        # capture is tried again at every pass while it runs (#896 round 3, finding 6).
+        self._capture(deployment, force=True)
+        try:
+            self.docker.run(self._launch(deployment, folder, keys))
+        except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
+            self._alert(deployment, "start_failed", f"the engine container didn't start: {exc}")
+        if self.docker.state(name) != "running":
+            if self.docker.state(name) is None:
+                engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)  # no container, no keys
+                if self._gave_up(deployment, name, "failed to start"):
+                    return
+            # A container that exited is kept, counted and removed when the next pass finds it.
+            self.store.report(deployment.deployment_id, "start_failed", name)
+            return
+        self.store.report(deployment.deployment_id, "running", name)
+
+    def _launch(self, deployment: Deployment, folder: project.DeploymentFolder, keys: Any) -> engine.EngineLaunch:
+        """The engine's config, written afresh from the secret at every start, and the container."""
+        staged = json.loads((folder.project / "config.json").read_text(encoding="utf-8"))
+        template = json.loads(self.settings.lean_config.read_text(encoding="utf-8"))
+        tmp = engine.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
+        config = engine.write_config(tmp, engine.engine_config(
+            template, keys=keys, clickhouse=self.settings.clickhouse, deployment_id=deployment.deployment_id,
+            parameters=staged["parameters"], algorithm_type=staged["algorithm-type-name"]))
+        folder.storage.mkdir(parents=True, exist_ok=True)
+        monitor = self._monitor(deployment)
+        if monitor is not None:
+            monitor.mkdir(parents=True, exist_ok=True)
+        return engine.EngineLaunch(
+            deployment_id=deployment.deployment_id, image=self.settings.image, config=config,
+            project=folder.project, output=folder.output, storage=folder.storage,
+            data_folder=self.settings.data_folder, network=self.settings.network,
+            oom_score_adj=self.settings.oom_score_adj, monitor=monitor)
+
+    def _monitor(self, deployment: Deployment) -> Path | None:
+        """The deployment's folder of the monitor tree, or None without one (#883)."""
+        if self.settings.monitor_root is None:
+            return None
+        return project.deployment_folder(self.settings.monitor_root, deployment.deployment_id).root
+
+    def _retire(self, deployment: Deployment, name: str) -> None:
+        """A stopped container: keep its exit and log in the output folder, remove it, and
+        delete its config (ADR 0100, amended in #898)."""
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        try:
+            code, log = self.docker.logs(name)
+            folder.output.mkdir(parents=True, exist_ok=True)
+            with folder.engine_log.open("a", encoding="utf-8") as handle:
+                handle.write(f"=== {name} exited {code}, read {self.now().isoformat()} ===\n")
+                handle.write(engine.redact(log, self._secrets(deployment)))
+                handle.write("\n")
+        except Exception:
+            logger.exception("paper deployment %s: the engine's log can't be kept", deployment.deployment_id)
+        self.docker.remove(name)
+        engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
+
+    def _secrets(self, deployment: Deployment) -> list[str]:
+        secrets = [self.settings.clickhouse.password]
+        try:
+            keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
+            secrets += [keys.key_id, keys.secret_key]
+        except BrokerKeysError:
+            pass
+        return secrets
+
+    def _sweep(self) -> None:
+        """At the runner's start, remove an engine config only when its deployment has no
+        running container: a running engine keeps its own."""
+        root = self.settings.tmp_root
+        if not root.is_dir():
+            return
+        for path in root.iterdir():
+            if path.is_dir() and _DEPLOYMENT_ID.fullmatch(path.name) and \
+                    self.docker.state(engine.container_name(path.name)) != "running":
+                engine.wipe_tmp(root, path.name)
+
+    def _gave_up(self, deployment: Deployment, name: str, what: str) -> bool:
+        """Count a stop or failed start today; after :data:`MAX_RESTARTS`, report ``failed``."""
+        today = self.now().date()
+        day, count = self.restarts.get(deployment.deployment_id, (today, 0))
+        count = count + 1 if day == today else 1
+        self.restarts[deployment.deployment_id] = (today, count)
+        if count <= MAX_RESTARTS:
+            return False
+        self._alert(deployment, "gave_up", f"{what} {count} times today; giving up")
+        self.store.report(deployment.deployment_id, "failed", name)
+        return True
+
+    def _stop(self, deployment: Deployment) -> None:
+        if not listed(deployment.requested_action, deployment.runner_status):
+            return
+        name = engine.container_name(deployment.deployment_id)
+        if self.docker.state(name) is not None:
+            self.docker.stop(name)
+            self._retire(deployment, name)
+        # ADR 0100 rule 5 (amended): the engine config with the keys goes when the container stops.
+        engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
+        self.restarts.pop(deployment.deployment_id, None)
+        if deployment.requested_action == "stop_and_liquidate":
+            # At the broker, with or without an engine: an ended deployment's positions too (#896).
+            try:
+                self.broker_for(deployment.account_profile_id).liquidate()
+            except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
+                self._alert(deployment, "liquidate_failed", f"stop and sell: the broker refused; tried again: {exc}")
+                self.store.report(deployment.deployment_id, "stopped", name)
+                return
+            self._alert(deployment, "liquidated",
+                        "stop and sell: the broker's open orders canceled and every position closed")
+            self.store.report(deployment.deployment_id, LIQUIDATED, name)
+            return
+        self.store.report(deployment.deployment_id, "stopped", name)
+
+    # ----- the clock (rule 4) --------------------------------------------------------------
+
+    def _clock_ok(self, deployment: Deployment, *, daily: bool) -> bool:
+        today = self.now().date()
+        if daily and self.clock_checked.get(deployment.deployment_id) == today:
+            return True
+        try:
+            broker = self.broker_for(deployment.account_profile_id).clock()
+        except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
+            self._write_status(deployment, None)
+            self._alert(deployment, "clock", f"the broker's clock can't be read: {exc}")
+            return False
+        signed = (self.now() - broker).total_seconds()
+        self._write_status(deployment, round(signed, 3))
+        skew = abs(signed)
+        if skew > MAX_CLOCK_SKEW_SECONDS:
+            self._alert(deployment, "clock", f"the host clock is {skew:.1f} s from the broker's")
+            return False
+        self.clock_checked[deployment.deployment_id] = today
+        return True
+
+    # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------
+
+    def _capture(self, deployment: Deployment, *, force: bool = False) -> None:
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        package = folder.package()
+        if package is None:
+            return
+        now = self.now()
+        last = self.captured_at.get(deployment.deployment_id)
+        if not force and last is not None and now - last < CAPTURE_EVERY:
+            return
+        # A failure here (the warehouse or the broker briefly away) is logged and tried again
+        # at the next pass, not 10 minutes later (#896 round 3, finding 6); it never stops a
+        # start or a heartbeat.
+        try:
+            held = self.broker_for(deployment.account_profile_id).held_tickers()
+            written = self.produce(folder, package, held)
+        except Exception as exc:  # tried again at the next pass
+            logger.debug("paper deployment %s: the capture job's error", deployment.deployment_id, exc_info=True)
+            self._alert(deployment, "capture_failed", f"the capture job failed; tried again: {exc}")
+            return
+        self.captured_at[deployment.deployment_id] = now
+        if written:
+            logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(written))
+        if self.corrections is not None and self.corrections_checked.get(deployment.deployment_id) != now.date():
+            # ADR 0099 rule 2 (amended): a table loaded again after a file was written is an
+            # alert; the file stays, and a correction needs a new deployment.
+            try:
+                messages = self.corrections(folder)
+            except Exception as exc:  # noqa: BLE001 - tried again at the next pass
+                self._alert(deployment, "capture_failed", f"the corrections check failed; tried again: {exc}")
+                return
+            # Marked done only once it ran (#896 round 2, finding 7).
+            self.corrections_checked[deployment.deployment_id] = now.date()
+            for message in messages:
+                self._alert(deployment, "correction", message)
+
+    # ----- alerts (#883) ------------------------------------------------------------------------
+
+    def _write_status(self, deployment: Deployment, skew: float | None) -> None:
+        """``runner-status.json`` in the deployment's monitor folder, replaced whole (#883)."""
+        monitor = self._monitor(deployment)
+        if monitor is None:
+            return
+        at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            _replace_json(monitor / RUNNER_STATUS_FILE, {"at": at, "clock_skew_seconds": skew})
+        except OSError:
+            logger.exception("paper deployment %s: the runner's status can't be written", deployment.deployment_id)
+
+    def _alert(self, deployment: Deployment, kind: str, message: str) -> None:
+        """An alert: the runner's log and a line of ``runner-alerts.jsonl`` in the deployment's
+        monitor folder, appended and fsynced, with the keys and the warehouse password redacted.
+        Never fails the pass."""
+        message = engine.redact(message, self._secrets(deployment))
+        logger.error("paper deployment %s alert: %s", deployment.deployment_id, message)
+        try:
+            monitor = self._monitor(deployment)
+            if monitor is None:
+                return
+            at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            _append_line(monitor / RUNNER_ALERTS_FILE,
+                         {"at": at, "source": "runner", "kind": kind, "message": message})
+        except (OSError, project.DeploymentSetupError):
+            logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
+
+
+def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
+    """Replace ``path`` whole: a temp file in its folder, synced, then renamed over it, so a
+    reader sees the old document or the new one, never half of one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".tmp")
+    with partial.open("wb") as handle:
+        handle.write(json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(partial, path)
+
+
+def _append_line(path: Path, line: Mapping[str, Any]) -> None:
+    """Append one JSON line and fsync it. A last line a crash cut short is cut off first, so
+    the new line starts a line of its own."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = (json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
+    with path.open("a+b") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        if size:
+            handle.seek(size - 1)
+            if handle.read(1) != b"\n":
+                handle.seek(0)
+                kept = handle.read().rfind(b"\n") + 1
+                handle.truncate(kept)
+                handle.seek(kept)
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+# ----- the production collaborators --------------------------------------------------------------
+
+
+def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str], *,
+                client_factory: Callable[[], Any], sessions: Callable[[Any, str], Iterable[str]] | None = None,
+                producer: Callable[..., Any] | None = None) -> list[str]:
+    """Write every loaded session's file the deployment doesn't have yet, in date order, from
+    the session before its first decision. Stops at the first date that isn't loaded."""
+    from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
+
+    from sigmarail.v3_session_capture import (
+        NotLoaded,
+        produce_session_capture,
+        read_index,
+    )
+
+    produce = producer or produce_session_capture
+    start = str(package["run_spec"]["start"])
+    have = {line["date"] for line in read_index(folder.project)}
+    costs = parse_run_costs(package["run_spec"]["costs"])
+    cost_fields = list(costs.row_fields()) if isinstance(costs, ExpressionCosts) else []
+    client = client_factory()
+    try:
+        listed = sorted(set((sessions or _sessions)(client, date.today().isoformat())))
+        before = [s for s in listed if s < start]
+        due = [s for s in listed if s >= (before[-1] if before else start) and s not in have]
+        written = []
+        for day in due:
+            try:
+                produce(folder.project, package["strategy"], package["params"], data_date=day, held=held,
+                        client=client, cost_fields=cost_fields)
+            except NotLoaded as exc:
+                logger.info("paper capture %s waits: %s", day, exc)
+                break
+            written.append(day)
+        return written
+    finally:
+        close = getattr(client, "close", None)
+        if close is not None:
+            close()
+
+
+def check_corrections(folder: project.DeploymentFolder, *, client_factory: Callable[[], Any]) -> list[str]:
+    """The data area's ``find_corrections`` for the deployment's written dates."""
+    from sigmarail.v3_session_capture import find_corrections
+
+    client = client_factory()
+    try:
+        return [c.message() for c in find_corrections(folder.project, client)]
+    finally:
+        close = getattr(client, "close", None)
+        if close is not None:
+            close()
+
+
+def _sessions(client: Any, through: str) -> list[str]:
+    from sigmarail.universe import universe_session_dates
+
+    return universe_session_dates(through=through, limit=10, client=client)
+
+
+class DockerSdk:
+    """The runner's Docker access, through the host's socket."""
+
+    def __init__(self, client: Any = None) -> None:
+        if client is None:
+            import docker
+
+            client = docker.from_env()
+        self.client = client
+
+    def _get(self, name: str) -> Any:
+        import docker.errors
+
+        try:
+            return self.client.containers.get(name)
+        except docker.errors.NotFound:
+            return None
+
+    def state(self, name: str) -> str | None:
+        container = self._get(name)
+        return None if container is None else str(container.status)
+
+    def stop(self, name: str) -> None:
+        container = self._get(name)
+        if container is not None:
+            container.stop(timeout=engine.STOP_TIMEOUT)
+
+    def remove(self, name: str) -> None:
+        container = self._get(name)
+        if container is not None:
+            container.remove(force=True)
+
+    def running_live(self) -> set[str]:
+        return {c.name for c in self.client.containers.list(filters={"label": f"{engine.PURPOSE_LABEL}=live"})}
+
+    def run(self, launch: engine.EngineLaunch) -> None:
+        self.client.containers.run(launch.image, **launch.run_kwargs())
+
+    def logs(self, name: str) -> tuple[int | None, str]:
+        container = self._get(name)
+        if container is None:
+            return None, ""
+        container.reload()
+        code = (container.attrs.get("State") or {}).get("ExitCode")
+        return code, container.logs().decode("utf-8", errors="replace")
+
+
+_DEPLOYMENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+def main() -> int:  # pragma: no cover - the service's entry point
+    from sigmarail_lab.live.store import DjangoStore
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    oom = (os.environ.get("SIGMARAIL_LEAN_OOM_SCORE_ADJ") or "").strip()
+    settings = Settings(
+        root=Path(os.environ["SIGMARAIL_PAPER_ROOT"]), tmp_root=Path(os.environ["SIGMARAIL_PAPER_CONFIG_ROOT"]),
+        repo_root=Path(os.environ.get("SIGMARAIL_REPO_ROOT", "/workspace")),
+        lean_config=Path(os.environ["SIGMARAIL_PAPER_LEAN_CONFIG"]), image=os.environ["LEAN_IMAGE"],
+        data_folder=Path(os.environ["SIGMARAIL_PAPER_DATA_FOLDER"]),
+        clickhouse=engine.ClickHouse.from_env(os.environ),
+        keys_file=Path(os.environ["SIGMARAIL_PAPER_BROKER_KEYS"]),
+        network=os.environ.get("SIGMARAIL_PAPER_DOCKER_NETWORK") or None,
+        oom_score_adj=int(oom) if oom else None,
+        monitor_root=Path(os.environ["SIGMARAIL_PAPER_MONITOR_ROOT"]) if os.environ.get("SIGMARAIL_PAPER_MONITOR_ROOT")
+        else None)
+
+    def client_factory() -> Any:
+        from sigmarail.database import get_client
+
+        return get_client()
+
+    runner = PaperRunner(
+        store=DjangoStore(), docker=DockerSdk(), settings=settings,
+        broker_for=lambda profile: AlpacaPaper(load_keys(profile, settings.keys_file)),
+        produce=lambda folder, package, held: produce_due(folder, package, held, client_factory=client_factory),
+        corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
+    interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))
+    while True:
+        runner.tick()
+        time.sleep(interval)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

@@ -74,3 +74,56 @@ export function toursWithText(tours: LearnTour[], content: LearnContent): LearnT
 export function exampleWalkTours(routes: ExampleWalkRoutes, content: LearnContent, settled: boolean): LearnTour[] {
   return settled ? toursWithText([exampleWalkTour(routes)], content) : [];
 }
+
+/**
+ * The Deploy page's Learn topics (#883 item 13). Each is a Spec glossary entry (ADR 0083); the
+ * Learning designer wrote their text (#896) and the Spec carries it. A topic the Spec doesn't
+ * serve yet makes no target, and its tour step is dropped, so nothing shows empty.
+ */
+export const DEPLOY_TOPICS = {
+  paperTrading: "glossary:paper_trading",
+  paperLimits: "glossary:paper_trading_limits",
+  promotion: "glossary:promotion",
+  slots: "glossary:deployment_slots",
+  runner: "glossary:paper_runner",
+  runnerStatus: "glossary:runner_status",
+  alert: "glossary:deployment_alert",
+  skipped: "glossary:skipped_session",
+  skippedOrders: "glossary:skipped_session_orders",
+  stop: "glossary:deployment_stop",
+  stopAndSell: "glossary:stop_and_sell",
+  confirmedCancel: "glossary:confirmed_cancel",
+} as const;
+
+export const DEPLOY_TOUR_ID = "deploy-walk";
+
+/**
+ * The Deploy page's tour, in the Learning designer's order: paper trading and what it can't
+ * show, the gate, the two slots, then the runner and the monitor. Steps whose target needs a
+ * deployment (status, alerts, stop) come last, so the walk reads on an empty server too.
+ */
+export function deployTour(route: string): LearnTour {
+  const t = DEPLOY_TOPICS;
+  return {
+    id: DEPLOY_TOUR_ID,
+    steps: [
+      { route, target: "deploy:header", topic: t.paperTrading },
+      { route, target: "deploy:no-real-money", topic: t.paperLimits },
+      { route, target: "deploy:verdict", topic: t.promotion },
+      { route, target: "deploy:slots", topic: t.slots },
+      { route, target: "deploy:monitor", topic: t.runner },
+      { route, target: t.runnerStatus, topic: t.runnerStatus },
+      { route, target: "deploy:alerts", topic: t.alert },
+      { route, target: "deploy:skipped", topic: t.skipped },
+      // After Skipped session: its resting orders and stops keep working, before Stop (Learning designer).
+      { route, target: "deploy:skipped-orders", topic: t.skippedOrders },
+      { route, target: "deploy:stop", topic: t.stop },
+      { route, target: "deploy:stop-and-sell", topic: t.stopAndSell },
+    ],
+  };
+}
+
+/** The Deploy tour, with only the steps whose topic has text; none until the Spec serves one. */
+export function deployTours(route: string, content: LearnContent, settled: boolean): LearnTour[] {
+  return settled ? toursWithText([deployTour(route)], content) : [];
+}
