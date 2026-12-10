@@ -137,10 +137,17 @@ def _daily_fill_model(algorithm, market=False):
                 return algorithm._with_costs(asset, order, algorithm._close_fill(asset, order))
             return EquityFillModel.MarketOnCloseFill(self, asset, order)
 
-        if market:
-            # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
-            def MarketOnOpenFill(self, asset, order):
-                return algorithm._with_costs(asset, order, EquityFillModel.MarketOnOpenFill(self, asset, order))
+        def MarketOnOpenFill(self, asset, order):
+            event = EquityFillModel.MarketOnOpenFill(self, asset, order)
+            if market:
+                # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
+                return algorithm._with_costs(asset, order, event)
+            # #865: LEAN's model added its slippage to the open; the same model gives it back.
+            if event.FillQuantity:
+                slip = float(asset.SlippageModel.GetSlippageApproximation(asset, order))
+                algorithm._note_stated_slippage(order, event, float(event.FillPrice) - slip if order.Quantity > 0
+                                                else float(event.FillPrice) + slip)
+            return event
 
     return SigmaRailDailyFillModel()
 
@@ -870,6 +877,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         event.FillQuantity = quantity
         event.FillPrice = _capped_at_limit(record, order, fill.price + slip if order.Quantity > 0 else fill.price - slip)
         event.Message = (ASSUMED_FILL if fill.assumed else "SigmaRail fill: ") + fill.reason
+        self._note_stated_slippage(order, event, fill.price)
         return event
 
     def _close_fill(self, asset, order):
@@ -889,7 +897,25 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         event.FillQuantity = int(order.Quantity)
         event.FillPrice = close + slip if order.Quantity > 0 else close - slip
         event.Message = "SigmaRail fill: market on close at the decision session's close"
+        self._note_stated_slippage(order, event, close)
         return event
+
+    def _note_stated_slippage(self, order, event, before):
+        """#865: the costs block of a fill under version 1 costs, as expression costs record it
+        (ADR 0046): the slippage in dollars is the fill price's distance from ``before``, the
+        price before slippage, times the shares; the commission is the fee model's for the
+        order. Expression costs record their own in ``_with_costs``."""
+        costs = getattr(getattr(getattr(self, "_package", None), "run_spec", None), "costs", None)
+        if costs is None or not hasattr(costs, "commission") or not event.FillQuantity:
+            return
+        fraction = float(getattr(costs, "slippage_fraction", 0.0) or 0.0)
+        self._fill_costs = getattr(self, "_fill_costs", {})
+        self._fill_costs[int(order.Id)] = {
+            "slippage_bps": fraction * 10000,
+            "slippage": abs(float(event.FillPrice) - float(before)) * abs(int(event.FillQuantity)),
+            "commission": float(costs.commission(abs(int(order.Quantity)))),
+            "fees": 0.0,
+        }
 
     def _judge(self, record, order, session, bar):
         kind = record.get("order_type")
