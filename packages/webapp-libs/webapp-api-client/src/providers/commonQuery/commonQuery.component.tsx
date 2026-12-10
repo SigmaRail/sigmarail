@@ -2,7 +2,7 @@ import { useQuery } from '@apollo/client/react';
 import { setUserId } from '@sb/webapp-core/services/analytics';
 import { PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-
+import { auth } from '../../api';
 import { extractGraphQLErrors } from '../../api/apolloError.types';
 import { CurrentUserType } from '../../graphql';
 import commonDataContext from './commonQuery.context';
@@ -32,14 +32,53 @@ function WaitingForServer({ text }: { text: string }) {
   );
 }
 
-function isAuthFailure(error: { message?: string } | undefined | null): boolean {
-  if (!error) return false;
-  const graphQLErrors = extractGraphQLErrors(error as never);
-  return Boolean(
-    error.message?.includes('401') ||
-      error.message?.includes('Unauthorized') ||
-      graphQLErrors?.some((e) => e.extensions?.['code'] === 'UNAUTHENTICATED')
-  );
+type CurrentUserFailure = 'auth' | 'unreachable' | 'other';
+
+function httpStatus(error: any): number | null {
+  const status =
+    error?.statusCode ??
+    error?.status ??
+    error?.response?.status ??
+    error?.networkError?.statusCode ??
+    error?.networkError?.response?.status ??
+    error?.cause?.statusCode ??
+    error?.cause?.response?.status;
+  return typeof status === 'number' ? status : null;
+}
+
+/**
+ * Why the current user couldn't be read (#874 review):
+ * - `auth`: the session was refused, by the same rule a token refresh uses (any 4xx but 408 and 429,
+ *   or an UNAUTHENTICATED GraphQL error), so the page never says "you are still signed in" for it;
+ * - `unreachable`: no answer, a 5xx, 408 or 429, and no GraphQL error: worth waiting for;
+ * - `other`: the server answered with an error (a resolver error after a deploy): waiting won't help.
+ */
+export function currentUserFailure(error: unknown): CurrentUserFailure {
+  const e = error as any;
+  const graphQLErrors = extractGraphQLErrors(e) ?? [];
+  const status = httpStatus(e);
+  const message = String(e?.message ?? '');
+  if (
+    graphQLErrors.some((g) => g.extensions?.['code'] === 'UNAUTHENTICATED') ||
+    message.includes('Unauthorized') ||
+    (status != null && auth.refreshRefusedSession({ response: { status } })) ||
+    (status == null && /status code 4\d\d/.test(message) && !/status code (408|429)/.test(message))
+  ) {
+    return 'auth';
+  }
+  if (graphQLErrors.length === 0 && (status == null || status >= 500 || status === 408 || status === 429)) {
+    return 'unreachable';
+  }
+  return 'other';
+}
+
+function clearStoredTokens() {
+  try {
+    localStorage.removeItem('token');
+    localStorage.removeItem('refresh_token');
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export const CommonQuery = ({ children }: PropsWithChildren) => {
@@ -72,8 +111,10 @@ export const CommonQuery = ({ children }: PropsWithChildren) => {
   // This is a fallback to prevent blank pages if the redirect didn't happen
   useEffect(() => {
     if (error && !data && !loading && !redirectAttempted.current) {
-      if (isAuthFailure(error)) {
+      if (currentUserFailure(error) === 'auth') {
         redirectAttempted.current = true;
+        // Stale tokens go, on the login page too, so nothing keeps trying them (#874 review).
+        clearStoredTokens();
 
         // Extract locale from current pathname
         const pathname = window.location.pathname;
@@ -87,14 +128,6 @@ export const CommonQuery = ({ children }: PropsWithChildren) => {
 
         // Only redirect if not already on login page
         if (!pathname.includes('/auth/login')) {
-          // Clear stale auth data
-          try {
-            localStorage.removeItem('token');
-            localStorage.removeItem('refresh_token');
-          } catch {
-            // Ignore storage errors
-          }
-
           window.location.replace(loginPath);
         }
       }
@@ -104,7 +137,8 @@ export const CommonQuery = ({ children }: PropsWithChildren) => {
   // A server that can't be reached (a restart, a 5xx from the proxy) is not a signed-out user:
   // rendering the app with no user would send every guarded page to the login (#874). Wait,
   // asking again, until the server answers.
-  const unreachable = Boolean(error && !data && !isAuthFailure(error));
+  const failure = error && !data ? currentUserFailure(error) : null;
+  const unreachable = failure === 'unreachable';
   useEffect(() => {
     if (!unreachable) return;
     const timer = setInterval(() => {
@@ -129,6 +163,22 @@ export const CommonQuery = ({ children }: PropsWithChildren) => {
   if (unreachable) {
     return (
       <WaitingForServer text="SigmaRail can't reach its server right now, probably because it is restarting. You are still signed in; this page opens by itself once the server answers." />
+    );
+  }
+  if (failure === 'other') {
+    return (
+      <div
+        role="alert"
+        data-testid="server-error"
+        style={{ display: 'flex', minHeight: '100vh', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }}
+      >
+        <p style={{ maxWidth: 420, textAlign: 'center', fontSize: 14 }}>
+          SigmaRail's server answered with an error, so this page can't open: {error?.message}
+        </p>
+        <button type="button" onClick={() => reload().catch(() => undefined)} style={{ fontSize: 14, textDecoration: 'underline' }}>
+          Try again
+        </button>
+      </div>
     );
   }
   if (waiting && slow) {
