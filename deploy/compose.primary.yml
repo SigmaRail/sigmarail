@@ -71,6 +71,9 @@ services:
       SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
       SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
       SIGMARAIL_IMAGE_ID: ${SIGMARAIL_IMAGE_ID:-unknown}
+      # #882: finished runs' reports and captured benchmarks are kept here (report_cache.py). The
+      # service user creates it 0700 on first use; it lives in the container, so a rebuild empties it.
+      SIGMARAIL_REPORT_CACHE_DIR: /tmp/sigmarail-report-cache
     ports:
       - "127.0.0.1:5001:80"
     extra_hosts:
