@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
-- **Amended:** 2026-12-10 (#883, the build's open points), proposed. Each item fixes what the rule it names left to the build:
+- **Amended:** 2026-12-10 (#883, the build's open points), accepted by the Lead 2026-12-10 (ADR 0065 rule 8). Each item fixes what the rule it names left to the build:
   - **Rule 5, `mode`.** Only a paper spec carries `mode`, and its one value is `paper`. A backtest spec has no `mode` field, and `mode: backtest` is refused, so each run has one spelling. Absence is a fixed meaning, not a fallback (0007). `parse_run_spec` gains a second, paper-only field set beside the backtest's, and every existing backtest spec keeps its hash.
   - **Rules 2–3, what the hash is checked against.**
     - The producer writes the date's file, then appends a line `{date, sha256}` to `capture/index.jsonl`, which is only ever appended to.

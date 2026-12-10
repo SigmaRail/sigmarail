@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
-- **Amended:** 2026-12-10 (#883), proposed. **Rule 5, how keys reach LEAN.**
+- **Amended:** 2026-12-10 (#883), accepted by the Lead 2026-12-10 (ADR 0065 rule 8). **Rule 5, how keys reach LEAN.**
   - The LEAN CLI takes Alpaca keys as command-line flags (`--alpaca-api-key`, `--alpaca-api-secret`) or from its config file (`--lean-config`). It has no environment-variable route.
   - Flags show in the host's process list, so the runner never passes keys as flags. For each start it writes a config file holding only the keys and `alpaca-environment: paper`, mode 600, passes it with `--lean-config`, and deletes it once the container is up.
   - **The CLI's copy.** The CLI writes the merged config, keys included, to `config.json` in a `lean-cli-*` temp directory and bind-mounts it into the container. With `--detach` that file stays for the container's life. The runner talks to the host's Docker, so the file has to be on a host path; a tmpfs inside the runner won't do. The backtest worker solves the same problem with a `TMPDIR` on a host directory mounted at the same path.
