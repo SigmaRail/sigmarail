@@ -254,7 +254,13 @@ class Protection:
         mine = change is not None and change.order_id == order_id
         if mine and tag is not None and kind == "update_confirmed" and tag != change.tag:
             # ADR 0028 rule 6: a late answer to a change already counted as refused is matched
-            # by its client id and changes nothing by itself; the reconcile reads the broker.
+            # by its client id and changes nothing by itself. What keeps the stop right is the
+            # reconcile, not the event: it sets the stop from the broker's open orders, and the
+            # held sale was already dropped. Once the five-minute read can count a change
+            # refused, a new change may be in flight on the same stop while the old answer is
+            # still coming, so answers matched by order id alone (no client id from the
+            # brokerage, #900 item 4) could be credited to the wrong change. Until #900 the read
+            # is "unknown", nothing is counted refused, and one request per order holds.
             mine = False
         if kind in ("canceled", "filled") and (is_stop or mine):
             self.refused.pop(ticker, None)  # a stop that ended is a new fact: protection is restored at once
