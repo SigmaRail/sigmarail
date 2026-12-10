@@ -526,7 +526,7 @@ class Allocation(_Model):
         "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is "
         "cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past "
         "it isn't sold down.",
-        summary="The most equity one new target or add may take. It limits buying only: a holding that grows past it isn't sold down.",
+        summary="The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
         unit_text="share of equity: 0.25 = 25%",
         display="percent_of_equity"))
     max_exposure: Any = Field(**_text(
@@ -585,7 +585,7 @@ MISSING_QUERY_TEXT = ("Pick a screen: Universe needs a screen that says which st
 #: missing_value problems as one group under this title, in the fields' order.
 ALLOCATION_STEP = {
     "path": "portfolio.allocation", "code": "missing_value", "title": "Set the five limits",
-    "meaning": "The allocation needs a number for each; none is filled in for you.",
+    "meaning": "The allocation needs a value for each; none is filled in for you.",
 }
 
 
@@ -595,8 +595,9 @@ def missing_limit_text(name: str) -> str:
     extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
     if extra.get("values"):
         return f"Set {info.title} ({' or '.join(v['title'] for v in extra['values'].values())}): choose one."
-    unit = "% of equity" if extra.get("display") == "percent_of_equity" else extra.get("unit_text", "")
-    return f"Set {info.title} ({unit}): the allocation needs a number for each limit; none is filled in for you."
+    # The box stores the value itself (0.25, not 25), so the unit is the field's own words (#864 check).
+    unit = extra.get("unit_text", "")
+    return f"Set {info.title} ({unit}): the allocation needs a value for each limit; none is filled in for you."
 
 
 class PortfolioSlot(_Model):

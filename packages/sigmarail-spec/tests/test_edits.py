@@ -171,11 +171,11 @@ def test_blank_document_problems_say_what_to_do_in_plain_words():
     assert messages["universe.query"].startswith("Pick a screen: ")
     assert messages["alpha.rules"] == (
         "Add a rule: Alpha needs at least one rule that says when a stock has a setup worth buying.")
-    assert messages["portfolio.allocation.max_weight"].startswith("Set Largest position (% of equity): ")
+    assert messages["portfolio.allocation.max_weight"].startswith("Set Largest position (share of equity: 0.25 = 25%): ")
     assert messages["portfolio.allocation.max_positions"].startswith("Set Most positions (stocks): ")
     assert messages["portfolio.allocation.overflow"] == "Set When buys don't fit (Skip or Scale down): choose one."
     for message in messages.values():
-        assert "_" not in message and "defaults exist" not in message
+        assert "_" not in message and "defaults exist" not in message and "% of equity)" not in message
 
 
 def test_schema_errors_carry_rule_id_paths():

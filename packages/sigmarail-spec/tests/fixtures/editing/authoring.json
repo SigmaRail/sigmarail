@@ -3950,7 +3950,7 @@
         "title": "Largest position",
         "unit": "fraction",
         "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past it isn't sold down.",
-        "summary": "The most equity one new target or add may take. It limits buying only: a holding that grows past it isn't sold down.",
+        "summary": "The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
         "unit_text": "share of equity: 0.25 = 25%",
         "display": "percent_of_equity",
         "kind": "expr"
@@ -4059,7 +4059,7 @@
       "path": "portfolio.allocation",
       "code": "missing_value",
       "title": "Set the five limits",
-      "meaning": "The allocation needs a number for each; none is filled in for you."
+      "meaning": "The allocation needs a value for each; none is filled in for you."
     }
   ],
   "group_fields": {

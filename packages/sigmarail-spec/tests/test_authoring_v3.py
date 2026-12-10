@@ -121,7 +121,7 @@ def test_allocation_order_and_settings_fields_serve_their_row_text():
     assert titles(params["type"]) == {"number": "Number", "bool": "True/false", "string": "Text"}
     assert served["problem_groups"] == [{
         "path": "portfolio.allocation", "code": "missing_value", "title": "Set the five limits",
-        "meaning": "The allocation needs a number for each; none is filled in for you."}]
+        "meaning": "The allocation needs a value for each; none is filled in for you."}]
 
 
 def test_the_run_costs_setting_is_served_as_a_topic():
