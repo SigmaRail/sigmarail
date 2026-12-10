@@ -366,6 +366,7 @@ def _update_postgres_job(job_id: str, *, status: str, **telemetry: Any) -> bool:
                 "estimated_remaining_seconds", "last_heartbeat", "last_log_line",
                 "started_at", "completed_at", "lean_output_path", "runner_id",
                 "stage", "capture_phase", "capture_dates_done", "capture_dates_total",
+                "sessions_done", "sessions_total",
             )
             if key in telemetry and telemetry[key] is not None
         }
@@ -482,6 +483,29 @@ def _parse_progress_from_log(
         return progress, sim_date_str, last_line
     except Exception:
         return 0.0, None, ""
+
+
+def _read_sim_progress(output_path: Path) -> dict[str, Any] | None:
+    """#861: the session a version 3 run is simulating, from the file its harness rewrites as
+    each session is recorded: ``{"sessions_done", "sessions_total", "session"}``. None before
+    the first session (LEAN still starting) and for runs whose harness writes none."""
+    try:
+        data = json.loads((output_path / v3_jobs.PROGRESS_ARTIFACT).read_text(encoding="utf-8"))
+        done, total, session = data["sessions_done"], data["sessions_total"], str(data["session"])
+        if not (isinstance(done, int) and isinstance(total, int) and total > 0):
+            return None
+        date.fromisoformat(session)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {"sessions_done": min(done, total), "sessions_total": total, "session": session}
+
+
+def _sim_progress_line(progress: dict[str, Any] | None) -> str:
+    """The plain status under the bar while LEAN runs; the raw log stays behind Live log (#861)."""
+    if progress is None:
+        return "Starting the LEAN engine"
+    return (f"Simulating {progress['session']}, session {progress['sessions_done']} "
+            f"of {progress['sessions_total']}")
 
 
 def _insert_job_state(
@@ -736,6 +760,11 @@ def _engine_git_info(lean_root: Path) -> tuple[str, str]:
                 return sha, (branch or "local")
         except Exception:
             continue
+    # #862: the worker image has no .git; it carries the revision it was built from.
+    revision = os.environ.get("SIGMARAIL_BUILD_REVISION", "").strip()
+    if revision and revision != "unknown":
+        branch = os.environ.get("SIGMARAIL_BUILD_BRANCH", "").strip()
+        return revision[:12], (branch if branch and branch != "unknown" else "")
     return "", ""
 
 
@@ -1407,6 +1436,18 @@ def run_job(
         final_status = "done" if succeeded else "failed"
         error_msg = "" if succeeded else f"lean exited rc={returncode}"
 
+    if postgres_control and not is_cancelled:
+        # #861: LEAN has exited; the results and the report are written now. The sessions the
+        # run simulated stay with the stage, so the bar doesn't fall back while it runs.
+        sim = _read_sim_progress(output_path)
+        sim_fields = ({} if sim is None else
+                      {"sessions_done": sim["sessions_done"], "sessions_total": sim["sessions_total"],
+                       "current_sim_date": sim["session"],
+                       "progress_pct": round(sim["sessions_done"] / sim["sessions_total"], 4)})
+        _update_postgres_job(job_id, status="running", runner_id=runner_id, started_at=started_at,
+                             lean_output_path=str(output_path), last_heartbeat=datetime.utcnow(),
+                             stage="report", last_log_line="Building the report", **sim_fields)
+
     result_summary = None
     if succeeded and not is_cancelled:
         try:
@@ -1655,6 +1696,13 @@ def _run_lean_process(
                     if proc.poll() is not None:
                         break
                     prog, sim_d, last_line = _parse_progress_from_log(log_path, start_date, end_date)
+                    sim = _read_sim_progress(output_path)
+                    if sim is not None:
+                        prog = round(sim["sessions_done"] / sim["sessions_total"], 4)
+                        sim_d = sim["session"]
+                    last_line = _sim_progress_line(sim)
+                    counts = ({} if sim is None else
+                              {"sessions_done": sim["sessions_done"], "sessions_total": sim["sessions_total"]})
                     elapsed = int((datetime.utcnow() - started_at - paused).total_seconds())
                     est_rem = max(0, int((elapsed / prog) - elapsed)) if prog > 0.02 else 0
 
@@ -1697,7 +1745,7 @@ def _run_lean_process(
                                 progress_pct=prog, current_sim_date=sim_d,
                                 elapsed_seconds=elapsed, estimated_remaining_seconds=est_rem,
                                 last_heartbeat=datetime.utcnow(), last_log_line=last_line,
-                                stage="backtest",
+                                stage="backtest", **counts,
                             )
                         else:
                             _insert_job_state(
