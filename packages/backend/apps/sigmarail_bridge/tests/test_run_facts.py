@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from graphql import build_schema
 from graphql_relay import to_global_id
 from rest_framework.test import APIClient
 
@@ -136,7 +137,14 @@ def test_the_mcp_serves_run_facts_in_place_of_the_session_record_tool():
         pytest.skip("the MCP server package is not in this checkout")
     assert not (operations / "get-sigmarail-backtest-session-record.graphql").exists()
     assert "query GetSigmaRailRunFacts(" in MCP_OPERATION.read_text()
-    schema = (PACKAGES / "webapp-libs" / "webapp-api-client" / "graphql" / "schema" / "api.graphql").read_text()
-    assert ("runFacts(cursor: String, from: String, run: String!, tenantId: ID!, tickers: [String!], to: String, "
-            "view: String!): GenericScalar") in schema
-    assert "sigmarailBacktestSessionRecord" not in schema
+    schema = build_schema(
+        (PACKAGES / "webapp-libs" / "webapp-api-client" / "graphql" / "schema" / "api.graphql").read_text()
+    )
+    run_facts = schema.query_type.fields["runFacts"]
+    # The arguments in any order: the file keeps the backend's declaration order (#910).
+    assert {name: str(arg.type) for name, arg in run_facts.args.items()} == {
+        "tenantId": "ID!", "run": "String!", "view": "String!", "from": "String", "to": "String",
+        "tickers": "[String!]", "cursor": "String",
+    }
+    assert str(run_facts.type) == "GenericScalar"
+    assert "sigmarailBacktestSessionRecord" not in schema.query_type.fields
