@@ -19,6 +19,7 @@ from sigmarail_lab.run_failure import failure_reason
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
+from .paper_record import read_paper_record
 
 logger = logging.getLogger(__name__)
 
@@ -407,7 +408,10 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Read one tenant-owned deployment and its latest analytical account snapshot. "
-            "The snapshot may lag the broker/runtime mark; its timestamp is returned separately."
+            "The snapshot may lag the broker/runtime mark; its timestamp is returned separately. "
+            "A paper deployment also returns its newest 50 alerts ({at, kind, message, session}) "
+            "and skipped sessions ({session, reason}), newest first, read from its folder; "
+            "paper_record says whether that folder was available, not_started or unavailable."
         ),
     )
     sigmarail_live_performance = GenericScalar(
@@ -1458,6 +1462,7 @@ class Query(graphene.ObjectType):
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
             **_runner_fields(row),
+            **read_paper_record(row.deployment_id),
             "latest_snapshot": None,
             "snapshot_status": "unavailable",
         }
