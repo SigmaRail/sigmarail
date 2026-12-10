@@ -2,6 +2,18 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
+- **Amended:** 2026-12-10 (#883, the build's open points), accepted by the Lead 2026-12-10 (ADR 0065 rule 8). Each item fixes what the rule it names left to the build:
+  - **Rule 5, `mode`.** Only a paper spec carries `mode`, and its one value is `paper`. A backtest spec has no `mode` field, and `mode: backtest` is refused, so each run has one spelling. Absence is a fixed meaning, not a fallback (0007). `parse_run_spec` gains a second, paper-only field set beside the backtest's, and every existing backtest spec keeps its hash.
+  - **Rules 2–3, what the hash is checked against.**
+    - The producer writes the date's file, then appends a line `{date, sha256}` to `capture/index.jsonl`, which is only ever appended to.
+    - At the decision, the harness hashes the file and compares it with the index line for that date. A missing line, a second line for the date, or a mismatch skips the session (rule 3).
+    - The decision records the hash it computed.
+  - **Rule 1, the daily-load marker.** The producer starts for D only when a stored marker says every table that the deployment's Universe query, market row and cost rows read is loaded through D. The data area names the marker in its pull request, and the Architect reviews it. `build_state` date pieces ([0068](0068-lineage-fingerprints.md)) are the expected home, once the populate driver writes them. A timer or the load job's exit alone isn't enough. The producer records the marker's fingerprint (`fp`) for each table it read. If a later marker for D has a different `fp`, D was loaded again after the file was written: that is rule 2's correction case, an alert, and the file stays.
+  - **Rules 2 and 5, the initial capture.** A paper package's initial capture holds the query's fields and no dates. Its hash is that empty capture's. Every date a deployment reads comes from the producer, so a deployment never reads a backtest's capture.
+  - **Rule 7, the morning deadline.**
+    - A closing sale held for its stop's confirmed cancel ([0028](0028-resting-session-orders.md) rule 6, as 0098 rule 5 says at the close) must be sent by 09:25 ET, three minutes before Alpaca stops taking `opg` orders (about 09:28).
+    - If the cancel isn't confirmed by then, there is no sale, and the stop is re-placed if the cancel confirms later, so the position never opens unprotected. The next decision decides again. The trace records `cancel_unconfirmed`, which 0028 rule 6 gains beside `stop_filled_first`.
+    - A resting stop doesn't trigger before the open, so `stop_filled_first` can't happen in the morning.
 - **Refined by:** [0098](0098-live-decisions-at-the-close.md) (2026-12-09, #819): a live `at_close` run spec also states `stand_in_source`, and a date may have a stand-in file, `capture/<D>.stand_in.json`, beside the nightly file.
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Run settings, costs and input capture"; `src/sigmarail/v3_capture.py` (`build_capture`, `market_rows`), `src/sigmarail_lab/v3/runtime.py` (`Capture`), `src/sigmarail_lab/v3/run_package.py` (`parse_run_spec`), `src/sigmarail_lab/v3/lean_algorithm.py` (`_decide_session`, `_check_record_size`, `_write_sessions_artifact`). Refines:
   - [0014](0014-run-input-capture.md): who appends a live session's inputs, when, and how it is hashed;
