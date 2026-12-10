@@ -52,6 +52,18 @@ STOP_TAG = "v3:attach_stop:"
 REPLACE_MARK = "~r"
 
 
+def client_ids(tag: str) -> set[str]:
+    """The client order ids an order's tag carries: a sale's after ``#``, a stop's after its
+    ticker, and a replace's own after ``~r``. Matched exactly, never as a substring (#896)."""
+    head, _, replace_id = tag.partition(REPLACE_MARK)
+    ids = {replace_id} if replace_id else set()
+    if "#" in head:
+        ids.add(head.rsplit("#", 1)[1])
+    elif head.startswith(STOP_TAG):
+        ids.add(head.rsplit(":", 1)[1])
+    return ids - {""}
+
+
 @dataclass(frozen=True)
 class BrokerOrder:
     """A stop order as the broker holds it, read directly (#900 item 5)."""
@@ -133,6 +145,8 @@ class Desk(Protocol):
     def cancel(self, order_id: int, reason: str) -> Any: ...  # the request
     def change_refused(self, order_id: int, request: Any) -> str | None: ...  # that request's refusal, if any
     def read_order(self, order_id: int) -> BrokerOrder | None: ...  # None: unknown (until #900 item 5)
+    def adopt_read(self, order_id: int, order: BrokerOrder) -> None: ...  # the stop as the broker has it
+    def events_tagged(self) -> bool: ...  # order events carry the answered request's client id (#900 item 8)
     def confirmed(self, order_id: int, quantity: int, price: float, tag: str) -> None: ...  # the stop's new size
     def send_sale(self, waiting: Waiting, quantity: int) -> int | None: ...  # None: refused
     def market_sale(self, ticker: str, quantity: int, client_id: str) -> int | None: ...
@@ -252,16 +266,20 @@ class Protection:
         self._load()  # an answer to a change an earlier process asked for is that change's
         change = self.changes.get(ticker)
         mine = change is not None and change.order_id == order_id
-        if mine and tag is not None and kind == "update_confirmed" and tag != change.tag:
+        answer = kind in ("update_confirmed", "update_failed", "cancel_failed", "rejected")
+        if mine and tag is not None and answer and tag != change.tag:
             # ADR 0028 rule 6: a late answer to a change already counted as refused is matched
-            # by its client id and changes nothing by itself. What keeps the stop right is the
-            # reconcile, not the event: it sets the stop from the broker's open orders, and the
-            # held sale was already dropped. Once the five-minute read can count a change
-            # refused, a new change may be in flight on the same stop while the old answer is
-            # still coming, so answers matched by order id alone (no client id from the
-            # brokerage, #900 item 4) could be credited to the wrong change. Until #900 the read
-            # is "unknown", nothing is counted refused, and one request per order holds.
+            # by its client id (#900 item 8) and changes nothing by itself: the held sale was
+            # already dropped. The stop's record is then set from the broker's order, read again
+            # below (#900 item 5), not from this process's last confirmed change.
+            # Only a read counts a change refused, and only once events carry client ids
+            # (``Desk.events_tagged``): until then no new change can be in flight beside an old
+            # one's answer, and one request per order holds.
             mine = False
+        if tag is not None and answer and is_stop and (change is None or tag != change.tag):
+            order = self.desk.read_order(order_id)
+            if order is not None:
+                self.desk.adopt_read(order_id, order)  # the reconcile goes on from the broker's order
         if kind in ("canceled", "filled") and (is_stop or mine):
             self.refused.pop(ticker, None)  # a stop that ended is a new fact: protection is restored at once
         if kind in ("filled", "partially_filled") and (is_stop or mine):
@@ -328,7 +346,13 @@ class Protection:
             self._end_change(ticker)
         elif change.target > 0 and not order.open:
             self._end_change(ticker)  # the stop is gone: the reconcile goes on from what the broker shows
+        elif not self.desk.events_tagged():
+            # Counted refused, a late answer could be credited to the next change: until order
+            # events carry client ids (#900 item 8), the change stays in flight.
+            self.desk.alert(f"{ticker}: no answer since {change.at:%Y-%m-%d %H:%M:%S} to the stop's {what}, and "
+                            "the broker doesn't show it; no other change is sent")
         else:
+            self.desk.adopt_read(change.order_id, order)  # the reconcile goes on from what the broker shows
             self._change_refused(ticker, f"no answer in {ANSWER_READ}, and the broker doesn't show the {what}")
 
     def _reject_held(self, ticker: str) -> None:
@@ -378,6 +402,8 @@ class Protection:
             now = self.desk.now()
             self.refused = {t: at for t, at in self.refused.items() if now - at < PLACE_RETRY}
             self.reasked.clear()
+            for ticker in sorted(self.held_sales):
+                self._expire(ticker)  # the session's deadline comes before the five-minute read
             for ticker, change in list(self.changes.items()):
                 refused = self.desk.change_refused(change.order_id, change.request)
                 if refused is not None:
@@ -603,7 +629,7 @@ class Protection:
                                   e.get("client_id"), bool(e.get("stop_filled")))
                 if waiting.client_id is not None:
                     # Saved as sending when the last process stopped: never sent again.
-                    sent = next((o for tag, o in by_tag.items() if waiting.client_id in tag), None)
+                    sent = next((o for tag, o in by_tag.items() if waiting.client_id in client_ids(tag)), None)
                     self.desk.resolved(waiting, "sent_before_restart", sent.order_id if sent else None)
                     continue
                 self.held_sales.setdefault(ticker, []).append(waiting)
@@ -621,7 +647,7 @@ class Protection:
                                           datetime.fromisoformat(c["at"]), bool(c.get("for_sale")),
                                           from_tag=from_tag, clock=self.desk.now())
         for client_id, ticker in (data.get("placing") or {}).items():
-            if not any(client_id in tag for tag in by_tag):
+            if not any(client_id in client_ids(tag) for tag in by_tag):
                 # Being sent when the last process stopped, and not at the broker: the
                 # reconcile protects the ticker from what the broker holds.
                 self.desk.alert(f"{ticker}: an order sent as the last process stopped ({client_id}) "

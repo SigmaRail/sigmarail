@@ -103,6 +103,10 @@ class DecisionContext:
     #: Splits LEAN applied since the previous decision: new shares per old share
     #: (2.0 for a 2-for-1 split). Bars in ``bars`` are still on the pre-split basis.
     splits: Mapping[str, float] = field(default_factory=dict)
+    #: For a split in ``splits``: how many of the symbol's fills (the runtime's held fills of
+    #: skipped decisions first, then ``fills``) came before it, in old shares; the rest came
+    #: after it, in new shares. A symbol not here has all its fills before its split.
+    fills_before_split: Mapping[str, int] = field(default_factory=dict)
     #: The fills since the previous decision, in the order LEAN reported them. A position
     #: change they don't explain is booked at the reconcile's own prices, with no fee.
     fills: tuple[Fill, ...] = ()

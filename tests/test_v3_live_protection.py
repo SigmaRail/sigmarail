@@ -141,7 +141,7 @@ def test_v4_a_restart_after_the_deadline_keeps_the_resting_stop_and_replaces_it_
 def test_v7_shares_the_book_cant_explain_halt_the_deployment_with_no_stop_action(harness):  # noqa: F811
     algorithm = _restarted(harness)
     broker = algorithm.broker
-    algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None: (
+    algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None, fills_before=None: (
         f"{ticker}: the broker holds {held} shares, the stored state 0" if ticker == "AAA" else None)
 
     algorithm._protection_pass()  # seen once: a fill may reach the portfolio before its event
@@ -375,11 +375,19 @@ class World:
         # Half the worlds have a brokerage that reads an order as the broker holds it (#900
         # item 5); the others answer "unknown", as today's.
         self.reads = rng.random() < 0.5
+        # Half have order events carrying the answered request's client id (#900 item 8): only
+        # then may a read count a change refused.
+        self.tagged = broker.tags_events = rng.random() < 0.5
+        # The broker answers what it holds after a few minutes: sometimes after the five-minute
+        # read, so a read meets a change still pending.
+        self.delay = timedelta(minutes=rng.choice([3, 5, 8]))
         self._wire_reads(self.algorithm)
 
     def _wire_reads(self, algorithm):
+        desk = algorithm._live_protection().desk
+        desk.events_tagged = lambda: self.tagged
         if self.reads:
-            algorithm._live_protection().desk.read_order = lambda order_id: self.broker.read(order_id)
+            desk.read_order = lambda order_id: self.broker.read(order_id)
 
     def _start(self):
         return (9, 0) if self.mode == "before_open" else (15, 40)
@@ -387,14 +395,17 @@ class World:
     def _process(self, broker, **kwargs):
         algorithm = _restarted(self.harness, broker=broker, store=self.store, decide=self._decide,
                                day=self.day, at=self.time, **kwargs)
-        algorithm._runtime.book.positions["SATS"] = types.SimpleNamespace(stop=TICKERS["SATS"])
-        algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None: (
+        stops = getattr(self, "stops", None) or dict(TICKERS)
+        self.stops = stops
+        algorithm._runtime.book.positions["AAA"].stop = stops["AAA"]
+        algorithm._runtime.book.positions["SATS"] = types.SimpleNamespace(stop=stops["SATS"])
+        algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None, fills_before=None: (
             f"{ticker}: shares bought outside the strategy" if ticker in self.external else None)
         algorithm._decide_mode = self.mode
         algorithm.CurrentSlice = None
         algorithm._rerecord_session = lambda: None
         algorithm.Debug = algorithm.alerts.append
-        self.fresh = True
+        self.fresh, self.fresh_at = True, self._now()
         self.external = dict.fromkeys(self.external, 0)  # the new process sees them afresh
         self.suspect_from = {}
         if broker is not None:
@@ -402,6 +413,10 @@ class World:
         return algorithm
 
     def _decide(self, context):
+        # The book takes a split at the next decision (ADR 0015): the rules' stops with it.
+        for ticker, ratio in context.splits.items():
+            self.stops[ticker] /= ratio
+            self.algorithm._runtime.book.positions[ticker].stop = self.stops[ticker]
         return list(self.intents)
 
     def _now(self):
@@ -410,7 +425,7 @@ class World:
     def _intents(self, ticker):
         rng, held = self.rng, self.broker.positions.get(ticker, 0)
         market = "moo" if self.mode == "before_open" else "moc"
-        choices = [[], [OrderIntent(ticker, 5, market, "v3:add", attach_stop=TICKERS[ticker] - 1)]]
+        choices = [[], [OrderIntent(ticker, 5, market, "v3:add", attach_stop=self.stops[ticker] - 1)]]
         if held:
             choices += [[OrderIntent(ticker, -held, market, "v3:exit")],
                         [OrderIntent(ticker, -rng.randint(1, held), market, "v3:trim")],
@@ -426,7 +441,7 @@ class World:
     def _pass(self):
         algorithm, broker = self.algorithm, self.broker
         algorithm.Time = self._now()
-        broker.answer_old(algorithm.Time, timedelta(minutes=5), self.rng)
+        broker.answer_old(algorithm.Time, self.delay, self.rng)
         algorithm._protection_pass()
         self.fresh = False
         for ticker in self.external:
@@ -437,7 +452,8 @@ class World:
         rng, broker, algorithm = self.rng, self.broker, self.algorithm
         broker.time = self._now()
         actions = ["minute", "minute", "decide", "confirm", "confirm", "fill", "fill", "reject", "drop", "lose",
-                   "fail_update", "refuse_cancel", "restart", "next_day", "refuse", "price", "ack", "external"]
+                   "fail_update", "refuse_cancel", "restart", "next_day", "refuse", "price", "ack", "external",
+                   "split"]
         action = rng.choice(actions)
         self.log.append(action)
         if algorithm is None and action not in ("restart", "confirm", "fill", "drop", "lose", "next_day",
@@ -491,9 +507,17 @@ class World:
                 broker.ack(rng.choice(broker.unacked()))
         elif action == "price":
             ticker = rng.choice(sorted(TICKERS))
-            broker.prices[ticker] = rng.choice([0.0, TICKERS[ticker] - 2, TICKERS[ticker] + 5])
+            broker.prices[ticker] = rng.choice([0.0, self.stops[ticker] - 2, self.stops[ticker] + 5])
             if algorithm is not None:
                 broker.price(ticker, broker.prices[ticker])
+        elif action == "split":
+            ticker = rng.choice(sorted(TICKERS))
+            # LEAN applies it to a running process at the start of a day: a held sale has expired
+            # at its session's deadline by then, though a change may still have no answer.
+            if algorithm is not None and not algorithm._live_protection().held_sales and rng.random() < 0.3:
+                broker.split(ticker, 2.0)
+                if broker.prices.get(ticker):
+                    broker.price(ticker, broker.prices[ticker] / 2.0)
         elif action == "external":
             ticker = rng.choice(sorted(TICKERS))
             if ticker not in self.external and rng.random() < 0.15:  # rare: it ends the run
@@ -521,13 +545,18 @@ class World:
         allows: a change in flight (the reconcile changes no stop then), a refusal waiting for the next minute's
         pass, a stop the broker hasn't acknowledged, a stop not due before its session, the first
         minute of a process, shares the book can't explain (ADR 0012), or no process at all."""
-        if self.algorithm is None or self.fresh or self.halted or ticker in self.external:
+        # A new process is settled by its first minute's pass: within its first minute only.
+        fresh = self.fresh and self._now() == self.fresh_at
+        if self.algorithm is None or fresh or self.halted or ticker in self.external:
             return True
         protection = self.algorithm._live_protection()
         if ticker in protection.changes or ticker in protection.refused or ticker in protection.suspect:
             return True
         broker = self.broker
-        if any(broker.orders[i].ticker == ticker and broker.orders[i].kind == "stop" for i in broker.unacked()):
+        # A stop the broker hasn't acknowledged can't be changed (LEAN refuses): until the broker
+        # acknowledges it, which this one does within its delay and the pass after.
+        if any(broker.orders[i].ticker == ticker and broker.orders[i].kind == "stop"
+               and self._now() - broker.local[i].Time <= self.delay + timedelta(minutes=25) for i in broker.unacked()):
             return True
         return not protection.desk.stop_due(ticker)
 
@@ -538,7 +567,8 @@ class World:
         deployment by the second minute's pass, with no stop action after the first."""
         for ticker in TICKERS:
             self.broker.check(ticker, priced=not self.exempt(ticker))
-        assert self.broker.second_changes == 0, "a change asked of an order with one pending"
+        if not (self.reads and self.tagged):  # only a read can end a wait, with tagged events
+            assert self.broker.second_changes == 0, "a change asked of an order with one pending"
         for ticker, passes in self.external.items():
             if passes >= 2:
                 assert self.halted, f"{ticker}: shares from outside, no halt after {passes} passes"
@@ -582,7 +612,7 @@ class World:
         # process ran) is read from the broker after five minutes (ADR 0028 rule 6); until the
         # brokerage can, it stays in flight, its ticker alerted at every minute's pass.
         unanswered = set(protection.changes)
-        assert not (self.reads and unanswered), f"{sorted(unanswered)}: read from the broker, still in flight"
+        assert not (self.reads and self.tagged and unanswered), f"{sorted(unanswered)}: read, still in flight"
         for ticker in unanswered:
             assert any(ticker in a and "no answer since" in a for a in self.algorithm.alerts[-4:]), \
                 f"{ticker}: a change with no answer, not alerted"
@@ -768,9 +798,13 @@ def test_minor_6b_an_unguarded_sale_saves_its_client_id_before_it_is_sent(harnes
 # --- ADR 0028 rule 6, a change with no answer (#901) -------------------------------------------
 
 
-def _reading(algorithm):
-    """A brokerage that reads an order as the broker holds it (#900 item 5)."""
-    algorithm._live_protection().desk.read_order = algorithm.broker.read
+def _reading(algorithm, tagged=True):
+    """A brokerage that reads an order as the broker holds it (#900 items 5 and 9) and, with
+    ``tagged``, reports each answered request's client id on its event (item 8)."""
+    desk = algorithm._live_protection().desk
+    desk.read_order = algorithm.broker.read
+    desk.events_tagged = lambda: tagged
+    algorithm.broker.tags_events = tagged
     return algorithm
 
 
@@ -884,3 +918,177 @@ def test_a_late_answer_to_a_change_counted_as_refused_is_not_credited_to_the_nex
     protection.on_event(31, "AAA", "update_confirmed", tag=old_tag)
 
     assert protection.changes["AAA"] is change  # still in flight: nothing credited to it
+
+
+# --- the review of 147a48cd (#896) -------------------------------------------------------------
+
+
+def _entry_record(algorithm, order_id, attach_stop, quantity=5):
+    algorithm._orders[order_id] = {"order_id": order_id, "symbol": "AAA", "quantity": quantity,
+                                   "order_type": "stop_day", "attach_stop": attach_stop, "stop": 46.0,
+                                   "status": "pending", "fill_quantity": 0, "submitted_for": "2025-06-04",
+                                   "tag": "v3:add", "events": []}
+
+
+def test_r5_1_an_entry_open_at_a_split_keeps_the_stop_its_record_was_rescaled_to(harness):  # noqa: F811
+    from sigmarail_lab.v3.decision import Fill
+
+    algorithm = _restarted(harness)
+    _entry_record(algorithm, 99, 44.0)  # decided at the close, resting for the next session
+    algorithm._note_split("AAA", 2.0, algorithm._rescale_open_orders("AAA", 0.5))  # LEAN, 2-for-1
+    algorithm._orders[99]["status"] = "filled"  # it fills after the split
+    algorithm._fills_since_decision = [Fill(99, "AAA", 10, 23.0, 0.0, date(2025, 6, 4))]
+
+    assert algorithm._live_protection().desk.stop_price("AAA") == 22.0  # not 11
+
+
+def test_r5_1_an_entry_filled_before_a_split_has_its_stop_divided(harness):  # noqa: F811
+    from sigmarail_lab.v3.decision import Fill
+
+    algorithm = _restarted(harness)
+    _entry_record(algorithm, 99, 44.0)
+    algorithm._orders[99]["status"] = "filled"  # filled first...
+    algorithm._fills_since_decision = [Fill(99, "AAA", 5, 46.0, 0.0, date(2025, 6, 4))]
+    algorithm._note_split("AAA", 2.0, algorithm._rescale_open_orders("AAA", 0.5))  # ...then the split
+
+    assert algorithm._live_protection().desk.stop_price("AAA") == 22.0
+
+
+def test_r5_2_a_stop_out_after_a_split_is_no_unknown_shares(harness):  # noqa: F811
+    from sigmarail_lab.v3.decision import Fill
+
+    algorithm = _checked(_restarted(harness))
+    broker = algorithm.broker
+    broker.split("AAA", 2.0)  # 10 held become 20; the stop with them
+    algorithm._fills_since_decision = [Fill(31, "AAA", -4, 22.0, 0.0, date(2025, 6, 4))]  # after it
+    broker.positions["AAA"] = 16
+    for minute in (1, 2, 3):
+        algorithm.Time = datetime(2025, 6, 4, 9, minute)
+        algorithm._protection_pass()
+
+    assert broker.halts == []
+
+
+def test_r5_2_a_fill_before_the_split_is_in_old_shares(harness):  # noqa: F811
+    from sigmarail_lab.v3.decision import Fill
+
+    algorithm = _checked(_restarted(harness))
+    broker = algorithm.broker
+    algorithm._fills_since_decision = [Fill(31, "AAA", -4, 44.0, 0.0, date(2025, 6, 3))]  # 6 left...
+    broker.positions["AAA"] = 6
+    broker.split("AAA", 2.0)  # ...then 12
+    algorithm._protection_pass()
+    algorithm.Time += timedelta(minutes=1)
+    algorithm._protection_pass()
+
+    assert broker.halts == []
+
+
+def test_r5_7_a_split_survives_a_restart_before_the_next_decision(harness):  # noqa: F811
+    from sigmarail_lab.v3.decision import Fill
+
+    algorithm = _restarted(harness)
+    saved = []
+    algorithm._runtime.snapshot = lambda fills, splits=None: saved.append(splits) or {}
+    algorithm._state_key = "state"
+    algorithm._fills_since_decision = [Fill(31, "AAA", -4, 44.0, 0.0, date(2025, 6, 4))]
+    algorithm._note_split("AAA", 2.0)
+    assert saved[-1] == {"AAA": {"fills_before": 1, "ratio": 2.0}}  # saved at the split
+
+    restarted = _restarted(harness, broker=algorithm.broker)
+    restarted._runtime._held_splits = saved[-1]  # what the runtime restores from the state
+    restarted._restore_splits()
+
+    assert restarted._pending_splits == {"AAA": 2.0}
+    assert restarted._split_marks == {"AAA": {"fills_before": 1, "rescaled": []}}
+
+
+def test_r5_9_a_replace_in_flight_across_a_split_confirms_in_new_shares(harness):  # noqa: F811
+    algorithm = _restarted(harness, decide=_trim)
+    broker = algorithm.broker
+    algorithm._decide_session()  # the stop's replace to 6 at 45
+    broker.split("AAA", 2.0)  # the stop 20 at 22.5; LEAN rescales the replace to 12 at 22.5
+    broker.confirm_update(31)
+
+    assert (algorithm._orders[31]["quantity"], algorithm._orders[31]["stop"]) == (-12, 22.5)
+    (stop,) = [o for o in algorithm._live_protection().desk.open_orders() if o.is_stop]
+    assert (-stop.quantity, stop.stop_price) == (12, 22.5) and broker.stops() == [(31, 12, 22.5)]
+
+
+def test_r5_3_the_deadline_beats_the_read_on_the_same_pass(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, at=(9, 20)))
+    broker = algorithm.broker
+    algorithm._decide_session()  # the exit's cancel asked at 09:20
+    broker.pending_cancel.clear()  # lost
+    algorithm.Time = datetime(2025, 6, 4, 9, 25)
+    algorithm._protection_pass()
+
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "cancel_unconfirmed"
+
+
+def test_r5_4_without_tagged_events_the_read_never_counts_a_change_refused(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, decide=_trim), tagged=False)
+    broker = algorithm.broker
+    algorithm._decide_session()
+    broker.pending_update.clear()  # lost
+    broker.pending_tag.clear()
+    _minutes(algorithm, 1, 9)
+
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "waiting"  # still in flight
+    assert "AAA" in algorithm._live_protection().changes and len(broker.updates) == 1
+    assert "the broker doesn't show it; no other change is sent" in algorithm.alerts[-1]
+
+
+def test_r5_4_a_late_tagged_refusal_of_an_old_change_doesnt_end_the_next(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, decide=_trim))
+    broker = algorithm.broker
+    algorithm._decide_session()
+    protection = algorithm._live_protection()
+    old_tag = protection.changes["AAA"].tag
+    broker.pending_update.clear()
+    broker.pending_tag.clear()
+    _minutes(algorithm, 1, 5)  # counted refused
+    broker.positions["AAA"] = 12
+    broker.orders[31].quantity = -10
+    _minutes(algorithm, 6, 7)
+    change = protection.changes["AAA"]
+
+    protection.on_event(31, "AAA", "update_failed", "Brokerage failed to update order", is_stop=True, tag=old_tag)
+
+    assert protection.changes.get("AAA") is change
+
+
+def test_r5_6_the_read_follows_a_replace_to_its_new_order(harness):  # noqa: F811
+    algorithm = _reading(_restarted(harness, decide=_trim))
+    broker = algorithm.broker
+    algorithm._decide_session()
+    down, broker.algorithm = broker.algorithm, None
+    broker.confirm_update(31)  # applied: Alpaca's old id is ``replaced``; the answer never arrives
+    broker.algorithm = down
+    assert not broker.read(31, follow=False).open  # the old id alone reads as gone
+
+    _minutes(algorithm, 1, 5)
+
+    assert [(s, k) for _, s, k in broker.sales()] == [(4, "moo")] and broker.stops() == [(31, 6, 45.0)]
+    broker.check()
+
+
+def test_r5_8_client_ids_match_exactly(harness):  # noqa: F811
+    from sigmarail_lab.v3.live_protection import client_ids
+
+    assert client_ids("v3:exit#d1-12") == {"d1-12"} and "d1-1" not in client_ids("v3:exit#d1-12")
+    assert client_ids("v3:attach_stop:AAA:d1-3~rd1-7") == {"d1-3", "d1-7"}
+    broker, store = _held_then_down(harness)
+    saved = json.loads(store[HELD_KEY])
+    saved["held"]["AAA"][0]["client_id"] = "x-1"  # saved as sending, never reached the broker
+    store[HELD_KEY] = json.dumps(saved)
+
+    restarted = _restarted(harness, broker=broker, store=store, at=(9, 10))
+    broker.next_id += 1
+    broker.rest(broker.next_id, "AAA", -2, None, "v3:exit#x-12")  # another sale is open
+    resolved = []
+    desk = restarted._live_protection().desk
+    desk.resolved = lambda waiting, outcome, order_id=None: resolved.append((outcome, order_id))
+    restarted._protection_pass()
+
+    assert resolved == [("sent_before_restart", None)]  # not the sale x-12
