@@ -13,6 +13,7 @@ from sigmarail_lab.v3.fills import (
     limit_day,
     sell_stop,
     sell_stop_and_limit,
+    stop_limit_miss,
 )
 
 
@@ -48,6 +49,16 @@ def test_a_buy_stop_limit_fills_like_a_stop_up_to_its_limit():
 
 def test_a_buy_stop_limit_gapping_above_its_limit_does_not_fill():
     assert buy_stop_limit(100.0, 101.0, bar(102, 105, 101.5, 104)) is None
+
+
+def test_an_unfilled_stop_limit_says_whether_it_never_triggered_or_gapped_past_its_limit():
+    """#815: read from the bar, never inferred."""
+    assert stop_limit_miss(100.0, 101.0, bar(97, 99.5, 96, 99)) == (
+        "never_triggered", "the high 99.5 stayed below the stop 100")
+    assert stop_limit_miss(100.0, 101.0, bar(102, 105, 101.5, 104)) == (
+        "gapped_past_limit", "the open 102 was above the limit 101")
+    assert stop_limit_miss(100.0, 101.0, bar(98, 103, 97, 101)) is None  # it fills
+    assert stop_limit_miss(100.0, 101.0, bar(101, 103, 99, 102)) is None  # opens at the limit: fills there
 
 
 def test_a_stop_limit_below_its_stop_is_refused():
@@ -182,3 +193,24 @@ def test_neither_reached_keeps_the_position():
 def test_an_entry_of_unknown_type_during_the_session_is_assumed_to_stop_out():
     fill = attached_stop_in_entry_bar(96.0, entry_at_open=False, bar=bar(98, 101, 95, 99), entry_order_type=None)
     assert (fill.price, fill.assumed) == (96.0, True)
+
+
+# ----- reasons --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("judged", "reason"), [
+    # #817: the YPF gap of 10 Jan 2025, a buy stop under an open of 47.42.
+    (lambda: buy_stop(47.0, bar(47.42, 48.1, 47.1, 47.9)), "the open was at or above the stop, so it filled at the open"),
+    (lambda: buy_stop(102.0, bar(100, 106, 94, 99)), "the high reached the stop"),
+    (lambda: buy_stop_limit(100.0, 103.0, bar(101, 104, 99, 102)),
+     "the open was at or above the stop, so it filled at the open"),
+    (lambda: limit_day("buy", 95.0, bar(93, 97, 92, 96)), "the open was at or below the limit, so it filled at the open"),
+    (lambda: limit_day("buy", 95.0, bar(100, 106, 94, 99)), "the low reached the limit"),
+    (lambda: limit_day("sell", 105.0, bar(107, 108, 104, 106)), "the open was at or above the limit, so it filled at the open"),
+    (lambda: limit_day("sell", 105.0, bar(100, 106, 94, 99)), "the high reached the limit"),
+    (lambda: sell_stop(95.0, bar(93, 96, 90, 94)), "the open was at or below the stop, so it filled at the open"),
+    (lambda: sell_stop(95.0, bar(100, 106, 94, 99)), "the low reached the stop"),
+])
+def test_a_gap_fill_says_it_filled_at_the_open(judged, reason):
+    fill = judged()
+    assert fill.reason == reason and fill.at_open is reason.endswith("at the open")

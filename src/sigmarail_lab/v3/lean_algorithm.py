@@ -904,7 +904,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if kind == "stop_day":
             return daily_fills.buy_stop(float(order.StopPrice), bar)
         if kind == "stop_limit_day":
-            return daily_fills.buy_stop_limit(float(order.StopPrice), float(order.LimitPrice), bar)
+            stop, limit = float(order.StopPrice), float(order.LimitPrice)
+            miss = daily_fills.stop_limit_miss(stop, limit, bar)
+            if miss is not None:
+                # #815: why it didn't fill, read from the session's bar, for the record.
+                record["unfilled"] = {"session": session, "outcome": miss[0], "reason": miss[1],
+                                      "open": bar.open, "high": bar.high, "stop": stop, "limit": limit}
+                return None
+            return daily_fills.buy_stop_limit(stop, limit, bar)
         if kind == "limit_day":
             side = "buy" if order.Quantity > 0 else "sell"
             protective = getattr(self, "_protective", {}).get(ticker)
