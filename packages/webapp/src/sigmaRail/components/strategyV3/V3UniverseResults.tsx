@@ -54,8 +54,12 @@ const INCLUDED = "Included";
 const OUTCOME = "Outcome";
 
 /** Included, and the outcome in the words of ADR 0097 rule 4: no "deciding rule". */
-function withVerdict(row: Record<string, unknown>, verdict: RowVerdict | undefined) {
-  return { ...row, [INCLUDED]: verdict ? verdict.included : null, [OUTCOME]: verdict ? outcomeWords(verdict.matched) : null };
+function withVerdict(row: Record<string, unknown>, verdict: RowVerdict | undefined, labelOf: (id: string) => string | undefined) {
+  return {
+    ...row,
+    [INCLUDED]: verdict ? verdict.included : null,
+    [OUTCOME]: verdict ? outcomeWords(verdict.matched, labelOf) : null,
+  };
 }
 
 /** "3 Jun", or "3 Jun 2026" with the year, for an ISO date. */
@@ -263,6 +267,9 @@ export function V3UniverseResults({
     }
     return { columnLabels: labels, columnTitles: titles };
   }, [doc.universe.query?.fields, authoring, view?.descriptions]);
+  // Outcomes name each rule by its label, as the rule cards do (#812 review).
+  const ruleLabels = new Map((doc.universe.rules ?? []).map((r) => [r.id, r.label]));
+  const ruleLabel = (id: string) => ruleLabels.get(id);
   const verdictOf = (row: Record<string, unknown>) => verdicts?.get(String(row.ticker ?? "").trim().toUpperCase());
   const runMembers = preview?.members && previewVerdicts
     ? preview.members.count
@@ -418,7 +425,7 @@ export function V3UniverseResults({
         <div data-testid="v3-universe-rows" className="min-w-0">
           <MembershipAsOfTable
             columns={tableColumns}
-            rows={verdicts ? shown.map((row) => withVerdict(row, verdictOf(row))) : shown}
+            rows={verdicts ? shown.map((row) => withVerdict(row, verdictOf(row), ruleLabel)) : shown}
             sortField={sortField}
             sortDir={sortDir}
             sortableCols={new Set(members?.fields ?? [])}

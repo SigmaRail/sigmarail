@@ -85,9 +85,13 @@ export async function fetchUniverseAfterRules(
   return result;
 }
 
-/** The outcome of a row in the words of ADR 0097 rule 4, from its matched rules. */
-export function outcomeWords(matched: readonly AfterRulesMatch[]): string {
-  const ids = (kind: string) => matched.filter((m) => m.effects.includes(kind)).map((m) => m.id);
+/**
+ * The outcome of a row in the words of ADR 0097 rule 4, from its matched rules, each named by
+ * its label when it has one (#812 review), else its id.
+ */
+export function outcomeWords(matched: readonly AfterRulesMatch[], labelOf: (id: string) => string | undefined = () => undefined): string {
+  const ids = (kind: string) =>
+    matched.filter((m) => m.effects.includes(kind)).map((m) => labelOf(m.id)?.trim() || m.id);
   const excluded = ids("exclude");
   if (excluded.length) return `Left out by: ${excluded.join(", ")}`;
   const included = ids("include");

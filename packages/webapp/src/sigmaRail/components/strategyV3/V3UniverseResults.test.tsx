@@ -402,7 +402,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     const ccc = within(rows).getByText("CCC").closest("tr")!;
     expect(ccc).toHaveTextContent("Excluded");
     expect(ccc).toHaveTextContent("Left out by: u2");
-    expect(within(rows).getByText("AAA").closest("tr")!).toHaveTextContent("Kept by: u1");
+    expect(within(rows).getByText("AAA").closest("tr")!).toHaveTextContent("Kept by: Include query rows");
     expect(screen.queryByText(/Deciding rule/)).toBeNull();
     expect(await screen.findByTestId("v3-universe-run-members")).toHaveTextContent("· 2 members");
   });
@@ -499,7 +499,7 @@ describe("members after the rules for the document as edited (ADR 0097, #812)", 
     expect(screen.getByTestId("v3-universe-regime-note")).toHaveTextContent("replayed from 2025-11-27");
     const rows = screen.getByTestId("v3-universe-rows");
     await waitFor(() => expect(within(rows).getByText("CCC").closest("tr")!).toHaveTextContent("Left out by: u2"));
-    expect(within(rows).getByText("AAA").closest("tr")!).toHaveTextContent("Kept by: u1");
+    expect(within(rows).getByText("AAA").closest("tr")!).toHaveTextContent("Kept by: Include query rows");
     expect(await screen.findByTestId("v3-universe-run-members")).toHaveTextContent("· 2 members");
     // The edited document, the chart's window and the shown session are what is asked for.
     const [, window, asOf] = jest.mocked(fetchUniverseAfterRules).mock.calls.at(-1)!;

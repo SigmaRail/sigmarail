@@ -268,7 +268,8 @@ function AddColumn({
   const choices = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return authoring.fields
-      .filter((f) => f.ns === "row" && !(f.name in fields))
+      // A field the data doesn't compute yet is always unknown: it is not offered (#889 review).
+      .filter((f) => f.ns === "row" && f.built !== false && !(f.name in fields))
       .filter((f) => !needle || f.name.includes(needle) || (f.title ?? "").toLowerCase().includes(needle))
       .sort((a, b) => (a.title ?? a.name).localeCompare(b.title ?? b.name));
   }, [authoring.fields, fields, search]);
