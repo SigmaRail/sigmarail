@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useLearn } from "./LearnProvider";
 import { SpecInline, SpecText } from "./SpecText";
-import type { LearnEntry, LearnRecord } from "./types";
+import type { LearnEntry, LearnRecord, LearnTour } from "./types";
 
 const RECORDS = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
 
@@ -36,10 +36,18 @@ function LearnIntro({ id }: { id?: string }) {
   );
 }
 
+/**
+ * The tour Learn offers here: the one that starts on this page (Deploy's on Deploy), else the
+ * first, the example walk (#883).
+ */
+export function tourForPage(tours: LearnTour[], pathname: string = window.location.pathname): LearnTour | undefined {
+  return tours.find((tour) => tour.steps[0]?.route === pathname) ?? tours[0];
+}
+
 /** The tour's start or resume buttons, shown with the intro. */
 export function TourStart() {
   const learn = useLearn();
-  const tour = learn?.tours[0];
+  const tour = learn ? tourForPage(learn.tours) : undefined;
   if (!learn || !tour) return null;
   const saved = learn.savedStep(tour.id);
   const button =
