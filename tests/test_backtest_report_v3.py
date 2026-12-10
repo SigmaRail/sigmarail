@@ -597,3 +597,29 @@ def test_a_v3_cash_residual_still_flags_the_run(client):
     report = get_backtest_report(client, RUN_ID)
 
     assert "accounting_unreconciled" in {w["code"] for w in report["validity_warnings"]}
+
+
+# #860: the report reads the session record without walking it when redaction would change
+# nothing, and its output is the same as with the full walk, inline or as an index.
+@pytest.mark.parametrize("inline_bytes", [None, 100])
+@pytest.mark.parametrize("record", [
+    DIVIDEND_SESSIONS,
+    {**DIVIDEND_SESSIONS, "run_spec": {**DIVIDEND_SESSIONS["run_spec"], "data_snapshot": "ch:8123/db;capture=sha256:ab"},
+     "slot_records": [{"session": "2025-06-03", "token": "abc", "note": "DB_PASSWORD=x",
+                       "alpha": [{"symbol": "KEY", "rules": [{"id": "r1", "status": "matched",
+                                                               "effects": [{"kind": "insight", "setup": "a=1"}]}]}]}]},
+], ids=["plain", "redacted"])
+def test_v3_report_output_is_unchanged_by_the_faster_read(monkeypatch, record, inline_bytes):
+    from sigmarail.features import backtest_report
+    from sigmarail.features.artifact_redaction import sanitize_artifact
+
+    if inline_bytes is not None:
+        monkeypatch.setattr(backtest_report, "REPORT_INLINE_SESSION_BYTES", inline_bytes)
+    client = _Client({"v3_sessions": json.dumps(record, separators=(",", ":"))})
+
+    faster = get_backtest_report(client, RUN_ID)
+    monkeypatch.setattr(backtest_report, "sanitize_json_text", lambda text: sanitize_artifact(json.loads(text)))
+    walked = get_backtest_report(client, RUN_ID)
+
+    assert faster == walked
+    assert ("inline" in faster["v3_sessions"]) is (inline_bytes is not None)

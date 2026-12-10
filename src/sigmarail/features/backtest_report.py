@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from .accounting import reconcile_accounting
-from ..artifact_codec import ArtifactCodecError, loads as load_artifact
+from ..artifact_codec import ArtifactCodecError, decode as decode_artifact, loads as load_artifact
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
-from .artifact_redaction import safe_artifact_output, sanitize_artifact
+from .artifact_redaction import safe_artifact_output, sanitize_artifact, sanitize_json_text
 
 import json
 import hashlib
@@ -1371,7 +1371,10 @@ def _read_v3_sessions(client: Any, run_id: str, artifact_types: list[str]) -> An
     if not rows.result_rows:
         return None
     try:
-        return sanitize_artifact(load_artifact(rows.result_rows[0][0]))
+        text = decode_artifact(rows.result_rows[0][0])
+        # #860: the same answer as sanitize_artifact(load_artifact(...)), without walking a
+        # record redaction would leave as it is.
+        return sanitize_json_text(text) if isinstance(text, str) else sanitize_artifact(load_artifact(text))
     except (ValueError, TypeError, RecursionError, ArtifactCodecError):
         return None
 
