@@ -50,6 +50,19 @@ MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
 CAPTURE_EVERY = timedelta(minutes=10)
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
+#: The runner's status once a stop and sell is done: the broker sold everything (#896).
+LIQUIDATED = "liquidated"
+#: Runner statuses after which a start or a plain stop needs nothing more. The backend resets
+#: an ended deployment's status to "" on a person's start (#896).
+ENDED = ("stopped", "failed", LIQUIDATED)
+
+
+def listed(requested_action: str, runner_status: str) -> bool:
+    """Whether the runner acts on a deployment: a stop and sell on any deployment until it is
+    done, ended ones included; a start or plain stop until the deployment ended (#896)."""
+    if requested_action == "stop_and_liquidate":
+        return runner_status != LIQUIDATED
+    return requested_action in ("start", "stop") and runner_status not in ENDED
 #: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
 RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
@@ -141,6 +154,9 @@ class PaperRunner:
                 logger.exception("paper deployment %s: the pass failed", deployment.deployment_id)
 
     def _run(self, deployment: Deployment) -> None:
+        if not deployment.runner_status:
+            # A person's start, a new one or of an ended deployment (#896): not a restart.
+            self.restarts.pop(deployment.deployment_id, None)
         name = engine.container_name(deployment.deployment_id)
         state = self.docker.state(name)
         if state == "running":
@@ -272,17 +288,27 @@ class PaperRunner:
         return True
 
     def _stop(self, deployment: Deployment) -> None:
-        if deployment.runner_status == "stopped":
+        if not listed(deployment.requested_action, deployment.runner_status):
             return
         name = engine.container_name(deployment.deployment_id)
         if self.docker.state(name) is not None:
             self.docker.stop(name)
             self._retire(deployment, name)
-        if deployment.requested_action == "stop_and_liquidate":
-            self.broker_for(deployment.account_profile_id).liquidate()
         # ADR 0100 rule 5 (amended): the engine config with the keys goes when the container stops.
         engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
         self.restarts.pop(deployment.deployment_id, None)
+        if deployment.requested_action == "stop_and_liquidate":
+            # At the broker, with or without an engine: an ended deployment's positions too (#896).
+            try:
+                self.broker_for(deployment.account_profile_id).liquidate()
+            except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
+                self._alert(deployment, "liquidate_failed", f"stop and sell: the broker refused; tried again: {exc}")
+                self.store.report(deployment.deployment_id, "stopped", name)
+                return
+            self._alert(deployment, "liquidated",
+                        "stop and sell: the broker's open orders canceled and every position closed")
+            self.store.report(deployment.deployment_id, LIQUIDATED, name)
+            return
         self.store.report(deployment.deployment_id, "stopped", name)
 
     # ----- the clock (rule 4) --------------------------------------------------------------

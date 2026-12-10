@@ -10,10 +10,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from sigmarail_lab.live.paper_runner import STOP_ACTIONS, Deployment
-
-#: Runner statuses after which a stopped deployment needs nothing more.
-ENDED = ("stopped", "failed")
+from sigmarail_lab.live.paper_runner import STOP_ACTIONS, Deployment, listed
 
 
 def _django() -> Any:
@@ -29,10 +26,11 @@ def _django() -> Any:
 class DjangoStore:
     def deployments(self) -> list[Deployment]:
         models = _django()
-        rows = models.WorkspaceDeploymentReference.objects.filter(
-            requested_action__in=("start", *STOP_ACTIONS)).exclude(runner_status__in=ENDED)
+        rows = models.WorkspaceDeploymentReference.objects.filter(requested_action__in=("start", *STOP_ACTIONS))
         out = []
         for row in rows:
+            if not listed(row.requested_action, row.runner_status):
+                continue  # ended, or sold; a stop and sell on an ended deployment is kept (#896)
             config = row.configuration if isinstance(row.configuration, dict) else {}
             run = models.WorkspaceBacktestReference.objects.filter(
                 tenant=row.tenant, ir_id=row.ir_id, run_id=row.approval_run_id).first()

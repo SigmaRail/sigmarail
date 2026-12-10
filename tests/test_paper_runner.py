@@ -16,6 +16,7 @@ from sigmarail_lab.live.paper_runner import (
     Deployment,
     PaperRunner,
     Settings,
+    listed,
     produce_due,
 )
 from sigmarail_lab.v3.run_package import parse_run_package
@@ -36,7 +37,7 @@ class FakeStore:
         self.rows, self.reports = deployments, []
 
     def deployments(self):
-        return [d for d in self.rows if d.runner_status not in ("stopped", "failed")]  # as DjangoStore
+        return [d for d in self.rows if listed(d.requested_action, d.runner_status)]  # as DjangoStore
 
     def report(self, deployment_id, runner_status, container_name=None):
         self.reports.append((runner_status, container_name))
@@ -258,8 +259,9 @@ def test_at_most_two_deployments_run_at_once(setup):
     assert launched == [] and runner.store.reports == [("waiting_slot", None)]
 
 
-@pytest.mark.parametrize("action, liquidated", [("stop", False), ("stop_and_liquidate", True)])
-def test_a_stop_stops_the_container_and_wipes_its_temporary_folder(setup, action, liquidated):
+@pytest.mark.parametrize("action, liquidated, status", [("stop", False, "stopped"),
+                                                         ("stop_and_liquidate", True, "liquidated")])
+def test_a_stop_stops_the_container_and_wipes_its_temporary_folder(setup, action, liquidated, status):
     docker, broker = FakeDocker(), FakeBroker()
     deployment = _deployment()
     runner, _, _ = _runner(setup, deployment, docker, broker)
@@ -272,7 +274,7 @@ def test_a_stop_stops_the_container_and_wipes_its_temporary_folder(setup, action
     assert docker.calls == [("stop", NAME), ("logs", NAME), ("remove", NAME)]
     assert broker.liquidated is liquidated
     assert not (setup.tmp_root / DEPLOYMENT).exists()  # the engine config with the keys is gone
-    assert runner.store.reports[-1] == ("stopped", NAME)
+    assert runner.store.reports[-1] == (status, NAME)
     assert project.deployment_folder(setup.root, DEPLOYMENT).package() is not None  # its record stays
 
 
@@ -560,13 +562,20 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
                                 configuration={"account_profile_id": "alpaca-paper-1"})
     ended = types.SimpleNamespace(**{**vars(row), "deployment_id": "other", "requested_action": "stop",
                                      "runner_status": "stopped"})
+    # #896: a stop and sell is carried out on an ended deployment, once; a start on an ended one
+    # is listed again when the backend resets its status to "".
+    to_sell = [types.SimpleNamespace(**{**vars(row), "deployment_id": f"sell-{status}",
+                                        "requested_action": "stop_and_liquidate", "runner_status": status})
+               for status in ("stopped", "failed", "liquidated")]
+    stale = types.SimpleNamespace(**{**vars(row), "deployment_id": "stale", "runner_status": "liquidated"})
     run = types.SimpleNamespace(configuration={"v3_run_spec": APPROVAL})
-    models = types.SimpleNamespace(WorkspaceDeploymentReference=types.SimpleNamespace(objects=_Query([row, ended])),
+    models = types.SimpleNamespace(WorkspaceDeploymentReference=types.SimpleNamespace(objects=_Query([row, ended, *to_sell, stale])),
                                    WorkspaceBacktestReference=types.SimpleNamespace(objects=_Query([run])))
     monkeypatch.setattr(store_module, "_django", lambda: models)
     monkeypatch.setitem(sys.modules, "django.utils", types.SimpleNamespace(timezone=types.SimpleNamespace(now=lambda: "now")))
 
-    (deployment,) = store_module.DjangoStore().deployments()
+    deployment, *selling = store_module.DjangoStore().deployments()
+    assert [d.deployment_id for d in selling] == ["sell-stopped", "sell-failed"]
     assert (deployment.deployment_id, deployment.account_profile_id, deployment.approval_spec, deployment.params) == (
         DEPLOYMENT, "alpaca-paper-1", APPROVAL, {})
     store_module.DjangoStore().report(DEPLOYMENT, "running", NAME)
@@ -697,3 +706,63 @@ def test_an_unreadable_broker_clock_is_a_null_skew(setup):
     runner.tick()
 
     assert _runner_status(setup) == {"at": "2026-12-11T23:00:00Z", "clock_skew_seconds": None}
+
+
+
+# ----- ended deployments (#896 blocking 1) --------------------------------------------------------
+
+
+@pytest.mark.parametrize("ended", ["stopped", "failed"])
+def test_a_stop_and_sell_on_an_ended_deployment_sells_at_the_broker_once(setup, ended):
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", ended), docker, broker)
+
+    runner.tick()
+    broker.liquidated = False
+    runner.tick()  # sold: the store no longer lists it
+
+    assert docker.calls == []  # no container to stop
+    assert broker.liquidated is False and runner.store.reports == [("liquidated", NAME)]
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [
+        ("liquidated", "stop and sell: the broker's open orders canceled and every position closed")]
+
+
+def test_a_sale_the_broker_refuses_is_tried_again_at_the_next_pass(setup):
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
+    broker.liquidate = lambda: (_ for _ in ()).throw(OSError(f"HTTP 500 for key {SECRET}"))
+
+    runner.tick()
+    assert runner.store.reports == [("stopped", NAME)]
+    del broker.liquidate  # the broker answers again
+    runner.tick()
+
+    assert broker.liquidated is True and runner.store.reports[-1] == ("liquidated", NAME)
+    alerts = _runner_alerts(setup)
+    assert [a["kind"] for a in alerts] == ["liquidate_failed", "liquidated"]
+    assert SECRET not in alerts[0]["message"] and "HTTP 500" in alerts[0]["message"]
+
+
+def test_a_plain_stop_never_touches_a_liquidated_deployment(setup):
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop", "liquidated"), docker, broker)
+    runner.tick()
+
+    assert runner.store.reports == [] and docker.calls == [] and broker.liquidated is False
+
+
+def test_a_start_on_a_deployment_that_gave_up_today_starts_it_again(setup):
+    """The backend resets an ended deployment's status to "" on a person's start: the day's
+    restart count is cleared, so it starts though it gave up earlier today."""
+    docker = FakeDocker()
+    deployment = _deployment()
+    runner, launched, _ = _runner(setup, deployment, docker, FakeBroker(), on_launch=None)
+    for _ in range(5):
+        runner.tick()
+    assert deployment.runner_status == "failed"
+    started = len(launched)
+
+    deployment.runner_status = ""  # the backend's start on an ended deployment
+    runner.tick()  # it fails to start once more: the first failure of a new start, not a sixth
+
+    assert len(launched) == started + 1 and deployment.runner_status == "start_failed"
