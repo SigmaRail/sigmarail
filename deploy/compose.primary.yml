@@ -41,7 +41,7 @@ services:
       target: backend
       args:
         SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
-        SIGMARAIL_BUILD_BRANCH: main
+        SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
         SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
     env_file:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
@@ -68,7 +68,7 @@ services:
       SIGMARAIL_RUNTIME_TAILSCALE_PORT: "8445"
       SIGMARAIL_RUNTIME_TAILSCALE_TARGET: http://localhost:4300
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
-      SIGMARAIL_BUILD_BRANCH: main
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
       SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
       SIGMARAIL_IMAGE_ID: ${SIGMARAIL_IMAGE_ID:-unknown}
     ports:
@@ -98,7 +98,7 @@ services:
         - action: rebuild
           path: ../studio/sigmarail_studio_mcp
     labels:
-      org.sigmarail.source.branch: main
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
 
@@ -109,7 +109,7 @@ services:
       dockerfile: packages/backtest-worker/Dockerfile
       args:
         SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
-        SIGMARAIL_BUILD_BRANCH: main
+        SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
         SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
     env_file:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
@@ -150,7 +150,7 @@ services:
       # The shared backend.env may carry an older local build identity. Pin
       # the worker to the same checkout revision as the API and UI.
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
-      SIGMARAIL_BUILD_BRANCH: main
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
       SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
       # LEAN's CLI creates temporary files that Docker bind-mounts into each
       # execution container. Keep those files under the host-shared workspace
@@ -201,7 +201,7 @@ services:
         - action: rebuild
           path: ../deploy/lean/lean.json
     labels:
-      org.sigmarail.source.branch: main
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
   # One sequential scheduler for all SigmaRail source loads and derived-data
@@ -248,7 +248,7 @@ services:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
     labels:
-      org.sigmarail.source.branch: main
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
   mcp-server:
@@ -261,7 +261,7 @@ services:
       MUTATION_MODE: ${MCP_MUTATION_MODE:-explicit}
       MCP_LOG_LEVEL: info
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
-      SIGMARAIL_BUILD_BRANCH: main
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
       SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
     expose:
       - "4000"
@@ -276,9 +276,9 @@ services:
         - action: rebuild
           path: ../packages/mcp-server
     labels:
-      org.sigmarail.source.branch: main
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
-      org.sigmarail.source.tree: /Users/mdiggory/FinanceProjects/sigmarail
+      org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
 
   mcp-gateway:
     image: sigmarail/mcp-gateway:main
@@ -292,7 +292,7 @@ services:
       SIGMARAIL_MCP_RESOURCE: https://turnip.tail850cb1.ts.net
       SIGMARAIL_MCP_IDP_ISSUER: https://vera-idp.tail850cb1.ts.net
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
-      SIGMARAIL_BUILD_BRANCH: main
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
       SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
     ports:
       - "127.0.0.1:8003:8000"
@@ -312,9 +312,9 @@ services:
         - action: rebuild
           path: ../packages/mcp-gateway
     labels:
-      org.sigmarail.source.branch: main
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
-      org.sigmarail.source.tree: /Users/mdiggory/FinanceProjects/sigmarail
+      org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
 
 volumes:
   sigmarail_postgres_data:
