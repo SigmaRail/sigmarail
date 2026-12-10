@@ -4058,8 +4058,8 @@
     {
       "path": "portfolio.allocation",
       "code": "missing_value",
-      "title": "Set the five limits",
-      "meaning": "The allocation needs a value for each; none is filled in for you."
+      "title": "Set the five limits (none is filled in for you)",
+      "meaning": "The allocation needs a value for each limit."
     }
   ],
   "group_fields": {

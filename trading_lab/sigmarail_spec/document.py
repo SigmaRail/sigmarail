@@ -584,8 +584,8 @@ MISSING_QUERY_TEXT = ("Pick a screen: Universe needs a screen that says which st
 #: The allocation's required limits as one step a person takes (#863): the editor shows their
 #: missing_value problems as one group under this title, in the fields' order.
 ALLOCATION_STEP = {
-    "path": "portfolio.allocation", "code": "missing_value", "title": "Set the five limits",
-    "meaning": "The allocation needs a value for each; none is filled in for you.",
+    "path": "portfolio.allocation", "code": "missing_value", "title": "Set the five limits (none is filled in for you)",
+    "meaning": "The allocation needs a value for each limit.",
 }
 
 
@@ -594,10 +594,10 @@ def missing_limit_text(name: str) -> str:
     info = Allocation.model_fields[name]
     extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
     if extra.get("values"):
-        return f"Set {info.title} ({' or '.join(v['title'] for v in extra['values'].values())}): choose one."
+        return f"Set {info.title} ({' or '.join(v['title'] for v in extra['values'].values())})."
     # The box stores the value itself (0.25, not 25), so the unit is the field's own words (#864 check).
-    unit = extra.get("unit_text", "")
-    return f"Set {info.title} ({unit}): the allocation needs a value for each limit; none is filled in for you."
+    # The group heading (ALLOCATION_STEP) says none is filled in, so each line only names its limit.
+    return f"Set {info.title} ({extra.get('unit_text', '')})."
 
 
 class PortfolioSlot(_Model):
