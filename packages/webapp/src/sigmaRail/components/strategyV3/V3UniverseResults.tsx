@@ -232,7 +232,9 @@ export function V3UniverseResults({
   }, [preview]);
   const afterRules = previewAfterRules ?? runAfterRules;
   const previewVerdicts = useMemo(() => {
-    if (!preview?.members || preview.members.as_of !== session) return null;
+    // The preview reads the latest session on or before the date asked for (599d4f64); its rows
+    // are this session's when it read this session or was asked for it.
+    if (!preview?.members || (preview.members.as_of !== session && preview.members.requested_as_of !== session)) return null;
     return new Map<string, RowVerdict>(
       preview.members.rows.map((r) => [String(r.ticker).trim().toUpperCase(), { included: r.included, matched: r.matched }]),
     );
@@ -262,7 +264,7 @@ export function V3UniverseResults({
     return { columnLabels: labels, columnTitles: titles };
   }, [doc.universe.query?.fields, authoring, view?.descriptions]);
   const verdictOf = (row: Record<string, unknown>) => verdicts?.get(String(row.ticker ?? "").trim().toUpperCase());
-  const runMembers = preview?.members && preview.members.as_of === session
+  const runMembers = preview?.members && previewVerdicts
     ? preview.members.count
     : verdicts
       ? [...verdicts.values()].filter((v) => v.included).length

@@ -47,7 +47,8 @@ export type AfterRulesPreview = {
   bucket: string;
   series_label: string;
   points: AfterRulesPoint[];
-  members: { as_of: string; count: number; fields: string[]; rows: AfterRulesRow[]; regime?: { score: number; on: boolean } } | null;
+  /** as_of is the session read; requested_as_of, only when different, the date asked for. */
+  members: { as_of: string; requested_as_of?: string; count: number; fields: string[]; rows: AfterRulesRow[]; regime?: { score: number; on: boolean } } | null;
   note: string;
   regime_note: string | null;
 };
