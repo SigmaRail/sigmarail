@@ -15,7 +15,10 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from fractions import Fraction
 from typing import Any
+
+from .decision import split_shares
 
 ORDER_STATUSES = ("none", "submitted", "partial", "filled", "rejected", "canceled")
 
@@ -271,16 +274,22 @@ class StateBook:
         self.cash += credit
         return credit
 
-    def split(self, symbol: str, ratio: float) -> None:
-        """Apply a split of ``ratio`` new shares per old share to quantity and prices."""
+    def split(self, symbol: str, ratio: float) -> float:
+        """Apply a split of ``ratio`` new shares per old share to quantity and prices. Shares
+        are rounded down, as the broker and LEAN's portfolio hold them: the fraction left over is
+        paid in cash at the price after the split (cash in lieu). Returns that credit."""
         if not ratio > 0:
             raise StateError(f"{symbol}: split ratio must be positive")
+        credit = 0.0
         pos = self.positions.get(symbol)
         if pos is not None:
-            new_qty = pos.quantity * ratio
-            if abs(new_qty - round(new_qty)) > 1e-9:
-                raise StateError(f"{symbol}: split leaves a fractional quantity {new_qty}")
-            pos.quantity = int(round(new_qty))
+            whole = split_shares(pos.quantity, ratio)
+            fraction = float(Fraction(pos.quantity) * Fraction(ratio).limit_denominator(10**6) - whole)
+            if fraction:
+                price = self.last_prices.get(symbol, pos.last_price) / ratio
+                credit = fraction * price
+                self.cash += credit
+            pos.quantity = whole
             for name in ("entry_price", "last_price", "highest_price", "lowest_price"):
                 setattr(pos, name, getattr(pos, name) / ratio)
             for name in ("initial_stop", "stop", "first_entry_price", "last_entry_price"):
@@ -290,19 +299,20 @@ class StateBook:
             for name in ("first_entry_quantity", "last_entry_quantity", "peak_quantity"):  # ADR 0092 rule 3
                 value = getattr(pos, name)
                 if value is not None:
-                    setattr(pos, name, int(round(value * ratio)))
+                    setattr(pos, name, split_shares(value, ratio))
         sym = self.symbols.get(symbol)
         if sym is not None and sym.trade_quantity:
-            sym.trade_quantity = int(round(sym.trade_quantity * ratio))  # the dollars are unchanged
+            sym.trade_quantity = split_shares(sym.trade_quantity, ratio)  # the dollars are unchanged
         if symbol in self.last_prices:
             self.last_prices[symbol] /= ratio
         order = self.orders.get(symbol)
         if order is not None and order.pending_quantity:
-            order.pending_quantity = int(round(order.pending_quantity * ratio))
+            order.pending_quantity = split_shares(order.pending_quantity, ratio)
             if order.attach_stop is not None:
                 order.attach_stop /= ratio
         if order is not None and order.entry_quantity:
-            order.entry_quantity = int(round(order.entry_quantity * ratio))  # the cost is unchanged
+            order.entry_quantity = split_shares(order.entry_quantity, ratio)  # the cost is unchanged
+        return credit
 
     # ----- order events ---------------------------------------------------------------
 

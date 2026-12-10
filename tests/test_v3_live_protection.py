@@ -587,16 +587,9 @@ class World:
             if self.decided_day != self.day and (ticker, self.day) not in self.split_days \
                     and rng.random() < self.split_chance:
                 self.split_days.add((ticker, self.day))  # a ticker splits at most once a day
-                # Odd sizes too: a reverse split leaves a fraction the broker pays in cash. Not one
-                # that would take a size to none (an order of one share, say): undefined at the broker.
-                sizes = [broker.positions.get(ticker, 0)]
-                for order_id, held in broker.orders.items():
-                    if held.ticker == ticker:
-                        filled = broker.filled.get(order_id, 0)
-                        sizes += [held.quantity, filled, abs(held.quantity) - filled]
-                        sizes += [t for t, _ in [broker.pending_update.get(order_id, (0, 0))]]
-                reverse = all(q == 0 or abs(q) >= 2 for q in sizes)
-                ratio = rng.choice([2.0, 0.5]) if reverse else 2.0
+                # Splits and reverse splits of several ratios, on any size: the fraction left
+                # over is paid in cash, and a size of one can round to none.
+                ratio = rng.choice([2.0, 3.0, 1.5, 4.0, 0.5, 1 / 3, 2 / 3, 0.25])
                 broker.split(ticker, ratio)
                 self.splits += 1
                 self.since_decision[ticker] = self.since_decision.get(ticker, 1.0) * ratio
@@ -1316,9 +1309,11 @@ def test_r6_reverse_split_never_rounds_a_filled_order_to_unfilled(harness):  # n
     algorithm._orders[40] = {"order_id": 40, "symbol": "AAA", "quantity": -10, "fill_quantity": -4,
                              "status": "partially_filled", "order_type": "moc", "events": []}
 
-    algorithm._rescale_open_orders("AAA", 10.0)  # 1-for-10
+    algorithm._rescale_open_orders("AAA", 10.0)  # 1-for-10: 6 remaining and 4 filled each round to none
 
-    assert (algorithm._orders[40]["quantity"], algorithm._orders[40]["fill_quantity"]) == (-1, -1)
+    record = algorithm._orders[40]
+    assert (record["quantity"], record["fill_quantity"]) == (0, 0)  # the broker's counts (#896 review of 87f1068b, e)
+    assert harness._has_filled(record)  # still filled: a market-on-close fill isn't taken again
 
 
 def test_r6_a_sale_held_across_a_split_is_sold_in_new_shares(harness):  # noqa: F811
@@ -1398,3 +1393,161 @@ def test_r7_2_a_split_rounds_down_as_the_broker_pays_cash_in_lieu(harness):  # n
 
     assert protection.held_sales["AAA"][0].intent.quantity == -1  # 1.5: not 2, to even
     assert protection.changes["AAA"].target == 3  # 3.5: not 4
+
+
+# --- the review of 87f1068b (#896) -------------------------------------------------------------
+
+
+def test_r8_1_a_partly_filled_stop_through_a_reverse_split_never_oversells(harness):  # noqa: F811
+    """Hold 3 under a stop of 3; it sells 1, then a 1-for-2 reverse split: 1 held, the stop's
+    remaining 2 is 1 at the broker. The record's remaining shares are the broker's."""
+    algorithm = _checked(_restarted(harness, held=3), held=3)
+    broker = algorithm.broker
+    broker.price("AAA", 50.0)
+    algorithm.Time = datetime(2025, 6, 4, 9, 1)
+    algorithm._protection_pass()
+    broker.fill(31, 1)
+    algorithm.Time = datetime(2025, 6, 4, 9, 2)
+    algorithm._protection_pass()
+    algorithm.Time = broker.time = datetime(2025, 6, 5, 9, 0)
+    broker.split("AAA", 0.5)
+    for minute in (1, 2, 3):
+        algorithm.Time = datetime(2025, 6, 5, 9, minute)
+        broker.price("AAA", 100.0)
+        algorithm._protection_pass()
+        broker.check("AAA")
+        for order_id in sorted(broker.pending_update):
+            broker.confirm_update(order_id)
+        broker.check("AAA")
+
+    assert [o.quantity for o in algorithm._live_protection().desk.open_orders()] == [-1]
+    assert broker.updates == [] and broker.stops() == [(31, 1, 90.0)]
+
+
+def test_r8_1_a_replace_after_a_split_counts_the_brokers_filled_shares(harness):  # noqa: F811
+    """A stop of 6 that sold 1, then a 1-for-2 reverse split: the broker's order is 2 filled
+    (0 after the split, rounded down) and 2 resting. A replace's whole size counts the broker's
+    filled shares, not more."""
+    algorithm = _checked(_restarted(harness, held=6), held=6)
+    broker = algorithm.broker
+    broker.price("AAA", 50.0)
+    algorithm.Time = datetime(2025, 6, 4, 9, 1)
+    algorithm._protection_pass()
+    broker.fill(31, 1)
+    algorithm.Time = datetime(2025, 6, 4, 9, 2)
+    algorithm._protection_pass()
+    algorithm.Time = broker.time = datetime(2025, 6, 5, 9, 0)
+    broker.split("AAA", 0.5)  # 2 held, the stop's 5 remaining is 2, its 1 filled is 0
+    desk = algorithm._live_protection().desk
+    desk.replace_stop(31, 1, 80.0, "v3:attach_stop:3~rtest-1")
+
+    assert broker.updates == [(31, -1, 80.0)]
+
+
+def test_r8_a_a_split_is_applied_once_across_a_crash_before_its_mark_is_saved(harness):  # noqa: F811
+    store = _Store()
+    algorithm = _restarted(harness, decide=_trim, store=store)
+    broker = algorithm.broker
+    algorithm._runtime.book.decision_date = date(2025, 6, 4)
+    algorithm._decide_session()  # the stop's replace to 6 in flight; a sale of 4 held
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("the process stopped")
+
+    algorithm._state_key = "state"
+    algorithm._runtime.snapshot = crash  # the split's mark is never saved
+    algorithm.Time = broker.time = datetime(2025, 6, 5, 9, 0)
+    with pytest.raises(RuntimeError):
+        broker.split("AAA", 2.0)  # the protection saved the sale in new shares first
+    broker.down()
+    restarted = _restarted(harness, decide=_trim, broker=broker, store=store, at=(9, 5), day=5)
+    restarted._runtime.book.decision_date = date(2025, 6, 4)
+    restarted._live_protection().load()  # the catch-up reads the split from LEAN's history again
+
+    assert [w.intent.quantity for w in restarted._live_protection().held_sales["AAA"]] == [-8]
+    assert restarted._pending_splits == {"AAA": 2.0}
+
+
+def test_r8_b_the_book_rounds_a_split_down_and_credits_the_fraction_in_cash():
+    from sigmarail_lab.v3.state import Position, StateBook
+
+    book = StateBook(cash=1000.0)
+    book.positions["AAA"] = Position(5, 10.0, date(2025, 6, 4), 1, 10.0, 10.0, 10.0, stop=9.0)
+    book.last_prices["AAA"] = 10.0
+    credit = book.split("AAA", 0.5)  # 2.5 new shares at 20: 2 held, half a share paid in cash
+
+    assert book.positions["AAA"].quantity == 2 and book.positions["AAA"].stop == 18.0
+    assert credit == 10.0 and book.cash == 1010.0
+
+
+def test_r8_c_a_fraction_paid_in_cash_is_not_unexplained():
+    from sigmarail_lab.v3.runtime import StrategyRuntime
+    from sigmarail_lab.v3.state import Position, StateBook
+
+    book = StateBook(cash=0.0)
+    book.positions["AAA"] = Position(7, 10.0, date(2025, 6, 4), 1, 10.0, 10.0, 10.0, stop=None)
+    runtime = types.SimpleNamespace(book=book)
+    unexplained = StrategyRuntime.unexplained_shares
+
+    # 7 held through a 1-for-2 split: the broker holds 3, and pays the half share in cash.
+    assert unexplained(runtime, "AAA", 3, splits={"AAA": 0.5}) is None
+    assert unexplained(runtime, "AAA", 4, splits={"AAA": 0.5}) is not None
+    # A pending entry of 7 is 3 after it: 3 more shares are explained, 4 are not.
+    book.positions.clear()
+    book.orders["AAA"] = types.SimpleNamespace(pending_quantity=7)
+    assert unexplained(runtime, "AAA", 3, splits={"AAA": 0.5}) is None
+    assert unexplained(runtime, "AAA", 4, splits={"AAA": 0.5}) is not None
+
+
+def test_r8_d_the_weighted_world_reaches_an_entry_split_while_down(harness):  # noqa: F811
+    reached = 0
+    for seed in range(40):
+        world = World(harness, random.Random(seed), "at_close" if seed % 3 == 0 else "before_open", ENTRY_SPLITS, 1.0)
+        for _ in range(40):
+            world.step()
+        reached += world.entry_splits_down
+
+    assert reached > 0
+
+
+def test_r8_e_a_replace_a_split_rounds_to_no_shares_is_answered_and_ends(harness):  # noqa: F811
+    """Hold 3 under a stop of 3, trimmed by 2: the stop's replace to 1 in flight. A 1-for-2
+    reverse split rounds it to 0: it stays a replace, and its answer ends it."""
+    algorithm = _restarted(harness, held=3, decide=lambda context: [OrderIntent("AAA", -2, "moo", "v3:trim")])
+    broker = algorithm.broker
+    algorithm._decide_session()
+    protection = algorithm._live_protection()
+    assert protection.changes["AAA"].target == 1
+    algorithm.Time = broker.time = datetime(2025, 6, 4, 9, 1)
+    broker.split("AAA", 0.5)  # 1 held; the replace is 0 at the broker
+    # A broker that confirms it (the fake refuses a size of none): the stop rests with none left.
+    _, stop = broker.pending_update.pop(31)
+    asked = broker.pending_tag.pop(31)
+    broker.orders[31].quantity, broker.orders[31].stop, broker.orders[31].tag = 0, stop, asked
+    broker._event(31, harness.OrderStatus.UpdateSubmitted, tag=asked)
+
+    # The replace ended. The sale of 1 left waits for the stop's cancel, then is sent.
+    assert protection.changes["AAA"].from_tag is None and protection.changes["AAA"].for_sale  # a cancel
+    assert [w.intent.quantity for w in protection.held_sales["AAA"]] == [-1]
+    broker.confirm_cancel(31)
+    algorithm.Time = datetime(2025, 6, 4, 9, 2)
+    algorithm._protection_pass()
+    assert [(s, k) for _, s, k in broker.sales()] == [(1, "moo")] and "AAA" not in protection.changes
+    broker.check()
+
+
+def test_r8_e_a_split_that_rounds_the_stop_and_sale_down_is_reconciled_at_once(harness):  # noqa: F811
+    """Hold 4 under a stop of 3 and a sale of 1, then a 1-for-4 reverse split: the broker holds
+    1, the stop and the sale none. The stop is resized at the split, not at the next minute."""
+    algorithm = _restarted(harness, held=4, decide=lambda context: [OrderIntent("AAA", -1, "moo", "v3:trim")])
+    broker = algorithm.broker
+    algorithm._decide_session()
+    broker.confirm_update(31)  # the stop is 3; the sale of 1 is sent
+    algorithm.Time = datetime(2025, 6, 4, 9, 1)
+    algorithm._protection_pass()
+    assert [(s, k) for _, s, k in broker.sales()] == [(1, "moo")] and broker.stops() == [(31, 3, 45.0)]
+    broker.split("AAA", 0.25)  # 1 held; the stop's 3 and the sale's 1 round to none
+
+    assert broker.updates[-1] == (31, -1, 180.0)
+    broker.confirm_update(31)
+    broker.check()

@@ -46,6 +46,7 @@ PLACE_RETRY = timedelta(minutes=1)
 #: ADR 0028 rule 6, "a change with no answer": after this long, the stop order is read from the
 #: broker; until the brokerage can, the ticker is alerted at every minute's pass. A change is
 #: never sent again blind.
+SPLITS_KEPT = 5  # a ticker's split sessions kept: a ticker splits at most once a session
 ANSWER_READ = timedelta(minutes=5)
 #: A stop the broker hasn't acknowledged this long is alerted at every minute's pass.
 UNACKED_LATE = timedelta(minutes=1)
@@ -127,6 +128,12 @@ class Change:
     #: When its five minutes started: asked, or this process's restart (ADR 0028 rule 6).
     clock: datetime | None = None
 
+    @property
+    def replacing(self) -> bool:
+        """A replace, which asks for a new client id, whatever its target: a reverse split can
+        round a replace's target to none, and it is still answered as a replace (#896)."""
+        return self.from_tag is not None
+
     def to_json(self) -> dict[str, Any]:
         return {"tag": self.tag, "target": self.target, "price": self.price, "at": self.at.isoformat(),
                 "for_sale": self.for_sale, "from_tag": self.from_tag}
@@ -195,6 +202,8 @@ class Protection:
     lock: Any = field(default_factory=threading.RLock)
     _events: deque = field(default_factory=deque)
     _dirty: set = field(default_factory=set)
+    #: The split sessions whose rescaling the saved sales and changes already hold, per ticker.
+    splits_applied: dict = field(default_factory=dict)
     _owner: int | None = None
 
     # ----- serialised entry points -----------------------------------------------------------
@@ -204,16 +213,26 @@ class Protection:
         with self.lock:
             self._load()
 
-    def split(self, ticker: str, ratio: float) -> None:
+    def split(self, ticker: str, ratio: float, session: str | None = None) -> None:
         """A split of ``ratio`` new shares per old: the waiting sales and a change in flight, in
         today's shares, as the broker holds its orders (#900 item 10). No stop is changed here:
-        only the desk changes stops, and the reconcile resizes them after it (#896)."""
+        only the desk changes stops, and the reconcile resizes them after it (#896). Applied once
+        per ``session``: the sessions applied are saved with the sales they rescaled, so a split
+        noted again after a restart (its mark in the runtime's state not yet saved) changes
+        nothing (#896 review of 87f1068b, a)."""
         with self.lock:
+            applied = self.splits_applied.setdefault(ticker, [])
+            if session is not None and session in applied:
+                return
+            if session is not None:
+                applied.append(session)
+                del applied[:-SPLITS_KEPT]
             for waiting in self.held_sales.get(ticker, ()):
                 intent = waiting.intent
                 waiting.intent = replace(intent, quantity=split_shares(intent.quantity, ratio))
             change = self.changes.get(ticker)
             if change is not None:
+                # A replace stays one (``Change.replacing``) when its target rounds to none.
                 self.changes[ticker] = replace(change, target=split_shares(change.target, ratio),
                                                price=None if change.price is None else change.price / ratio)
             self._dirty.add(ticker)
@@ -310,7 +329,7 @@ class Protection:
                 waiting.stop_filled = True  # ADR 0028 rule 6: ``stop_filled_first`` if nothing is left
             if ticker in self.held_sales:
                 self._save()
-        if mine and kind == "update_confirmed" and change.target > 0:
+        if mine and kind == "update_confirmed" and change.replacing:
             # One request is in flight per order, and none is ever abandoned: this answers it.
             self.desk.confirmed(order_id, change.target, float(change.price or 0.0), change.tag)
             self._end_change(ticker)
@@ -352,7 +371,7 @@ class Protection:
         otherwise as refused. Unknown until the brokerage can read it: an alert, and no other
         change for the ticker."""
         order = self.desk.read_order(change.order_id)
-        what = "replace" if change.target else "cancel"
+        what = "replace" if change.replacing else "cancel"
         if order is None:
             self.desk.alert(f"{ticker}: no answer since {change.at:%Y-%m-%d %H:%M:%S} to the stop's {what}; "
                             "no other change is sent")
@@ -362,12 +381,12 @@ class Protection:
                 waiting.stop_filled = True  # stop_filled_first, as for a fill reported by an event
             if ticker in self.held_sales:
                 self._save()
-        if change.target <= 0 and not order.open:
+        if not change.replacing and not order.open:
             self._end_change(ticker)  # the stop is gone: the cancel (or a fill) answered it
-        elif change.target > 0 and order.open and order.tag == change.tag:
+        elif change.replacing and order.open and order.tag == change.tag:
             self.desk.confirmed(change.order_id, change.target, float(change.price or 0.0), change.tag)
             self._end_change(ticker)
-        elif change.target > 0 and not order.open:
+        elif change.replacing and not order.open:
             self._end_change(ticker)  # the stop is gone: the reconcile goes on from what the broker shows
         elif not self.desk.events_tagged():
             # Counted refused, a late answer could be credited to the next change: until order
@@ -677,6 +696,7 @@ class Protection:
             self.changes[ticker] = Change(stop.order_id, c["tag"], c["target"], c.get("price"),
                                           datetime.fromisoformat(c["at"]), bool(c.get("for_sale")),
                                           from_tag=from_tag, clock=self.desk.now())
+        self.splits_applied = {t: list(s) for t, s in (data.get("splits") or {}).items()}
         for client_id, ticker in (data.get("placing") or {}).items():
             if not any(client_id in client_ids(tag) for tag in by_tag):
                 # Being sent when the last process stopped, and not at the broker: the
@@ -690,6 +710,8 @@ class Protection:
             "changes": {t: c.to_json() for t, c in sorted(self.changes.items())},
             "placing": dict(sorted(self.placing.items())),
         }
+        if any(self.splits_applied.values()):
+            payload["splits"] = {t: list(s) for t, s in sorted(self.splits_applied.items()) if s}
         self.desk.save(json.dumps(payload, sort_keys=True, default=str))
 
 
