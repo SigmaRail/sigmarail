@@ -1,0 +1,245 @@
+"""Live restarts and held closing sales (#896 review of ADR 0028 rule 6 and ADR 0099).
+
+A restart must never send a closing sale while its stop still rests (finding 1), never lose a
+held sale's outcome (2), never leave a position without its stop when a sale is refused (3),
+never send a session's orders twice (4), and never leave a position unsold and unprotected
+because the process stopped while a sale waited (5). ``AlgorithmImports`` is stubbed.
+"""
+
+from __future__ import annotations
+
+import json
+import types
+from datetime import datetime
+
+import pytest
+
+from sigmarail_lab.v3.decision import Bar, OrderIntent
+from tests.test_v3_lean_harness_unpriced import PREVIOUS, _algorithm, harness  # noqa: F401
+from tests.test_v3_lean_live_closing_sale import EXIT, _event, _ticket, live  # noqa: F401
+
+RESTING = types.SimpleNamespace(Id=31, Symbol=types.SimpleNamespace(Value="AAA"), Quantity=-10, StopPrice=45.0,
+                                Tag="v3:attach_stop:3")
+
+
+class _Store(dict):
+    def ContainsKey(self, key):
+        return key in self
+
+    def Read(self, key):
+        return self[key]
+
+    def Save(self, key, value):
+        self[key] = value
+
+
+def _restarted(harness, *, decide=None, tickets=None, broker_open=(), store=None, at=(9, 0)):
+    """A new process: no orders, no protective stops, the state's position with its stop."""
+    bars = {"AAA": Bar(PREVIOUS, 50.0, 51.0, 49.0, 50.0, 1e5)}
+    algorithm = _algorithm(harness, bars, decide=decide or (lambda context: [EXIT]),
+                           tickets=tickets if tickets is not None else [_ticket(21), _ticket(22)])
+    algorithm.LiveMode = True
+    algorithm.Time = datetime(2025, 6, 4, *at)
+    algorithm._runtime = types.SimpleNamespace(
+        book=types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=45.0)}, orders={}), records=[])
+    algorithm.canceled = []
+    algorithm.Transactions = types.SimpleNamespace(
+        CancelOrder=lambda order_id, tag: algorithm.canceled.append(order_id),
+        GetOpenOrders=lambda: list(broker_open), GetOrderById=lambda order_id: None)
+    algorithm.stops = []
+    algorithm.StopMarketOrder = lambda symbol, quantity, stop, asynchronous, tag: (
+        algorithm.stops.append((symbol, quantity, stop)) or _ticket(30))
+    algorithm._count_record_bytes = lambda *items: None
+    algorithm.ObjectStore = store if store is not None else _Store()
+    algorithm._held_key = "sigmarail/v3-held/d1.json"
+    return algorithm
+
+
+def _paper(algorithm, tmp_path):
+    algorithm._paper = True
+    algorithm._paper_sessions_dir = lambda: tmp_path / "sessions"
+    algorithm._read_capture_file = lambda previous: ("sha256:capture", None)
+    algorithm._subscribe_new_tickers = lambda previous: []
+    algorithm._write_paper_session = lambda record, **kwargs: (tmp_path / "sessions").mkdir(
+        exist_ok=True) or (tmp_path / "sessions" / f"{record['session']}.json").write_text(json.dumps(record))
+    return algorithm
+
+
+def _index(tmp_path):
+    path = tmp_path / "sessions" / "index.json"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+# --- blocking findings -----------------------------------------------------------------------
+
+
+def test_1_after_a_restart_a_closing_sale_waits_for_the_resting_stops_cancel(harness):  # noqa: F811
+    algorithm = _restarted(harness, broker_open=[RESTING])
+
+    algorithm._decide_session()
+
+    assert algorithm._decisions[0]["order_ids"] == []  # not sent while the stop rests
+    assert algorithm.canceled == [31]
+    assert algorithm._decisions[0]["held_for_cancel"][0]["stop_order_id"] == 31
+
+
+def test_2_a_held_sales_outcome_and_its_order_are_written(live, tmp_path):  # noqa: F811
+    harness, algorithm = live
+    _paper(algorithm, tmp_path)
+    algorithm._decide_session()
+
+    algorithm.OnOrderEvent(_event(harness, 7, harness.OrderStatus.Canceled))
+
+    (line,) = [line for line in _index(tmp_path) if line["kind"] == "held_sale"]
+    assert (line["session"], line["outcome"], line["order_id"], line["stop_order_id"]) == ("2025-06-04", "sent", 21, 7)
+    assert line["order"]["quantity"] == -10 and line["order"]["order_type"] == "moo"
+
+
+def test_3_a_sale_refused_at_submission_gives_the_stop_back_at_once(live):  # noqa: F811
+    harness, algorithm = live
+    algorithm.MarketOnOpenOrder = lambda symbol, quantity, asynchronous, tag: types.SimpleNamespace(
+        OrderId=21, Status=harness.OrderStatus.Invalid)
+    algorithm._decide_session()
+
+    algorithm.OnOrderEvent(_event(harness, 7, harness.OrderStatus.Canceled))
+
+    assert algorithm.stops == [("sym-AAA", -10, 45.0)] and algorithm._protective == {"AAA": 30}
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "sale_refused"
+
+
+def test_4_a_restart_after_the_first_order_never_sends_the_sessions_orders_again(harness, tmp_path):  # noqa: F811
+    buy = OrderIntent("AAA", 5, "moo", "v3:add")
+    first = _paper(_restarted(harness, decide=lambda context: [buy]), tmp_path)
+    first._protection_restored = True
+
+    def crash(intent, session):
+        raise RuntimeError("the process stopped")
+
+    first._submit = crash
+    with pytest.raises(RuntimeError):
+        first._decide_session()
+
+    second = _paper(_restarted(harness, decide=lambda context: [buy]), tmp_path)
+    second._protection_restored = True
+    sent = []
+    second._submit = lambda intent, session: sent.append(intent) or 21
+    second._write_paper_session = type(second)._write_paper_session.__get__(second)
+    second._package = types.SimpleNamespace(strategy={}, params={}, hashes={"package": "sha256:pkg"})
+    second._runtime.capture = types.SimpleNamespace(classification={})
+
+    second._decide_session()
+
+    assert sent == []
+    written = json.loads((tmp_path / "sessions" / "2025-06-04.json").read_text())
+    assert written["decision"]["interrupted"] is True and written["slot_record"] is None
+    assert [line["kind"] for line in _index(tmp_path)] == ["decision"]
+
+
+def test_5_a_sale_waiting_when_the_process_stopped_is_sent_after_the_restart(live):  # noqa: F811
+    harness, algorithm = live
+    store = _Store()
+    algorithm.ObjectStore, algorithm._held_key = store, "sigmarail/v3-held/d1.json"
+    algorithm._decide_session()  # the sale waits on stop 7's cancel; then the process stops
+    assert json.loads(store["sigmarail/v3-held/d1.json"])["held"][0]["symbol"] == "AAA"
+
+    # The cancel confirmed while no process ran: no stop rests, the shares are still held.
+    restarted = _restarted(harness, store=store, at=(9, 10))
+    restarted._recover_live()
+
+    assert [(o["symbol"], o["quantity"]) for o in restarted._orders.values() if o["order_type"] == "moo"] == [
+        ("AAA", -10)]
+    assert restarted.stops == []
+    assert restarted._closed_by_sale["AAA"]["stop"] == 45.0  # given back if the sale ends unsold
+
+
+def test_5_after_the_deadline_the_restart_gives_the_position_its_stop_back(live):  # noqa: F811
+    harness, algorithm = live
+    store = _Store()
+    algorithm.ObjectStore, algorithm._held_key = store, "sigmarail/v3-held/d1.json"
+    algorithm._decide_session()
+
+    restarted = _restarted(harness, store=store, at=(9, 40))
+    restarted._recover_live()
+
+    assert not [o for o in restarted._orders.values() if o["order_type"] == "moo"]  # too late to sell
+    assert restarted.stops == [("sym-AAA", -10, 45.0)] and restarted._protective == {"AAA": 30}
+
+
+def test_5_a_stop_whose_cancel_never_confirmed_is_cancelled_again_and_the_sale_waits(live):  # noqa: F811
+    harness, algorithm = live
+    store = _Store()
+    algorithm.ObjectStore, algorithm._held_key = store, "sigmarail/v3-held/d1.json"
+    algorithm._decide_session()
+
+    restarted = _restarted(harness, store=store, broker_open=[RESTING], at=(9, 5))
+    restarted._recover_live()
+    assert restarted.canceled == [31] and restarted._orders.get(21) is None
+
+    restarted.OnOrderEvent(_event(harness, 31, harness.OrderStatus.Canceled))
+    assert restarted._orders[21]["quantity"] == -10
+
+
+# --- non-blocking findings -------------------------------------------------------------------
+
+
+def test_6_a_decision_after_the_deadline_keeps_the_stop_and_sends_nothing(live):  # noqa: F811
+    harness, algorithm = live
+    algorithm.Time = datetime(2025, 6, 4, 9, 30)
+
+    algorithm._decide_session()
+
+    assert algorithm.canceled == [] and algorithm._protective == {"AAA": 7}
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "after_deadline"
+
+
+def test_7_two_closing_sales_of_one_ticker_sell_no_more_than_is_held(live):  # noqa: F811
+    harness, algorithm = live
+    algorithm._decide = lambda context: [OrderIntent("AAA", -6, "moo", "v3:a"), OrderIntent("AAA", -6, "moo", "v3:b")]
+    algorithm._decide_session()
+
+    algorithm.OnOrderEvent(_event(harness, 7, harness.OrderStatus.Canceled))
+
+    assert [algorithm._orders[i]["quantity"] for i in algorithm._decisions[0]["order_ids"]] == [-6, -4]
+
+
+def test_8_a_skipped_paper_session_says_it_is_not_tried_again_today(harness, tmp_path):  # noqa: F811
+    algorithm = _paper(_restarted(harness), tmp_path)
+    algorithm._protection_restored = True
+    algorithm._read_capture_file = lambda previous: (None, "no capture file")
+    algorithm._runtime.note_skipped_data_date = lambda previous: None
+
+    algorithm._decide_session()
+
+    assert "not tried again today" in algorithm.alerts[-1]
+
+
+# --- the session index (Architect, #896) -----------------------------------------------------
+
+
+def test_an_index_line_cut_short_is_skipped_and_the_next_line_starts_clean(live, tmp_path):  # noqa: F811
+    harness, algorithm = live
+    algorithm._paper_sessions_dir = lambda: tmp_path / "sessions"
+    algorithm._append_paper_index({"kind": "fill", "n": 1})
+    with (tmp_path / "sessions" / "index.json").open("a") as handle:
+        handle.write('{"kind":"fi')  # a crash mid-write
+
+    assert algorithm._read_paper_index() == [{"kind": "fill", "n": 1}]
+    algorithm._append_paper_index({"kind": "fill", "n": 2})
+    assert algorithm._read_paper_index() == [{"kind": "fill", "n": 1}, {"kind": "fill", "n": 2}]
+
+
+def test_a_session_file_without_its_line_gets_it_on_restart(harness, tmp_path):  # noqa: F811
+    algorithm = _paper(_restarted(harness), tmp_path)
+    algorithm._protection_restored = True
+    (tmp_path / "sessions").mkdir()
+    raw = json.dumps({"decision": {"session": "2025-06-04", "skipped": False}}).encode()
+    (tmp_path / "sessions" / "2025-06-04.json").write_bytes(raw)
+
+    algorithm._decide_session()
+    algorithm._decided_sessions.clear()
+    algorithm._decide_session()  # a second restart adds nothing
+
+    import hashlib
+
+    assert _index(tmp_path) == [{"kind": "decision", "session": "2025-06-04", "file": "2025-06-04.json",
+                                 "skipped": False, "sha256": "sha256:" + hashlib.sha256(raw).hexdigest()}]
