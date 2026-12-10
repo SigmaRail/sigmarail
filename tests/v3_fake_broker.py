@@ -33,6 +33,17 @@ class Sym:
         return f"Sym({self.Value})"
 
 
+class LeanDefaultBrokerageModel:
+    """LEAN's ``DefaultBrokerageModel.ApplySplit``: each open ticket updated from LEAN's copy of
+    the order, its quantity divided and its stop price multiplied by the split factor (stops
+    only here)."""
+
+    def ApplySplit(self, tickets, split):
+        for ticket in tickets:
+            ticket.Update(types.SimpleNamespace(Quantity=int(ticket.Quantity / split.SplitFactor),
+                                                StopPrice=float(ticket.StopPrice) * split.SplitFactor, Tag=None))
+
+
 @dataclass
 class Held:
     order_id: int
@@ -73,6 +84,7 @@ class FakeBroker:
         self.first_broker_id: dict[int, int] = {}
         self.replaced: dict[int, int] = {}  # broker id -> the broker id that replaced it
         self.next_broker_id = 9000
+        self.history: dict[str, list] = {}  # ticker -> (time, LEAN's split factor), the data's splits
         self.time: datetime | None = None  # the world's clock, for fills while no process runs
         self.next_id = first_id
         self.symbols = {t: Sym(t) for t in ("AAA", "BBB", "SATS")}
@@ -361,8 +373,17 @@ class FakeBroker:
         return BrokerOrder(True, held.tag, held.quantity, held.stop, self.fill_times.get(order_id))
 
     def split(self, ticker, ratio):
-        """LEAN applies a split of ``ratio`` new shares per old: the broker's shares and open
-        orders, LEAN's copies, and (with a process running) the algorithm's own record."""
+        """A split of ``ratio`` new shares per old at the start of today, as LEAN live meets it.
+        The broker holds its shares and open orders in new shares (#900 item 10), and LEAN's data
+        has the split. With a process running, LEAN then calls its brokerage model's
+        ``ApplySplit`` with its open tickets (``AlgorithmManager``), whose copies of the orders
+        it doesn't rescale itself; then the slice reaches the algorithm. A process started later
+        reads it from LEAN's split history."""
+        # Its time: now, to a running process (LEAN emits it to a process that saw its warning);
+        # the start of today while none runs.
+        now = self.algorithm.Time if self.algorithm is not None else self.time
+        at = now if self.algorithm is not None else datetime(now.year, now.month, now.day)
+        self.history.setdefault(ticker, []).append((at, 1.0 / ratio))
         self.positions[ticker] = round(self.positions.get(ticker, 0) * ratio)
         for order_id, held in self.orders.items():
             if held.ticker != ticker:
@@ -370,15 +391,25 @@ class FakeBroker:
             held.quantity = round(held.quantity * ratio)
             held.stop = None if held.stop is None else held.stop / ratio
             self.filled[order_id] = round(self.filled.get(order_id, 0) * ratio)
-            if order_id in self.local:
-                self.local[order_id].Quantity = round(self.local[order_id].Quantity * ratio)
-                stop = self.local[order_id].StopPrice
-                self.local[order_id].StopPrice = None if stop is None else stop / ratio
             if order_id in self.pending_update:
                 total, stop = self.pending_update[order_id]
                 self.pending_update[order_id] = (round(total * ratio), stop / ratio)
-        if self.algorithm is not None:
-            self.algorithm._note_split(ticker, ratio, self.algorithm._rescale_open_orders(ticker, 1.0 / ratio))
+        if self.algorithm is None:
+            return
+        model = getattr(self.algorithm, "BrokerageModel", None) or LeanDefaultBrokerageModel()
+        tickets = [types.SimpleNamespace(OrderId=i, Quantity=self.local[i].Quantity, StopPrice=self.local[i].StopPrice,
+                                         Update=lambda fields, i=i: self._update_request(i, fields))
+                   for i, held in sorted(self.orders.items())
+                   if held.ticker == ticker and held.kind == "stop" and i in self.local]
+        model.ApplySplit(tickets, types.SimpleNamespace(SplitFactor=1.0 / ratio))
+        self.algorithm._on_split(ticker, 1.0 / ratio, at)
+
+    def split_history(self, symbol, start, end):
+        """LEAN's split history for ``symbol`` (its data's, whichever process saw them)."""
+        ticker = next(t for t, s in self.symbols.items() if s == symbol)
+        occurred = self.harness.SplitType.SplitOccurred
+        return [types.SimpleNamespace(Time=at, Type=occurred, SplitFactor=factor)
+                for at, factor in self.history.get(ticker, ()) if start <= at < end]
 
     def answer_old(self, now, older_than, rng):
         """The broker answers every change asked for longer ago than ``older_than``: confirms

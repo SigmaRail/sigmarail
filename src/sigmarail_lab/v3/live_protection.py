@@ -31,7 +31,7 @@ import json
 import threading
 from collections import deque
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
@@ -147,6 +147,7 @@ class Desk(Protocol):
     def read_order(self, order_id: int) -> BrokerOrder | None: ...  # None: unknown (until #900 item 5)
     def adopt_read(self, order_id: int, order: BrokerOrder) -> None: ...  # the stop as the broker has it
     def events_tagged(self) -> bool: ...  # order events carry the answered request's client id (#900 item 8)
+    def restarted(self) -> None: ...  # a new process: what changed while none ran (splits, #896)
     def confirmed(self, order_id: int, quantity: int, price: float, tag: str) -> None: ...  # the stop's new size
     def send_sale(self, waiting: Waiting, quantity: int) -> int | None: ...  # None: refused
     def market_sale(self, ticker: str, quantity: int, client_id: str) -> int | None: ...
@@ -195,6 +196,26 @@ class Protection:
     _owner: int | None = None
 
     # ----- serialised entry points -----------------------------------------------------------
+
+    def load(self) -> None:
+        """What the last process left, once; the caller holds the lock."""
+        with self.lock:
+            self._load()
+
+    def split(self, ticker: str, ratio: float) -> None:
+        """A split of ``ratio`` new shares per old: the waiting sales and a change in flight, in
+        today's shares, as the broker holds its orders (#900 item 10). No stop is changed here:
+        only the desk changes stops, and the reconcile resizes them after it (#896)."""
+        with self.lock:
+            for waiting in self.held_sales.get(ticker, ()):
+                intent = waiting.intent
+                waiting.intent = replace(intent, quantity=round(intent.quantity * ratio))
+            change = self.changes.get(ticker)
+            if change is not None:
+                self.changes[ticker] = replace(change, target=round(change.target * ratio),
+                                               price=None if change.price is None else change.price / ratio)
+            self._dirty.add(ticker)
+            self._save()
 
     def run(self, work: Callable[[], Any]) -> Any:
         """Run ``work`` holding the lock (scheduled passes and decisions wait for it), then
@@ -367,6 +388,9 @@ class Protection:
             self.desk.alert(f"{ticker}: the broker refused the stop's change ({message}); the held sale isn't sent")
         elif waiting:
             self.held_sales[ticker] = waiting
+        else:
+            # The session's deadline, which comes first, already expired the held sale.
+            self.desk.alert(f"{ticker}: the broker refused the stop's change ({message})")
 
     def _end_change(self, ticker: str) -> None:
         self.changes.pop(ticker, None)
@@ -614,13 +638,18 @@ class Protection:
         if self.loaded:
             return
         self.loaded = True
+        raw = self.desk.load()
+        if raw:
+            self._restore(json.loads(raw))
+        # Splits while no process ran rescale what was restored, and explain the broker's shares.
+        self.desk.restarted()
         # ADR 0012 from the first event on: shares an earlier process didn't explain get no stop
         # action here either (the minute's pass halts if they stay so).
         self._check_shares(sorted(set(self.desk.tickers())), minute=False)
-        raw = self.desk.load()
-        if not raw:
-            return
-        data = json.loads(raw)
+        if raw:
+            self._save()
+
+    def _restore(self, data: dict[str, Any]) -> None:
         orders = self.desk.open_orders()
         by_tag = {o.tag: o for o in orders if o.tag}
         for ticker, entries in (data.get("held") or {}).items():
@@ -652,7 +681,6 @@ class Protection:
                 # reconcile protects the ticker from what the broker holds.
                 self.desk.alert(f"{ticker}: an order sent as the last process stopped ({client_id}) "
                                 "isn't open at the broker")
-        self._save()
 
     def _save(self) -> None:
         payload = {

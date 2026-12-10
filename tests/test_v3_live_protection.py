@@ -141,7 +141,7 @@ def test_v4_a_restart_after_the_deadline_keeps_the_resting_stop_and_replaces_it_
 def test_v7_shares_the_book_cant_explain_halt_the_deployment_with_no_stop_action(harness):  # noqa: F811
     algorithm = _restarted(harness)
     broker = algorithm.broker
-    algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None, fills_before=None: (
+    algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None, points=None: (
         f"{ticker}: the broker holds {held} shares, the stored state 0" if ticker == "AAA" else None)
 
     algorithm._protection_pass()  # seen once: a fill may reach the portfolio before its event
@@ -355,6 +355,10 @@ class World:
     def __init__(self, harness, rng, mode):  # noqa: F811
         self.harness, self.rng, self.store, self.mode = harness, rng, _Store(), mode
         self.day, self.time = 4, self._start()
+        self.decided_day = None  # the last decision's day
+        self.read_refusals = 0
+        self.splits = 0
+        self.split_days: set = set()
         self.intents = []
         self.external: dict[str, int] = {}  # ticker -> minute passes since shares came from outside
         self.suspect_from: dict[str, int] = {}  # ticker -> stop actions before its first pass after
@@ -384,10 +388,18 @@ class World:
         self._wire_reads(self.algorithm)
 
     def _wire_reads(self, algorithm):
-        desk = algorithm._live_protection().desk
+        protection = algorithm._live_protection()
+        desk = protection.desk
         desk.events_tagged = lambda: self.tagged
         if self.reads:
             desk.read_order = lambda order_id: self.broker.read(order_id)
+        refused = protection._change_refused
+
+        def counted(ticker, message):  # a change the five-minute read counted refused
+            self.read_refusals += message.startswith("no answer in")
+            return refused(ticker, message)
+
+        protection._change_refused = counted
 
     def _start(self):
         return (9, 0) if self.mode == "before_open" else (15, 40)
@@ -399,7 +411,9 @@ class World:
         self.stops = stops
         algorithm._runtime.book.positions["AAA"].stop = stops["AAA"]
         algorithm._runtime.book.positions["SATS"] = types.SimpleNamespace(stop=stops["SATS"])
-        algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None, fills_before=None: (
+        if self.decided_day is not None:  # the state's last decision: splits since it are caught up
+            algorithm._runtime.book.decision_date = date(2025, 6, self.decided_day)
+        algorithm._runtime.unexplained_shares = lambda ticker, held, fills, splits=None, points=None: (
             f"{ticker}: shares bought outside the strategy" if ticker in self.external else None)
         algorithm._decide_mode = self.mode
         algorithm.CurrentSlice = None
@@ -457,7 +471,7 @@ class World:
         action = rng.choice(actions)
         self.log.append(action)
         if algorithm is None and action not in ("restart", "confirm", "fill", "drop", "lose", "next_day",
-                                                "refuse_cancel", "ack"):
+                                                "refuse_cancel", "ack", "split"):
             action = "restart"
         if action == "minute":
             self._advance(rng.choice([1, 3, 10, 25]))
@@ -469,6 +483,7 @@ class World:
                 session = algorithm.Time.date()
                 algorithm._last_bars = {t: Bar(session, 50.0, 51.0, 49.0, 50.0, 1e5) for t in TICKERS}
             algorithm._decide_session()
+            self.decided_day = self.day
             self.fresh = False
         elif action == "confirm":
             pending = sorted(broker.pending_cancel) + sorted(broker.pending_update)
@@ -512,12 +527,20 @@ class World:
                 broker.price(ticker, broker.prices[ticker])
         elif action == "split":
             ticker = rng.choice(sorted(TICKERS))
-            # LEAN applies it to a running process at the start of a day: a held sale has expired
-            # at its session's deadline by then, though a change may still have no answer.
-            if algorithm is not None and not algorithm._live_protection().held_sales and rng.random() < 0.3:
-                broker.split(ticker, 2.0)
+            # At the start of a day, before its decision: to a running process (which may still
+            # hold yesterday's sales and a change with no answer), or while none runs, which the
+            # next process reads from LEAN's split history (#896 review of e270d661, m-c).
+            if self.decided_day != self.day and (ticker, self.day) not in self.split_days and rng.random() < 0.3:
+                self.split_days.add((ticker, self.day))  # a ticker splits at most once a day
+                even = all(q % 2 == 0 for q in [broker.positions.get(ticker, 0), *broker.filled.values(),
+                                                    *(o.quantity for o in broker.orders.values())])
+                ratio = rng.choice([2.0, 0.5]) if even else 2.0  # a reverse split leaves no fraction here
+                broker.split(ticker, ratio)
+                self.splits += 1
                 if broker.prices.get(ticker):
-                    broker.price(ticker, broker.prices[ticker] / 2.0)
+                    broker.prices[ticker] /= ratio
+                    if algorithm is not None:
+                        broker.price(ticker, broker.prices[ticker])
         elif action == "external":
             ticker = rng.choice(sorted(TICKERS))
             if ticker not in self.external and rng.random() < 0.15:  # rare: it ends the run
@@ -567,8 +590,10 @@ class World:
         deployment by the second minute's pass, with no stop action after the first."""
         for ticker in TICKERS:
             self.broker.check(ticker, priced=not self.exempt(ticker))
-        if not (self.reads and self.tagged):  # only a read can end a wait, with tagged events
-            assert self.broker.second_changes == 0, "a change asked of an order with one pending"
+        # A second request on an order follows only a read that counted the first refused,
+        # which needs tagged events (ADR 0028 rule 6); LEAN's own split replace never sends one.
+        allowed = self.read_refusals if self.reads and self.tagged else 0
+        assert self.broker.second_changes <= allowed, "a change asked of an order with one pending"
         for ticker, passes in self.external.items():
             if passes >= 2:
                 assert self.halted, f"{ticker}: shares from outside, no halt after {passes} passes"
@@ -927,7 +952,7 @@ def _entry_record(algorithm, order_id, attach_stop, quantity=5):
     algorithm._orders[order_id] = {"order_id": order_id, "symbol": "AAA", "quantity": quantity,
                                    "order_type": "stop_day", "attach_stop": attach_stop, "stop": 46.0,
                                    "status": "pending", "fill_quantity": 0, "submitted_for": "2025-06-04",
-                                   "tag": "v3:add", "events": []}
+                                   "tag": "v3:add", "events": [], "fees": 0.0, "fill_price": None}
 
 
 def test_r5_1_an_entry_open_at_a_split_keeps_the_stop_its_record_was_rescaled_to(harness):  # noqa: F811
@@ -992,15 +1017,16 @@ def test_r5_7_a_split_survives_a_restart_before_the_next_decision(harness):  # n
     algorithm._runtime.snapshot = lambda fills, splits=None: saved.append(splits) or {}
     algorithm._state_key = "state"
     algorithm._fills_since_decision = [Fill(31, "AAA", -4, 44.0, 0.0, date(2025, 6, 4))]
-    algorithm._note_split("AAA", 2.0)
-    assert saved[-1] == {"AAA": {"fills_before": 1, "ratio": 2.0}}  # saved at the split
+    algorithm._note_split("AAA", 2.0, (), "2025-06-04")
+    assert saved[-1] == {"AAA": [{"fills_before": 1, "ratio": 2.0, "session": "2025-06-04"}]}  # saved at the split
 
     restarted = _restarted(harness, broker=algorithm.broker)
     restarted._runtime._held_splits = saved[-1]  # what the runtime restores from the state
     restarted._restore_splits()
 
     assert restarted._pending_splits == {"AAA": 2.0}
-    assert restarted._split_marks == {"AAA": {"fills_before": 1, "rescaled": []}}
+    assert restarted._split_marks == {"AAA": [{"fills_before": 1, "ratio": 2.0, "session": "2025-06-04",
+                                               "rescaled": []}]}
 
 
 def test_r5_9_a_replace_in_flight_across_a_split_confirms_in_new_shares(harness):  # noqa: F811
@@ -1092,3 +1118,135 @@ def test_r5_8_client_ids_match_exactly(harness):  # noqa: F811
     restarted._protection_pass()
 
     assert resolved == [("sent_before_restart", None)]  # not the sale x-12
+
+
+# --- the review of e270d661 (#896) -------------------------------------------------------------
+
+
+def test_r6_1_a_split_changes_no_stop_live_only_the_desk_does(harness):  # noqa: F811
+    """LEAN live replaces every open order at a split, from its copy of the order, which keeps a
+    refused change's values. The live model's ``ApplySplit`` does nothing: the stop the broker
+    holds in new shares stays, and only the desk changes it."""
+    algorithm = _restarted(harness, decide=_trim)
+    broker = algorithm.broker
+    algorithm._decide_session()  # the stop's replace to 6, a sale of 4 held for it
+    broker.fail_update(31)  # refused: LEAN's copy keeps 6 at 45
+    _minutes(algorithm, 1, 30)  # the deadline passes: the sale is dropped
+    algorithm.Time = datetime(2025, 6, 5, 9, 0)
+    asked = list(broker.updates)
+    broker.split("AAA", 2.0)  # 20 held; the broker's stop 20 at 22.5
+    _minutes(algorithm, 1, 10, day=5)
+
+    assert broker.updates == asked and broker.second_changes == 0  # no replace from LEAN's copy
+    assert broker.stops() == [(31, 20, 22.5)]
+    broker.check()
+
+
+def test_r6_1_the_live_model_is_leans_with_no_order_change_at_a_split(harness):  # noqa: F811
+    from tests.v3_fake_broker import LeanDefaultBrokerageModel
+
+    model = harness._live_brokerage_model(LeanDefaultBrokerageModel)
+    asked = []
+    ticket = types.SimpleNamespace(Quantity=-10, StopPrice=45.0, Update=asked.append)
+    model.ApplySplit([ticket], types.SimpleNamespace(SplitFactor=0.5))
+    LeanDefaultBrokerageModel().ApplySplit([ticket], types.SimpleNamespace(SplitFactor=0.5))
+
+    assert isinstance(model, LeanDefaultBrokerageModel) and len(asked) == 1  # LEAN's own asks; ours doesn't
+    assert harness._live_brokerage_model(LeanDefaultBrokerageModel).__class__ is model.__class__
+
+
+def test_r6_a_a_split_waits_for_the_protections_lock(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    protection = algorithm._live_protection()
+    done = threading.Event()
+    with protection.lock:
+        worker = threading.Thread(target=lambda: (algorithm._on_split("AAA", 0.5, datetime(2025, 6, 4)), done.set()))
+        worker.start()
+        worker.join(0.2)
+        assert not done.is_set()  # LEAN's data thread waits while a pass holds the lock
+    worker.join(2)
+    assert done.is_set() and algorithm._pending_splits == {"AAA": 2.0}
+
+
+def test_r6_b_two_splits_before_a_decision_each_rescale_only_the_fills_before_them(harness):  # noqa: F811
+    algorithm = _checked(_restarted(harness))
+    broker = algorithm.broker
+    broker.split("AAA", 2.0)  # 20, the stop 20 at 22.5
+    _entry_record(algorithm, 40, 21.0, quantity=4)  # an entry the book has no record of pending
+    broker.rest(40, "AAA", 4, None, "v3:add")
+    broker.fill(40, 4)  # bought between the splits: 24
+    algorithm.Time = datetime(2025, 6, 5, 9, 0)
+    broker.split("AAA", 2.0)  # 48
+    for minute in (1, 2, 3):
+        algorithm.Time = datetime(2025, 6, 5, 9, minute)
+        algorithm._protection_pass()
+
+    assert broker.halts == []
+    assert [len(p) for p in algorithm._split_points().values()] == [2]
+
+
+def test_r6_c_a_split_while_no_process_ran_is_read_from_leans_history(harness):  # noqa: F811
+    algorithm = _checked(_restarted(harness))
+    broker = algorithm.broker
+    algorithm._runtime.book.decision_date = date(2025, 6, 4)
+    broker.down()
+    broker.time = datetime(2025, 6, 5, 0, 0)
+    broker.split("AAA", 2.0)  # 20 held, the stop 20 at 22.5, while no process runs
+
+    restarted = _checked(_restarted(harness, broker=broker, at=(9, 0), day=5), held=10)
+    restarted._runtime.book.decision_date = date(2025, 6, 4)
+    for minute in (1, 2, 3):
+        restarted.Time = datetime(2025, 6, 5, 9, minute)
+        restarted._protection_pass()
+
+    assert broker.halts == [] and restarted._pending_splits == {"AAA": 2.0}
+    assert broker.stops() == [(_stop_id(broker), 20, 22.5)]
+    broker.check()
+
+
+def test_r6_c_a_split_the_last_process_noted_is_not_counted_again(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    algorithm._runtime.book.decision_date = date(2025, 6, 3)
+    algorithm.Time = datetime(2025, 6, 4, 9, 0)
+    algorithm.broker.split("AAA", 2.0)
+    algorithm._live_protection().load()  # the restart's catch-up meets the split already noted
+    algorithm._splits_while_down()
+
+    assert algorithm._pending_splits == {"AAA": 2.0}
+
+
+def test_r6_reverse_split_never_rounds_a_filled_order_to_unfilled(harness):  # noqa: F811
+    algorithm = _restarted(harness)
+    algorithm._orders[40] = {"order_id": 40, "symbol": "AAA", "quantity": -10, "fill_quantity": -4,
+                             "status": "partially_filled", "order_type": "moc", "events": []}
+
+    algorithm._rescale_open_orders("AAA", 10.0)  # 1-for-10
+
+    assert (algorithm._orders[40]["quantity"], algorithm._orders[40]["fill_quantity"]) == (-1, -1)
+
+
+def test_r6_a_sale_held_across_a_split_is_sold_in_new_shares(harness):  # noqa: F811
+    algorithm = _restarted(harness, decide=_trim)
+    broker = algorithm.broker
+    algorithm._decide_session()  # the stop's replace to 6 at 45 in flight; a sale of 4 held
+    broker.split("AAA", 2.0)  # the broker holds 20, the stop 20 at 22.5, the replace 12 at 22.5
+    broker.confirm_update(31)
+    algorithm._protection_pass()
+
+    assert [(s, k) for _, s, k in broker.sales()] == [(8, "moo")] and broker.stops() == [(31, 12, 22.5)]
+    broker.check()
+
+
+def test_r6_a_refusal_heard_before_the_deadline_is_alerted_after_it(harness):  # noqa: F811
+    """The deadline comes first (m3): a refusal held for the minute's pass is still alerted when
+    the deadline has expired the sale it was holding."""
+    algorithm = _restarted(harness, decide=_trim, at=(9, 20))
+    broker = algorithm.broker
+    algorithm._decide_session()  # the replace to 6 asked at 09:20; a sale of 4 held
+    algorithm.Time = datetime(2025, 6, 4, 9, 24, 30)
+    broker.fail_update(31)  # refused while the sale is held: resolved at the minute's pass
+    algorithm.Time = datetime(2025, 6, 4, 9, 25)
+    algorithm._protection_pass()
+
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "cancel_unconfirmed"
+    assert any("AAA: the broker refused the stop's change" in alert for alert in algorithm.alerts)

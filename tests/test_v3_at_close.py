@@ -47,7 +47,7 @@ def _runtime(doc, days):
 
 
 def _decide(rt, session, through, *, cash=100_000.0, held=None, closes=None, fills=(), splits=None, orders=(),
-            fills_before_split=None):
+            split_points=None):
     """One decision; ``fills`` are ``(quantity, price, session)`` of SPY."""
     held, closes = held or {}, closes or {}
     return rt.decide(DecisionContext(
@@ -56,7 +56,7 @@ def _decide(rt, session, through, *, cash=100_000.0, held=None, closes=None, fil
         bars={s: Bar(through, c, c, c, c, 1e6) for s, c in closes.items()},
         positions={s: BrokerPosition(s, q, a) for s, (q, a) in held.items()},
         open_orders=(), last_orders={o.symbol: o for o in orders}, splits=splits or {},
-        fills_before_split=fills_before_split or {},
+        split_points=split_points or {},
         fills=tuple(Fill(order_id=i + 1, symbol="SPY", quantity=q, price=p, fee=0.0, session=s)
                     for i, (q, p, s) in enumerate(fills))))
 
@@ -111,7 +111,7 @@ def test_a_stop_out_after_a_split_at_the_open_is_booked_in_new_shares():
             fills=[(100, 100.0, D[2])])
     rt.book.set_stop("SPY", 90.0)
     _decide(rt, D[3], D[3], cash=9_000.0, closes={"SPY": 46.0}, splits={"SPY": 2.0},
-            fills=[(-200, 45.0, D[3])], fills_before_split={"SPY": 0})
+            fills=[(-200, 45.0, D[3])], split_points={"SPY": ((0, 2.0),)})
     assert "SPY" not in rt.book.positions
     assert rt.records[-1]["closed_trades"] == [{"symbol": "SPY", "session": "2024-12-03", "pnl": -1000.0,
                                                 "return": -0.1}]  # 200 at 50 (100 at 100), sold at 45

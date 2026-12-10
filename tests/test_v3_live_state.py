@@ -283,11 +283,12 @@ def test_splits_since_the_decision_survive_a_restart():
     with its place among the fills, until the next decision applies it."""
     run = Run([D[2], D[3], D[4], D[5]])
     run.decide(D[3], D[2])
-    stored = json.loads(json.dumps(run.rt.snapshot((), splits={"SPY": {"ratio": 2.0, "fills_before": 1}})))
-    assert stored["splits"] == {"SPY": {"fills_before": 1, "ratio": 2.0}}
+    point = {"fills_before": 1, "ratio": 2.0, "session": "2024-12-04"}
+    stored = json.loads(json.dumps(run.rt.snapshot((), splits={"SPY": [point]})))
+    assert stored["splits"] == {"SPY": [point]}
     again = Run([D[2], D[3], D[4], D[5]])
     again.rt.restore(stored)
-    assert again.rt._held_splits == {"SPY": {"fills_before": 1, "ratio": 2.0}}
+    assert again.rt._held_splits == {"SPY": [point]}
     assert "splits" not in run.rt.snapshot()  # none since the decision: no key, as before
 
 

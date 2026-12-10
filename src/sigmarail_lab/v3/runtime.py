@@ -236,7 +236,7 @@ class StrategyRuntime:
         self._seen_orders: set[int] = set()
         #: Fills of a skipped decision, for the next one's closed trades (ADR 0091 rule 3).
         self._held_fills: list[Fill] = []
-        self._held_splits: dict[str, dict[str, Any]] = {}  # splits since the decision, restored
+        self._held_splits: dict[str, list[dict[str, Any]]] = {}  # splits since the decision, restored
         self._closed_trades: list[ClosedTrade] = []
         #: The state paths each rule's condition reads, by (slot, rule id).
         self._reads: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
@@ -250,7 +250,7 @@ class StrategyRuntime:
     # ----- live state (ADR 0012, #224) --------------------------------------------------
 
     def snapshot(self, fills_since_decision: Sequence[Fill] = (),
-                 splits: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
+                 splits: Mapping[str, Sequence[Mapping[str, Any]]] | None = None) -> dict[str, Any]:
         """The runtime's state as JSON: what a live deployment persists after each decision and fill.
 
         ``fills_since_decision`` are the fills LEAN reported since the last decision, which the
@@ -271,8 +271,8 @@ class StrategyRuntime:
             # Not the seen order ids: a new LEAN process numbers its orders from 1 again.
             "fills": [_fill_to_json(f) for f in (*self._held_fills, *fills_since_decision)],
             # Splits LEAN applied since the last decision, which the next one applies to the
-            # book: each with its ratio and its place among the ticker's fills (#896).
-            **({"splits": {t: dict(s) for t, s in sorted(splits.items())}} if splits else {}),
+            # book: each with its ratio, its session and its place among the ticker's fills (#896).
+            **({"splits": {t: [dict(p) for p in s] for t, s in sorted(splits.items())}} if splits else {}),
             # ADR 0099: a paper deployment's data dates, including those it skipped without a
             # capture file, so sessions are still counted across them after a restart.
             "data_dates": list(self._data_dates),
@@ -303,7 +303,7 @@ class StrategyRuntime:
         # The fills no decision has counted yet: the next decision counts them first. A state
         # saved before fills were persisted has none, as before.
         self._held_fills = [_fill_from_json(f) for f in snapshot.get("fills") or ()]
-        self._held_splits = {t: dict(s) for t, s in (snapshot.get("splits") or {}).items()}
+        self._held_splits = {t: [dict(p) for p in s] for t, s in (snapshot.get("splits") or {}).items()}
         for as_of in snapshot.get("data_dates") or ():
             self._note_data_date(str(as_of))
         self._seen_orders = set()
@@ -341,19 +341,22 @@ class StrategyRuntime:
 
     def unexplained_shares(self, symbol: str, broker: int, fills: Iterable[Fill] = (),
                            splits: Mapping[str, float] | None = None,
-                           fills_before: Mapping[str, int] | None = None) -> str | None:
+                           points: Mapping[str, Sequence[tuple[int, float]]] | None = None) -> str | None:
         """ADR 0012: what's wrong when the broker's ``broker`` shares of ``symbol`` differ from the
         book's after ``fills`` (those since the last decision, in order) and ``splits`` (new
         shares per old, applied by the broker since then, which the book applies at the next
         decision), beyond what the book's pending order or the position's protective stop can
-        explain; None when nothing is. ``fills_before``: how many of the symbol's fills came
-        before its split, in old shares; the rest are in new shares (all before, by default)."""
+        explain; None when nothing is. ``points``: each split in order, with how many of the
+        symbol's fills came before it (all, by default): the shares are rescaled split by split."""
         ratio = float((splits or {}).get(symbol, 1.0))
         stored = self.book.positions[symbol].quantity if symbol in self.book.positions else 0
         own = [int(f.quantity) for f in fills if f.symbol == symbol]
-        split_at = len(own) if ratio == 1.0 else int((fills_before or {}).get(symbol, len(own)))
-        moved = round((stored + sum(own[:split_at])) * ratio) - stored + sum(own[split_at:])
-        delta = broker - stored - moved
+        shares, done = stored, 0
+        for before, step in (points or {}).get(symbol) or (((len(own), ratio),) if ratio != 1.0 else ()):
+            shares = round((shares + sum(own[done:before])) * step)
+            done = before
+        expected = shares + sum(own[done:])
+        delta = broker - expected
         if not delta:
             return None
         order = self.book.orders.get(symbol)
@@ -365,7 +368,7 @@ class StrategyRuntime:
             # The position's resting protective stop sold it, wholly or partly, while the
             # deployment was down (ADR 0028 rule 3); the reconcile records the sale.
             return None
-        return (f"{symbol}: the broker holds {broker} shares, the stored state {stored + moved}"
+        return (f"{symbol}: the broker holds {broker} shares, the stored state {expected}"
                 + (f" with {pending} pending" if pending else " and no pending order"))
 
     # ----- the hook ---------------------------------------------------------------------
@@ -870,23 +873,24 @@ class StrategyRuntime:
         # bar is still pre-split; the rescaled last price is what sizing uses. Under at_close
         # the data date's bar is already post-split (ADR 0096 rule 4): its close is the mark.
         # It applies at its place among the fills: those after it are in new shares (#896).
-        splits = dict(context.splits)
+        points = {s: list(context.split_points.get(s) or [(len(fills), float(r))]) for s, r in context.splits.items()}
         counted: dict[str, int] = {}
 
-        def split(symbol: str) -> None:
-            self.book.split(symbol, float(splits.pop(symbol)))
-            if symbol in context.bars:
+        def split(symbol: str, upto: float) -> None:
+            while points.get(symbol) and points[symbol][0][0] <= upto:
+                self.book.split(symbol, float(points[symbol].pop(0)[1]))
+            if not points.get(symbol, True) and symbol in context.bars:
                 self.book.mark(symbol, context.bars[symbol].close / self._split_after_data(context, symbol))
+                del points[symbol]
 
         for f in fills:
-            if f.symbol in splits and counted.get(f.symbol, 0) >= context.fills_before_split.get(f.symbol, len(fills)):
-                split(f.symbol)
+            split(f.symbol, counted.get(f.symbol, 0))
             counted[f.symbol] = counted.get(f.symbol, 0) + 1
             trade = self.book.trade_fill(f.symbol, int(f.quantity), float(f.price), float(f.fee), f.session)
             if trade is not None:
                 closed.append(trade)
-        for symbol in list(splits):
-            split(symbol)
+        for symbol in list(points):
+            split(symbol, float("inf"))
         verify = self._verify_after_restore
         if verify:
             self._check_restored(context)

@@ -17,7 +17,7 @@ import pytest
 from sigmarail_lab.v3.decision import Bar, OrderIntent
 from tests.test_v3_lean_harness_unpriced import PREVIOUS, _algorithm, harness  # noqa: F401
 from tests.test_v3_lean_live_closing_sale import EXIT, _book, live  # noqa: F401
-from tests.v3_fake_broker import FakeBroker
+from tests.v3_fake_broker import FakeBroker, LeanDefaultBrokerageModel
 
 
 class _Store(dict):
@@ -53,6 +53,10 @@ def _restarted(harness, *, decide=None, broker=None, store=None, at=(9, 0), day=
     else:
         broker.restart(algorithm)
     algorithm.broker = broker
+    # As a live deployment's Initialize sets it: LEAN's model, with no order change at a split.
+    algorithm.BrokerageModel = harness._live_brokerage_model(LeanDefaultBrokerageModel)
+    algorithm._split_history = broker.split_history
+    algorithm._started_at = algorithm.Time
     return algorithm
 
 
