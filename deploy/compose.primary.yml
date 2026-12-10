@@ -207,6 +207,46 @@ services:
       org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
+  # ADR 0100: launches and supervises paper deployments, one LEAN live container each
+  # (sigmarail-live-<8>, labelled org.sigmarail.purpose=live), and writes each session's capture
+  # file after the daily load (ADR 0099). Only with the paper profile:
+  #   docker compose -p sigmarail -f deploy/compose.primary.yml --profile paper up -d paper-runner
+  # Its folders live outside the repository (SIGMARAIL_PAPER_ROOT): deployments/ and tmp/
+  # (mode 700), mounted at the same path so Docker can mount them into the LEAN containers, and
+  # keys/alpaca-paper.json (mode 600), which a person creates and agents never read.
+  paper-runner:
+    image: sigmarail/backtest-worker:main
+    profiles: ["paper"]
+    command: ["python", "-m", "sigmarail_lab.live.paper_runner"]
+    env_file:
+      - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
+    environment:
+      PYTHONPATH: /app:/workspace:/workspace/src:/pkgs/.venv/lib/python3.11/site-packages
+      DJANGO_SETTINGS_MODULE: config.settings
+      DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
+      REDIS_CONNECTION: redis://redis:6379
+      SIGMARAIL_REPO_ROOT: /workspace
+      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d}
+      SIGMARAIL_PAPER_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
+      SIGMARAIL_PAPER_LEAN_CONFIG: /workspace/deploy/lean/lean.json
+      SIGMARAIL_PAPER_BROKER_KEYS: /run/secrets/paper_broker_keys
+      # ADR 0100 rule 5 (amended): the LEAN CLI's temporary copies of the config, keys included.
+      TMPDIR: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
+    secrets:
+      - paper_broker_keys
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
+      - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
+    depends_on:
+      db:
+        condition: service_healthy
+    # Restarting the runner never stops a deployment: containers outlive it (ADR 0100 rule 2).
+    restart: unless-stopped
+    labels:
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
+      org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
   # One sequential scheduler for all SigmaRail source loads and derived-data
   # population. It deliberately has no Docker socket and is independent of the
   # LEAN backtest worker.
@@ -329,6 +369,9 @@ volumes:
   sigmarail_data_updater:
 
 secrets:
+  # ADR 0100 rule 5: the paper accounts' keys, a file outside the repository; paper-runner only.
+  paper_broker_keys:
+    file: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/keys/alpaca-paper.json
   clickhouse_password:
     environment: SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD
   sharadar_api_key:
