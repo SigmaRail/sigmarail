@@ -39,6 +39,35 @@ export type PaperDeployment = {
   skipped_sessions?: SkippedSession[];
   /** Whether the backend could read the deployment's monitor folder. */
   paper_record?: "available" | "not_started" | "unavailable";
+  /** The engine's report (null: not reported yet, which is unknown, not zero). */
+  open_positions?: number | null;
+  next_session?: string | null;
+  engine_status_at?: string | null;
+  /** The runner's clock check: host minus broker, in seconds, signed. */
+  clock_skew_seconds?: number | null;
+  clock_checked_at?: string | null;
+  /** Decided and skipped sessions, newest first; `record` opens through sigmarailPaperSession. */
+  sessions?: PaperSessionLine[];
+};
+
+export type PaperSessionLine = { session: string; skipped: boolean; reason: string | null; record: string | null };
+
+/** One order as the engine recorded it (lean_algorithm `_orders`). */
+export type PaperOrder = {
+  order_id?: number | string;
+  symbol: string;
+  quantity: number;
+  order_type?: string | null;
+  status?: string | null;
+  fill_price?: number | null;
+  fill_quantity?: number | null;
+};
+
+/** A session's record (`sigmarail.v3.paper_session`): its decision, the slots' record and its orders. */
+export type PaperSessionRecord = {
+  decision?: { session?: string; skipped?: boolean; reason?: string | null; data_through?: string } | null;
+  slot_record?: { universe?: Array<{ symbol: string; included?: boolean }> } | null;
+  orders?: PaperOrder[];
 };
 
 /** One alert from the engine or the paper runner, newest first (at most 50). */
@@ -56,6 +85,10 @@ export type SkippedSession = { session: string; reason: string | null };
 export type DeploymentRequestResult =
   | { ok: true; deployment: PaperDeployment }
   | { ok: false; code: string; message: string };
+
+export const PAPER_SESSION_QUERY = `query SigmaRailPaperSession($tenantId: ID!, $deploymentId: String!, $session: String!) {
+  sigmarailPaperSession(tenantId: $tenantId, deploymentId: $deploymentId, session: $session)
+}`;
 
 export const LIVE_DEPLOYMENTS_QUERY = `query SigmaRailLiveDeployments($tenantId: ID!, $limit: Int) {
   sigmarailLiveDeployments(tenantId: $tenantId, limit: $limit)
@@ -109,6 +142,42 @@ export async function fetchPaperDeployment(deploymentId: string): Promise<PaperD
   return data;
 }
 
+/** One session's record; the same query as the MCP's GetSigmaRailPaperSession. */
+export async function fetchPaperSession(deploymentId: string, session: string): Promise<PaperSessionRecord> {
+  const data = (await graphql(PAPER_SESSION_QUERY, { deploymentId, session }, "sigmarailPaperSession")) as
+    | { record?: PaperSessionRecord; error?: string; code?: string }
+    | null;
+  if (data?.record) return data.record;
+  if (data?.code === "unavailable") throw new Error("This session's record can't be read just now.");
+  throw new Error("This session has no record.");
+}
+
+/** The session's Universe members, in the record's order. */
+export function sessionMembers(record: PaperSessionRecord): string[] {
+  return (record.slot_record?.universe ?? []).filter((row) => row.included).map((row) => row.symbol);
+}
+
+const ORDER_KIND: Record<string, string> = {
+  moo: "at the open",
+  moc: "at the close",
+  limit_day: "limit, for the day",
+  stop_day: "stop, for the day",
+  stop_limit_day: "stop-limit, for the day",
+  protective_stop: "protective stop",
+};
+
+/** An order in words: "Buy 120 AAPL, at the open, filled 120 at 101.25". */
+export function orderWords(order: PaperOrder): string {
+  const side = order.quantity < 0 ? "Sell" : "Buy";
+  const kind = ORDER_KIND[order.order_type ?? ""];
+  const filled = order.fill_quantity
+    ? `filled ${Math.abs(order.fill_quantity)}${order.fill_price != null ? ` at ${order.fill_price}` : ""}`
+    : order.status
+      ? String(order.status).replace(/_/g, " ")
+      : null;
+  return [`${side} ${Math.abs(order.quantity)} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
+}
+
 export async function requestDeployment(request: {
   action: DeploymentAction;
   deploymentId?: string;
@@ -129,6 +198,11 @@ export async function requestDeployment(request: {
   )) as { ok?: boolean; code?: string; message?: string; deployment?: PaperDeployment } | null;
   if (data?.ok && data.deployment) return { ok: true, deployment: data.deployment };
   return { ok: false, code: String(data?.code ?? ""), message: String(data?.message ?? "") };
+}
+
+/** A refusal in words: the server's own sentence (the MCP shows the same, #883 item 12), else ours. */
+export function refusalSentence(result: { code: string; message: string }): string {
+  return result.message.trim() || refusalWords(result.code);
 }
 
 /** Whether a deployment holds one of the slots: the backend's own rule (deployments.holds_slot). */
@@ -195,14 +269,10 @@ export function ageWords(value: string | null | undefined, now: Date = new Date(
   return `${Math.floor(minutes / (24 * 60))} days ago`;
 }
 
-/** How far the clock was off, from the runner's newest clock alert ("1.3 seconds"), if it said. */
-export function clockSkew(alerts: PaperAlert[] | undefined): string | null {
-  for (const alert of alerts ?? []) {
-    if (alert.kind !== "clock") continue;
-    const match = /([\d.]+) s from the broker/.exec(alert.message ?? "");
-    if (match) return `${match[1]} seconds`;
-  }
-  return null;
+/** How far off the clock is, from the runner's last check ("1.3 seconds"), or null if unknown. */
+export function clockSkew(deployment: PaperDeployment): string | null {
+  const skew = deployment.clock_skew_seconds;
+  return skew == null ? null : `${Math.abs(skew).toFixed(1)} seconds`;
 }
 
 /** What the paper runner last said about a deployment, in plain words (#883 Done when 4, 6, 7). */
@@ -239,11 +309,11 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
     case "waiting_slot":
       return { tone: "wait", text: `Waiting for a free slot: ${MAX_RUNNING} deployments already run on this server` };
     case "clock_alert": {
-      const skew = clockSkew(deployment.alerts);
+      const skew = clockSkew(deployment);
       return { tone: "warn", text: `Running, but this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's` };
     }
     case "clock_skew": {
-      const skew = clockSkew(deployment.alerts);
+      const skew = clockSkew(deployment);
       return {
         tone: "warn",
         text: `Refused for now: this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's. The runner tries again each minute.`,
@@ -307,7 +377,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
       return {
         what: /can't be read/.test(message)
           ? "The broker's clock couldn't be read"
-          : `This server's clock is ${clockSkew([alert]) ?? "more than 2 seconds"} off the broker's`,
+          : "This server's clock was more than 2 seconds off the broker's",
         did: "The runner won't start it until the clocks agree; a running deployment keeps running.",
         act: true,
       };

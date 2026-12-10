@@ -9,12 +9,16 @@ import {
   fetchPaperDeployment,
   fetchPaperDeployments,
   holdsSlot,
-  refusalWords,
+  orderWords,
+  refusalSentence,
+  sessionMembers,
+  fetchPaperSession,
   requestDeployment,
   runnerWords,
   skipReasonWords,
   type DeploymentAction,
   type PaperAlert,
+  type PaperSessionLine,
   type DeploymentRequestResult,
   type PaperDeployment,
   type RunnerState,
@@ -129,7 +133,7 @@ export function DeploymentRow({
 
 /** What the server said back about a request, in plain words. */
 function requestOutcome(action: DeploymentAction, result: DeploymentRequestResult): { ok: boolean; text: string } {
-  if (!result.ok) return { ok: false, text: refusalWords(result.code) };
+  if (!result.ok) return { ok: false, text: refusalSentence(result) };
   if (action === "start") return { ok: true, text: "Requested. The paper runner picks it up within a minute; its status shows below." };
   if (action === "stop_and_liquidate") return { ok: true, text: "Stop requested. The runner stops it and sells every position at market." };
   return { ok: true, text: "Stop requested. The runner stops it; its positions and orders stay at the broker." };
@@ -145,6 +149,68 @@ const STOP_CHOICES: Record<"stop" | "stop_and_liquidate", { ask: string; confirm
     confirm: "Yes, stop and sell everything",
   },
 };
+
+/** The confirm's question; selling everything says how many positions when the engine reported it. */
+function stopQuestion(action: "stop" | "stop_and_liquidate", positions: number | null | undefined): string {
+  if (action === "stop" || positions == null) return STOP_CHOICES[action].ask;
+  const held =
+    positions === 0
+      ? "It holds no positions now, so this only cancels the account's open orders."
+      : `That sells ${positions === 1 ? "1 position" : `${positions} positions`} at market.`;
+  return `${STOP_CHOICES.stop_and_liquidate.ask} ${held}`;
+}
+
+/** One session: decided (with its members and orders on demand) or skipped, with the reason. */
+function SessionLine({ deploymentId, line }: { deploymentId: string; line: PaperSessionLine }) {
+  const [open, setOpen] = useState(false);
+  const recordQuery = useQuery({
+    queryKey: ["paper-session", deploymentId, line.record],
+    queryFn: () => fetchPaperSession(deploymentId, line.record!),
+    enabled: open && Boolean(line.record),
+    staleTime: Infinity,
+  });
+  const members = recordQuery.data ? sessionMembers(recordQuery.data) : [];
+  const orders = recordQuery.data?.orders ?? [];
+  return (
+    <li data-testid="session-line" className="rounded bg-surface-sunk px-2 py-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <span>
+          <span className="font-medium tabular-nums">{line.session}</span>
+          {line.skipped ? `: skipped, ${skipReasonWords(line.reason)}` : ": decided"}
+        </span>
+        {line.record ? (
+          <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? "Hide record" : "Members and orders"}
+          </Button>
+        ) : null}
+      </div>
+      {open ? (
+        recordQuery.isPending ? (
+          <p className="mt-1 text-ink-muted">Loading the record…</p>
+        ) : recordQuery.isError ? (
+          <p className="mt-1 font-medium text-ink">{(recordQuery.error as Error).message}</p>
+        ) : (
+          <div data-testid="session-record" className="mt-1 space-y-1 text-[11px]">
+            <p>
+              <span className="text-ink-muted">Members ({members.length}): </span>
+              {members.length ? members.join(", ") : "none"}
+            </p>
+            <div>
+              <span className="text-ink-muted">Orders ({orders.length}){orders.length ? ":" : ": none"}</span>
+              {orders.length ? (
+                <ul className="ml-3 list-disc">
+                  {orders.map((order, index) => (
+                    <li key={`${order.order_id ?? index}`}>{orderWords(order)}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </div>
+        )
+      ) : null}
+    </li>
+  );
+}
 
 function AlertList({ alerts }: { alerts: PaperAlert[] }) {
   if (alerts.length === 0) return <p className="mt-1 text-ink-muted">No alerts.</p>;
@@ -241,6 +307,12 @@ function DeploymentMonitor({
         </dd>
         <dt className="text-ink-muted">Account</dt>
         <dd>{account ? `${account.display_name}, paper` : "Paper account"}: no real money</dd>
+        <dt className="text-ink-muted">Open positions</dt>
+        <dd data-testid="open-positions">{deployment.open_positions ?? "Not reported yet"}</dd>
+        <dt className="text-ink-muted">Next decision</dt>
+        <dd data-testid="next-session">
+          {deployment.next_session ? `${deployment.next_session}, after that day's data loads` : "Not reported yet"}
+        </dd>
       </dl>
 
       {canStop(deployment) ? (
@@ -276,7 +348,7 @@ function DeploymentMonitor({
           </p>
           {asking ? (
             <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
-              <p className="text-ink">{STOP_CHOICES[asking].ask}</p>
+              <p className="text-ink">{stopQuestion(asking, deployment.open_positions)}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -341,6 +413,20 @@ function DeploymentMonitor({
                   ))}
                 </ul>
               </>
+            )}
+          </section>
+          <section data-testid="deployment-sessions" className="border-t border-line pt-2">
+            <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+              Sessions, newest first ({(deployment.sessions ?? []).length})
+            </h5>
+            {(deployment.sessions ?? []).length === 0 ? (
+              <p className="mt-1 text-ink-muted">No session has been decided yet.</p>
+            ) : (
+              <ul className="mt-1 space-y-1">
+                {(deployment.sessions ?? []).map((line) => (
+                  <SessionLine key={line.session} deploymentId={deployment.deployment_id} line={line} />
+                ))}
+              </ul>
             )}
           </section>
         </>

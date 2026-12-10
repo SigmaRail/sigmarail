@@ -16,6 +16,7 @@ jest.mock("../api/paperDeployments", () => ({
   fetchPaperDeployments: jest.fn(),
   fetchPaperDeployment: jest.fn(),
   requestDeployment: jest.fn(),
+  fetchPaperSession: jest.fn(),
 }));
 
 const RUN = {
@@ -132,7 +133,7 @@ describe("Deploy to paper (#883)", () => {
   });
 
   it("says a gate or cap refusal in plain words, never the code", async () => {
-    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "run_snapshot_mismatch", message: "hash differs" });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "run_snapshot_mismatch", message: "" });
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
     fireEvent.click(screen.getByRole("button", { name: "Start on paper" }));
@@ -222,7 +223,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("Stop and Stop and sell everything each ask on their own before the request", async () => {
-    const running = deployment();
+    const running = deployment({ open_positions: 3 });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...running, requested_action: "stop" } });
     renderPanel({ deployments: [running] });
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
@@ -236,6 +237,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("includes any other deployment trading the same account");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("That sells 3 positions at market.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
@@ -297,5 +299,55 @@ describe("Deploy's notes and Learn topics (#896 review)", () => {
     expect(tour.id).toBe(DEPLOY_TOUR_ID);
     expect(tour.steps.map((step) => step.target)).toEqual(["deploy:verdict", "deploy:slots"]);
     expect(deployTours("/en/deploy", { topics: {} }, true)).toEqual([]);
+  });
+});
+
+describe("The engine's report and each session's record (#883)", () => {
+  it("shows open positions and the next decision, or says they aren't reported yet", async () => {
+    renderPanel({ deployments: [deployment({ open_positions: 2, next_session: "2026-12-11" })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("2"));
+    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("2026-12-11, after that day's data loads");
+  });
+
+  it("says unknown, not zero, when the engine hasn't reported", async () => {
+    renderPanel({ deployments: [deployment()] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("Not reported yet");
+  });
+
+  it("lists sessions and opens a decided one's members and orders", async () => {
+    jest.mocked(paper.fetchPaperSession).mockResolvedValue({
+      slot_record: { universe: [{ symbol: "AAPL", included: true }, { symbol: "XYZ", included: false }] },
+      orders: [{ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 0, status: "submitted" }],
+    });
+    renderPanel({
+      deployments: [
+        deployment({
+          paper_record: "available", alerts: [], skipped_sessions: [{ session: "2026-12-10", reason: "data not loaded" }],
+          sessions: [
+            { session: "2026-12-11", skipped: false, reason: null, record: "2026-12-11" },
+            { session: "2026-12-10", skipped: true, reason: "no completed 2026-12-09 bar for any symbol: data not loaded", record: null },
+          ],
+        }),
+      ],
+    });
+    const sessions = await screen.findByTestId("deployment-sessions");
+    expect(sessions).toHaveTextContent("Sessions, newest first (2)");
+    const [decided, skipped] = within(sessions).getAllByTestId("session-line");
+    expect(skipped).toHaveTextContent("2026-12-10: skipped, that day's market data hadn't loaded");
+    fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
+    const record = await within(decided).findByTestId("session-record");
+    expect(record).toHaveTextContent("Members (1): AAPL");
+    expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
+    expect(paper.fetchPaperSession).toHaveBeenCalledWith(deployment().deployment_id, "2026-12-11");
+  });
+
+  it("shows the server's refusal sentence", async () => {
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start on paper" }));
+    expect(await screen.findByTestId("deploy-outcome")).toHaveTextContent("At most 2 paper deployments run at once. Stop one first.");
   });
 });

@@ -7,6 +7,9 @@ import {
   requestDeployment,
   alertWords,
   clockSkew,
+  orderWords,
+  refusalSentence,
+  sessionMembers,
   runnerWords,
   type PaperDeployment,
 } from "./paperDeployments";
@@ -80,11 +83,25 @@ describe("paper deployments client (#883)", () => {
     }
   });
 
-  it("reads how far off the clock is from the runner's clock alert", () => {
-    const alert = { at: null, source: "runner" as const, kind: "clock", message: "the host clock is 3.4 s from the broker's", ticker: null, session: null };
-    expect(clockSkew([alert])).toBe("3.4 seconds");
-    expect(runnerWords({ ...base, requested_at: null, heartbeat_at: new Date().toISOString(), runner_status: "clock_skew", alerts: [alert] }).text)
-      .toMatch(/^Refused for now: this server's clock is 3.4 seconds off the broker's/);
+  it("reads how far off the clock is from the runner's numeric check", () => {
+    const skewed = { ...base, requested_at: null, heartbeat_at: new Date().toISOString(), runner_status: "clock_skew", clock_skew_seconds: -3.42 };
+    expect(clockSkew(skewed)).toBe("3.4 seconds");
+    expect(runnerWords(skewed).text).toMatch(/^Refused for now: this server's clock is 3.4 seconds off the broker's/);
+    expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text).toMatch(/more than 2 seconds/);
+  });
+
+  it("shows the server's refusal sentence, the MCP's too, and its own words only when none came", () => {
+    expect(refusalSentence({ code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." }))
+      .toBe("At most 2 paper deployments run at once. Stop one first.");
+    expect(refusalSentence({ code: "not_promoted", message: "" })).toMatch(/^Not approved for paper yet/);
+  });
+
+  it("says a recorded order in words and lists a session's members", () => {
+    expect(orderWords({ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 120, fill_price: 101.25 }))
+      .toBe("Buy 120 AAPL, at the open, filled 120 at 101.25");
+    expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
+      .toBe("Sell 40 MSFT, protective stop, submitted");
+    expect(sessionMembers({ slot_record: { universe: [{ symbol: "A", included: true }, { symbol: "B", included: false }] } })).toEqual(["A"]);
   });
 
   it("says each alert kind in plain words, with what was done and whether to act", () => {
