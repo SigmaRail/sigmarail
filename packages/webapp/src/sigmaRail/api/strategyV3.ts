@@ -62,13 +62,19 @@ export function fetchV3UniverseMembers(document: V3Document, asOf: string): Prom
   });
 }
 
-/** Members and members by sector per session over a window; long windows are sampled (#193). */
+/** The most sessions the history serves one by one; a longer window is sampled to this many (#881). */
+export const UNIVERSE_HISTORY_MAX_POINTS = 260;
+
+/**
+ * Members and members by sector per session over a window. Up to a year (260 sessions) every
+ * session is served; a longer window is sampled evenly until #881 serves buckets.
+ */
 export function fetchV3UniverseHistory(
   document: V3Document,
   window: { start_date: string; end_date: string },
 ): Promise<UniverseRangeSummary> {
   return request("/api/strategy/v3/universe/history", {
     method: "POST",
-    body: JSON.stringify({ document, ...window }),
+    body: JSON.stringify({ document, ...window, max_points: UNIVERSE_HISTORY_MAX_POINTS }),
   });
 }

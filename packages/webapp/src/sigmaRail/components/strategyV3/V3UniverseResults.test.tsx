@@ -405,21 +405,23 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     expect(within(rows).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["ticker", "rs_rating", "close"]);
   });
 
-  test("plots the run's counts at their own dates, between the chart's sampled dates (#810 review)", async () => {
+  test("plots the run's counts only on the sessions the chart shows (#881)", async () => {
     jest.mocked(fetchV3UniverseHistory).mockResolvedValueOnce({
       start_date: "2025-11-27",
       end_date: "2026-11-30",
-      dates: ["2026-11-20", "2026-11-30"],
-      member_counts: [2, 3],
+      dates: ["2026-11-20", "2026-11-27", "2026-11-30"],
+      member_counts: [2, 2, 3],
       sector_counts: [
         { date: "2026-11-20", sector: "Technology", count: 2 },
+        { date: "2026-11-27", sector: "Technology", count: 2 },
         { date: "2026-11-30", sector: "Technology", count: 3 },
       ],
-      summary: { trading_days: 251, points: 2, sampled: true, avg_members_per_day: 2.5 },
+      summary: { trading_days: 300, points: 3, sampled: true, avg_members_per_day: 2.3 },
     } as any);
     renderResults(null, doc, REV);
     const line = await screen.findByTestId("sector-chart-after-rules");
-    expect(line.getAttribute("points")!.split(" ")).toHaveLength(2);
+    // The run read 2026-11-26 and 2026-11-27; only 11-27 is a session the chart shows.
+    expect(line.getAttribute("points")!.trim().split(" ")).toHaveLength(1);
     expect(screen.getByTestId("sector-chart-after-rules-legend")).toHaveTextContent("Members after rules (from run 7bbffb95");
   });
 
