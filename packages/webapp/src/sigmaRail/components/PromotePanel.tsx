@@ -71,7 +71,7 @@ function MetricChip({ label, value }: { label: string; value: string }) {
 const TONE: Record<RunnerState["tone"], string> = {
   ok: "bg-accent-soft text-ink",
   wait: "bg-surface-sunk text-ink-muted",
-  warn: "border border-warn bg-warn-soft text-ink",
+  warn: "border border-warn bg-surface-sunk text-ink",
   off: "bg-surface-sunk text-ink-faint",
 };
 
@@ -302,7 +302,7 @@ function DeploymentMonitor({
       ) : null}
 
       {record === "unavailable" ? (
-        <p data-testid="paper-record-unavailable" className="rounded border border-warn bg-warn-soft px-2 py-1.5 text-ink">
+        <p data-testid="paper-record-unavailable" className="rounded border border-warn bg-surface-sunk px-2 py-1.5 text-ink">
           Studio can't read this deployment's record just now, so its alerts and skipped sessions can't be shown.
         </p>
       ) : record === "not_started" ? (
@@ -559,7 +559,7 @@ export function PromotePanel({
                       ? "border-accent/40 bg-accent-soft text-ink"
                       : verdict.kind === "checking"
                         ? "border-line bg-surface-sunk text-ink-muted"
-                        : "border-warn bg-warn-soft text-ink"
+                        : "border-warn bg-surface-sunk text-ink"
                   }`}
                 >
                   {verdict.text}
@@ -572,7 +572,7 @@ export function PromotePanel({
                   {gateQuery.data?.warnings && gateQuery.data.warnings.length > 0 ? (
                     <ul className="mt-3 space-y-1">
                       {gateQuery.data.warnings.map((w) => (
-                        <li key={w} className="rounded border border-warn bg-warn-soft px-2 py-1 text-[11px] text-ink">
+                        <li key={w} className="rounded border border-warn bg-surface-sunk px-2 py-1 text-[11px] text-ink">
                           {w}
                         </li>
                       ))}
@@ -596,7 +596,7 @@ export function PromotePanel({
               {accountQuery.isLoading ? (
                 <p className="mt-3 text-[12px] text-ink-muted">Loading paper accounts…</p>
               ) : paperAccounts.length === 0 ? (
-                <p data-testid="no-paper-account" className="mt-3 rounded border border-warn bg-warn-soft px-3 py-2 text-[12px] text-ink">
+                <p data-testid="no-paper-account" className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
                   There is no paper account on this server. A person must add the account's key file; Studio never
                   asks for keys.
                 </p>
@@ -614,7 +614,7 @@ export function PromotePanel({
                 </div>
               )}
               {slotsFull ? (
-                <div data-testid="deploy-slots" {...slotTarget} className="mt-3 rounded border border-warn bg-warn-soft px-3 py-2 text-[12px] text-ink">
+                <div data-testid="deploy-slots" {...slotTarget} className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
                   <p>{slotsHeld} of {MAX_RUNNING} paper deployments are running, the most this server runs at once. Stop one to deploy this:</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {deployments.filter(holdsSlot).map((d) => (
@@ -686,7 +686,7 @@ export function PromotePanel({
                 </div>
               )}
               {startOutcome ? (
-                <p role="status" data-testid="deploy-outcome" className={`mt-2 text-[12px] ${startOutcome.ok ? "text-accent" : "rounded border border-warn bg-warn-soft px-3 py-2 text-ink"}`}>
+                <p role="status" data-testid="deploy-outcome" className={`mt-2 text-[12px] ${startOutcome.ok ? "text-accent" : "rounded border border-warn bg-surface-sunk px-3 py-2 text-ink"}`}>
                   {startOutcome.text}
                 </p>
               ) : null}

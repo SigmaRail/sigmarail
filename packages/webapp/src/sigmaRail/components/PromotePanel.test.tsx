@@ -96,7 +96,7 @@ describe("Deploy says first whether a run can be deployed (#869)", () => {
     const list = await screen.findByTestId("deploy-runs");
     expect(list.className).not.toMatch(/overflow-x-auto/);
     await waitFor(() => expect(list).toHaveTextContent(/ran 2026-12-(09|10) \d\d:58/));
-    await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/border-warn bg-warn-soft text-ink/));
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/border-warn bg-surface-sunk text-ink/));
   });
 });
 
