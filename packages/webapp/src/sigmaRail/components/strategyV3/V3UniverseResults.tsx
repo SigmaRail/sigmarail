@@ -185,9 +185,13 @@ export function V3UniverseResults({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const previewDoc = useMemo(() => doc, [previewKey]);
   const [chartWindow, setChartWindow] = useState<{ start_date: string; end_date: string } | null>(null);
+  // The rows' outcomes are asked for on the shown session only when it is inside the chart's
+  // window, which the preview requires; otherwise the chart's line still shows.
+  const previewAsOf =
+    session && chartWindow && chartWindow.start_date <= session && session <= chartWindow.end_date ? session : null;
   const previewQuery = useQuery({
-    queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, session],
-    queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, session),
+    queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, previewAsOf],
+    queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, previewAsOf),
     enabled: hasQuery && Boolean(chartWindow),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
