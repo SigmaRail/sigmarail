@@ -133,3 +133,18 @@ def test_expression_costs_keep_their_own_block(harness):
     algorithm._note_stated_slippage(types.SimpleNamespace(Id=1, Quantity=10),
                                     types.SimpleNamespace(FillQuantity=10, FillPrice=100.05), 100.0)
     assert not getattr(algorithm, "_fill_costs", {})
+
+
+@pytest.mark.parametrize("open_, fill, slippage", [
+    (49.90, 49.925, 2.5),   # the whole slippage, below the limit
+    (49.98, 50.0, 2.0),     # capped at the limit: only the part the cap left is charged (#865)
+])
+def test_a_limit_fill_records_the_slippage_left_after_the_limit_cap(harness, open_, fill, slippage):
+    algorithm = _algorithm(harness)
+    algorithm._orders = {1: {"order_id": 1, "symbol": "AAA", "order_type": "limit_day", "quantity": 100,
+                             "submitted_for": "2025-01-10", "status": "pending", "limit": 50.0}}
+    bar = types.SimpleNamespace(EndTime=datetime(2025, 1, 10, 16), Open=open_, High=50.4, Low=49.6, Close=50.1)
+    order = types.SimpleNamespace(Id=1, Status=1, Quantity=100, StopPrice=None, LimitPrice=50.0)
+    event = algorithm._resting_fill(_asset(None, 0.025, bar), order)
+    assert event.FillPrice == pytest.approx(fill)
+    assert algorithm._fill_costs[1]["slippage"] == pytest.approx(slippage)
