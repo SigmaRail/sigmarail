@@ -154,6 +154,15 @@ _EMPTY = {"alerts": [], "sessions": [], "skipped_sessions": [], "open_positions"
           "engine_status_at": None, "clock_skew_seconds": None, "clock_checked_at": None}
 
 
+def monitor_folder(deployment_id: str, *, root: str | None = None) -> tuple[Path | None, str]:
+    """The deployment's monitor folder and ``available``, or ``None`` and ``not_started`` or
+    ``unavailable``; an unreadable root is ``unavailable``."""
+    try:
+        return _folder(deployment_id, root)
+    except OSError:
+        return None, "unavailable"
+
+
 def _folder(deployment_id: str, root: str | None) -> tuple[Path | None, str]:
     """The deployment's monitor folder and ``available``, or ``None`` and why not."""
     root = root if root is not None else os.environ.get(ROOT_ENV, "")

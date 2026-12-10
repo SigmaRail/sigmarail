@@ -156,3 +156,43 @@ def test_live_deployment_returns_the_paper_record(user, tenant, tmp_path, monkey
     assert result["alerts"][0]["message"] == "hello"
     assert result["skipped_sessions"] == []
 
+
+
+@pytest.mark.django_db
+def test_run_facts_reads_a_paper_session_through_the_deployments_ownership(
+        user, tenant, tenant_factory, tmp_path, monkeypatch):
+    """ADR 0099 rule 6, 0061 rules 3 and 4: runFacts answers for "paper:<id>" from the monitor
+    folder, checking the tenant through the deployment, and never reads the warehouse."""
+    from apps.sigmarail_bridge.graphql import Query
+    from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
+
+    WorkspaceDeploymentReference.objects.create(
+        tenant=tenant, created_by=user, deployment_id="dep-1", ir_id="strategy-a", status="registered")
+    WorkspaceDeploymentReference.objects.create(
+        tenant=tenant_factory(), created_by=user, deployment_id="dep-2", ir_id="strategy-a", status="registered")
+    (tmp_path / "dep-1").mkdir()
+    monkeypatch.setenv("SIGMARAIL_PAPER_MONITOR_ROOT", str(tmp_path))
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with (
+        patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
+        patch("apps.sigmarail_bridge.graphql._clickhouse_client") as warehouse,
+        patch("sigmarail.features.run_facts.get_paper_run_facts", create=True,
+              return_value={"view": "universe", "sessions": []}) as reader,
+    ):
+        result = Query.resolve_run_facts(None, info, "tenant-id", "paper:dep-1", "universe",
+                                         "2026-12-08", "2026-12-08")
+        other = Query.resolve_run_facts(None, info, "tenant-id", "paper:dep-2", "universe")
+
+    assert result == {"view": "universe", "sessions": []}
+    args, kwargs = reader.call_args
+    assert args == (tmp_path / "dep-1", "universe", "2026-12-08", "2026-12-08", None, None)
+    assert kwargs["evidence"]["status"] == "exploratory"
+    assert other["code"] == "not_found" and reader.call_count == 1  # another tenant's deployment
+    warehouse.assert_not_called()
+
+
+def test_monitor_folder(tmp_path):
+    (tmp_path / "dep-1").mkdir()
+    assert paper_record.monitor_folder("dep-1", root=str(tmp_path)) == (tmp_path / "dep-1", "available")
+    assert paper_record.monitor_folder("dep-2", root=str(tmp_path)) == (None, "not_started")
+    assert paper_record.monitor_folder("dep-1", root="") == (None, "unavailable")

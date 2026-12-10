@@ -19,7 +19,7 @@ from sigmarail_lab.run_failure import failure_reason
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
-from .paper_record import read_paper_record
+from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
 
 logger = logging.getLogger(__name__)
 
@@ -379,7 +379,9 @@ class Query(graphene.ObjectType):
         description=(
             "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, "
             "portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor "
-            "through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it."
+            "through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it. "
+            "A paper deployment's sessions read the same way with run \"paper:<deploymentId>\" (ADR 0099 rule 6), "
+            "as each session's record in sigmarailLiveDeployment gives it."
         ),
     )
     sigmarail_backtest_order_events = GenericScalar(
@@ -1342,6 +1344,8 @@ class Query(graphene.ObjectType):
     def resolve_run_facts(root, info, tenant_id, run, view, from_=None, to=None, tickers=None, cursor=None):
         from sigmarail.features.run_facts import get_run_facts
 
+        if str(run).strip().startswith(PAPER_RUN_PREFIX):
+            return Query._paper_run_facts(info, tenant_id, str(run).strip(), view, from_, to, tickers, cursor)
         client = Query._owned_run_client(info, tenant_id, run)
         if client is None:
             return {"error": "Backtest run not found.", "code": "not_found"}
@@ -1350,6 +1354,22 @@ class Query(graphene.ObjectType):
                                  evidence=RUN_EVIDENCE_NOT_RECORDED)
         finally:
             client.close()
+
+    @staticmethod
+    def _paper_run_facts(info, tenant_id, run, view, from_, to, tickers, cursor):
+        """A paper deployment's sessions, read from its monitor folder (ADR 0099 rule 6, 0061 rule 3):
+        the tenant's access is the deployment's ownership, and no warehouse is read."""
+        tenant = _authorize_tenant(info, tenant_id)
+        from sigmarail.features.run_facts import get_paper_run_facts
+        from .models import WorkspaceDeploymentReference
+
+        deployment_id = run[len(PAPER_RUN_PREFIX):]
+        if not WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).exists():
+            return {"error": "Paper deployment not found.", "code": "not_found"}
+        folder, state = monitor_folder(deployment_id)
+        if folder is None:
+            return {"error": "The deployment's record can't be read.", "code": state}
+        return get_paper_run_facts(folder, view, from_, to, tickers, cursor, evidence=RUN_EVIDENCE_NOT_RECORDED)
 
     @staticmethod
     def resolve_sigmarail_backtest_order_events(root, info, run_id, tenant_id, limit=None):
