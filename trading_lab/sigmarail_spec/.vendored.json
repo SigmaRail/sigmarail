@@ -18,7 +18,7 @@
     "rules/actions.py": "e2c45608301a233196fa7700c6c4d1290f0e55eaad69f1e1f6bff9c6a40fb819",
     "rules/effects.py": "a81c6c7b152851bcc3c7d73b972fd3dc52014fd12d0cf39fc17e1a45e403ce72",
     "rules/rule.py": "b58e2e3fe5103e903bfad2309e0e6a298d665d1626b19420f58260a55a4655b1",
-    "rules/slot_profiles.py": "332fe308e4b9630e63205a684ef57154ada5c740b3adc10d1e69e8c8b708a40e",
+    "rules/slot_profiles.py": "21aa9ecf34ce941e68fa81bd9258fd75325d0525f7acd32762cfd4df248a61db",
     "rules/slots.py": "71cd7786f157240f90372bca70d5093c77c7cbe9cc00c0ae3e2e848b3d494439",
     "rules/validate.py": "d4efc53f09ed6c495e0086cb114fc4add7bdd75b12a4a1841ee9060565dd1b53",
     "run_costs.py": "cf3fe47c7a3d2c63fc721130a42532fd5c62fe54d09602166e22555183ad0bd1",
