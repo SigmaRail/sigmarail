@@ -6,6 +6,7 @@ from .accounting import reconcile_accounting
 from ..artifact_codec import ArtifactCodecError, decode as decode_artifact, loads as load_artifact
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
 from .artifact_redaction import safe_artifact_output, sanitize_artifact, sanitize_json_text
+from .report_cache import cached
 
 import json
 import hashlib
@@ -201,6 +202,11 @@ def v3_benchmark_metrics(
 
 
 def v3_captured_benchmark(client: Any, run_id: str) -> dict[str, Any] | None:
+    """``_v3_captured_benchmark``, built once per run and kept until its inputs change (#882)."""
+    return cached("v3_captured_benchmark", client, run_id, _v3_captured_benchmark, lambda value: True)
+
+
+def _v3_captured_benchmark(client: Any, run_id: str) -> dict[str, Any] | None:
     """A version 3 run's captured benchmark, for readers that chart it beside the equity curve.
 
     ``None`` when the run has no captured benchmark (no ``v3_sessions``, or one recorded before
@@ -1566,8 +1572,21 @@ def _failed_run_report(client: Any, run_id: str) -> dict[str, Any] | None:
     return report
 
 
-@safe_artifact_output
 def get_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
+    """LLM-friendly digest for one backtest run, built once and kept until its inputs change (#882)."""
+    return cached("backtest_report", client, (run_id or "").strip(), _build_backtest_report, _keep_report)
+
+
+def _keep_report(report: Any) -> bool:
+    """A finished run's report is kept; an error, or a benchmark whose read failed, is not."""
+    if not isinstance(report, dict) or report.get("status") not in ("completed", "failed"):
+        return False
+    benchmark = (report.get("metric_metadata") or {}).get("benchmark") or {}
+    return benchmark.get("reason") != "benchmark_read_failed"
+
+
+@safe_artifact_output
+def _build_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     """Build LLM-friendly digest for one backtest run."""
     run_id = (run_id or "").strip()
     if not run_id:
