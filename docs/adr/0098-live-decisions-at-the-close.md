@@ -54,7 +54,13 @@ Everything here applies to live deployments of `at_close` documents. Backtests a
      - **`none`:** a value that moves during the session but has no live source at T. That is the VIX close and the scores built on it (`mkt.s_vix`, `mkt.s_vix_raw`, `mkt.s_risk_off`, `mkt.s_risk_off_raw`). It also covers any field that reads D's own volume, because volume to T isn't D's volume and its effect on decisions is unmeasured, and any `recomputed` field the producer can't finish by the decision time.
    - **Classifying fields.** The data area gives each field its value from the field's lineage (`src/sigmarail/spec/lineage-manifest.json`). The Architect reviews the list in the build's pull request.
    - **Deploy check.** A live deployment of an `at_close` document is refused when any expression the document holds reads a field whose `live_source` is `none`: query, defs, params, setups, rules, sort and rank, allocation limits, regime block or cost expressions (0046).
-     - The promotion gate runs the check and names each field. Studio shows it before any account field (#869).
+     - **History before D is stored, not `none`** (#888). A `none` field is allowed when every path from the expression's root to it passes through a `lag` node (0039). `lag` always reads at least one session back (`sessions` is 1 to 504, a literal or a param), so the field is read from stored rows before D: the same value a backtest reads.
+       - For example, a dollar-volume floor on D−1 is `lag(adv20_dollar, 1)`, and an average volume that excludes today is `lag(window(mean, volume, 20), 1)`. A window inside a `lag` ends at D−n.
+       - The walk expands `defs`: with `def v = volume`, `lag(v, 1)` is allowed and a bare `v` is refused.
+       - A `none` field read on any other path is refused, including inside `window`, `count`, `since` and `value_at`, whose spans include D.
+       - The exception doesn't help the `mkt.*` scores. History nodes are allowed only in the Universe query, which reads `row` and `param` refs, so `lag(mkt.s_vix, 1)` can't be written.
+       - The query runs unchanged over the scratch database, where the provisional D row is the latest session, so `lag` needs no stand-in.
+     - The promotion gate runs the check and names each field. Studio shows it before any account field (#869). When the field is refused, the message suggests the `lag(…, 1)` form.
      - Check doesn't run it, because it concerns deploying, not the document.
      - A field leaves `none` only by a record that names its live source or its measurement.
    - **Live values.** Equity, positions and `acct` facts are LEAN's live values at the decision: holdings marked at their last trade, not at D's close. Orders are sized from those values and D's stand-in prices. They fill at the close, so a buy can cost more than its sizing assumed. Buying power is checked when the order is sent.
@@ -88,7 +94,7 @@ The owner wants trades at the close. The backtest already fills at the official 
 
 Fields keep one definition. A recomputed field is the stored field's own SQL over one provisional session. A carried field is a fact that doesn't move within a session, so its latest value is what the market knows. A value that moves during the session with no live source is refused at deploy rather than taken from yesterday, so a rule never reads a value no record describes (principle 3).
 
-The free feed has a cost the owner should see. With IEX, every field that uses D's own volume is `none`, for example a dollar-volume floor or a 20-day average volume that includes D. A document that reads one can't deploy at the close until a source gives D's volume. Its backtests are unaffected.
+The free feed has a cost the owner should see. With IEX, every field that uses D's own volume is `none`, for example a dollar-volume floor or a 20-day average volume that includes D. A document that reads one can't deploy at the close until a source gives D's volume, unless it reads it only through `lag` (above). Its backtests are unaffected.
 
 Rejected:
 - **Plain market orders at about 15:55:** see rule 1.
@@ -105,7 +111,7 @@ Rejected:
   - `FieldSpec.live_source` and its completeness test;
   - the classified field list, from the data area;
   - capture version 3 in `Capture`;
-  - the `schedule.decide` `at_close` value text and the Learn timing topic say that live decides on rows cut at 15:45 from Alpaca's IEX feed, while backtests use D's close, and why.
+  - the `schedule.decide` `at_close` value text and the Learn timing topic say that live decides on rows cut at 15:45 from Alpaca's IEX feed, while backtests use D's close, and why. The Learn topic shows a liquidity floor written on D−1, `lag(adv20_dollar, 1)`, as the form that deploys at the close.
 - **Data area:**
   - the stand-in producer at T, reading the `stand_in_source` (`alpaca_iex` today);
   - the scratch-database run of the recomputed fields' SQL;
@@ -116,7 +122,7 @@ Rejected:
   - rule 4's order timing and rule 5's sequence;
   - fill dating in `OnOrderEvent`;
   - rule 7's record.
-- **Backend:** rule 3's deploy check in the promotion gate, and the removal of the `LIVE_DECIDE` refusal for `at_close`.
+- **Backend:** rule 3's deploy check in the promotion gate (walking the expression tree, with `defs` expanded, for the `lag` exception; focused tests that `lag(adv20_dollar, 1)`, `lag(window(mean, volume, 20), 1)` and a `def` read through `lag` pass, and that bare `adv20_dollar` and `window(mean, volume, 20)` are refused), and the removal of the `LIVE_DECIDE` refusal for `at_close`.
 - **Before the first paper deployment, measure on paper and post on #819:**
   - Alpaca's early-close `cls` cutoff;
   - stop-cancel confirmation times near 15:47;
