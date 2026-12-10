@@ -13,19 +13,27 @@ Row values from the capture (ADR 0014) are not joined: that join is part of 0061
 which 0064 defers, and a run's capture is kept only in its LEAN project's run package. Each
 rule trace's read map carries the state values the rule read (0061 rule 1) and, since #805,
 the row fields its conditions name, as ``row.<field>``.
+
+``get_paper_run_facts`` serves the same views of a paper deployment (#883) from its monitor
+folder's session files (ADR 0099 rule 6), with the same row builders and no ClickHouse.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from datetime import date
-from typing import Any, Iterable, Mapping
+from pathlib import Path
+from typing import Any
 
-from sigmarail_lab.v3.limits import RUN_FACTS_PAGE
+from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
 
 from .artifact_redaction import safe_artifact_output
 from .backtest_report import _read_v3_sessions, _record_sessions
+
 #: The slot views, in pipeline order (five fixed slots).
 SLOT_VIEWS = ("universe", "alpha", "portfolio", "risk", "execution")
 VIEWS = ("overview", *SLOT_VIEWS)
@@ -160,6 +168,56 @@ def _slot_row(view: str, day: str, record: Mapping[str, Any] | None, decision: M
     return row
 
 
+def _arguments(view: str, from_session: str | None, to_session: str | None, cursor: str | None,
+               tickers: Iterable[str] | None) -> tuple[dict[str, Any] | None, str, list[str] | None]:
+    """The checked view and tickers, or the error the caller reads (refused before any read)."""
+    view = (view or "").strip()
+    if view not in VIEWS:
+        return _invalid(f"view must be one of {', '.join(VIEWS)}"), view, None
+    for name, value in (("from", from_session), ("to", to_session), ("cursor", cursor)):
+        if value is not None and not _is_date(str(value)):
+            return _invalid(f"{name} must be a session date, YYYY-MM-DD"), view, None
+    if from_session and to_session and from_session > to_session:
+        return _invalid("from is after to"), view, None
+    wanted = _tickers(tickers)
+    if wanted is not None:
+        if view == "overview":
+            return _invalid("tickers apply to slot views; overview describes the whole run"), view, None
+        if len(wanted) > MAX_TICKERS or not all(_TICKER.match(t) for t in wanted):
+            return _invalid(f"tickers must be 1 to {MAX_TICKERS} ticker symbols"), view, None
+    return None, view, wanted
+
+
+def _page(days: list[str], from_session: str | None, to_session: str | None,
+          cursor: str | None) -> tuple[list[str], list[str]]:
+    """The sessions this call returns, and the rest of the range after them."""
+    start = max(d for d in (from_session, cursor) if d) if (from_session or cursor) else None
+    chosen = [d for d in days if (not start or d >= start) and (not to_session or d <= to_session)]
+    return chosen[:RUN_FACTS_PAGE], chosen[RUN_FACTS_PAGE:]
+
+
+def _keep(wanted: list[str] | None):
+    return (lambda symbol: True) if wanted is None else (lambda symbol, w=frozenset(wanted): symbol in w)
+
+
+def _envelope(run_id: str | None, view: str, source: str, days: list[str], page: list[str], rest: list[str],
+              wanted: list[str] | None, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "run_id": run_id,
+        "view": view,
+        "source": source,
+        "sessions_total": len(days),
+        "first_session": days[0] if days else None,
+        "last_session": days[-1] if days else None,
+        "from": page[0] if page else None,
+        "to": page[-1] if page else None,
+        "next_cursor": rest[0] if rest else None,
+        "page_limit": RUN_FACTS_PAGE,
+        "tickers": wanted,
+        "rows": rows,
+    }
+
+
 def get_run_facts(
     client: Any,
     run_id: str,
@@ -179,20 +237,9 @@ def get_run_facts(
     run_id = (run_id or "").strip()
     if not run_id:
         return _invalid("run is required")
-    view = (view or "").strip()
-    if view not in VIEWS:
-        return _invalid(f"view must be one of {', '.join(VIEWS)}")
-    for name, value in (("from", from_session), ("to", to_session), ("cursor", cursor)):
-        if value is not None and not _is_date(str(value)):
-            return _invalid(f"{name} must be a session date, YYYY-MM-DD")
-    if from_session and to_session and from_session > to_session:
-        return _invalid("from is after to")
-    wanted = _tickers(tickers)
-    if wanted is not None:
-        if view == "overview":
-            return _invalid("tickers apply to slot views; overview describes the whole run")
-        if len(wanted) > MAX_TICKERS or not all(_TICKER.match(t) for t in wanted):
-            return _invalid(f"tickers must be 1 to {MAX_TICKERS} ticker symbols")
+    error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers)
+    if error is not None:
+        return error
     # Argument errors above are the caller's to read; what the record holds is sanitized.
     return _read(client, run_id, view, from_session, to_session, wanted, cursor, evidence)
 
@@ -205,9 +252,7 @@ def _read(client: Any, run_id: str, view: str, from_session: str | None, to_sess
         return {"error": f"no version 3 session record for run {run_id}", "code": "not_found"}
 
     days = _record_sessions(v3_sessions)
-    start = max(d for d in (from_session, cursor) if d) if (from_session or cursor) else None
-    chosen = [d for d in days if (not start or d >= start) and (not to_session or d <= to_session)]
-    page, rest = chosen[:RUN_FACTS_PAGE], chosen[RUN_FACTS_PAGE:]
+    page, rest = _page(days, from_session, to_session, cursor)
 
     records = _by_session(v3_sessions.get("slot_records"))
     decisions = _by_session(v3_sessions.get("decisions"))
@@ -223,7 +268,7 @@ def _read(client: Any, run_id: str, view: str, from_session: str | None, to_sess
         if close is None and not benchmark_actions.get(day):
             return None
         return {"close": close, "corporate_actions": benchmark_actions.get(day, [])}
-    keep = (lambda symbol: True) if wanted is None else (lambda symbol, w=frozenset(wanted): symbol in w)
+    keep = _keep(wanted)
 
     def last(index: dict[str, list[dict[str, Any]]], day: str) -> dict[str, Any] | None:
         items = index.get(day)
@@ -236,20 +281,7 @@ def _read(client: Any, run_id: str, view: str, from_session: str | None, to_sess
         rows = [_slot_row(view, d, last(records, d), last(decisions, d), last(sessions, d), orders.get(d, []), keep)
                 for d in page]
 
-    result: dict[str, Any] = {
-        "run_id": run_id,
-        "view": view,
-        "source": "v3_sessions",
-        "sessions_total": len(days),
-        "first_session": days[0] if days else None,
-        "last_session": days[-1] if days else None,
-        "from": page[0] if page else None,
-        "to": page[-1] if page else None,
-        "next_cursor": rest[0] if rest else None,
-        "page_limit": RUN_FACTS_PAGE,
-        "tickers": wanted,
-        "rows": rows,
-    }
+    result = _envelope(run_id, view, "v3_sessions", days, page, rest, wanted, rows)
     if view == "overview":
         result["evidence"] = dict(evidence) if evidence is not None else None
         result["run_spec"] = v3_sessions.get("run_spec")
@@ -261,4 +293,182 @@ def _read(client: Any, run_id: str, view: str, from_session: str | None, to_sess
             result["universe_classification"] = v3_sessions["universe_classification"]
     if v3_sessions.get("failure"):
         result["failure"] = v3_sessions["failure"]
+    return result
+
+
+# -- a paper deployment's sessions (ADR 0099 rule 6, ADR 0100) ---------------------------------
+
+#: The writer's names (``sigmarail_lab.v3.lean_algorithm``: ``PAPER_SESSIONS_DIR``,
+#: ``PAPER_SESSIONS_INDEX``, ``_write_paper_session``), repeated here because that module
+#: imports LEAN. The monitor folder holds a byte-for-byte copy of both.
+PAPER_SESSIONS_DIR = "sessions"
+PAPER_SESSIONS_INDEX = "index.json"
+PAPER_SESSION_KIND = "sigmarail.v3.paper_session"
+
+_SHA256 = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+class _TooLarge(Exception):
+    """The index is over the session record cap: the call is refused, not cut short."""
+
+
+def get_paper_run_facts(
+    folder: Path | str,
+    view: str,
+    from_session: str | None = None,
+    to_session: str | None = None,
+    tickers: Iterable[str] | None = None,
+    cursor: str | None = None,
+    *,
+    evidence: Mapping[str, Any] | None = None,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """``runFacts`` for a paper deployment: the same views, paging and rows as
+    :func:`get_run_facts`, read only from the deployment's monitor ``folder``.
+
+    The record is ``sessions/index.json``, one JSON line per decision (``session``, ``file``,
+    ``skipped``, ``reason``, ``sha256``), and one ``sessions/<session>.json`` per decision
+    (ADR 0099 rule 6). A session file is used only when its bytes match the index's sha256
+    and fit the session record cap; any other is left out of ``rows`` and listed, with why,
+    in ``unreadable``. ``run_id`` is the caller's name for the run (``paper:<id>``).
+    """
+    error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers)
+    if error is not None:
+        return error
+    return _read_paper(Path(folder), run_id, view, from_session, to_session, wanted, cursor, evidence)
+
+
+def _paper_index(path: Path) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Each session's first index line, and the lines that couldn't be used.
+
+    A last line without its newline was cut short by a crash and is left for the writer to
+    finish, as the writer itself reads the index. A session's later line never replaces its
+    first: the session's first record stands.
+    """
+    lines: dict[str, dict[str, Any]] = {}
+    unreadable: list[dict[str, Any]] = []
+    if not path.is_file():
+        return lines, unreadable  # nothing decided yet
+    with path.open("rb") as handle:
+        raw = handle.read(SESSION_RECORD_MAX_JSON_BYTES + 1)
+    if len(raw) > SESSION_RECORD_MAX_JSON_BYTES:
+        raise _TooLarge(f"{PAPER_SESSIONS_DIR}/{PAPER_SESSIONS_INDEX} is larger than the session record cap "
+                        f"({SESSION_RECORD_MAX_JSON_BYTES} bytes)")
+    for number, text in enumerate(raw.split(b"\n")[:-1], start=1):
+        if not text.strip():
+            continue
+        try:
+            line = json.loads(text)
+        except ValueError:
+            unreadable.append({"line": number, "reason": "index line is not JSON"})
+            continue
+        if not isinstance(line, dict):
+            unreadable.append({"line": number, "reason": "index line is not an object"})
+            continue
+        if line.get("kind", "decision") != "decision":
+            continue
+        day = line.get("session", line.get("date"))
+        if not isinstance(day, str) or not _is_date(day):
+            unreadable.append({"line": number, "reason": "index line names no session date"})
+            continue
+        if not isinstance(line.get("sha256"), str) or not _SHA256.match(line["sha256"]):
+            unreadable.append({"session": day, "line": number, "reason": "index line has no sha256"})
+            continue
+        lines.setdefault(day, line)
+    return lines, unreadable
+
+
+def _paper_session(directory: Path, day: str, line: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """The session's document, checked against its index line, or why it can't be used."""
+    name = f"{day}.json"
+    shown = f"{PAPER_SESSIONS_DIR}/{name}"
+    if line.get("file") not in (None, name):
+        return None, f"the index names another file for {day}, not {shown}"  # never followed
+    path = directory / name
+    try:
+        if not path.is_file():
+            return None, f"{shown} is missing"
+        if path.stat().st_size > SESSION_RECORD_MAX_JSON_BYTES:
+            return None, f"{shown} is larger than the session record cap ({SESSION_RECORD_MAX_JSON_BYTES} bytes)"
+        with path.open("rb") as handle:
+            raw = handle.read(SESSION_RECORD_MAX_JSON_BYTES + 1)
+    except OSError:
+        return None, f"{shown} could not be read"
+    if len(raw) > SESSION_RECORD_MAX_JSON_BYTES:
+        return None, f"{shown} is larger than the session record cap ({SESSION_RECORD_MAX_JSON_BYTES} bytes)"
+    if "sha256:" + hashlib.sha256(raw).hexdigest() != line["sha256"]:
+        return None, f"{shown} does not match its sha256 in the index"
+    try:
+        document = json.loads(raw)
+    except ValueError:
+        return None, f"{shown} is not JSON"
+    if not isinstance(document, dict) or document.get("kind") != PAPER_SESSION_KIND:
+        return None, f"{shown} is not a paper session record"
+    decision, record = document.get("decision"), document.get("slot_record")
+    if not isinstance(decision, dict) or decision.get("session") != day:
+        return None, f"{shown} records no decision for {day}"
+    if record is not None and (not isinstance(record, dict) or record.get("session", day) != day):
+        return None, f"{shown} holds a slot record for another session"
+    if not isinstance(document.get("orders") or [], list):
+        return None, f"{shown} has malformed orders"
+    return document, None
+
+
+@safe_artifact_output
+def _read_paper(folder: Path, run_id: str | None, view: str, from_session: str | None, to_session: str | None,
+                wanted: list[str] | None, cursor: str | None, evidence: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not folder.is_dir():
+        return {"error": f"no session record for paper run {run_id or ''}".strip(), "code": "not_found"}
+    directory = folder / PAPER_SESSIONS_DIR
+    try:
+        lines, unreadable = _paper_index(directory / PAPER_SESSIONS_INDEX)
+    except _TooLarge as error:
+        return {"error": str(error), "code": "too_large"}
+    days = sorted(lines)
+    page, rest = _page(days, from_session, to_session, cursor)
+    on_page = set(page)
+
+    # A slot view reads only its page's files. The overview also reads the rest, one at a
+    # time, for the run's order count and classification totals, and keeps only its page.
+    documents: dict[str, dict[str, Any]] = {}
+    orders_total, run_package, classification = 0, None, None
+    for day in days if view == "overview" else page:
+        document, reason = _paper_session(directory, day, lines[day])
+        if document is None:
+            unreadable.append({"session": day, "reason": reason})
+            continue
+        orders_total += len(document.get("orders") or [])
+        run_package = document.get("run_package") or run_package
+        totals = document.get("universe_classification")
+        if isinstance(totals, dict):
+            classification = classification or {"rows": 0, "not_pit": 0}
+            for key in classification:
+                classification[key] += int(totals.get(key) or 0)
+        if day in on_page:
+            documents[day] = document
+
+    keep = _keep(wanted)
+    rows = []
+    for day in page:
+        document = documents.get(day)
+        if document is None:
+            continue  # listed in ``unreadable``
+        record, decision = document.get("slot_record"), document["decision"]
+        # The orders the decision placed, as they stood when its file was written.
+        orders = [o for o in document.get("orders") or [] if isinstance(o, dict)]
+        # A paper session file holds no account after the close, corporate actions or benchmark.
+        if view == "overview":
+            rows.append(_overview_row(day, record, decision, None, orders, [], None))
+        else:
+            rows.append(_slot_row(view, day, record, decision, None, orders, keep))
+
+    result = _envelope(run_id, view, "paper_sessions", days, page, rest, wanted, rows)
+    result["unreadable"] = sorted(unreadable, key=lambda u: (u.get("session") or "", u.get("line") or 0))
+    if view == "overview":
+        result["evidence"] = dict(evidence) if evidence is not None else None
+        result["run_spec"] = None  # in the deployment's run package, not its session files
+        result["run_package"] = run_package
+        result["orders_total"] = orders_total
+        if classification is not None:
+            result["universe_classification"] = classification
     return result
