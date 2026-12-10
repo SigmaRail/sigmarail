@@ -22,8 +22,10 @@ export function highlightWords(highlight: string, strategyTitle?: string | null)
  * the person reading the results. Returns null for a warning that stays in Warnings.
  */
 export function developerWarning(warning: string): string | null {
+  // The run row's commit is the placeholder "local" when the worker passed none: the run did not
+  // come from a checkout, the revision just wasn't recorded (#862, the Architect's words).
   if (/^git_commit is local\b/.test(warning)) {
-    return "The code version this run used wasn't recorded: it was submitted from a local checkout.";
+    return "The code version this run used wasn't recorded, so the run can't be tied to an exact build.";
   }
   return null;
 }
