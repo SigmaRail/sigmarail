@@ -320,6 +320,7 @@ describe("The engine's report and each session's record (#883)", () => {
     jest.mocked(paper.fetchPaperSession).mockResolvedValue({
       members: ["AAPL"],
       orders: [{ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 0, status: "submitted" }],
+      unreadable: ["The record of 2026-12-09 can't be read: missing"],
     });
     renderPanel({
       deployments: [
@@ -339,6 +340,7 @@ describe("The engine's report and each session's record (#883)", () => {
     fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
     const record = await within(decided).findByTestId("session-record");
     expect(record).toHaveTextContent("Members (1): AAPL");
+    expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
     expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
     expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
   });

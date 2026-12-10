@@ -190,6 +190,9 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
           <p className="mt-1 text-ink-muted">This session's record can't be opened yet.</p>
         ) : (
           <div data-testid="session-record" className="mt-1 space-y-1 text-[11px]">
+            {(recordQuery.data?.unreadable ?? []).map((text) => (
+              <p key={text} data-testid="session-unreadable" className="font-medium text-ink">{text}</p>
+            ))}
             <p>
               <span className="text-ink-muted">Members ({members.length}): </span>
               {members.length ? members.join(", ") : "none"}

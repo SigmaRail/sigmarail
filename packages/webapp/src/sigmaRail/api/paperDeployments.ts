@@ -7,7 +7,7 @@
  * a request; the paper runner acts on it and writes `runner_status` and `heartbeat_at`.
  * Paper only: there is no live-account path, and no key ever passes through Studio.
  */
-import { fetchRunFacts } from "./runFacts";
+import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse } from "./httpErrors";
@@ -68,7 +68,7 @@ export type PaperOrder = {
 };
 
 /** What Deploy shows of one session: its Universe members and its orders. */
-export type PaperSessionRecord = { members: string[]; orders: PaperOrder[] };
+export type PaperSessionRecord = { members: string[]; orders: PaperOrder[]; unreadable: string[] };
 
 /** One alert from the engine or the paper runner, newest first (at most 50). */
 export type PaperAlert = {
@@ -145,7 +145,20 @@ export async function fetchPaperSession(ref: PaperSessionRef): Promise<PaperSess
     fetchRunFacts({ ...ref, view: "universe" }),
     fetchRunFacts({ ...ref, view: "execution" }),
   ]);
-  return { members: sessionMembers(universe.rows), orders: execution.rows.flatMap((row) => (row.orders as PaperOrder[] | undefined) ?? []) };
+  return {
+    members: sessionMembers(universe.rows),
+    orders: execution.rows.flatMap((row) => (row.orders as PaperOrder[] | undefined) ?? []),
+    // Said, never dropped: a record that can't be trusted would otherwise vanish from the list.
+    unreadable: unreadableWords([...(universe.unreadable ?? []), ...(execution.unreadable ?? [])]),
+  };
+}
+
+/** runFacts' unreadable entries in words, each said once. */
+export function unreadableWords(entries: RunFactsUnreadable[]): string[] {
+  const words = entries.map((entry) =>
+    entry.session ? `The record of ${entry.session} can't be read: ${entry.reason}` : "A line of the session index can't be read",
+  );
+  return [...new Set(words)];
 }
 
 /** The Universe members in runFacts' universe rows, in the record's order. */

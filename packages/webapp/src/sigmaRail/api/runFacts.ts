@@ -45,7 +45,11 @@ export type RunFacts = {
   evidence?: { status: string; sign_off_id: string | null; note?: string } | null;
   run_spec?: Record<string, unknown> | null;
   failure?: Record<string, unknown>;
+  /** Paper runs: sessions whose record exists but can't be trusted, left out of `rows`. */
+  unreadable?: RunFactsUnreadable[];
 };
+
+export type RunFactsUnreadable = { session?: string; line?: number; reason: string };
 
 type GraphQLResponse = { data?: { runFacts?: unknown }; errors?: Array<{ message?: string }> };
 

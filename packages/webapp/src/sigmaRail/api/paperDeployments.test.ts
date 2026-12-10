@@ -10,6 +10,7 @@ import {
   orderWords,
   refusalSentence,
   sessionMembers,
+  unreadableWords,
   runnerWords,
   type PaperDeployment,
 } from "./paperDeployments";
@@ -101,6 +102,11 @@ describe("paper deployments client (#883)", () => {
       .toBe("Buy 120 AAPL, at the open, filled 120 at 101.25");
     expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
       .toBe("Sell 40 MSFT, protective stop, submitted");
+    expect(unreadableWords([
+      { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
+      { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
+      { line: 4, reason: "not JSON" },
+    ])).toEqual(["The record of 2026-12-10 can't be read: it doesn't match its sha256 in the index", "A line of the session index can't be read"]);
     expect(sessionMembers([{ session: "2026-12-11", traces: [{ symbol: "A", included: true }, { symbol: "B", included: false }] }])).toEqual(["A"]);
   });
 
