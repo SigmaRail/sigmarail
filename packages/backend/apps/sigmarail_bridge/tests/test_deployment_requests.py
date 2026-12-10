@@ -14,7 +14,7 @@ import pytest
 from graphql_relay import to_global_id
 from rest_framework.test import APIClient
 
-from apps.sigmarail_bridge.deployments import MAX_RUNNING, request_deployment_action
+from apps.sigmarail_bridge.deployments import MAX_RUNNING, REFUSAL_WORDS, request_deployment_action
 from apps.sigmarail_bridge.models import (
     WorkspaceBacktestReference,
     WorkspaceBrokerAccountReference,
@@ -97,7 +97,8 @@ def test_stop_and_restart_record_the_request_and_restart_rechecks_the_gate(setup
     setup.fake.runs["approval"] = _run_row("approval", "f" * 64)
     refused = _ask(setup, action="start", deployment_id=deployment_id)
     assert refused["code"] == "run_snapshot_mismatch"
-    assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).requested_action == "stop_and_liquidate"
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+    assert row.requested_action == "stop_and_liquidate"
     setup.fake.runs["approval"] = _run_row("approval", setup.hash)
     assert _ask(setup, action="start", deployment_id=deployment_id)["deployment"]["requested_action"] == "start"
 
@@ -130,7 +131,8 @@ def test_a_warehouse_failure_is_its_own_refusal(setup):
 
     setup.fake.query = outage
     result = _start_new(setup)
-    assert result["code"] == "gate_unavailable" and "could not be read" in result["message"]
+    assert result["code"] == "gate_unavailable" and "could not be read" in result["detail"]
+    assert result["message"] == REFUSAL_WORDS["gate_unavailable"]
     assert not WorkspaceDeploymentReference.objects.exists()
 
 

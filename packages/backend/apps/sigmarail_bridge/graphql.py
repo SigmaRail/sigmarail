@@ -1863,7 +1863,8 @@ class Mutation(graphene.ObjectType):
             "one holds a slot from its start request until a stop request, or until the runner reports it stopped "
             "or failed; stopping one frees its slot. A deployment registered without an account takes "
             "accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
-            "stop_and_liquidate also closes them. Paper accounts only."
+            "stop_and_liquidate also closes them. Paper accounts only. A refusal returns ok false, a code, "
+            "message (the plain sentence to show a person, as Studio does) and detail (the technical reason)."
         ),
     )
     sigmarail_record_experiment_decision = GenericScalar(

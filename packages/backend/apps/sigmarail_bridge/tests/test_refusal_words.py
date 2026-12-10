@@ -1,0 +1,34 @@
+"""Every refusal of a deployment request has its plain sentence (#883 item 12)."""
+
+import ast
+import inspect
+
+from apps.sigmarail_bridge import deployments, promotion_gate
+from apps.sigmarail_bridge.deployments import REFUSAL_FALLBACK, REFUSAL_WORDS, _refused
+
+
+def _codes(module, function_name):
+    """The literal codes ``module`` passes as the first argument of ``function_name``."""
+    codes = set()
+    for node in ast.walk(ast.parse(inspect.getsource(module))):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == function_name
+                and node.args and isinstance(node.args[0], ast.Constant)):
+            codes.add(node.args[0].value)
+    return codes
+
+
+def test_every_refusal_code_has_words():
+    codes = _codes(deployments, "_refused") | _codes(promotion_gate, "_denied") | {"gate_unavailable"}
+    assert codes <= set(REFUSAL_WORDS), sorted(codes - set(REFUSAL_WORDS))
+
+
+def test_a_refusal_carries_the_words_and_the_detail():
+    refused = _refused("job_not_done", "backtest job status is 'running'; must be 'done'")
+    assert refused == {"ok": False, "code": "job_not_done", "message": REFUSAL_WORDS["job_not_done"],
+                       "detail": "backtest job status is 'running'; must be 'done'"}
+    assert _refused("something_new", "x")["message"] == REFUSAL_FALLBACK
+
+
+def test_the_words_name_no_codes_or_fields():
+    for words in REFUSAL_WORDS.values():
+        assert "_" not in words and "Id" not in words, words

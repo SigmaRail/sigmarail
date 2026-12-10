@@ -40,8 +40,36 @@ RUNNER_ENDED = frozenset({"stopped", "failed"})
 START_LOCK = 8830100
 
 
-def _refused(code: str, message: str, **extra: Any) -> dict[str, Any]:
-    return {"ok": False, "code": code, "message": message, **extra}
+#: Each refusal in plain words, the sentence Studio shows and the MCP returns (#883 item 12):
+#: never a code, field name or record number. ``detail`` keeps the technical reason.
+REFUSAL_WORDS = {
+    "unknown_action": "Only start, stop, or stop and sell everything can be asked for.",
+    "deployment_limit": f"At most {MAX_RUNNING} paper deployments run at once. Stop one first.",
+    "account_not_found": ("That paper account isn't active on this server. A person must add the account's key "
+                          "file; Studio never asks for keys."),
+    "account_missing": ("There is no paper account on this server. A person must add the account's key file; "
+                        "Studio never asks for keys."),
+    "account_mismatch": "This deployment already trades another account. Deploy the strategy again to use this one.",
+    "missing_fields": "Choose a finished backtest and a paper account first.",
+    "not_found": "The strategy, run or deployment wasn't found in this workspace.",
+    "gate_unavailable": "The deployment check couldn't be read just now. Try again in a minute.",
+    "job_not_done": "This run hasn't finished, so it can't approve a deployment.",
+    "ir_mismatch": "This run belongs to a different strategy.",
+    "approval_run_without_snapshot": ("This run has no saved copy of its strategy. Run a new backtest and deploy "
+                                      "that run."),
+    "run_strategy_hash_missing": ("This run didn't record which version of the strategy it ran. Run a new "
+                                  "backtest and deploy that run."),
+    "run_snapshot_mismatch": ("The strategy this run ran differs from the copy saved with it. Run a new backtest "
+                              "and deploy that run."),
+    "live_schedule_not_built": "This strategy trades at the close. Paper trading at the close isn't available yet.",
+}
+REFUSAL_FALLBACK = "The server refused this request. Nothing was changed."
+
+
+def _refused(code: str, detail: str, **extra: Any) -> dict[str, Any]:
+    """A refusal: ``message`` is the plain sentence for ``code``, ``detail`` the technical reason."""
+    return {"ok": False, "code": code, "message": REFUSAL_WORDS.get(code, REFUSAL_FALLBACK), "detail": detail,
+            **extra}
 
 
 def deployment_fields(row: WorkspaceDeploymentReference) -> dict[str, Any]:
@@ -140,7 +168,7 @@ def request_deployment_action(
     ``account_profile_id`` sets its account if it has none yet. The user must be allowed to run
     the strategy (its owner, or it is shared or a template). Stops need only the deployment and
     always succeed, which is how a slot is freed. Refusals return ``{"ok": False, "code",
-    "message"}`` and change nothing.
+    "message", "detail"}`` and change nothing: ``message`` is the plain sentence Studio shows.
     """
     action = str(action or "").strip().lower()
     if action not in WorkspaceDeploymentReference.ACTIONS:
@@ -200,7 +228,7 @@ def request_deployment_action(
                 return _refused("not_found", "Deployment not found in this workspace.")
         if not (row is not None and holds_slot(row)) and _slots_held(row.pk if row else None) >= MAX_RUNNING:
             return _refused("deployment_limit",
-                            f"At most {MAX_RUNNING} deployments run at once on this host; stop one first.")
+                            f"{MAX_RUNNING} deployments already hold this host's slots.")
         if row is None:
             row = WorkspaceDeploymentReference.objects.create(
                 tenant=tenant, created_by=user, ir_id=ir_id, deployment_id=str(uuid.uuid4()),
