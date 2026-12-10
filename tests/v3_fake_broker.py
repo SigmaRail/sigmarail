@@ -5,6 +5,11 @@ invariants are checked against), and LEAN's own copy of each open order, which a
 changes as soon as it is asked for (``BrokerageTransactionHandler.HandleUpdateOrderRequest``).
 Cancels and updates are only requests until the test confirms them; fills, rejections and the
 broker's own cancels arrive as order events through ``OnOrderEvent``.
+
+Like Alpaca it refuses a second change of an order while one is pending (asynchronously: a
+failed-update event, or a cancel answered with an error and no event), and with ``acks`` it
+leaves new orders unacknowledged (LEAN's status New) until :meth:`ack`, so a refusal can come
+after the submission returned.
 """
 
 from __future__ import annotations
@@ -53,6 +58,11 @@ class FakeBroker:
         self.cancel_refused: dict[int, str] = {}  # cancels the broker refused: LEAN raises no event
         self.prices: dict[str, float] = {}  # last prices
         self.halts: list[str] = []  # the algorithm's ``Quit`` calls
+        self.acks = False  # new orders wait for :meth:`ack`
+        self.second_changes = 0  # changes refused because one was pending
+        self.asked_at: dict[int, datetime] = {}  # when the pending change of an order was asked
+        self.closed: dict[int, str] = {}  # ticker of each closed order
+        self.stop_actions: list[tuple[str, str]] = []  # (ticker, "place" | "cancel" | "update") on stops
         self.next_id = first_id
         self.symbols = {t: Sym(t) for t in ("AAA", "BBB", "SATS")}
         self._wire()
@@ -73,6 +83,7 @@ class FakeBroker:
         algorithm.Portfolio = Portfolio()
         hours = types.SimpleNamespace(
             GetNextMarketOpen=lambda t, extended: datetime(t.year, t.month, t.day, 9, 30),
+            GetNextMarketClose=lambda t, extended: datetime(t.year, t.month, t.day, 16, 0),
             GetPreviousTradingDay=lambda t: datetime(2025, 6, 3, 0, 0))
         securities = {"SPY": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))}
         for symbol in self.symbols.values():
@@ -97,6 +108,8 @@ class FakeBroker:
             symbol, quantity, "market", None, tag)
         algorithm.MarketOnCloseOrder = lambda symbol, quantity, asynchronous, tag: self._submit(
             symbol, quantity, "moc", None, tag)
+        algorithm.LimitOrder = lambda symbol, quantity, limit, asynchronous, tag: self._submit(
+            symbol, quantity, "limit_day", None, tag)
         algorithm.Quit = lambda message="": self.halts.append(message)
 
     def price(self, ticker, value):
@@ -120,6 +133,8 @@ class FakeBroker:
             renumber[old] = self.next_id
         self.orders = {renumber[i]: replace(o, order_id=renumber[i]) for i, o in self.orders.items()}
         self.pending_cancel = {renumber[i] for i in self.pending_cancel if i in renumber}
+        self.asked_at = {renumber[i]: at for i, at in self.asked_at.items() if i in renumber}
+        self.cancel_refused = {renumber[i]: m for i, m in self.cancel_refused.items() if i in renumber}
         # The new process sees each order from its remaining shares, filled part none.
         self.pending_update = {renumber[i]: (total - self.filled.get(i, 0), stop)
                                for i, (total, stop) in self.pending_update.items() if i in renumber}
@@ -140,22 +155,65 @@ class FakeBroker:
                                          SubmitRequest=types.SimpleNamespace(Response=response))
         self.next_id += 1
         order_id = self.next_id
-        self.orders[order_id] = Held(order_id, symbol.Value, int(quantity), kind, stop, tag)
+        if kind == "stop":
+            self.stop_actions.append((symbol.Value, "place"))
+        self.orders[order_id] = Held(order_id, symbol.Value, int(quantity), kind, stop, tag,
+                                     "new" if self.acks else "open")
         self.local[order_id] = types.SimpleNamespace(Id=order_id, Symbol=symbol, Quantity=int(quantity),
                                                      StopPrice=stop, Tag=tag, Time=self.algorithm.Time)
-        return types.SimpleNamespace(OrderId=order_id, Status=self.harness.OrderStatus.Submitted)
+        status = self.harness.OrderStatus.New if self.acks else self.harness.OrderStatus.Submitted
+        if self.acks:
+            self.local[order_id].Status = status
+        return types.SimpleNamespace(OrderId=order_id, Status=status)
+
+    def ack(self, order_id):
+        """The broker acknowledges a new order."""
+        self.orders[order_id].status = "open"
+        if order_id in self.local:
+            self.local[order_id].Status = self.harness.OrderStatus.Submitted
+        self._event(order_id, self.harness.OrderStatus.Submitted)
+
+    def unacked(self):
+        return sorted(i for i, o in self.orders.items() if o.status == "new")
+
+    def _pending(self, order_id):
+        return order_id in self.pending_cancel or order_id in self.pending_update
 
     def _cancel_request(self, order_id, tag=""):
         self.cancels.append(order_id)
         self.cancel_refused.pop(order_id, None)
-        if order_id in self.orders:
-            self.pending_cancel.add(order_id)
+        held = self.orders.get(order_id)
+        if held is None:
+            return
+        if held.kind == "stop":
+            self.stop_actions.append((held.ticker, "cancel"))
+        if held.status == "new":
+            self.cancel_refused[order_id] = "LEAN: the order is not acknowledged yet"  # InvalidNewStatus
+            return
+        if self._pending(order_id):
+            self.second_changes += 1
+            self.cancel_refused[order_id] = "the order has a change pending"
+            return
+        self.pending_cancel.add(order_id)
+        self.asked_at[order_id] = self.algorithm.Time
 
     def _update_request(self, order_id, fields):
         # LEAN's quantity is the order's whole, the filled part included.
         filled = self.filled.get(order_id, 0)
         self.updates.append((order_id, int(fields.Quantity) - filled, float(fields.StopPrice)))
+        held = self.orders.get(order_id)
+        if held is not None:
+            self.stop_actions.append((held.ticker, "update"))
+        if held is not None and (held.status == "new" or self._pending(order_id)):
+            # Alpaca refuses a replace of an order being replaced or cancelled; LEAN reports it
+            # as a failed update (its copy keeps the asked-for values, as LEAN's does).
+            self.second_changes += held.status != "new"
+            self.local[order_id].Quantity = int(fields.Quantity)
+            self.local[order_id].StopPrice = float(fields.StopPrice)
+            self._event(order_id, self.harness.OrderStatus.Submitted, message="Brokerage failed to update order")
+            return
         if order_id in self.local:
+            self.asked_at[order_id] = self.algorithm.Time
             # LEAN applies the update to its own copy before the brokerage answers.
             self.local[order_id].Quantity = int(fields.Quantity)
             self.local[order_id].StopPrice = float(fields.StopPrice)
@@ -171,13 +229,15 @@ class FakeBroker:
         if self.algorithm is None:
             return
         held = self.orders.get(order_id)
-        ticker = held.ticker if held is not None else "AAA"
+        ticker = held.ticker if held is not None else self.closed.get(order_id, "AAA")
         self.algorithm.OnOrderEvent(types.SimpleNamespace(
             OrderId=order_id, Symbol=self.symbols[ticker], Status=status, FillQuantity=fill, FillPrice=price,
             Message=message, OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0))))
 
     def _close(self, order_id):
-        self.orders.pop(order_id, None)
+        held = self.orders.pop(order_id, None)
+        if held is not None:
+            self.closed[order_id] = held.ticker  # its last event still names it
         self.local.pop(order_id, None)
         self.pending_cancel.discard(order_id)
         self.pending_update.pop(order_id, None)
@@ -239,6 +299,19 @@ class FakeBroker:
             self._event(order_id, self.harness.OrderStatus.PartiallyFilled, message="Brokerage failed to update order")
 
     # ----- what the broker holds ----------------------------------------------------------------
+
+    def answer_old(self, now, older_than, rng):
+        """The broker answers every change asked for longer ago than ``older_than``: confirms
+        it, or (an update) refuses it. A broker always answers; only a lost answer never comes."""
+        for order_id in sorted(self.pending_cancel):
+            if now - self.asked_at.get(order_id, now) >= older_than:
+                self.confirm_cancel(order_id)
+        for order_id in sorted(self.pending_update):
+            if order_id in self.pending_update and now - self.asked_at.get(order_id, now) >= older_than:
+                self.confirm_update(order_id) if rng.random() < 0.8 else self.fail_update(order_id)
+        for order_id in self.unacked():
+            if order_id in self.orders and now - self.local[order_id].Time >= older_than:
+                self.ack(order_id)
 
     def stops(self, ticker="AAA"):
         """The broker's resting stops of ``ticker``: [(order id, shares, price)]."""

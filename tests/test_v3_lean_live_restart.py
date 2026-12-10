@@ -370,7 +370,8 @@ def test_r3_3_only_the_held_sales_and_the_changes_in_flight_are_saved(harness): 
 
     (entry,) = _saved(store)["AAA"]
     saved = json.loads(store[HELD_KEY])
-    assert set(saved) == {"held", "changes", "placing"} and saved["placing"] == {}
+    assert set(saved) == {"held", "changes", "placing", "unanswered"}
+    assert saved["placing"] == {} and saved["unanswered"] == []
     assert (saved["changes"]["AAA"]["tag"], saved["changes"]["AAA"]["target"]) == ("v3:attach_stop:3", 0)
     assert (entry["session"], entry["intent"]["quantity"], entry["trace"]["stop_order_id"]) == ("2025-06-04", -10, 31)
 
