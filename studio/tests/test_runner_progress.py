@@ -46,6 +46,17 @@ def test_the_capture_reads_in_plain_words(phase, line):
     assert runner._capture_progress_line(phase, 12, 42) == line
 
 
+def test_a_harness_without_a_progress_file_keeps_its_log_line():
+    """Review: only the version 3 harness writes the file; any other run shows LEAN's log line."""
+    line = "Processing algorithm: 40% complete"
+    assert runner._status_line(None, line, writes_progress=False) == line
+    assert runner._status_line(None, "", writes_progress=False) == "Starting the LEAN engine"
+    # Version 3 before its first session: plain words, not the raw log (#861).
+    assert runner._status_line(None, line, writes_progress=True) == "Starting the LEAN engine"
+    sim = {"sessions_done": 3, "sessions_total": 42, "session": "2025-03-05"}
+    assert runner._status_line(sim, line, writes_progress=True) == "Simulating 2025-03-05, session 3 of 42"
+
+
 def test_before_the_first_session_the_engine_is_starting(tmp_path):
     assert runner._read_sim_progress(tmp_path) is None
     assert runner._sim_progress_line(None) == "Starting the LEAN engine"
@@ -147,3 +158,52 @@ def test_an_unknown_build_revision_records_none(tmp_path, monkeypatch, revision)
     monkeypatch.setenv("SIGMARAIL_BUILD_REVISION", revision)
     monkeypatch.setenv("SIGMARAIL_BUILD_BRANCH", "main")
     assert runner._engine_git_info(tmp_path / "lean") == ("", "")
+
+
+@pytest.mark.parametrize("branch", ["unknown", ""])
+def test_an_unrecorded_build_branch_is_recorded_as_unknown(tmp_path, monkeypatch, branch):
+    """Review: an empty branch would be stored as the run row's "local" placeholder."""
+    monkeypatch.setenv("SIGMARAIL_BUILD_REVISION", "9272fa56bf2a73cb7084ae3bb3ada05b2371563c")
+    monkeypatch.setenv("SIGMARAIL_BUILD_BRANCH", branch)
+    assert runner._engine_git_info(tmp_path / "lean") == ("9272fa56bf2a", "unknown")
+
+
+def _stored_job(monkeypatch, current):
+    """A job record whose progress is ``current``; returns what updates wrote."""
+    stored = {}
+
+    class _Jobs:
+        def filter(self, **criteria):
+            return self
+
+        def values_list(self, *fields, flat=False):
+            return types.SimpleNamespace(first=lambda: current)
+
+        def update(self, **updates):
+            stored.update(updates)
+            return 1
+
+    monkeypatch.setitem(sys.modules, "django", types.SimpleNamespace(setup=lambda: None))
+    monkeypatch.setitem(sys.modules, "django.utils", types.SimpleNamespace(
+        timezone=types.SimpleNamespace(now=lambda: "now")))
+    monkeypatch.setitem(sys.modules, "apps", types.ModuleType("apps"))
+    monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge", types.ModuleType("apps.sigmarail_bridge"))
+    monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", types.SimpleNamespace(
+        WorkspaceBacktestReference=types.SimpleNamespace(objects=_Jobs())))
+    return stored
+
+
+def test_the_report_stage_keeps_what_it_doesnt_restate(monkeypatch):
+    """Review: without a progress file the report update must not drop the sessions and percent."""
+    current = {"stage": "backtest", "sessions_done": 40, "sessions_total": 42, "progress_pct": 0.95,
+               "last_log_line": "Simulating 2025-04-28, session 40 of 42"}
+    stored = _stored_job(monkeypatch, current)
+    assert runner._update_postgres_job("job", status="running", stage="report",
+                                       last_log_line="Building the report", merge_progress=True)
+    assert stored["progress"] == {**current, "stage": "report", "last_log_line": "Building the report"}
+
+
+def test_other_updates_still_replace_the_progress(monkeypatch):
+    stored = _stored_job(monkeypatch, {"stage": "capture", "capture_phase": "members"})
+    assert runner._update_postgres_job("job", status="running", stage="backtest")
+    assert stored["progress"] == {"stage": "backtest"}
