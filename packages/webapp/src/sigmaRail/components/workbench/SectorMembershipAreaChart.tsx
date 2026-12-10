@@ -93,8 +93,12 @@ export function SectorMembershipAreaChart({
 
   const plotWidth = VIEW_WIDTH - PLOT.left - PLOT.right;
   const plotHeight = VIEW_HEIGHT - PLOT.top - PLOT.bottom;
+  // The run line is drawn on the same sessions as the query line: over a sampled window its every
+  // session against the query's sampled ones looked like two different counts (#881).
+  const shownDates = new Set(dates);
   const afterPoints = afterRules
     ? [...afterRules.counts.entries()]
+        .filter(([date]) => shownDates.has(date))
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .flatMap(([date, count]) => {
           const index = positionOf(dates, date);

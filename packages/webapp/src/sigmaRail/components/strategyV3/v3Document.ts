@@ -193,6 +193,8 @@ export type V3Authoring = {
     title?: string;
     unit?: string;
     meaning?: string;
+    /** False for a field the data doesn't compute yet (always unknown); absent means built (#889 review). */
+    built?: boolean;
   }[];
   /** ADR 0082 namespace text; absent from older servers. */
   namespaces?: { ns: string; title?: string; meaning?: string }[];

@@ -233,6 +233,22 @@ describe("returned fields are the table's columns (#833)", () => {
     for (const name of fieldNames().slice(1)) expect(menu(name)).not.toBeNull();
   });
 
+  test("+ Column doesn't offer a field the data doesn't compute yet (#889 review)", async () => {
+    const ema = authoring.fields.find((f) => f.ns === "row" && f.name === "ema130d")!;
+    ema.built = false;
+    try {
+      renderPage();
+      await screen.findByTestId("v3-universe-rows");
+      fireEvent.click(screen.getAllByTestId("add-column")[0]!);
+      fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "ema" } });
+      const choices = within(screen.getByTestId("add-column-choices"));
+      expect(choices.queryByText("ema130d")).toBeNull();
+      expect(choices.getByText("ema21d")).toBeInTheDocument();
+    } finally {
+      delete ema.built;
+    }
+  });
+
   test("+ Column adds a screener field to the query, last", async () => {
     renderPage();
     await screen.findByTestId("v3-universe-rows");

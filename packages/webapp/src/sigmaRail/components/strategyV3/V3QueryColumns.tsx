@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 
 import { cn } from "../../lib/utils";
@@ -73,6 +73,25 @@ function nameProblem(name: string, fields: QueryFields, current?: string): strin
   return null;
 }
 
+/** Below this much room under its opener, the panel opens above it when there is more room there (#889). */
+const MIN_ROOM_BELOW = 240;
+const EDGE = 8;
+
+type Place = { top?: number; bottom?: number; left: number; maxHeight: number };
+
+/**
+ * Where the panel goes by its opener: below it, or above it when the room below is short and the
+ * room above is larger, and never taller than the room it has, so every choice can be scrolled
+ * to inside it (#889). Kept in step with scrolling and resizing.
+ */
+export function placePopover(rect: { top: number; bottom: number; left: number }, viewport: { width: number; height: number }): Place {
+  const left = Math.max(EDGE, Math.min(rect.left, viewport.width - 288));
+  const below = viewport.height - rect.bottom - 4 - EDGE;
+  const above = rect.top - 4 - EDGE;
+  if (below >= MIN_ROOM_BELOW || below >= above) return { top: rect.bottom + 4, left, maxHeight: Math.max(below, 120) };
+  return { bottom: viewport.height - rect.top + 4, left, maxHeight: above };
+}
+
 /** A small fixed panel by its opener on wider screens; a bottom sheet on a phone. */
 function Popover({
   anchor,
@@ -88,11 +107,18 @@ function Popover({
   role?: "dialog" | "menu";
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
   useLayoutEffect(() => {
     if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    setPlace({ top: rect.bottom + 4, left: Math.max(8, Math.min(rect.left, window.innerWidth - 288)) });
+    const update = () =>
+      setPlace(placePopover(anchor.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }));
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
   }, [anchor]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -117,9 +143,16 @@ function Popover({
       ref={ref}
       role={role}
       aria-label={label}
-      style={place ? { top: place.top, left: place.left } : undefined}
+      data-testid="query-popover"
+      style={
+        place
+          ? ({ top: place.top, bottom: place.bottom, left: place.left, "--popover-max": `${place.maxHeight}px` } as CSSProperties)
+          : undefined
+      }
       className={cn(
-        "fixed z-50 w-72 rounded-md border border-line bg-surface p-1.5 font-sans text-xs text-ink shadow-lg",
+        "fixed z-50 w-72 overflow-y-auto rounded-md border border-line bg-surface p-1.5 font-sans text-xs text-ink shadow-lg",
+        // Never taller than the room by its opener; on a phone, at most most of the screen.
+        "max-h-[var(--popover-max)] max-[639px]:!max-h-[75vh]",
         // On a phone the panel is a bottom sheet.
         "max-[639px]:!inset-x-0 max-[639px]:!bottom-0 max-[639px]:!left-0 max-[639px]:!top-auto max-[639px]:w-full max-[639px]:rounded-b-none max-[639px]:p-3",
       )}
@@ -235,7 +268,8 @@ function AddColumn({
   const choices = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return authoring.fields
-      .filter((f) => f.ns === "row" && !(f.name in fields))
+      // A field the data doesn't compute yet is always unknown: it is not offered (#889 review).
+      .filter((f) => f.ns === "row" && f.built !== false && !(f.name in fields))
       .filter((f) => !needle || f.name.includes(needle) || (f.title ?? "").toLowerCase().includes(needle))
       .sort((a, b) => (a.title ?? a.name).localeCompare(b.title ?? b.name));
   }, [authoring.fields, fields, search]);

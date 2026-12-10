@@ -54,6 +54,8 @@ interface MembershipOverTimeProps {
   memberLabel?: string;
   /** A second member line on the sector chart, by date (#750: members after the rules). */
   afterRules?: ComponentProps<typeof SectorMembershipAreaChart>["afterRules"];
+  /** Told the chart's window whenever it changes, so a second series can ask for the same one (#812). */
+  onWindowChange?: (window: { start_date: string; end_date: string }) => void;
 }
 
 export function MembershipOverTime({
@@ -71,6 +73,7 @@ export function MembershipOverTime({
   markDate,
   memberLabel,
   afterRules,
+  onWindowChange,
 }: MembershipOverTimeProps) {
   // A caller may not have a strategy's evaluation start; default to the last year so the window
   // is always valid (and cheap — the full history is one click away via `Max`).
@@ -87,6 +90,11 @@ export function MembershipOverTime({
     setRangeFrom(defaultFrom);
     setRangeTo(asOf);
   }, [defaultFrom, asOf]);
+
+  useEffect(() => {
+    if (rangeFrom && rangeTo) onWindowChange?.({ start_date: rangeFrom, end_date: rangeTo });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeFrom, rangeTo]);
 
   /** Normalise every window change (the only thing to fix is an inverted pair — no width cap). */
   const applyWindow = (from: string, to: string) => {
