@@ -1923,9 +1923,7 @@ class Mutation(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is "
-            "start, stop, stop_and_liquidate or cancel_sale. cancel_sale withdraws a stop_and_liquidate the runner "
-            "hasn't reported on, turning it into a plain stop, with no promotion gate (it needs the same access as "
-            "the sale; refused with no_sale_pending otherwise); nothing is sold, so the account stays held. This records the request on the deployment; the paper runner "
+            "start, stop or stop_and_liquidate. This records the request on the deployment; the paper runner "
             "starts or stops its LEAN container, and the deployment's runnerStatus says what it did. To start a "
             "new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId "
             "(a paper broker account in this workspace); the deployment runs the approval run's stored document. "

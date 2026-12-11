@@ -44,9 +44,6 @@ PARTLY_SOLD = "partially_liquidated"
 #: starts can't both see a free slot (a row lock doesn't stop a concurrent insert).
 START_LOCK = 8830100
 
-#: Withdraws a pending stop-and-sell without the promotion gate (#942 point 1); recorded as a stop.
-CANCEL_SALE = "cancel_sale"
-
 #: Requests that reopen an ended deployment. The runner lists a stop-and-sell whatever its
 #: status (until it reports ``liquidated``), so only a start needs its status cleared; a new
 #: stop-and-sell clears a partial sale's, so it shows as pending again.
@@ -56,8 +53,7 @@ REOPENS = frozenset({"start"})
 #: Each refusal in plain words, the sentence Studio shows and the MCP returns (#883 item 12):
 #: never a code, field name or record number. ``detail`` keeps the technical reason.
 REFUSAL_WORDS = {
-    "unknown_action": "Only start, stop, stop and sell everything, or cancel a pending sale can be asked for.",
-    "no_sale_pending": "There's no pending stop-and-sell to cancel: the runner has already reported on it.",
+    "unknown_action": "Only start, stop, or stop and sell everything can be asked for.",
     "deployment_limit": f"At most {MAX_RUNNING} paper deployments run at once. Stop one first.",
     "account_not_found": ("That paper account isn't active on this server. A person must add the account's key "
                           "file; Studio never asks for keys."),
@@ -214,23 +210,6 @@ def _account_in_use(profile_id: str, exclude_pk=None) -> bool:
     return any(_uses_account(row) for row in rows)
 
 
-def _cancel_sale(tenant, user, existing: WorkspaceDeploymentReference) -> dict[str, Any]:
-    """Withdraw a stop-and-sell the runner hasn't reported on, with no promotion gate (#942 point
-    1): a sale it can never carry out, such as one whose account keys are gone, retried every
-    pass, and a start, the only other cancel, runs the gate. The request becomes a plain stop;
-    the runner leaves a stopped deployment alone and stops one it hasn't reported on. Nothing
-    was sold, so the account stays held (#917). It needs the same access as the sale."""
-    if _accessible_strategy(tenant, user, existing.ir_id) is None:
-        return _refused("not_allowed", "Only a user who may run the strategy can cancel its deployment's sale.")
-    with transaction.atomic():
-        row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk)
-        if not _sale_pending(row):
-            return _refused("no_sale_pending", "No stop_and_liquidate the runner hasn't reported on.")
-        row.requested_action, row.requested_at = "stop", timezone.now()
-        row.save(update_fields=["requested_action", "requested_at", "updated_at"])
-        return {"ok": True, "deployment": deployment_fields(row)}
-
-
 def refusal_message(code: str) -> str:
     """The plain sentence for a refusal ``code``, for every path that refuses (#883 item 12)."""
     return REFUSAL_WORDS.get(code, REFUSAL_FALLBACK)
@@ -268,8 +247,8 @@ def request_deployment_action(
     plain sentence Studio shows.
     """
     action = str(action or "").strip().lower()
-    if action not in (*WorkspaceDeploymentReference.ACTIONS, CANCEL_SALE):
-        return _refused("unknown_action", "action must be start, stop, stop_and_liquidate or cancel_sale.")
+    if action not in WorkspaceDeploymentReference.ACTIONS:
+        return _refused("unknown_action", "action must be start, stop or stop_and_liquidate.")
     deployment_id = str(deployment_id or "").strip()
     existing = (WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).first()
                 if deployment_id else None)
@@ -281,8 +260,6 @@ def request_deployment_action(
             return _refused("not_found", "Stopping needs the deploymentId.")
         # Any member may stop: stopping is always safe. Selling places orders, so it needs the
         # same access as a start (#896 review, point 2).
-        if action == CANCEL_SALE:
-            return _cancel_sale(tenant, user, existing)
         if action == "stop_and_liquidate":
             if _accessible_strategy(tenant, user, existing.ir_id) is None:
                 return _refused("not_allowed",

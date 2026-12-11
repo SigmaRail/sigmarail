@@ -376,42 +376,6 @@ def test_a_start_after_a_partial_sale_cancels_nothing_pending(setup):
     assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).runner_status == ""
 
 
-def test_a_pending_sale_can_be_cancelled_without_the_gate(setup, user_factory, tenant_membership_factory):
-    """#942 point 1: a sale the runner can never carry out (say the account's keys are gone)
-    retried every pass, and the only cancel was a start, which runs the promotion gate. A
-    cancel_sale records a plain stop, needs no gate, and the runner then leaves it alone."""
-    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status="stopped")
-    setup.fake.runs["approval"] = _run_row("approval", "f" * 64)  # the gate would now refuse a start
-    assert _ask(setup, action="start", deployment_id=deployment_id, cancel_pending_sale=True)["ok"] is False
-    other = user_factory()
-    tenant_membership_factory(user=other, tenant=setup.tenant)
-    assert _ask(setup, user=other, action="cancel_sale", deployment_id=deployment_id)["code"] == "not_allowed"
-
-    cancelled = _ask(setup, action="cancel_sale", deployment_id=deployment_id)
-
-    assert cancelled["ok"], cancelled
-    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
-    assert (row.requested_action, row.runner_status) == ("stop", "stopped")
-    # Nothing was sold, so the account stays held (#917), and there's no sale left to cancel.
-    setup.fake.runs["approval"] = _run_row("approval", setup.hash)
-    assert _start_new(setup)["code"] == "account_in_use"
-    refused = _ask(setup, action="cancel_sale", deployment_id=deployment_id)
-    assert refused["code"] == "no_sale_pending" and refused["message"] == REFUSAL_WORDS["no_sale_pending"]
-
-
-@pytest.mark.parametrize("runner_status", ["liquidated", "partially_liquidated"])
-def test_a_sale_the_runner_reported_on_cant_be_cancelled(setup, runner_status):
-    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status=runner_status)
-
-    assert _ask(setup, action="cancel_sale", deployment_id=deployment_id)["code"] == "no_sale_pending"
-    assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).requested_action == (
-        "stop_and_liquidate")
-
-
 def test_a_start_after_a_finished_sale_cancels_nothing(setup):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
