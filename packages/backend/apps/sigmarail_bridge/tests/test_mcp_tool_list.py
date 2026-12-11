@@ -143,3 +143,33 @@ def test_the_authoring_tool_returns_and_describes_the_decision_timeline(user, te
     assert "errors" not in body, body
     timelines = body["data"]["sigmarailStrategyAuthoring"]["decision_timeline"]
     assert timelines == {decide: decision_timeline(decide) for decide in DECIDE_VALUES}
+
+
+@pytest.mark.parametrize("tool", ["ListSigmaRailLiveDeployments", "GetSigmaRailLiveDeployment"])
+def test_the_deployment_tools_return_and_describe_the_served_states(tool, user, tenant, tenant_membership_factory):
+    """ADR 0103 rule 2: the deployment tools' own operations return each deployment's served states and
+    version_check, and their descriptions say to read them as served."""
+    from unittest.mock import patch
+
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
+
+    states = ("holds_slot", "holds_account", "sale_pending", "can_start", "can_sell", "version_check")
+    _, description, source = _tools()[tool]
+    assert all(state in description for state in states) and "never rebuild them from runner_status" in description
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceDeploymentReference.objects.create(tenant=tenant, created_by=user, deployment_id="mine", ir_id="leaders")
+    client = APIClient()
+    client.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "deploymentId": "mine"}
+    if tool == "ListSigmaRailLiveDeployments":
+        variables.pop("deploymentId")
+    with patch("apps.sigmarail_bridge.graphql._clickhouse_client", side_effect=RuntimeError("no warehouse in tests")):
+        body = client.post("/api/graphql/", {"query": source, "variables": variables}, format="json").json()
+    assert "errors" not in body, body
+    data = next(iter(body["data"].values()))
+    deployment = data["deployments"][0] if tool == "ListSigmaRailLiveDeployments" else data
+    assert deployment["deployment_id"] == "mine"
+    assert set(states) <= set(deployment), sorted(deployment)
