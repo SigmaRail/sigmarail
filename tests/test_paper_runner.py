@@ -20,6 +20,7 @@ from sigmarail_lab.live.alpaca import (
     load_keys,
 )
 from sigmarail_lab.live.paper_runner import (
+    MAX_SALE_TRIES,
     Deployment,
     PaperRunner,
     Produced,
@@ -942,6 +943,63 @@ def test_a_sale_the_broker_refuses_is_tried_again_at_the_next_pass(setup):
     alerts = _runner_alerts(setup)
     assert [a["kind"] for a in alerts] == ["liquidate_failed", "liquidated"]
     assert SECRET not in alerts[0]["message"] and "HTTP 500" in alerts[0]["message"]
+
+
+def test_a_sale_whose_account_has_no_keys_gives_up_at_once_and_says_why(setup):
+    # #942 point 1: the account is active in the database but missing from the keys file. Trying
+    # again changes nothing until someone adds its keys, so the sale ends now, with one alert.
+    docker = FakeDocker()
+    tried = []
+
+    def no_keys(profile):
+        tried.append(profile)
+        raise BrokerKeysError(f"the keys file has no keys for paper account {profile!r}")
+
+    runner = PaperRunner(store=FakeStore([_deployment("stop_and_liquidate", "stopped")]), docker=docker,
+                         settings=setup, broker_for=no_keys, produce=lambda *a: Produced(), now=lambda: NOW)
+
+    runner.tick()
+    runner.tick()  # ended: the store no longer lists it
+
+    assert runner.store.reports == [("liquidation_failed", NAME)]
+    assert tried == ["alpaca-paper-1"]
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [(
+        "liquidation_failed",
+        ("stop and sell: nothing was sold and the runner stopped trying: the keys file has no keys for paper "
+         "account 'alpaca-paper-1'. The account still holds its positions and open orders. Add the account's "
+         "keys, then ask for another stop and sell."))]
+    assert not listed("stop_and_liquidate", "liquidation_failed")
+
+
+def test_a_sale_the_broker_keeps_refusing_gives_up_after_its_tries_and_a_new_sale_starts_afresh(setup):
+    # #942 point 1: a broker error is tried again at each pass, MAX_SALE_TRIES times in all; then
+    # the sale ends, says why, and isn't tried again until a person asks for a new one.
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
+    calls = []
+
+    def refused():
+        calls.append(True)
+        raise OSError(f"HTTP 503 for key {SECRET}")
+
+    broker.liquidate = refused
+    for _ in range(MAX_SALE_TRIES + 2):
+        runner.tick()
+
+    assert len(calls) == MAX_SALE_TRIES
+    assert runner.store.reports == [("stopped", NAME)] * (MAX_SALE_TRIES - 1) + [("liquidation_failed", NAME)]
+    alerts = _runner_alerts(setup)
+    assert [a["kind"] for a in alerts] == ["liquidate_failed"] * (MAX_SALE_TRIES - 1) + ["liquidation_failed"]
+    assert alerts[-1]["message"] == (
+        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_SALE_TRIES} tries in a row: "
+        "HTTP 503 for key [redacted]. The account still holds its positions and open orders. Ask for another "
+        "stop and sell to try again.")
+
+    (row,) = runner.store.rows
+    row.runner_status = ""  # the backend's _record of a person's new stop and sell
+    del broker.liquidate  # the broker answers again
+    runner.tick()
+    assert broker.liquidated is True and runner.store.reports[-1] == ("liquidated", NAME)
 
 
 def test_a_plain_stop_never_touches_a_liquidated_deployment(setup):
