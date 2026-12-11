@@ -85,7 +85,10 @@ amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 - **Learning designer:** teaching quality of the Learn sidecar, intro and tours: order, one idea
   per topic, plain words, worked examples; proposes text and UI cleanup. Never edits code.
 - **Architect:** one design record at a time, process changes, and domain truth: teaching text says
-  what the runtime really does (checked with a `lean-quant-expert` subagent when in doubt).
+  what the runtime really does (checked with a `lean-quant-expert` subagent when in doubt). Also owns
+  code health (owner, 2026-12-11): the backtest-vs-paper parity test (#927), CI drift checks for
+  generated and copied files (#928), and triage of the weekly code-health sweep's issue
+  (duplication, inefficiency, dead code, leftovers such as `studio/`) into issues for the Lead.
 - **Operator:** production only.
 
 Fresh subagents do the independent checks: reviewer, spec-checker, scope-critic, verifier,
