@@ -167,6 +167,7 @@ describe("paper deployments client (#883)", () => {
   it("shows the server's refusal sentence, the MCP's too, and its own words only when none came", () => {
     expect(refusalSentence({ code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." }))
       .toBe("At most 2 paper deployments run at once. Stop one first.");
+    expect(refusalSentence({ code: "account_in_use", message: "" })).toMatch(/^Another paper deployment is still using this account/);
     expect(refusalSentence({ code: "validator_accept_missing", message: "" })).toBe(
       "Not approved for paper yet: the Validator hasn't accepted this version of the strategy.",
     );
