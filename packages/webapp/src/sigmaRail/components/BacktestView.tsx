@@ -84,6 +84,7 @@ import {
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
 import {
+  forgetRunDetails,
   prefetchRunDetails,
   runArtifactsQuery,
   runClosedTradesQuery,
@@ -1229,11 +1230,24 @@ function RunsTab({
   // a placeholder rather than the panels, so nothing is fetched for it, and nothing unfinished
   // is cached as its result.
   const queryClient = useQueryClient();
-  const runUnfinished = selectedRunStatus === "failed" || selectedRunStatus === "running";
+  // Only once the list says the run finished: a queued run's answers are empty, and caching them
+  // showed "No orders recorded" beside a finished run's 114 orders until a reload (#922).
+  const runUnfinished = !selectedRunStatus || runHasNoReport;
   useEffect(() => {
     if (!reportEnabled || !selectedRunId || runUnfinished) return;
     prefetchRunDetails(queryClient, selectedRunId, section === "overview");
   }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
+  // When the open run finishes, anything read for it while it ran is dropped and read again.
+  const seenLive = useRef<{ runId: string | null; live: boolean }>({ runId: null, live: false });
+  useEffect(() => {
+    const live = selectedRunStatus === "pending" || selectedRunStatus === "running";
+    const before = seenLive.current;
+    if (selectedRunId && before.runId === selectedRunId && before.live && !live && selectedRunStatus) {
+      forgetRunDetails(queryClient, selectedRunId);
+      void queryClient.invalidateQueries({ queryKey: ["backtest-report", selectedRunId] });
+    }
+    seenLive.current = { runId: selectedRunId ?? null, live };
+  }, [queryClient, selectedRunId, selectedRunStatus]);
 
   const narrowShowsRun = viewMode === "split" && Boolean(selectedRunId || isCompareMode) && !narrowList;
 

@@ -132,3 +132,15 @@ export function prefetchRunDetails(queryClient: QueryClient, runId: string, over
     void queryClient.prefetchQuery(query);
   }
 }
+
+/**
+ * Drop whatever was read for a run before it finished (#922). An answer read while the run was
+ * queued or running says no orders and no trades; kept for RUN_DETAIL_STALE_MS, it would hide the
+ * finished run's orders until a reload.
+ */
+export function forgetRunDetails(queryClient: QueryClient, runId: string): void {
+  const keys = new Set(
+    [...reportPanelQueries(runId), ...overviewPanelQueries(runId)].map((query) => String(query.queryKey[0])),
+  );
+  queryClient.removeQueries({ predicate: (query) => keys.has(String(query.queryKey[0])) && query.queryKey[1] === runId });
+}
