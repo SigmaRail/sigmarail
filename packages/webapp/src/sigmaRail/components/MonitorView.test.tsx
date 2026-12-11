@@ -102,7 +102,7 @@ describe("Monitor: approval withdrawn after a start (#942 point 2)", () => {
     });
     renderMonitor([running]);
     expect(await screen.findByTestId("approval-lapsed")).toHaveTextContent(
-      "Its approval was withdrawn (the Validator rejected this version); it keeps running until you stop it.",
+      "Since this deployment started, the Validator rejected this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
     );
     expect(evidenceApi.fetchStrategyEvidence).toHaveBeenCalledWith("s1", "abcdef0123456789");
   });

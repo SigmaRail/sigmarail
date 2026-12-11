@@ -1,6 +1,6 @@
 import type { StrategyEvidence } from "../api/evidence";
 import type { PaperDeployment } from "../api/paperDeployments";
-import { approvalLapse, keepsRunning } from "./approvalLapse";
+import { approvalLapse, lapseWords } from "./approvalLapse";
 
 const started = "2026-12-11T10:00:00Z";
 const before = "2026-12-11T09:00:00Z";
@@ -23,9 +23,9 @@ describe("a running deployment's approval withdrawn after its start (#942 point 
     });
 
   it("says a Validator rejection recorded after the start", () => {
-    expect(approvalLapse(deployment, rejected(after))).toBe("the Validator rejected this version");
-    expect(keepsRunning("the Validator rejected this version")).toBe(
-      "Its approval was withdrawn (the Validator rejected this version); it keeps running until you stop it.",
+    expect(approvalLapse(deployment, rejected(after))).toBe("validator_rejected");
+    expect(lapseWords("validator_rejected")).toBe(
+      "Since this deployment started, the Validator rejected this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
     );
   });
 
@@ -42,7 +42,7 @@ describe("a running deployment's approval withdrawn after its start (#942 point 
         versions: [{ content_hash: "h1", standing_sign_off_id: standing, standing_decision: "accept", standing_decision_id: "d1", rejection_overridden: false }],
         sign_offs: [{ sign_off_id: "s1", content_hash: "h1", withdrawn: true, withdrawal: { withdrawal_id: "w", reason: "r", label: "Risk", recorded_at: after } }],
       });
-    expect(approvalLapse(deployment, withdrawn(null))).toBe("Risk withdrew its sign-off");
+    expect(approvalLapse(deployment, withdrawn(null))).toBe("risk_sign_off_withdrawn");
     expect(approvalLapse(deployment, withdrawn("s9"))).toBeNull();
   });
 });

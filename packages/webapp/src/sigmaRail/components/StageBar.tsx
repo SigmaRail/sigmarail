@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { fetchBacktestRuns } from "../api/backtests";
 import { fetchPaperDeployments, holdsSlot } from "../api/paperDeployments";
-import { keepsRunning, useApprovalLapses } from "../lib/approvalLapse";
+import { LAPSE_CHIP, lapseWords, useApprovalLapses, type LapseCode } from "../lib/approvalLapse";
 import { AT_CLOSE, type DeployVerdict } from "../lib/deployVerdict";
 import { usePaperReadiness, type PaperReadiness } from "../lib/paperReadiness";
 import type { BacktestRunSummary } from "../types";
@@ -42,8 +42,8 @@ export function stagesFor({
   readiness: PaperReadiness;
   paperRunning: number;
   paperEver: number;
-  /** Why a running deployment's approval was withdrawn after it started (#942), or null. */
-  paperLapse?: string | null;
+  /** What changed on a running deployment's version since it started (#942), or null. */
+  paperLapse?: LapseCode | null;
 }): Stage[] {
   const done = (runs ?? []).filter((run) => run.status === "done");
   const finished = done.length;
@@ -73,7 +73,7 @@ export function stagesFor({
       title: "Paper",
       state:
         paperRunning > 0
-          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? ", approval withdrawn" : ""}`
+          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${LAPSE_CHIP[paperLapse]}` : ""}`
           : paperEver > 0
             ? "Stopped"
             : finished === 0
@@ -88,7 +88,7 @@ export function stagesFor({
                       ? "Approved"
                       : "Not approved",
       reachedBy: "A person starts a deployment of an approved run. Anyone, agents too, can stop it.",
-      gate: paperRunning > 0 && paperLapse ? keepsRunning(paperLapse) : "Live trading isn't built yet.",
+      gate: paperRunning > 0 && paperLapse ? lapseWords(paperLapse) : "Live trading isn't built yet.",
       status: paperEver > 0 ? "reached" : approved ? "open" : "closed",
     },
     {
