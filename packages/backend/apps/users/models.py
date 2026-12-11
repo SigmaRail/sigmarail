@@ -78,9 +78,11 @@ class User(AbstractBaseUser, PermissionsMixin):
 
 
 class UserAvatar(ImageWithThumbnailMixin, models.Model):
-    original = models.ImageField(storage=get_public_storage(), upload_to=UniqueFilePathGenerator("avatars"), null=True)
+    # The storage callable, not its result: an instance's class follows STORAGE_BACKEND, so the
+    # migration state depended on the environment that ran makemigrations (#940's CI check).
+    original = models.ImageField(storage=get_public_storage, upload_to=UniqueFilePathGenerator("avatars"), null=True)
     thumbnail = models.ImageField(
-        storage=get_public_storage(), upload_to=UniqueFilePathGenerator("avatars/thumbnails"), null=True
+        storage=get_public_storage, upload_to=UniqueFilePathGenerator("avatars/thumbnails"), null=True
     )
 
     THUMBNAIL_SIZE = (128, 128)

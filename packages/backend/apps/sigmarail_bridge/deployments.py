@@ -17,7 +17,7 @@ from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import strategy_store
+from . import promotion_records, strategy_store
 from .models import (
     WorkspaceBacktestReference,
     WorkspaceBrokerAccountReference,
@@ -33,12 +33,17 @@ MAX_RUNNING = 2
 
 #: Runner statuses that mean the deployment's container is not running and won't be restarted.
 #: The paper runner writes one of these when a deployment stops or it gives up on one.
-RUNNER_ENDED = frozenset({"stopped", "failed", "liquidated", "partially_liquidated"})
+RUNNER_ENDED = frozenset({"stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"})
 
 #: The runner's report that a stop-and-sell closed every position, and that it closed only some
 #: (#917 review 1). Only a full sale is done; another sale may be asked for after a partial one.
 SOLD = "liquidated"
 PARTLY_SOLD = "partially_liquidated"
+#: The runner gave up on a stop-and-sell it couldn't carry out (#942): nothing was sold. Like a
+#: partial sale, it ends that sale; a person may ask for another, and the account stays held.
+SALE_GAVE_UP = "liquidation_failed"
+#: A stop-and-sell the runner ended without selling everything; a new one clears the status.
+SALE_NOT_DONE = frozenset({PARTLY_SOLD, SALE_GAVE_UP})
 
 #: Every start takes this transaction-scoped advisory lock before it counts slots, so two
 #: starts can't both see a free slot (a row lock doesn't stop a concurrent insert).
@@ -46,7 +51,7 @@ START_LOCK = 8830100
 
 #: Requests that reopen an ended deployment. The runner lists a stop-and-sell whatever its
 #: status (until it reports ``liquidated``), so only a start needs its status cleared; a new
-#: stop-and-sell clears a partial sale's, so it shows as pending again.
+#: stop-and-sell clears a partial or given-up sale's, so it shows as pending again.
 REOPENS = frozenset({"start"})
 
 
@@ -159,6 +164,31 @@ def _approval_run(tenant, ir_id: str, run_id: str) -> WorkspaceBacktestReference
     ).first()
 
 
+#: The start gate's checks that can change after a start: a version's records (#942 point 2).
+VERSION_CODES = frozenset({"risk_sign_off_withdrawn", "validator_rejected", "validator_accept_missing"})
+
+
+def version_check(row: WorkspaceDeploymentReference) -> dict[str, str] | None:
+    """What a new start of this running deployment would now be refused for, from its version's
+    records, or ``None`` (the Architect on #942, ADR 0100 rule 6).
+
+    The gate runs only at a start, so a running deployment keeps running after Risk withdraws its
+    sign-off or the Validator rejects its version. This reads the gate's own version checks
+    (``promotion_records``, Postgres only, nothing written) on the approval run, so an owner
+    override clears it and a later accept doesn't (ADR 0037 rule 2). The stored-copy and cost
+    checks can't change after a start and aren't read. Only a deployment holding a slot is checked.
+    """
+    if not holds_slot(row):
+        return None
+    run = _approval_run(row.tenant, row.ir_id, row.approval_run_id)
+    if run is None:
+        return None
+    refused = promotion_records.refusal(promotion_records.load(run))
+    if refused is None or refused[0] not in VERSION_CODES:
+        return None
+    return {"code": refused[0], "message": REFUSAL_WORDS[refused[0]]}
+
+
 def _gate(client_factory: Callable[[], Any], strategy, run) -> dict[str, Any]:
     """The promotion gate on ``run``; a warehouse that can't be read is a refusal of its own."""
     try:
@@ -180,16 +210,16 @@ def _record(row: WorkspaceDeploymentReference, action: str) -> None:
     row.requested_action, row.requested_at = action, timezone.now()
     fields = ["requested_action", "requested_at", "updated_at"]
     if (action in REOPENS and row.runner_status in RUNNER_ENDED) or (
-            action == "stop_and_liquidate" and row.runner_status == PARTLY_SOLD):
+            action == "stop_and_liquidate" and row.runner_status in SALE_NOT_DONE):
         row.runner_status, row.heartbeat_at = "", None
         fields += ["runner_status", "heartbeat_at"]
     row.save(update_fields=fields)
 
 
 def _sale_pending(row: WorkspaceDeploymentReference) -> bool:
-    """A stop-and-sell the runner hasn't reported on; a new request replaces it. A partial sale
-    was reported: a start after it cancels nothing (#917 review 1)."""
-    return row.requested_action == "stop_and_liquidate" and row.runner_status not in (SOLD, PARTLY_SOLD)
+    """A stop-and-sell the runner hasn't reported on; a new request replaces it. A partial or
+    given-up sale was reported: a start after it cancels nothing (#917 review 1, #942)."""
+    return row.requested_action == "stop_and_liquidate" and row.runner_status not in (SOLD, *SALE_NOT_DONE)
 
 
 def _uses_account(row: WorkspaceDeploymentReference) -> bool:
@@ -355,5 +385,7 @@ def request_deployment_action(
             "cancelled_sale": cancels_sale}
 
 
-__all__ = ["MAX_RUNNING", "PARTLY_SOLD", "RUNNER_ENDED", "SOLD", "deployment_fields", "holds_slot",
-           "request_deployment_action"]
+__all__ = [
+    "MAX_RUNNING", "PARTLY_SOLD", "RUNNER_ENDED", "SALE_GAVE_UP", "SOLD", "VERSION_CODES", "deployment_fields",
+    "holds_slot", "request_deployment_action", "version_check"
+]

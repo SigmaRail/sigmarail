@@ -12,9 +12,35 @@ export type EvidenceVersion = {
   rejection_overridden: boolean;
 };
 
-export type EvidenceSignOff = { sign_off_id: string; content_hash: string; withdrawn: boolean };
+export type EvidenceWithdrawal = { withdrawal_id: string; reason: string; label: string; recorded_by?: string | null; recorded_at: string };
 
-export type EvidenceDecision = { decision_id: string; content_hash: string; decision: string; reasons: string[] };
+export type EvidenceSignOff = {
+  sign_off_id: string;
+  content_hash: string;
+  withdrawn: boolean;
+  /** The recorder's own label (ADR 0036 rule 1), and the member's name or email. */
+  label?: string;
+  recorded_by?: string | null;
+  limits?: Record<string, number>;
+  rationale?: string;
+  recorded_at?: string;
+  withdrawal?: EvidenceWithdrawal | null;
+};
+
+export type EvidenceOverride = { override_id: string; rejection_id: string; reason: string; recorded_by?: string | null; recorded_at: string };
+
+export type EvidenceDecision = {
+  decision_id: string;
+  content_hash: string;
+  decision: string;
+  reasons: string[];
+  label?: string;
+  recorded_by?: string | null;
+  rationale?: string;
+  run_ids?: string[];
+  recorded_at?: string;
+  overrides?: EvidenceOverride[];
+};
 
 export type StrategyEvidence = {
   versions: EvidenceVersion[];
@@ -32,4 +58,20 @@ export async function fetchStrategyEvidence(irId: string, contentHash: string): 
     | null;
   if (!data || data.ok === false) throw new Error(data?.message || "The strategy's sign-offs couldn't be read.");
   return { versions: data.versions ?? [], sign_offs: data.sign_offs ?? [], decisions: data.decisions ?? [] };
+}
+
+export const OVERRIDE_REJECTION_MUTATION = `mutation SigmaRailOverrideValidatorRejection($tenantId: ID!, $rejectionId: String!, $reason: String!) {
+  sigmarailOverrideValidatorRejection(tenantId: $tenantId, rejectionId: $rejectionId, reason: $reason)
+}`;
+
+/**
+ * The owner overrides one Validator rejection, with a reason (ADR 0037 rule 4). A Studio action
+ * only: no MCP operation calls it. A refusal (owner_only, not_found, …) is thrown with its message.
+ */
+export async function overrideValidatorRejection(rejectionId: string, reason: string): Promise<EvidenceOverride> {
+  const data = (await sigmarailGraphql(OVERRIDE_REJECTION_MUTATION, { rejectionId, reason }, "sigmarailOverrideValidatorRejection")) as
+    | { ok?: boolean; message?: string; override?: EvidenceOverride }
+    | null;
+  if (!data || data.ok === false || !data.override) throw new Error(data?.message || "The override wasn't recorded.");
+  return data.override;
 }

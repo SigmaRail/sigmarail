@@ -89,7 +89,9 @@ describe("paper deployments client (#883)", () => {
     const heard = { ...asked, heartbeat_at: "2026-12-10T14:59:30Z" };
     expect(runnerWords(asked, now).text).toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
-      .toMatch(/some positions weren't sold\. Sell can be asked for again$/);
+      .toMatch(/some positions weren't sold\. Sell can be asked for again\.$/);
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed" }, now))
+      .toMatchObject({ tone: "warn", text: expect.stringMatching(/nothing was sold\. The account still holds its positions.*then stop and sell again\.$/) });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -111,7 +113,7 @@ describe("paper deployments client (#883)", () => {
     expect(canSell({ ...d, requested_action: "stop", runner_status: "liquidated" })).toBe(false);
     expect(canRestart({ ...d, runner_status: "liquidated" })).toBe(true);
     expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
-      .toMatch(/asks again each minute.*The broker's answer: stop and sell: rejected: account restricted$/);
+      .toMatch(/tries again after a wait.*The broker's answer: stop and sell: rejected: account restricted$/);
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
     // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
     const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });
@@ -154,6 +156,16 @@ describe("paper deployments client (#883)", () => {
       message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
     expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
     expect(words.act).toBe(true);
+    // A sale that couldn't run ends liquidation_failed: nothing sold, another can be asked for (#942 point 1).
+    const failed = { ...running, requested_action: "stop_and_liquidate" as const, runner_status: "liquidation_failed" };
+    expect(canSell(failed, [account])).toBe(true);
+    expect(salePending(failed)).toBe(false);
+    expect(hasEnded(failed)).toBe(true);
+    const failWords = alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null,
+      message: "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account." });
+    expect(failWords.what).toBe("The stop and sell couldn't run, so nothing was sold");
+    expect(failWords.did).toMatch(/still holds its positions.*The runner said: stop and sell: nothing was sold/);
+    expect(failWords.act).toBe(true);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "stopped" })).toBe(true);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "liquidated" })).toBe(false);
     expect(salePending({ ...d, requested_action: "stop", runner_status: "stopped" })).toBe(false);
@@ -199,5 +211,38 @@ describe("paper deployments client (#883)", () => {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
     }
+  });
+});
+
+describe("a version check that fails after a start (#942 point 2)", () => {
+  it("says what changed in Studio's words per code, that it keeps running and a new start will be refused; the served sentence only for an unknown code", () => {
+    const { failingVersionCheck, versionCheckWords } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
+    const d = { deployment_id: "d", ir_id: "s", approval_run_id: "r", status: null, requested_action: "start", requested_at: null,
+      runner_status: "running", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null } as import("./paperDeployments").PaperDeployment;
+    expect(failingVersionCheck(d)).toBeNull();
+    expect(failingVersionCheck({ ...d, version_check: { code: "risk_sign_off_withdrawn", message: "x" } })?.code).toBe("risk_sign_off_withdrawn");
+    // A code Studio has no words for still shows the served sentence (Architect, #947); with none, nothing.
+    expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "Not approved for paper: something new." } })?.message)
+      .toBe("Not approved for paper: something new.");
+    expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "" } })).toBeNull();
+    const tail = " It keeps running until you stop it. A new start will be refused until this is resolved.";
+    const served = "Not approved for paper: Risk withdrew its sign-off on this run's limits.";
+    expect(versionCheckWords({ code: "risk_sign_off_withdrawn", message: served })).toBe(
+      `Since this deployment started, Risk withdrew its sign-off on this version.${tail}`,
+    );
+    expect(versionCheckWords({ code: "validator_rejected", message: "x" })).toBe(`Since this deployment started, the Validator rejected this version.${tail}`);
+    // It may predate the accept rule, so no "since it started".
+    const accept = versionCheckWords({ code: "validator_accept_missing", message: "x" });
+    expect(accept).toBe(`This version doesn't have the Validator's accept, which paper now needs.${tail}`);
+    expect(accept).not.toMatch(/since/i);
+    // A code Studio has no words for: the gate's served sentence, with the same ending.
+    expect(versionCheckWords({ code: "new_code" as never, message: "Not approved for paper: something new." })).toBe(`Not approved for paper: something new.${tail}`);
+
+    // The stage bar's Next line per code (Architect, #942): a new sign-off doesn't clear a withdrawal.
+    const { versionCheckNext } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
+    expect(versionCheckNext({ code: "risk_sign_off_withdrawn", message: "x" })).toMatch(/^Stop it on Deploy\. .*a new backtest made after that\.$/);
+    expect(versionCheckNext({ code: "validator_rejected", message: "x" })).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
+    expect(versionCheckNext({ code: "validator_accept_missing", message: "x" })).toBe("Stop it on Deploy, or the Validator accepts this version. It keeps running until then.");
+    expect(versionCheckNext({ code: "new_code" as never, message: "Served." })).toBe(`Served.${tail}`);
   });
 });

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import * as backtests from "../api/backtests";
 import * as live from "../api/live";
 import * as paper from "../api/paperDeployments";
@@ -25,6 +26,14 @@ describe("a strategy's stages (#929)", () => {
     expect(s.paper!.gate).toBe("Live trading isn't built yet.");
     expect(s.live!.gate).toBeNull();
     expect(s.live).toMatchObject({ state: "Not built", status: "closed" });
+  });
+
+  it("says a running deployment's approval was withdrawn, and that it keeps running (#942)", () => {
+    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: { code: "risk_sign_off_withdrawn", message: "Not approved for paper: Risk withdrew its sign-off on this run's limits." } }));
+    expect(s.paper).toMatchObject({ state: "Running, sign-off withdrawn", status: "reached" });
+    expect(s.paper!.gate).toBe(
+      "Stop it on Deploy. To start this version on paper again after you stop it, Risk signs off again and you deploy a new backtest made after that.",
+    );
   });
 
   it("opens Paper once a run is approved, and marks it reached while a deployment runs", () => {
@@ -66,5 +75,20 @@ describe("a strategy's stages (#929)", () => {
     fireEvent.click(screen.getByTestId("stage-paper"));
     expect(await screen.findByTestId("stage-paper-details")).toHaveTextContent("Got here by: A person starts a deployment");
     expect(screen.getByRole("navigation", { name: "Strategy stages" })).toBeTruthy();
+  });
+
+  it("the Backtests chip leads to this strategy's runs (#949 point 3)", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });
+    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([]);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <StageBar irId="s1" current="strategy" runsHref="/en/backtests?ir_id=s1" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("stage-backtests"));
+    expect(await screen.findByTestId("stage-backtests-runs")).toHaveAttribute("href", "/en/backtests?ir_id=s1");
   });
 });

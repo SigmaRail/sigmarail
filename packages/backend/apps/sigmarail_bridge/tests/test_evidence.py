@@ -12,6 +12,9 @@ from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
+from django.db.models import ProtectedError
+from django.utils import timezone
 from graphql_relay import to_global_id
 from rest_framework.test import APIClient
 
@@ -22,6 +25,7 @@ from apps.sigmarail_bridge.graphql import Mutation, Query
 from apps.sigmarail_bridge.models import (
     RiskSignOff,
     ValidatorDecision,
+    ValidatorOverride,
     WorkspaceBacktestReference,
     WorkspaceBrokerAccountReference,
     WorkspaceDeploymentReference,
@@ -149,6 +153,69 @@ def test_records_are_append_only(setup):
         row.delete()
 
 
+def _all_three(setup):
+    """One row in each evidence table: a sign-off, a rejection and the owner's override of it."""
+    _sign_off(setup)
+    _admit(setup, "approval")
+    rejection = _decide(setup, "reject", ["approval"], ["Not reproduced."])["decision"]["decision_id"]
+    assert evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejection,
+                                       reason="Checked by hand.")["ok"]
+    return (RiskSignOff, ValidatorDecision, ValidatorOverride)
+
+
+@pytest.mark.parametrize("change", ["update", "delete"])
+def test_the_database_refuses_to_edit_or_delete_evidence(setup, change):
+    """#935, ADR 0036 rule 2: a bulk update or delete skips the model's guards; Postgres refuses it."""
+    for model in _all_three(setup):
+        rows = model.objects.filter(tenant=setup.tenant)
+        assert rows.exists()
+        with pytest.raises(DatabaseError, match="append-only"), transaction.atomic():
+            if change == "update":
+                rows.update(created_at=timezone.now())
+            else:  # straight SQL, as anything outside the models would
+                with connection.cursor() as cursor:
+                    cursor.execute(f"DELETE FROM {model._meta.db_table}")  # noqa: S608 - a model's table
+        assert rows.exists()
+
+
+def test_deleting_the_user_or_workspace_behind_evidence_is_refused(setup):
+    """#935: deleting a user blanked recorded_by (SET_NULL) and deleting a workspace removed its
+    evidence (CASCADE). Both are refused while evidence names them."""
+    models = _all_three(setup)
+    for owner in (setup.user, setup.tenant):
+        with pytest.raises(ProtectedError) as refused, transaction.atomic():
+            owner.delete()
+        protected = {type(row) for row in refused.value.protected_objects}
+        assert set(models) <= protected, protected  # evidence itself stops the delete
+    assert ValidatorOverride.objects.filter(tenant=setup.tenant, user=setup.user).exists()
+
+
+def test_each_record_says_who_recorded_it_and_when(setup):
+    """#934: Studio lists a version's records with dates and who recorded each: the member's
+    name, or their email when they have none. A withdrawal names its own recorder."""
+    from apps.users.models import UserProfile
+
+    UserProfile.objects.update_or_create(user=setup.user, defaults={"first_name": "Ada", "last_name": "Risk"})
+    signed = _sign_off(setup)["sign_off"]["sign_off_id"]
+    assert evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=signed, reason="Limits too loose.",
+                                      label="risk")["ok"]
+    _all_three(setup)
+
+    records = evidence.version_records(setup.tenant, setup.user, ir_id="leaders")
+
+    withdrawn = next(s for s in records["sign_offs"] if s["sign_off_id"] == signed)
+    assert withdrawn["recorded_by"] == "Ada Risk" and withdrawn["recorded_at"]
+    assert withdrawn["withdrawal"]["recorded_by"] == "Ada Risk"
+    assert withdrawn["withdrawal"]["user_id"] == str(setup.user.id)
+    decision = records["decisions"][0]
+    assert decision["recorded_by"] == "Ada Risk" and decision["recorded_at"]
+    assert decision["overrides"][0]["recorded_by"] == "Ada Risk" and decision["overrides"][0]["recorded_at"]
+
+    UserProfile.objects.filter(user=setup.user).update(first_name="", last_name="")
+    again = evidence.version_records(setup.tenant, setup.user, ir_id="leaders")
+    assert again["decisions"][0]["recorded_by"] == setup.user.email
+
+
 # --- ADR 0037: Validator decisions and overrides ----------------------------------------------
 
 def test_a_decision_names_runs_of_the_version_and_a_rejection_its_reasons(setup):
@@ -269,8 +336,9 @@ def test_an_owner_override_counts_without_an_accept(setup):
 def test_an_accept_on_another_version_doesnt_count(setup):
     _sign_off(setup)
     run = _admit(setup, "approval")
-    _decide(setup, "accept", ["approval"])
-    ValidatorDecision.objects.update(content_hash="f" * 64)  # the accept names another version
+    ValidatorDecision.objects.create(  # an accept that names another version
+        tenant=setup.tenant, user=setup.user, ir_id="leaders", content_hash="f" * 64, run_ids=["approval"],
+        decision="accept", label="validator")
     assert _gate(run) == "validator_accept_missing"
 
 
@@ -331,10 +399,72 @@ def test_withdrawing_a_sign_off_needs_access_to_its_strategy(setup, user_factory
 @pytest.mark.parametrize("field, value", [("ir_id", "another"), ("content_hash", "f" * 64)])
 def test_a_sign_off_on_another_version_never_approves_a_run(setup, field, value):
     """Review minor 5: the run's sign-off must name the run's own ir_id and content hash."""
-    signed = _sign_off(setup)["sign_off"]["sign_off_id"]
+    _sign_off(setup)
     run = _admit(setup, "approval")
-    RiskSignOff.objects.filter(id=signed).update(**{field: value})  # a corrupt or crossed link
+    # A corrupt or crossed link: the run names a sign-off of another version. Evidence can't be
+    # edited (#935), so the crossed sign-off is its own row.
+    crossed = RiskSignOff.objects.create(**{
+        "tenant": setup.tenant, "user": setup.user, "ir_id": "leaders", "content_hash": setup.hash,
+        "limits": LIMITS, "rationale": "Another version.", "label": "risk", field: value})
+    WorkspaceBacktestReference.objects.filter(pk=run.pk).update(sign_off=crossed)
+    run.refresh_from_db()
 
     refused = promotion_records.refusal(promotion_records.load(run))
 
     assert refused and refused[0] == "risk_sign_off_missing"
+
+
+# --- #942 point 2: what changed on a running deployment's version -----------------------------
+
+def _version_check(setup, deployment_id):
+    """The deployment's version_check, as the list and the single deployment read it."""
+    info = _info(setup.user)
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=setup.tenant):
+        listed = Query.resolve_sigmarail_live_deployments(None, info, "t")["deployments"]
+        single = Query.resolve_sigmarail_live_deployment(None, info, deployment_id, "t")
+    row = next(d for d in listed if d["deployment_id"] == deployment_id)
+    assert row["version_check"] == single["version_check"]
+    return single["version_check"]
+
+
+def _running(setup):
+    _sign_off(setup)
+    _admit(setup, "approval")
+    _decide(setup, "accept", ["approval"])
+    started = _start(setup, "approval")
+    assert started["ok"], started
+    return started["deployment"]["deployment_id"]
+
+
+def test_a_running_deployment_says_when_risk_withdraws_its_sign_off(setup):
+    """The Architect's #942 reading: the start gate's version checks, read-only, on the approval
+    run. Nothing has changed at first; a withdrawal after the start shows with its code."""
+    deployment_id = _running(setup)
+    assert _version_check(setup, deployment_id) is None
+
+    signed = RiskSignOff.objects.get(withdraws__isnull=True).id
+    assert evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=str(signed),
+                                      reason="Limits too loose.", label="risk")["ok"]
+
+    check = _version_check(setup, deployment_id)
+    assert check == {"code": "risk_sign_off_withdrawn", "message": REFUSAL_WORDS["risk_sign_off_withdrawn"]}
+
+
+def test_a_rejection_shows_until_the_owner_overrides_it_and_a_later_accept_doesnt_clear_it(setup):
+    deployment_id = _running(setup)
+    rejection = _decide(setup, "reject", ["approval"], ["Not reproduced."])["decision"]["decision_id"]
+    assert _version_check(setup, deployment_id)["code"] == "validator_rejected"
+    _decide(setup, "accept", ["approval"])
+    assert _version_check(setup, deployment_id)["code"] == "validator_rejected"  # ADR 0037 rule 2
+
+    assert evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejection,
+                                       reason="Checked by hand.")["ok"]
+    assert _version_check(setup, deployment_id) is None
+
+
+def test_only_a_deployment_holding_a_slot_is_checked(setup):
+    deployment_id = _running(setup)
+    _decide(setup, "reject", ["approval"], ["Overfit."])
+    assert request_deployment_action(setup.tenant, setup.user, action="stop", deployment_id=deployment_id,
+                                     client_factory=lambda: None)["ok"]
+    assert _version_check(setup, deployment_id) is None

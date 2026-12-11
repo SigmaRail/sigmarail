@@ -11,7 +11,10 @@ import {
   canRestart,
   salePending,
   hasActivePaperAccount,
+  failingVersionCheck,
   hasPaperAccount,
+  versionCheckWords,
+  type VersionCheck,
   releasesAccount,
   NOT_APPROVED_WORDS,
   fetchPaperDeployment,
@@ -30,12 +33,11 @@ import {
   type PaperDeployment,
   type RunnerState,
 } from "../api/paperDeployments";
-import { fetchBacktestJob, fetchBacktestRuns } from "../api/backtests";
-import { fetchStrategyEvidence } from "../api/evidence";
-import { approvalLines } from "../lib/approvalChecklist";
+import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
-import { StageBar } from "./StageBar";
+import { NEXT_FOR_CODE, StageBar } from "./StageBar";
+import { approvalApplies, nextFromLines, useRunApproval } from "../lib/runApproval";
 import { deployVerdict, gateCode } from "../lib/deployVerdict";
 import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
@@ -121,6 +123,17 @@ export function DeploymentRow({
   onSelect: () => void;
 }) {
   const heard = ageWords(deployment.heartbeat_at);
+  const lapse = failingVersionCheck(deployment);
+  // A sale that gave up: its alert says why and what fixes it, so the row shows it (#942 point 1).
+  const saleFailed = deployment.runner_status === "liquidation_failed";
+  const detailQuery = useQuery({
+    queryKey: ["paper-deployment", deployment.deployment_id],
+    queryFn: () => fetchPaperDeployment(deployment.deployment_id),
+    enabled: saleFailed,
+  });
+  const failure = saleFailed
+    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === "liquidation_failed")?.message
+    : null;
   return (
     <Button
       type="button"
@@ -137,7 +150,25 @@ export function DeploymentRow({
       <div className="mt-1 whitespace-normal text-[10px]">
         <RunnerBadge deployment={deployment} />
       </div>
+      {lapse ? <ApprovalLapsed check={lapse} compact /> : null}
+      {failure ? (
+        <p data-testid="sale-failed-alert" className="mt-1 whitespace-normal text-[10px] text-ink">
+          The runner said: {failure}
+        </p>
+      ) : null}
     </Button>
+  );
+}
+
+/** A running deployment whose approval was withdrawn after it started (#942 point 2). */
+function ApprovalLapsed({ check, compact = false }: { check: VersionCheck; compact?: boolean }) {
+  return (
+    <p
+      data-testid="approval-lapsed"
+      className={compact ? "mt-1 whitespace-normal text-[10px] font-medium text-warn" : "rounded border border-warn bg-surface-sunk px-2 py-1.5 text-ink"}
+    >
+      {versionCheckWords(check)}
+    </p>
   );
 }
 
@@ -321,6 +352,7 @@ function DeploymentMonitor({
     refetchInterval: (query) => (query.state.data && holdsSlot(query.state.data) ? MONITOR_EVERY_MS : false),
   });
   const deployment = detailQuery.data ?? summary;
+  const lapse = deployment ? failingVersionCheck(deployment) : null;
 
   const stopMutation = useMutation({
     mutationFn: (action: DeploymentAction) =>
@@ -363,6 +395,7 @@ function DeploymentMonitor({
         </div>
       </div>
 
+      {lapse ? <ApprovalLapsed check={lapse} /> : null}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
         <dt className="text-ink-muted">Status</dt>
         <dd><RunnerBadge deployment={deployment} /></dd>
@@ -652,26 +685,8 @@ export function PromotePanel({
   // What the run still needs, each part on its own line (#904); the gate names only the first.
   // Only for an approval refusal or a pass: a technical refusal is about the run, not its sign-offs.
   const refusalCode = gateQuery.isLoading ? undefined : gateCode(gateQuery.data, gateQuery.error);
-  const showApproval =
-    Boolean(selectedRunId && irId) &&
-    (refusalCode === null || (refusalCode !== undefined && refusalCode !== "not_promoted" && Boolean(NOT_APPROVED_WORDS[refusalCode])));
-  const jobQuery = useQuery({
-    queryKey: ["backtest-job", selectedRunId],
-    queryFn: () => fetchBacktestJob(selectedRunId!),
-    enabled: showApproval,
-    staleTime: 60_000,
-  });
-  const contentHash = String(jobQuery.data?.strategy_content_hash ?? "");
-  const evidenceQuery = useQuery({
-    queryKey: ["strategy-evidence", irId, contentHash],
-    queryFn: () => fetchStrategyEvidence(irId, contentHash),
-    enabled: showApproval && Boolean(contentHash),
-    staleTime: 60_000,
-  });
-  const approval =
-    showApproval && jobQuery.data && evidenceQuery.data
-      ? approvalLines({ evidence: jobQuery.data.evidence, records: evidenceQuery.data, contentHash, gateCode: refusalCode ?? null })
-      : null;
+  const showApproval = Boolean(selectedRunId && irId) && approvalApplies(refusalCode);
+  const { lines: approval, jobQuery, evidenceQuery } = useRunApproval(selectedRunId, irId, refusalCode);
 
   // --- WebMCP action bindings (agent control of the deploy panel). Starting a paper
   // deployment is a person's step in Studio only (ADR 0100), so agents can only select a run.
@@ -695,7 +710,8 @@ export function PromotePanel({
   const selectedDeployment = deployments.find((d) => d.deployment_id === selectedDeploymentId);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    // Below lg the page scrolls as one: no detail squeezed into a nested box under the runs (#948).
+    <div data-testid="deploy-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background lg:overflow-hidden">
       <Learnable topic={DEPLOY_TOPICS.paperTrading} id="deploy:header">
         <header className="shrink-0 border-b px-3 py-3 sm:px-4">
           <PageHeadline
@@ -714,7 +730,7 @@ export function PromotePanel({
           ) : null}
         </header>
       </Learnable>
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
       {/* On a phone the runs stack in a list about half the screen tall, not one sideways row (#869). */}
       <aside data-testid="deploy-runs" className="flex max-h-[45vh] w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
         <div className="border-b px-3 py-2.5">
@@ -757,7 +773,7 @@ export function PromotePanel({
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised p-4">
+      <main data-testid="deploy-detail" className="flex min-w-0 flex-1 flex-col bg-surface-raised p-4 lg:overflow-y-auto">
         <section className="mb-6 max-w-5xl space-y-3">
           {selectedRun ? (
             <div ref={selectedRunRef} data-testid="deploy-selected-run" className="scroll-mt-2 rounded border border-line bg-surface p-3">
@@ -767,7 +783,12 @@ export function PromotePanel({
               </p>
               {selectedRun.ir_id ? (
                 <div className="mt-2">
-                  <StageBar irId={selectedRun.ir_id} current="paper" />
+                  {/* The same chip and Next line as the run's own page (#949 point 1). */}
+                  <StageBar
+                    irId={selectedRun.ir_id}
+                    current="paper"
+                    paper={verdict ? { verdict, next: nextFromLines(approval) ?? (refusalCode ? NEXT_FOR_CODE[refusalCode] : undefined) } : undefined}
+                  />
                 </div>
               ) : null}
               <div className="mt-1">
@@ -935,14 +956,14 @@ export function PromotePanel({
           ) : null}
         </section>
 
-        <section className="flex min-h-0 flex-1 flex-col border-t border-line pt-4">
+        <section className="flex flex-col border-t border-line pt-4 lg:min-h-0 lg:flex-1">
           <Learnable topic={DEPLOY_TOPICS.runner} id="deploy:monitor">
             <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
           </Learnable>
           <p className="mt-0.5 text-[11px] text-ink-muted">What the paper runner last said about each deployment, refreshed every 10 seconds while one runs.</p>
 
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
-          <div data-testid="paper-deployments" className="mt-3 flex min-h-0 flex-1 flex-col gap-0 rounded border border-line bg-surface md:flex-row">
+          <div data-testid="paper-deployments" className="mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row lg:min-h-0 lg:flex-1">
             <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
               {deploymentsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading…</div>
@@ -967,7 +988,7 @@ export function PromotePanel({
               )}
             </div>
             {deployments.length > 0 ? (
-            <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            <div className="min-w-0 flex-1 p-3 sm:p-4 lg:overflow-y-auto">
               {selectedDeploymentId ? (
                 <DeploymentMonitor
                   deploymentId={selectedDeploymentId}

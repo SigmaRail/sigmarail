@@ -1,8 +1,16 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@sb/webapp-core/components/ui/popover";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { fetchBacktestRuns } from "../api/backtests";
-import { fetchPaperDeployments, holdsSlot } from "../api/paperDeployments";
+import {
+  failingVersionCheck,
+  fetchPaperDeployments,
+  holdsSlot,
+  versionCheckChip,
+  versionCheckNext,
+  type VersionCheck,
+} from "../api/paperDeployments";
 import { AT_CLOSE, type DeployVerdict } from "../lib/deployVerdict";
 import { usePaperReadiness, type PaperReadiness } from "../lib/paperReadiness";
 import type { BacktestRunSummary } from "../types";
@@ -34,12 +42,15 @@ export function stagesFor({
   readiness,
   paperRunning,
   paperEver,
+  paperLapse = null,
 }: {
   saved: boolean;
   runs: BacktestRunSummary[] | undefined;
   readiness: PaperReadiness;
   paperRunning: number;
   paperEver: number;
+  /** What changed on a running deployment's version since it started (#942), or null. */
+  paperLapse?: VersionCheck | null;
 }): Stage[] {
   const done = (runs ?? []).filter((run) => run.status === "done");
   const finished = done.length;
@@ -69,7 +80,7 @@ export function stagesFor({
       title: "Paper",
       state:
         paperRunning > 0
-          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}`
+          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${versionCheckChip(paperLapse)}` : ""}`
           : paperEver > 0
             ? "Stopped"
             : finished === 0
@@ -84,7 +95,7 @@ export function stagesFor({
                       ? "Approved"
                       : "Not approved",
       reachedBy: "A person starts a deployment of an approved run. Anyone, agents too, can stop it.",
-      gate: "Live trading isn't built yet.",
+      gate: paperRunning > 0 && paperLapse ? versionCheckNext(paperLapse) : "Live trading isn't built yet.",
       status: paperEver > 0 ? "reached" : approved ? "open" : "closed",
     },
     {
@@ -116,7 +127,7 @@ const VERDICT_STATE: Record<DeployVerdict["kind"], string> = {
   checking: "Checking…",
   check_failed: "Couldn't check",
   at_close: "Not at the close",
-  gate_failed: "Not available yet",
+  gate_failed: "Not approved",
 };
 
 /** The stage that holds the strategy back: the last one it reached. Its gate is what comes next. */
@@ -137,12 +148,15 @@ export function StageBar({
   saved = true,
   current,
   paper,
+  runsHref,
 }: {
   irId: string | null | undefined;
   saved?: boolean;
   current: StageId;
   /** The run page's own run: its verdict says Paper and the next step, and its action sits beside it. */
   paper?: { verdict: DeployVerdict; action?: ReactNode; next?: string };
+  /** The run list filtered to this strategy; the Backtests chip leads there (#949 point 3). */
+  runsHref?: string;
 }) {
   const id = irId?.trim() ?? "";
   const runsQuery = useQuery({
@@ -159,12 +173,14 @@ export function StageBar({
   });
   const readiness = usePaperReadiness(id ? runsQuery.data : []);
   const mine = (deploymentsQuery.data ?? []).filter((d) => d.ir_id?.trim() === id);
+  const lapses = mine.filter(holdsSlot).map(failingVersionCheck).filter((check): check is VersionCheck => check !== null);
   const stages = stagesFor({
     saved: saved && Boolean(id),
     runs: id ? runsQuery.data : [],
     readiness,
     paperRunning: mine.filter(holdsSlot).length,
     paperEver: mine.length,
+    paperLapse: lapses[0] ?? null,
   });
   // The run page's own run is a finished backtest, whatever the strategy's run list says yet.
   const backtestsStage = stages[1]!;
@@ -211,6 +227,11 @@ export function StageBar({
                   <p className="text-ink-muted">
                     <span className="font-medium text-ink">To go on:</span> {stage.gate}
                   </p>
+                ) : null}
+                {stage.id === "backtests" && runsHref ? (
+                  <Link data-testid="stage-backtests-runs" to={runsHref} className="inline-block pt-1 font-medium text-accent underline">
+                    See this strategy's runs
+                  </Link>
                 ) : null}
               </PopoverContent>
             </Popover>

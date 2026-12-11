@@ -8,7 +8,7 @@ import {
   AlertTitle,
 } from '@sb/webapp-core/components/ui/alert';
 import { fetchBacktestRuns } from '../api/backtests';
-import { READINESS_CHECKING, usePaperReadiness } from '../lib/paperReadiness';
+import { NONE_APPROVED, NONE_APPROVED_LEAD, READINESS_CHECKING, usePaperReadiness } from '../lib/paperReadiness';
 import { fetchPaperDeployments, holdsSlot } from '../api/paperDeployments';
 import type { StudioMode } from '../types';
 import { DeploymentRow } from './PromotePanel';
@@ -50,7 +50,7 @@ export function MonitorView({
           variant="outline"
           size="sm"
         >
-          Deploy settings
+          Open Deploy
         </Button>
       </header>
 
@@ -88,7 +88,17 @@ export function MonitorView({
               <p className="text-sm text-muted-foreground">
                 Nothing deployed yet.
               </p>
-              {readiness.kind === 'closed' || readiness.kind === 'unknown' ? (
+              {readiness.kind === 'closed' ? (
+                // Monitor has no run list: the runs and what each still needs are on Deploy (#949 point 2).
+                <>
+                  <p data-testid="paper-closed" className="mx-auto mt-2 max-w-md text-[12px] text-ink">
+                    {readiness.text === NONE_APPROVED ? NONE_APPROVED_LEAD : readiness.text}
+                  </p>
+                  <Button type="button" onClick={() => onModeChange('deploy')} className="mt-3" variant="outline" size="sm">
+                    Choose a run on Deploy
+                  </Button>
+                </>
+              ) : readiness.kind === 'unknown' ? (
                 <p data-testid="paper-closed" className="mx-auto mt-2 max-w-md text-[12px] text-ink">{readiness.text}</p>
               ) : readiness.kind === 'checking' ? (
                 <p data-testid="paper-checking" className="mx-auto mt-2 max-w-md text-[12px] text-ink-muted">{READINESS_CHECKING}</p>

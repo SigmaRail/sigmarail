@@ -367,6 +367,17 @@ class DeleteTenantMutation(mutations.DeleteModelMutation):
         if tenant.type == ConstantsTenantType.DEFAULT:
             raise exceptions.GraphQlValidationError("Cannot delete default type tenant.")
 
+        # Strategy evidence is never deleted, so neither is its workspace (#935, #956; ADR 0036
+        # rule 2). Checked before anything is logged or cancelled, rather than met as a
+        # ProtectedError at the delete.
+        if any(related.exists() for related in (tenant.sigmarail_risk_sign_offs, tenant.sigmarail_validator_decisions,
+                                                tenant.sigmarail_validator_overrides)):
+            raise exceptions.GraphQlValidationError(
+                {"non_field_errors": [
+                    "This workspace holds strategy sign-offs and decisions, which are never deleted."]},
+                code="evidence_kept",
+            )
+
         with transaction.atomic():
             log_delete(
                 tenant_id=tenant.pk,

@@ -19,11 +19,78 @@ export const MAX_RUNNING = 2;
 /** Runner statuses that mean the container has ended and won't be restarted. */
 /**
  * Ended: the runner no longer runs it. "liquidated" is a finished stop and sell (#896);
- * "partially_liquidated" one the broker refused for some positions (#917 item 1).
+ * "partially_liquidated" one the broker refused for some positions (#917 item 1);
+ * "liquidation_failed" one that couldn't run at all, so the runner gave up (#942 point 1).
  */
-const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated", "partially_liquidated"]);
+const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"]);
+
+/** A stop and sell that ended without selling everything: another may be asked for (#917, #942). */
+const SALE_RETRYABLE = new Set(["partially_liquidated", "liquidation_failed"]);
 
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
+
+/** The gate's version codes that can change after a start (ADR 0036 rule 2, 0037 rule 2). */
+export type VersionCheckCode = "risk_sign_off_withdrawn" | "validator_rejected" | "validator_accept_missing";
+
+const WHAT_CHANGED: Record<VersionCheckCode, string> = {
+  risk_sign_off_withdrawn: "Since this deployment started, Risk withdrew its sign-off on this version.",
+  validator_rejected: "Since this deployment started, the Validator rejected this version.",
+  validator_accept_missing: "This version doesn't have the Validator's accept, which paper now needs.",
+};
+
+/** The stage bar's Paper chip, in a few words. */
+export const VERSION_CHECK_CHIP: Record<string, string> = {
+  risk_sign_off_withdrawn: "sign-off withdrawn",
+  validator_rejected: "Validator rejected",
+  validator_accept_missing: "no Validator accept",
+};
+
+export type VersionCheck = { code: VersionCheckCode; message: string };
+
+const STILL_RUNS = "It keeps running until you stop it. A new start will be refused until this is resolved.";
+
+/**
+ * A running deployment whose version now fails the gate (#942, decided): Studio's own sentence for
+ * the code, which says what changed, that it keeps running and that a new start will be refused.
+ * validator_accept_missing doesn't say "since it started": the deployment may predate the accept
+ * rule. A code Studio has no words for shows the gate's served sentence instead.
+ */
+export function versionCheckWords(check: VersionCheck): string {
+  const own = (WHAT_CHANGED as Record<string, string>)[check.code];
+  return `${own ?? check.message.trim()} ${STILL_RUNS}`;
+}
+
+/**
+ * What gets past a failing check, for the stage bar's Next line (Architect, #942). A withdrawn
+ * sign-off isn't cleared by a new one: the approval run's sign-off is fixed at admission (ADR 0036),
+ * so only a new backtest made after it can go to paper. An override or an accept does clear its code.
+ */
+const NEXT_FOR_CHECK: Record<VersionCheckCode, string> = {
+  risk_sign_off_withdrawn:
+    "Stop it on Deploy. To start this version on paper again after you stop it, Risk signs off again and you deploy a new backtest made after that.",
+  validator_rejected: "Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.",
+  validator_accept_missing: "Stop it on Deploy, or the Validator accepts this version. It keeps running until then.",
+};
+
+/** The Next line for a failing check; a code Studio has no words for says the row's sentence. */
+export function versionCheckNext(check: VersionCheck): string {
+  return (NEXT_FOR_CHECK as Record<string, string>)[check.code] ?? versionCheckWords(check);
+}
+
+/**
+ * The deployment's failing version check: any served sentence is shown, even for a code Studio has
+ * no words of its own for (Architect, #947); a code with neither is left out.
+ */
+export function failingVersionCheck(deployment: PaperDeployment): VersionCheck | null {
+  const check = deployment.version_check;
+  if (!check?.code) return null;
+  return check.message?.trim() || check.code in WHAT_CHANGED ? check : null;
+}
+
+/** The stage bar chip's few words for a failing check. */
+export function versionCheckChip(check: VersionCheck): string {
+  return VERSION_CHECK_CHIP[check.code] ?? "approval changed";
+}
 
 export type PaperDeployment = {
   deployment_id: string;
@@ -52,6 +119,11 @@ export type PaperDeployment = {
   /** The runner's clock check: host minus broker, in seconds, signed. */
   clock_skew_seconds?: number | null;
   clock_checked_at?: string | null;
+  /**
+   * What a new start would now be refused for, from the gate's own version checks, read only
+   * (#942 point 2). Set only while the deployment holds a slot; null otherwise.
+   */
+  version_check?: { code: VersionCheckCode; message: string } | null;
   /** Decided and skipped sessions, newest first; `record` opens through sigmarailPaperSession. */
   sessions?: PaperSessionLine[];
 };
@@ -257,7 +329,7 @@ export function canSell(deployment: PaperDeployment, accounts?: LiveAccountProfi
   // server can't be sold from (#917 review). Without the list, only the named account is checked.
   if (accounts && !hasActivePaperAccount(deployment, accounts)) return false;
   // A sale the broker refused in part can be asked for again; any other asked-for sale is in hand.
-  if (deployment.requested_action === "stop_and_liquidate" && deployment.runner_status !== "partially_liquidated") return false;
+  if (deployment.requested_action === "stop_and_liquidate" && !SALE_RETRYABLE.has(deployment.runner_status ?? "")) return false;
   // Only a full sale frees the account (backend 54264317), so even an empty stopped deployment is
   // offered one: there it releases the account (releasesAccount).
   return deployment.runner_status !== "liquidated";
@@ -289,7 +361,7 @@ export function salePending(deployment: PaperDeployment): boolean {
   return (
     deployment.requested_action === "stop_and_liquidate" &&
     deployment.runner_status !== "liquidated" &&
-    deployment.runner_status !== "partially_liquidated"
+    !SALE_RETRYABLE.has(deployment.runner_status ?? "")
   );
 }
 
@@ -391,7 +463,13 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   }
   if (status === "partially_liquidated" && answered) {
     const at = clockTime(deployment.heartbeat_at);
-    return { tone: "warn", text: `Stopped${at ? ` at ${at}` : ""}; some positions weren't sold. Sell can be asked for again` };
+    return { tone: "warn", text: `Stopped${at ? ` at ${at}` : ""}; some positions weren't sold. Sell can be asked for again.` };
+  }
+  if (status === "liquidation_failed" && answered) {
+    return {
+      tone: "warn",
+      text: "Stopped; the sale couldn't run and nothing was sold. The account still holds its positions: fix what its alert says (often the account's keys), then stop and sell again.",
+    };
   }
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
@@ -534,10 +612,16 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: true,
       };
     }
+    case "liquidation_failed":
+      return {
+        what: "The stop and sell couldn't run, so nothing was sold",
+        did: `The runner stopped trying. The paper account still holds its positions and open orders, and stays with this deployment until it sells everything.${message ? ` The runner said: ${message}` : ""}`,
+        act: true,
+      };
     case "liquidate_failed":
       return {
         what: "The broker refused the sale",
-        did: `The runner asks again each minute; the deployment shows Stopped until the sale goes through.${message ? ` The broker's answer: ${message}` : ""}`,
+        did: `The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.${message ? ` The broker's answer: ${message}` : ""}`,
         act: true,
       };
     case "gave_up":

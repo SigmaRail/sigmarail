@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import patch
 import os
 from graphql_relay import to_global_id
 
@@ -177,6 +178,33 @@ class TestDeleteTenantMutation:
         executed = self.mutate(graphene_client, {"id": to_global_id("TenantType", tenant.id)})
         response_data = executed["data"]["deleteTenant"]["deletedIds"]
         assert response_data[0] == to_global_id("TenantType", tenant_id)
+
+    def test_a_workspace_holding_strategy_evidence_is_refused_in_plain_words(
+        self, graphene_client, user, tenant_factory, tenant_membership_factory
+    ):
+        """#956: sign-offs and decisions are never deleted (#935, ADR 0036 rule 2), so their
+        workspace isn't either; the person reads why instead of an unhandled ProtectedError."""
+        from apps.multitenancy.models import Tenant
+        from apps.sigmarail_bridge.models import RiskSignOff
+
+        tenant = tenant_factory(name="Tenant 1", type=TenantType.ORGANIZATION)
+        tenant_membership_factory(tenant=tenant, user=user, role=TenantUserRole.OWNER)
+        RiskSignOff.objects.create(tenant=tenant, user=user, ir_id="leaders", content_hash="a" * 64,
+                                   label="risk", rationale="Limits set first.")
+        graphene_client.force_authenticate(user)
+        graphene_client.set_tenant_dependent_context(tenant, TenantUserRole.OWNER)
+
+        with patch("apps.multitenancy.schema.subscriptions.get_schedule") as schedule:
+            executed = self.mutate(graphene_client, {"id": to_global_id("TenantType", tenant.id)})
+
+        schedule.assert_not_called()  # refused before the subscription is touched
+        error = executed["errors"][0]
+        assert error["message"] == "GraphQlValidationError"
+        assert error["extensions"]["non_field_errors"][0] == {
+            "message": "This workspace holds strategy sign-offs and decisions, which are never deleted.",
+            "code": "evidence_kept",
+        }
+        assert Tenant.objects.filter(pk=tenant.pk).exists()
 
     def test_delete_default_tenant(self, graphene_client, user, tenant_factory, tenant_membership_factory):
         tenant = tenant_factory(name="Tenant 1", type=TenantType.DEFAULT)

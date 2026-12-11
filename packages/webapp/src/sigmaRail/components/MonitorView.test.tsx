@@ -11,6 +11,7 @@ jest.mock("../api/backtests");
 jest.mock("../api/paperDeployments", () => ({
   ...jest.requireActual("../api/paperDeployments"),
   fetchPaperDeployments: jest.fn(),
+  fetchPaperDeployment: jest.fn(),
 }));
 
 function renderMonitor(deployments: unknown[], onModeChange = jest.fn(), onOpenDeployment?: jest.Mock) {
@@ -51,8 +52,12 @@ describe("Monitor with nothing deployed (#869)", () => {
   it("while no run can be approved, says why instead of sending the person to Deploy (#923)", async () => {
     jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" } as never);
     renderMonitor([]);
-    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^None of the latest finished runs is approved for paper yet/);
+    // No run list here: say so plainly and lead to Deploy's (#949 point 2).
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^None of the latest finished runs is approved for paper yet\.$/);
     expect(screen.queryByRole("button", { name: "Go to Deploy" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose a run on Deploy" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /settings/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open Deploy" })).toBeTruthy();
     jest.mocked(live.fetchPromotionGate).mockReset();
   });
 
@@ -87,5 +92,28 @@ describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
     renderMonitor([running], jest.fn(), open);
     fireEvent.click(await screen.findByRole("button", { name: /RS leaders/ }));
     expect(open).toHaveBeenCalledWith("dep-1");
+  });
+});
+
+describe("Monitor: a version check that fails after a start (#942 point 2)", () => {
+  it("says what changed after the start, that it keeps running and a new start will be refused, from version_check's code", async () => {
+    renderMonitor([{ ...running, version_check: { code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version." } }]);
+    expect(await screen.findByTestId("approval-lapsed")).toHaveTextContent(
+      "Since this deployment started, the Validator rejected this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
+    );
+  });
+});
+
+describe("Monitor: a sale that couldn't run (#942 point 1)", () => {
+  it("says nothing was sold, the account still holds its positions, and shows the runner's alert", async () => {
+    const failed = { ...running, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed", requested_at: new Date(Date.now() - 300_000).toISOString() };
+    const message = "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account.";
+    jest.mocked(paper.fetchPaperDeployment).mockResolvedValue({
+      ...failed,
+      alerts: [{ at: new Date().toISOString(), source: "runner", kind: "liquidation_failed", message, ticker: null, session: null }],
+    } as never);
+    renderMonitor([failed]);
+    expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
+    expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent(/nothing was sold\. The account still holds its positions/);
   });
 });
