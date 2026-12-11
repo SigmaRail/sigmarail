@@ -11,13 +11,16 @@ ADR 0037 rule 3, with ADR 0036 and ADR 0065 rule 8. A paper start needs, on the 
 5. its stated costs are on record (0065 rule 8): the costs the run was admitted with, which every
    run must state (ADR 0007), still read as run costs.
 
-Each failed check is one refusal code (0037 rule 5). :func:`load` reads the stores ``evidence``
-writes. The gate fails closed: nothing here may pass a run whose record can't be read.
+Each failed check is one refusal code (0037 rule 5). :func:`checks` answers every approval area,
+risk, validator and costs, in that order, each with its sentence and next step (ADR 0103 rule 3);
+:func:`refusal` is its first failure. :func:`load` reads the stores ``evidence`` writes. The gate
+fails closed: nothing here may pass a run whose record can't be read.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from .models import RiskSignOff, WorkspaceBacktestReference
 
@@ -34,6 +37,13 @@ class PromotionRecord:
     #: The Validator accepted the run's version, or the owner overrode its rejection.
     validator_accepted: bool
     costs_stated: bool
+    #: The run's version has a standing Risk sign-off, whether or not the run was made under it. A run
+    #: made before it still fails ``risk_sign_off_missing``; only its words differ (ADR 0103 rule 4).
+    version_signed_off: bool = False
+
+
+#: The approval areas, in the order the gate serves them (ADR 0103 rule 3).
+AREAS = ("risk", "validator", "costs")
 
 
 def load(run: WorkspaceBacktestReference) -> PromotionRecord | None:
@@ -52,6 +62,7 @@ def load(run: WorkspaceBacktestReference) -> PromotionRecord | None:
         rejection_stands=rejection_stands,
         validator_accepted=validator_accepted,
         costs_stated=_costs_stated(run),
+        version_signed_off=evidence.standing_sign_off(run.tenant, run.ir_id, run.strategy_content_hash) is not None,
     )
 
 
@@ -69,23 +80,55 @@ def _costs_stated(run: WorkspaceBacktestReference) -> bool:
     return True
 
 
-def refusal(record: PromotionRecord | None) -> tuple[str, str] | None:
-    """The first failed check's ``(code, detail)``, or ``None`` when the run may be promoted."""
+def _failures(record: PromotionRecord | None) -> dict[str, tuple[str, str] | None]:
+    """Each area's failed check as ``(code, detail)``, or ``None`` when it passes."""
     if record is None:
-        return ("not_promoted", "the approval run's sign-off records could not be read")
+        unread = ("not_promoted", "the approval run's sign-off records could not be read")
+        return dict.fromkeys(AREAS, unread)
+    risk = validator = costs = None
     if record.evidence_status != "evidence" or not record.sign_off_id:
-        return ("risk_sign_off_missing",
+        risk = ("risk_sign_off_missing",
                 f"the approval run's evidence status is {record.evidence_status or 'not recorded'}, "
                 "not evidence with a Risk sign-off (ADR 0036 rule 3)")
-    if record.sign_off_withdrawn:
-        return ("risk_sign_off_withdrawn",
-                f"Risk sign-off {record.sign_off_id} was withdrawn (ADR 0036 rule 2)")
+    elif record.sign_off_withdrawn:
+        risk = ("risk_sign_off_withdrawn", f"Risk sign-off {record.sign_off_id} was withdrawn (ADR 0036 rule 2)")
     if record.rejection_stands:
-        return ("validator_rejected",
-                "a Validator rejection stands on this strategy content hash (ADR 0037 rule 2)")
-    if not record.validator_accepted:
-        return ("validator_accept_missing",
-                "the Validator hasn't accepted this strategy content hash (owner decision, 2026-12-11)")
+        validator = ("validator_rejected",
+                     "a Validator rejection stands on this strategy content hash (ADR 0037 rule 2)")
+    elif not record.validator_accepted:
+        validator = ("validator_accept_missing",
+                     "the Validator hasn't accepted this strategy content hash (owner decision, 2026-12-11)")
     if not record.costs_stated:
-        return ("costs_not_stated", "the approval run's stated costs are not on record (ADR 0065 rule 8)")
-    return None
+        costs = ("costs_not_stated", "the approval run's stated costs are not on record (ADR 0065 rule 8)")
+    return {"risk": risk, "validator": validator, "costs": costs}
+
+
+def checks(record: PromotionRecord | None) -> list[dict[str, Any]]:
+    """Every approval area, in order, as ``{area, passed, code, message, next}`` (ADR 0103 rule 3).
+
+    ``code`` and ``next`` are null when the area passes; ``message`` is its sentence either way.
+    A run made before its version's standing sign-off keeps ``risk_sign_off_missing``, and its
+    sentence and next step say so (rule 4).
+    """
+    from .deployments import NEXT_WORDS, PASSED_WORDS, RUN_BEFORE_SIGN_OFF, refusal_message
+
+    served = []
+    for area, failed in _failures(record).items():
+        if failed is None:
+            served.append({"area": area, "passed": True, "code": None, "message": PASSED_WORDS[area], "next": None})
+            continue
+        code = failed[0]
+        message, next_step = refusal_message(code), NEXT_WORDS[code]
+        if area == "risk" and record is not None and record.version_signed_off:
+            # A sign-off now stands on the version, so a new backtest of it is the next step.
+            next_step = RUN_BEFORE_SIGN_OFF[1]
+            if code == "risk_sign_off_missing":
+                message = RUN_BEFORE_SIGN_OFF[0]
+        served.append({"area": area, "passed": False, "code": code, "message": message, "next": next_step})
+    return served
+
+
+def refusal(record: PromotionRecord | None) -> tuple[str, str] | None:
+    """The first failed check's ``(code, detail)``, in :data:`AREAS` order, or ``None`` when the run
+    may be promoted."""
+    return next((failed for failed in _failures(record).values() if failed is not None), None)

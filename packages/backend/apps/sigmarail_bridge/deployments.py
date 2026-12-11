@@ -24,7 +24,7 @@ from .models import (
     WorkspaceDeploymentReference,
     WorkspaceStrategyReference,
 )
-from .promotion_gate import check_v3_promotion_gate
+from .promotion_gate import check_v3_promotion_gate, gate_message
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +98,32 @@ REFUSAL_WORDS = {
                      "confirm that to go ahead."),
 }
 REFUSAL_FALLBACK = "The server refused this request. Nothing was changed."
+
+#: The step that clears each promotion refusal, served beside its sentence (ADR 0103 rules 3, 5).
+NEXT_WORDS = {
+    "not_promoted": "Try again in a minute.",
+    "risk_sign_off_missing": "Ask Risk to sign off on this version, then run a new backtest of it.",
+    "risk_sign_off_withdrawn": "Ask Risk to sign off on this version again, then run a new backtest of it.",
+    "validator_rejected": ("Change the strategy and ask the Validator to review the new version, or ask the owner "
+                           "to override the rejection."),
+    "validator_accept_missing": "Ask the Validator to review this version.",
+    "costs_not_stated": "Run a new backtest of this version; every new run states its trading costs.",
+}
+
+#: Each approval area's sentence when it passes (ADR 0103 rule 3).
+PASSED_WORDS = {
+    "risk": "Risk signed off on this version, and this run was made under that sign-off.",
+    "validator": "The Validator accepted this version, or the owner overrode its rejection.",
+    "costs": "This run's trading costs are stated.",
+}
+
+#: The risk area's sentence and next step for a run made before its version's standing sign-off.
+#: Its code stays ``risk_sign_off_missing`` (ADR 0103 rule 4, ADR 0036 rule 3): a run's evidence
+#: is fixed when it starts.
+RUN_BEFORE_SIGN_OFF = (
+    "Not approved for paper: this run started before Risk signed off on this version.",
+    "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment.",
+)
 
 
 def _refused(code: str, detail: str, **extra: Any) -> dict[str, Any]:
@@ -349,7 +375,8 @@ def request_deployment_action(
         return _refused("account_not_found", "No active paper broker account with that accountProfileId.")
     gate = _gate(client_factory, strategy, run)
     if not gate.get("ok"):
-        return _refused(str(gate.get("code")), str(gate.get("error")), promotion_gate=gate)
+        return {**_refused(str(gate.get("code")), str(gate.get("error")), promotion_gate=gate),
+                "message": gate_message(gate)}
 
     with transaction.atomic():
         with connection.cursor() as cursor:

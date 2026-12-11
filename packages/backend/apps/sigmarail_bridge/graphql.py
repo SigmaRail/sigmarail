@@ -1961,7 +1961,11 @@ class Mutation(graphene.ObjectType):
             "stop_and_liquidate cancels that sale, "
             "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
             "whether it did. Paper accounts only. A refusal returns ok false, a code, "
-            "message (the plain sentence to show a person, as Studio does) and detail (the technical reason)."
+            "message (the plain sentence to show a person, as Studio does) and detail (the technical reason). "
+            "A start's promotion_gate answer carries checks: once the run's own checks pass, one entry per "
+            "approval area in the order risk, validator, costs, each {area, passed, code, message, next} (code "
+            "and next null when it passes; message and next are sentences to show, never to match). code is the "
+            "first failing check's; checks is empty when a check on the run itself refused first (ADR 0103)."
         ),
     )
     sigmarail_record_risk_sign_off = GenericScalar(

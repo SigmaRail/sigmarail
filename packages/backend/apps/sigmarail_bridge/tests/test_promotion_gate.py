@@ -345,3 +345,62 @@ def test_the_timelines_paper_availability_matches_the_gates_decide_values():
 
     for decide in DECIDE_VALUES:
         assert decision_timeline(decide)["paper"]["available"] is (decide in LIVE_DECIDE), decide
+
+
+# --- every approval check, served (ADR 0103 rules 3-5) -----------------------------------------
+
+def test_the_gate_serves_every_approval_area_once_the_run_integrity_checks_pass(client, saved):
+    from dataclasses import replace
+
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    with _with_record(PROMOTED):
+        passed = _get_gate(client, fake).json()
+    assert [(c["area"], c["passed"], c["code"], c["next"]) for c in passed["checks"]] == [
+        ("risk", True, None, None), ("validator", True, None, None), ("costs", True, None, None)]
+
+    refused_record = replace(PROMOTED, validator_accepted=False, costs_stated=False)
+    with _with_record(refused_record):
+        response = _get_gate(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
+    body = response.json()
+    assert response.status_code == 403 and body["code"] == "validator_accept_missing"  # the first failure
+    assert [c["code"] for c in body["checks"]] == [None, "validator_accept_missing", "costs_not_stated"]
+    assert all(c["message"] for c in body["checks"]) and body["checks"][2]["next"]
+
+    with _with_record(refused_record):
+        deployed = _deploy(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
+    assert deployed.status_code == 403 and deployed.json()["checks"] == body["checks"]
+
+
+def test_a_run_integrity_refusal_serves_no_checks(client, saved, promoted):
+    WorkspaceBacktestReference.objects.filter(run_id="approval").update(status="running")
+    response = _get_gate(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
+    assert response.json()["code"] == "job_not_done" and response.json()["checks"] == []
+
+
+def test_a_run_made_before_the_versions_sign_off_says_so(client, saved):
+    """ADR 0103 rule 4: the code stays risk_sign_off_missing; its sentence names the case."""
+    from dataclasses import replace
+
+    from apps.sigmarail_bridge.deployments import RUN_BEFORE_SIGN_OFF
+
+    before = replace(PROMOTED, evidence_status="exploratory", sign_off_id=None, version_signed_off=True)
+    with _with_record(before):
+        response = _get_gate(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
+    body = response.json()
+    assert response.status_code == 403 and body["code"] == "risk_sign_off_missing"
+    assert body["message"] == RUN_BEFORE_SIGN_OFF[0]
+    assert (body["checks"][0]["message"], body["checks"][0]["next"]) == RUN_BEFORE_SIGN_OFF
+
+
+def test_load_reads_whether_the_version_has_a_standing_sign_off(saved):
+    """A run admitted before Risk signed off its version: load() sees the later sign-off."""
+    from apps.sigmarail_bridge import promotion_records
+    from apps.sigmarail_bridge.models import RiskSignOff
+
+    run = WorkspaceBacktestReference.objects.get(run_id="approval")
+    assert promotion_records.load(run).version_signed_off is False
+    RiskSignOff.objects.create(tenant=run.tenant, ir_id="leaders", content_hash=saved.first_hash, label="risk",
+                               limits={"max_drawdown_pct": 20}, rationale="synthetic")
+    record = promotion_records.load(run)
+    assert record.version_signed_off is True and record.sign_off_id is None
+    assert promotion_records.refusal(record)[0] == "risk_sign_off_missing"

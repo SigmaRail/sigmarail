@@ -47,7 +47,8 @@ PROMOTION_CODES = frozenset({"not_promoted", "risk_sign_off_missing", "risk_sign
 
 
 def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
-    return {"ok": False, "code": code, "error": error, **extra}
+    """A refusal. ``checks`` is empty unless the approval checks were reached (ADR 0103 rule 3)."""
+    return {"ok": False, "code": code, "error": error, "checks": [], **extra}
 
 
 def _clickhouse_client():
@@ -77,6 +78,8 @@ def check_v3_promotion_gate(
     in ``strategy_runs`` must equal the hash of the copy stored with the run, which is the
     document a deployment runs. The strategy's current revision is not compared. Then the run's
     sign-offs must pass ADR 0037 rule 3 (``promotion_records``), read from the #904 stores.
+    Once the run-integrity checks pass, ``checks`` answers every approval area in order, and
+    ``code`` is the first failing one's (ADR 0103 rule 3); while one of them fails it is empty.
     """
     run_id = (run.run_id or run.job_id or "").strip()
     ir_id = strategy.ir_id
@@ -110,9 +113,12 @@ def check_v3_promotion_gate(
                        "the backtest's recorded strategy hash differs from the copy stored with the run; "
                        "rerun the backtest before promotion")
 
-    refused = promotion_records.refusal(promotion_records.load(run))
+    # Every approval area is answered; the first failure is the gate's code (ADR 0103 rule 3).
+    record = promotion_records.load(run)
+    checks = promotion_records.checks(record)
+    refused = promotion_records.refusal(record)
     if refused is not None:
-        return _denied(*refused)
+        return _denied(*refused, checks=checks)
 
     report = _backtest_report(client, run_id)
     report = report if isinstance(report, dict) else {}
@@ -130,6 +136,7 @@ def check_v3_promotion_gate(
         "highlights": report.get("highlights") or [],
         # Studio's lineage warnings read the schema 2 spec stamp; a version 3 run has none.
         "warnings": [],
+        "checks": checks,
     }
 
 
@@ -162,15 +169,18 @@ def promotion_gate_response(strategy: WorkspaceStrategyReference, run: Workspace
     finally:
         client.close()
     if not gate.get("ok"):
-        gate = {**gate, "message": _message(str(gate.get("code")))}
+        gate = {**gate, "message": gate_message(gate)}
     return _response(gate, 200 if gate.get("ok") else _gate_status(str(gate.get("code"))))
 
 
-def _message(code: str) -> str:
-    """The plain sentence GraphQL gives the same refusal (#896 review, point 4)."""
+def gate_message(gate: dict[str, Any]) -> str:
+    """The plain sentence GraphQL gives the same refusal (#896 review, point 4): the first failing
+    approval check's, which names a run made before its version's sign-off (ADR 0103 rule 4), or
+    the code's."""
     from .deployments import refusal_message  # deployments imports this module
 
-    return refusal_message(code)
+    failing = next((check for check in gate.get("checks") or [] if not check["passed"]), None)
+    return failing["message"] if failing else refusal_message(str(gate.get("code")))
 
 
 def register_deployment_response(
@@ -193,8 +203,8 @@ def register_deployment_response(
         gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
         if not gate.get("ok"):
             code = str(gate.get("code"))
-            return _response({"detail": f"{code}: {gate.get('error')}", "code": code, "message": _message(code)},
-                             _gate_status(code))
+            return _response({"detail": f"{code}: {gate.get('error')}", "code": code, "message": gate_message(gate),
+                              "checks": gate.get("checks") or []}, _gate_status(code))
     except Exception as exc:  # noqa: BLE001 - a warehouse failure must not read as a refusal
         logger.exception("Promotion gate failed")
         return _response({"detail": f"ClickHouse error: {exc}"}, 502)
