@@ -43,28 +43,17 @@ export function useRunApproval(runId: string | null | undefined, irId: string, c
  */
 export function nextFromLines(lines: ApprovalLine[] | null): string | null {
   if (!lines) return null;
-  const missing = (id: ApprovalLine["id"]) => lines.find((line) => line.id === id && line.met === false);
-  const risk = missing("risk");
-  const validator = missing("validator");
-  const costs = missing("costs");
+  const reasons = new Set(lines.filter((line) => line.met === false).map((line) => line.reason));
   const steps: string[] = [];
-  if (risk) {
-    steps.push(
-      /withdrew/.test(risk.text)
-        ? "Risk signs off this version's limits again"
-        : /started before Risk signed off/.test(risk.text)
-          ? ""
-          : "Risk signs off this version's limits",
-    );
-  }
-  if (validator) {
-    steps.push(/rejected/.test(validator.text) ? "the owner overrides the Validator's rejection" : "the Validator accepts this version");
-  }
-  if (costs) steps.push("the run's trading costs are stated");
-  const said = steps.filter(Boolean);
-  const rerun = Boolean(risk) || Boolean(costs);
-  if (said.length === 0) return rerun ? "Run a new backtest of this version." : null;
-  const joined = said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}` : said[0]!;
+  if (reasons.has("risk_withdrawn")) steps.push("Risk signs off this version's limits again");
+  if (reasons.has("risk_missing")) steps.push("Risk signs off this version's limits");
+  if (reasons.has("validator_rejected")) steps.push("the owner overrides the Validator's rejection");
+  if (reasons.has("validator_missing")) steps.push("the Validator accepts this version");
+  if (reasons.has("costs_missing")) steps.push("the run's trading costs are stated");
+  // A new run is needed whenever the run itself can't count: Risk's line or its costs (ADR 0036 rule 3).
+  const rerun = ["risk_withdrawn", "risk_missing", "run_before_sign_off", "costs_missing"].some((r) => reasons.has(r as never));
+  if (steps.length === 0) return rerun ? "Run a new backtest of this version." : null;
+  const joined = steps.length > 1 ? `${steps.slice(0, -1).join(", ")} and ${steps[steps.length - 1]}` : steps[0]!;
   const sentence = `${joined[0]!.toUpperCase()}${joined.slice(1)}`;
   return rerun ? `${sentence}; then run it again.` : `${sentence}.`;
 }
