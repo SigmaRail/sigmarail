@@ -22,7 +22,7 @@
 ## Decision
 
 1. **One row per filing.** `arq`, `ary` and `art` hold one row for each SF1 row of their dimension, read with `FINAL`.
-   - `date` becomes the filing date. Each row keeps `reportperiod` and `calendardate`, and every column the table has today.
+   - `date` becomes the filing date. Each row keeps `reportperiod` and `calendardate`, and every column the table has today, the unwritten legacy calc columns included.
    - The sort key is `(ticker, date, reportperiod)`, because one filing date can carry two periods (16 ARQ cases).
    - A later filing of the same period is a second row. It never overwrites the first.
    - ART rows are loaded as the vendor gives them. SigmaRail builds no trailing figure of its own.
@@ -36,8 +36,9 @@
    - The row names the filing in use (its filing date and `reportperiod`), counts the known filings of that period, and carries the growth fields.
    - `daily_fundamentals` reads that row with an ASOF join on `session date > row date`, and takes the base values from the filing the row names.
    - Growth compares periods by `calendardate`: the quarter four quarters earlier for year over year, one quarter earlier for quarter over quarter, and the year three years earlier for a three-year rate. Each side has the values known at that row (rule 2). When the earlier period has no known filing, the result is unknown. Today's lag over rows pairs the wrong quarters when one is missing. That is a defect, and unknown is the fact (0003), so the owner's request covers the change.
+   - Every other field that steps across periods (the acceleration fields, `pmi_up_*`, `capex_vs_5y`) steps the same way: one value per period, by `calendardate`, never across two filings of one period.
    - Field names and formulas don't otherwise change.
-   - These three transforms read only their own dimension's table. They stop reading TICKERS and `mrt_derived` (rule 5).
+   - These three transforms read only their own dimension's table. They stop reading TICKERS and `mrt_derived`, and `daily_fundamentals` stops reading TICKERS (rule 5).
 4. **Each dimension serves its filing as facts.** `screener_fundamentals_daily` gains, for each of `arq`, `ary` and `art`:
    - `<dim>_datekey`: the filing date of the values in use (the source's name, 0021);
    - `<dim>_filings`: how many filings of the current period were known on the data date.
@@ -45,14 +46,14 @@
    The platform filters nothing on them. When a later filing carries another company's figures, as after a SPAC merger, the fields switch on the session after that filing. That is when the market saw them. An author who wants to keep such a ticker out writes a rule, for example `arq_filings == 1`. The field text (0082) for the growth fields says a comparison can span such a switch.
 5. **Restated values move to their own table and stay out of the catalog.** `daily_fundamentals` keeps only what rules 1 to 4 make point in time. A new table, `daily_fundamentals_restated`, takes the rest with the values they have today:
    - every MR-dimension column (`mrq_*`, `mry_*`, `mrt_*`);
-   - the eight AR industry and sector ranks and `art_cash_posture_disagree`. They rank a calendar quarter across companies that filed on different days, by today's sector labels, or read `mrt_derived`. Two new transforms, `ary_derived_restated` and `art_derived_restated`, compute them as today: per `calendardate`, from each ticker's latest filing of that quarter;
+   - the eight AR industry and sector ranks and `art_cash_posture_disagree`. They rank a calendar quarter across companies that filed on different days, by today's sector labels, or read `mrt_derived`. Two new transforms, `ary_derived_restated` and `art_derived_restated`, compute them as today: per `calendardate`, from each ticker's latest filing of that quarter, with a ranked growth value compared as in rule 3;
    - `company_name`, `sector` and `industry`, which are today's TICKERS labels. The spine carries its own `sector` and `industry` (0047), and a spine name wins (0071 rule 3). This record reads no label, so the gap in that history (#996) changes nothing here; it is an input to the second record.
 
-   `screener_fundamentals_daily` reads both tables and keeps every column it has today, so nothing is removed from Screens. Under 0071 rule 5 the restated columns fail on their own, one by one. Their field text says "restated; shows values that were not known on this date". Besides the delivery view, only `screener_ratings` reads the restated table, for its four `mrt_*` inputs, until the second record settles them.
+   `screener_fundamentals_daily` reads both tables and keeps every column it has today, so nothing is removed from Screens. The columns move between two stored tables and none is dropped. Under 0071 rule 5 the restated columns fail on their own, one by one. Their field text says "restated; shows values that were not known on this date". Besides the delivery view, only `screener_ratings` reads the restated table, for its four `mrt_*` inputs, until the second record settles them.
 6. **The point-in-time list gains `arq`, `ary` and `art`** as transform entries (0071 rule 5), with rule 2's wording. They stop declaring `lookahead_sessions` `all`, because a row now depends only on its own source row. `sf1` itself is not listed, so anything that still reads the MR dimensions fails. The entry states one limit: the vendor can correct an as-reported row in place, and the earlier value can't be recovered.
 7. **The rebuild.** The Lead runs it on staging as the only writer (0085), with no backtest running, in this order:
    1. Snapshot the ten existing tables in step 3 as `<table>_before_983`.
-   2. Recreate `arq`, `ary`, `art` and their `_derived` tables, and create the three new ones. A recreated table starts with no build state, and the changed views make every other piece stale (0068 rule 5).
+   2. Recreate `arq`, `ary`, `art` and their `_derived` tables, and create the three new ones. The changed views make every piece stale (0068 rule 5).
    3. Populate, full history: `arq`, `ary`, `art`; their `_derived` tables; the two `_derived_restated` tables; `daily_fundamentals`; `daily_fundamentals_restated`; `screener_fundamentals_daily`; `screener_ratings`; `screener_ratings_daily`.
    4. Check the done criteria (Consequences). Drop the snapshots in a later step, logged on #121.
 
