@@ -209,3 +209,25 @@ def test_the_query_preview_tool_runs_a_version_3_query(user, tenant, tenant_memb
     broken = {**QUERY, "where": {"type": "gt", "left": _ref("no_such_field"), "right": {"type": "lit", "value": 1}}}
     out = _query_preview(source, user, tenant, broken, _Client([], total=0))
     assert out["code"] == "invalid_universe_query" and out["diagnostics"]
+
+
+def test_the_templates_tool_returns_each_rows_usable_in_strategy_answer(user, tenant, tenant_membership_factory):
+    """ADR 0071 rule 7 (#624): the templates tool's own operation returns each row's usable_in_strategy, the
+    Spec's answer for its screen, and its description says what it is."""
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+    from sigmarail.features.template_catalog import get_template
+    from sigmarail_spec.screen_to_v3 import screen_to_v3_query
+
+    _, description, source = _tools()["GetSigmaRailTemplates"]
+    assert "usable_in_strategy" in description and "{usable: false, code, reason, field, place}" in description
+    tenant_membership_factory(user=user, tenant=tenant)
+    api = APIClient()
+    api.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "kind": "screener"}
+    body = api.post("/api/graphql/", {"query": source, "variables": variables}, format="json").json()
+    assert "errors" not in body, body
+    rows = body["data"]["sigmarailTemplates"]["templates"]
+    assert rows
+    for row in rows:
+        assert row["usable_in_strategy"] == screen_to_v3_query(get_template(row["id"]).get("body")), row["id"]
