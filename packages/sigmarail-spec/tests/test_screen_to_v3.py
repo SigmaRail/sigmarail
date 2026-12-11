@@ -203,8 +203,8 @@ def test_every_packaged_template_converts_or_names_a_field_and_place(path):
 def test_a_held_out_column_says_why_not_that_it_is_missing():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col("high_growth_momentum_rating"), "right": lit(80)}})
     assert (out["code"], out["field"], out["place"]) == ("not_point_in_time", "high_growth_momentum_rating", "filter 1")
-    assert out["reason"] == ("Its filter “High-growth momentum rating” uses company financial figures from "
-                             "before the day they were published, so a backtest would see the future.")
+    assert out["reason"] == ("Its filter “High-growth momentum rating” comes from data that shows company "
+                             "financial figures before they were published, so a backtest could see the future.")
 
 
 def test_a_forecast_column_says_rule_6():
@@ -241,7 +241,7 @@ def test_refuses_a_version_that_is_not_1_or_2():
 def test_a_refused_field_reads_for_a_person_with_the_name_and_place_beside_it():
     """#624 design check: the sentence has no column name, issue number or position."""
     out = screen_to_v3_query({**HIGH_RS, "order_by": [{"field": "rs_rating"}, {"field": "overall_score"}]})
-    assert out["reason"].startswith("Its sort “Overall quality score” uses company financial figures")
+    assert out["reason"].startswith("Its sort “Overall quality score” comes from data that shows company financial")
     assert (out["field"], out["place"]) == ("overall_score", "second sort key")
     for text in ("overall_score", "#", "SF1", "(", "version 3"):
         assert text not in out["reason"]

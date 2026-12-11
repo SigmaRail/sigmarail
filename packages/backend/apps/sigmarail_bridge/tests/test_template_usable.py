@@ -38,7 +38,7 @@ def test_a_built_in_template_that_reads_a_held_out_field_names_it():
     rows = {r["id"]: r for r in _call(Query.resolve_sigmarail_templates, None, None, kind="screener")["templates"]}
     leaders = rows["leaders"]["usable_in_strategy"]
     assert leaders["usable"] is False and leaders["code"] == "not_point_in_time" and leaders["place"]
-    assert leaders["field"] == "overall_score" and "before the day they were published" in leaders["reason"]
+    assert leaders["field"] == "overall_score" and "figures before they were published" in leaders["reason"]
     cluster = rows["insider_cluster_buy"]["usable_in_strategy"]
     assert (cluster["code"], cluster["field"]) == ("not_point_in_time", "insider_cluster_buy_flag")
     assert rows["high_rs"]["usable_in_strategy"]["usable"] is True
