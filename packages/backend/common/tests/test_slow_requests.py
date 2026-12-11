@@ -104,3 +104,41 @@ def test_the_asgi_app_stamps_each_http_request_on_arrival():
 
     asyncio.run(_stamp_arrival(app)({"type": "http"}, None, None))
     assert isinstance(seen["sigmarail.received"], float)
+
+
+def test_gunicorn_boots_a_real_worker_with_this_config(tmp_path):
+    """A hook that raises kills every worker at boot (#484, af0bd58c). Boot one uvicorn worker
+    with config.gunicorn and the real ASGI app, and serve one request."""
+    import os
+    import socket
+    import subprocess
+    import sys
+    import time
+    import urllib.request
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    env = {**os.environ, "PORT": str(port), "WEB_CONCURRENCY": "1"}
+    log = tmp_path / "gunicorn.log"
+    with log.open("w") as out:
+        server = subprocess.Popen(  # noqa: S603 - a fixed command
+            [sys.executable, "-m", "gunicorn", "-c", "python:config.gunicorn", "--bind", f"127.0.0.1:{port}",
+             "config.asgi:application"],
+            stdout=out, stderr=subprocess.STDOUT, env=env)
+    try:
+        status = None
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline and server.poll() is None:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/translations/locales/", timeout=5) as r:  # noqa: S310
+                    status = r.status
+                break
+            except OSError:
+                time.sleep(0.5)
+        text = log.read_text()
+        assert "Exception in worker" not in text, text[-3000:]
+        assert status is not None and status < 500, text[-3000:]
+    finally:
+        server.terminate()
+        server.wait(timeout=30)
