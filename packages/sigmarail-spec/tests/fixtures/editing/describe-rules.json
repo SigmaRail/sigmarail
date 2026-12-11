@@ -1,41 +1,41 @@
 {
   "etf-momentum-rotation": {
-    "universe.rule.u1": "when price_above_sma200d: include the symbol",
-    "alpha.rule.a1": "when true: emit an up insight for 21 sessions and weight perf_3m",
-    "portfolio.rule.p1": "when position is_open and not (in_universe): exit the whole position",
-    "portfolio.rule.p2": "when (not (position is_open) and not (order is_pending)) and in_universe: target a weight of 0.95 / parameter top_n",
+    "universe.rule.u1": "when Close above the 200-day moving average (yes/no): include the symbol",
+    "alpha.rule.a1": "when true: emit an up insight for 21 sessions and weight Price return, 3 months (fraction)",
+    "portfolio.rule.p1": "when Position open and not (In the universe): exit the whole position",
+    "portfolio.rule.p2": "when (not (Position open) and not (Order working)) and In the universe: target a weight of 0.95 / parameter top_n",
     "execution.rule.e1": "when true: place a market order at the close"
   },
   "liquid-rs-leaders": {
     "universe.rule.u1": "when true: include the symbol",
-    "alpha.rule.a1": "when price_above_sma200d: emit an up insight for 1 sessions",
-    "portfolio.rule.p1": "when position is_open and (not (in_universe) or rs_rating is below parameter exit_rs): exit the whole position",
-    "portfolio.rule.p2": "when not (position is_open) and not (order is_pending): target a weight of 0.95 / parameter max_names",
+    "alpha.rule.a1": "when Close above the 200-day moving average (yes/no): emit an up insight for 1 sessions",
+    "portfolio.rule.p1": "when Position open and (not (In the universe) or Relative strength rating (percentile 0-100) is below parameter exit_rs): exit the whole position",
+    "portfolio.rule.p2": "when not (Position open) and not (Order working): target a weight of 0.95 / parameter max_names",
     "execution.rule.e1": "when true: place a market order at the close"
   },
   "pullback-in-uptrend": {
     "universe.rule.u1": "when true: include the symbol",
     "alpha.rule.a1": "when true: emit an up insight for parameter hold_days sessions",
-    "portfolio.rule.p1": "when position is_open and (position days_held is at least parameter hold_days or price_vs_sma20 is at least 100): exit the whole position",
-    "portfolio.rule.p2": "when (not (position is_open) and not (order is_pending)) and price_vs_sma20 is below 100 and symbol days_since_exit, or else 1,000 is at least parameter hold_days: target a weight of if atr_14_pct is above 4 then 0.06 otherwise 0.12",
-    "risk.rule.r1": "when position return is at most -0.08: sell all of the position",
+    "portfolio.rule.p1": "when Position open and (Sessions held is at least parameter hold_days or Close as a percent of the 20-day moving average (percent) is at least 100): exit the whole position",
+    "portfolio.rule.p2": "when (not (Position open) and not (Order working)) and Close as a percent of the 20-day moving average (percent) is below 100 and Sessions since exit, or else 1,000 is at least parameter hold_days: target a weight of if Average true range, 14 days, as a percent of close (percent) is above 4 then 0.06 otherwise 0.12",
+    "risk.rule.r1": "when Return since entry is at most -0.08: sell all of the position",
     "execution.rule.e1": "when true: place a market order at the close"
   },
   "spy-buy-and-hold": {
     "universe.rule.u1": "when true: include the symbol",
     "alpha.rule.a1": "when true: emit an up insight for 1 sessions",
-    "portfolio.rule.p1": "when not (position is_open) and not (order is_pending): target a weight of parameter target",
+    "portfolio.rule.p1": "when not (Position open) and not (Order working): target a weight of parameter target",
     "execution.rule.e1": "when true: place a market order at the close"
   },
   "trend-template-breakout": {
     "universe.rule.u1": "when true: include the symbol",
-    "alpha.rule.a1": "when breakout_signal: emit an up insight for 5 sessions with confidence rs_rating / 100",
-    "portfolio.rule.p1": "when not (position is_open) and not (order is_pending) and not (symbol cooldown_active): target a quantity of (account equity × parameter risk_pct) / (closeunadj × ((atr_14_pct × parameter stop_atr) / 100))",
-    "risk.rule.r0": "when position stop is known and position last_price is below position stop: sell all of the position; start a cooldown of 10 sessions",
-    "risk.rule.r1": "when not (position stop is known): set the stop at position entry_price - stop_distance",
-    "risk.rule.r2": "when position r is at least 2: set the stop at position entry_price",
-    "risk.rule.r3": "when position r is at least 3: sell 33% of the position",
-    "risk.rule.r4": "when not (price_above_sma50d): sell all of the position; start a cooldown of 10 sessions",
+    "alpha.rule.a1": "when Session high at a new 90-day high (yes/no): emit an up insight for 5 sessions with confidence Relative strength rating (percentile 0-100) / 100",
+    "portfolio.rule.p1": "when not (Position open) and not (Order working) and not (Cooldown running): target a quantity of (Account equity × parameter risk_pct) / (Close, unadjusted as traded (price) × ((Average true range, 14 days, as a percent of close (percent) × parameter stop_atr) / 100))",
+    "risk.rule.r0": "when Current stop is known and Last close is below Current stop: sell all of the position; start a cooldown of 10 sessions",
+    "risk.rule.r1": "when not (Current stop is known): set the stop at Average entry price - stop_distance",
+    "risk.rule.r2": "when Gain in R is at least 2: set the stop at Average entry price",
+    "risk.rule.r3": "when Gain in R is at least 3: sell 33% of the position",
+    "risk.rule.r4": "when not (Close above the 50-day moving average (yes/no)): sell all of the position; start a cooldown of 10 sessions",
     "execution.rule.e1": "when true: place a market order at the open, good for the day"
   }
 }

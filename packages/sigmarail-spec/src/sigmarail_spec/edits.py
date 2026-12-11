@@ -17,7 +17,8 @@ from __future__ import annotations
 import copy
 import json
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Union
 
@@ -28,6 +29,7 @@ from .document import (
     RegimeBlock, Schedule, StrategyDocument, inline_defs, missing_limit_text, parse_document, validate_document,
 )
 from .lang import Diagnostic, parse_expr
+from .lang.nodes import FIELD_TITLES
 from .lang.query import Query
 from .rules import Rule
 from .rules.slots import SLOTS
@@ -341,8 +343,29 @@ def _diagnose(document: Any) -> list[Diagnostic]:
 # ----- 3.3 rule descriptions ---------------------------------------------------------------
 
 
+@contextmanager
+def plain_field_titles() -> Iterator[None]:
+    """Describe field references by their served titles, exactly as Studio's Universe labels them
+    (#671). A field the catalog doesn't title, such as a parameter or a name the query defines,
+    keeps its name."""
+    from .authoring_v3 import authoring_fields
+
+    titles = {(f.ns, f.name): f.title for f in authoring_fields() if f.title}
+    token = FIELD_TITLES.set(titles)
+    try:
+        yield
+    finally:
+        FIELD_TITLES.reset(token)
+
+
 def describe_rules(document: dict[str, Any]) -> dict[str, str]:
-    """``{"<slot>.rule.<id>": description}`` for every rule that parses; others are omitted."""
+    """``{"<slot>.rule.<id>": description}`` for every rule that parses; others are omitted.
+    Fields are named by their plain titles (:func:`plain_field_titles`)."""
+    with plain_field_titles():
+        return _describe_rules(document)
+
+
+def _describe_rules(document: dict[str, Any]) -> dict[str, str]:
     out: dict[str, str] = {}
     for slot in SLOTS:
         for rule in _slot_rules(document, slot):
@@ -363,8 +386,13 @@ def describe_expressions(document: dict[str, Any]) -> dict[str, str]:
     ``universe.query.limit``, ``defs.<name>``, ``<slot>.rules[id=<id>].when``,
     ``<slot>.rules[id=<id>].then[<i>].<field>``, ``portfolio.allocation.<field>`` and
     ``portfolio.allocation.order_by[<i>].expr``. An expression that does not parse, such as
-    one still being written, is omitted.
+    one still being written, is omitted. Fields are named by their plain titles.
     """
+    with plain_field_titles():
+        return _describe_expressions(document)
+
+
+def _describe_expressions(document: dict[str, Any]) -> dict[str, str]:
     out: dict[str, str] = {}
 
     def put(path: str, value: Any) -> None:

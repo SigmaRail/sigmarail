@@ -67,15 +67,27 @@ def test_rule_descriptions_match_snapshot():
     snapshot = fixture("describe-rules.json")
     assert {name: edits.describe_rules(example(name)) for name in EXAMPLES} == snapshot
     trend = snapshot["trend-template-breakout"]
-    assert trend["risk.rule.r1"] == "when not (position stop is known): set the stop at position entry_price - stop_distance"
+    # Fields read by their served titles, as on the Universe page (#671); a definition keeps its name.
+    assert trend["risk.rule.r1"] == "when not (Current stop is known): set the stop at Average entry price - stop_distance"
+    assert "parameter risk_pct" in trend["portfolio.rule.p1"]  # parameters have no title yet
 
 
 def test_expression_descriptions_match_snapshot():
     snapshot = fixture("describe-expressions.json")
     assert {name: edits.describe_expressions(example(name)) for name in EXAMPLES} == snapshot
     etf = snapshot["etf-momentum-rotation"]
-    assert etf["universe.query.where"] == 'security_type equals "etf" and adv20_dollar is at least 50,000,000'
-    assert etf["universe.query.order_by[0].expr"] == "perf_3m"
+    assert etf["universe.query.where"] == (
+        'Security type (category) equals "etf" and Average daily dollar volume, 20 sessions (USD) is at least 50,000,000')
+    assert etf["universe.query.order_by[0].expr"] == "Price return, 3 months (fraction)"
+
+
+def test_describe_names_fields_by_title_only_inside_the_editors_descriptions():
+    from sigmarail_spec.lang import parse_expr
+
+    node = parse_expr({"type": "ref", "ns": "pos", "field": "stop"})
+    with edits.plain_field_titles():
+        assert node.describe() == "Current stop"
+    assert node.describe() == "position stop"  # every other caller keeps namespace and name
 
 
 def test_expression_descriptions_skip_what_does_not_parse():
