@@ -330,7 +330,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
 
   it("with no deployments, says so and points to Deploy", async () => {
     renderPanel();
-    expect(await screen.findByTestId("no-deployments")).toHaveTextContent("Choose a finished run above and deploy it to paper.");
+    expect(await screen.findByTestId("no-deployments")).toHaveTextContent("Choose a finished run and deploy it to paper.");
+  });
+
+  it("while no run can be approved, says so at the top and the empty list doesn't invite a deployment (#923)", async () => {
+    renderPanel({ gate: { ok: false, code: "not_promoted" } });
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^Not approved for paper yet: Risk sign-offs/);
+    expect(await screen.findByTestId("no-deployments")).toHaveTextContent("None can start until a run is approved for paper.");
+    expect(screen.getByTestId("no-deployments")).not.toHaveTextContent("deploy it to paper");
   });
 });
 

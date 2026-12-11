@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { fetchLiveDeploymentStatus, fetchLocalLiveRuntime } from '../api/live';
 import { fetchBacktestRuns } from '../api/backtests';
+import { usePaperReadiness } from '../lib/paperReadiness';
 import { fetchPaperDeployments, holdsSlot } from '../api/paperDeployments';
 import { DeploymentRow } from './PromotePanel';
 import type { LiveDeploymentStatus, StrategyDecisionEvent, StudioMode } from '../types';
@@ -60,6 +61,7 @@ export function MonitorView({
     queryKey: ['backtest-runs', 'deploy'],
     queryFn: () => fetchBacktestRuns({ limit: 30, status: 'done' }),
   });
+  const readiness = usePaperReadiness(runsQuery.data);
   const strategyNames: Record<string, string> = {};
   for (const run of runsQuery.data ?? []) if (run.ir_id && run.spec_title) strategyNames[run.ir_id] = run.spec_title;
   const runtimeQuery = useQuery({
@@ -404,14 +406,18 @@ export function MonitorView({
               <p className="text-sm text-muted-foreground">
                 Nothing deployed yet.
               </p>
-              <Button
-                type="button"
-                onClick={() => onModeChange('deploy')}
-                className="mt-3"
-                size="sm"
-              >
-                Go to Deploy
-              </Button>
+              {readiness.kind === 'closed' ? (
+                <p data-testid="paper-closed" className="mx-auto mt-2 max-w-md text-[12px] text-ink">{readiness.text}</p>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={() => onModeChange('deploy')}
+                  className="mt-3"
+                  size="sm"
+                >
+                  Go to Deploy
+                </Button>
+              )}
             </div>
           ) : (
             <ul data-testid="monitor-paper-deployments">

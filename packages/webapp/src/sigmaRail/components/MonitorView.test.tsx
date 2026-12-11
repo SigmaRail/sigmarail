@@ -16,6 +16,7 @@ jest.mock("../api/paperDeployments", () => ({
 function renderMonitor(deployments: unknown[], onModeChange = jest.fn(), onOpenDeployment?: jest.Mock) {
   jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
+  if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
   jest.mocked(live.fetchLocalLiveRuntime).mockRejectedValue(new ApiError("The server isn't available right now.", 502, null));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -33,6 +34,14 @@ const running = {
 };
 
 describe("Monitor with nothing deployed (#869)", () => {
+  it("while no run can be approved, says why instead of sending the person to Deploy (#923)", async () => {
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: false, code: "not_promoted" } as never);
+    renderMonitor([]);
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^Not approved for paper yet/);
+    expect(screen.queryByRole("button", { name: "Go to Deploy" })).toBeNull();
+    jest.mocked(live.fetchPromotionGate).mockReset();
+  });
+
   it("says Nothing deployed yet, not a server error", async () => {
     renderMonitor([]);
     expect((await screen.findAllByText("Nothing deployed yet.")).length).toBeGreaterThan(0);

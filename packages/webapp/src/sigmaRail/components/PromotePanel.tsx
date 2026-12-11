@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchLiveAccountProfiles, fetchPromotionGate } from "../api/live";
+import { usePaperReadiness } from "../lib/paperReadiness";
 import {
   MAX_RUNNING,
   ageWords,
@@ -544,6 +545,7 @@ export function PromotePanel({
   const account = paperAccounts.find((item) => item.id === selectedAccountId) ?? paperAccounts[0];
 
   const runs = runsQuery.data ?? [];
+  const readiness = usePaperReadiness(runsQuery.data);
   const deployments = deploymentsQuery.data ?? [];
   const slotsHeld = deployments.filter(holdsSlot).length;
   const slotsFull = slotsHeld >= MAX_RUNNING;
@@ -647,9 +649,14 @@ export function PromotePanel({
         <header className="shrink-0 border-b px-3 py-3 sm:px-4">
           <PageHeadline
             header="Deploy"
-            subheader="Choose a finished backtest to run its strategy on a paper account, then watch and stop it here."
+            subheader="Runs a finished backtest's strategy on a paper account, and watches and stops it here."
             className="space-y-1"
           />
+          {readiness.kind === "closed" ? (
+            <p data-testid="paper-closed" role="status" className="mt-2 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] font-medium text-ink">
+              {readiness.text}
+            </p>
+          ) : null}
         </header>
       </Learnable>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -865,7 +872,7 @@ export function PromotePanel({
               ) : deploymentsQuery.isError ? (
                 <div className="px-3 py-6 text-[12px] text-danger">{(deploymentsQuery.error as Error).message}</div>
               ) : deployments.length === 0 ? (
-                <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">No paper deployments yet. Choose a finished run above and deploy it to paper.</div>
+                <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">{readiness.kind === "closed" ? "No paper deployments yet. None can start until a run is approved for paper." : "No paper deployments yet. Choose a finished run and deploy it to paper."}</div>
               ) : (
                 deployments.map((d) => (
                   <DeploymentRow

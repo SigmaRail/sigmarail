@@ -1,4 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { fetchPromotionGate } from "../api/live";
+import { deployVerdict } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -247,6 +250,60 @@ const RUN_STATUS_STYLE: Record<string, string> = {
   cancelled: "border-line text-ink-muted",
 };
 
+/**
+ * The run page's way to paper, labelled for what the gate says of this run (#923): "Deploy to
+ * paper" only when it can go; otherwise it says it can't yet, with the gate's reason, and doesn't
+ * invite a deployment. The same words as Deploy's verdict (deployVerdict).
+ */
+function PaperButton({
+  runId,
+  irId,
+  run,
+  schedule,
+  onOpen,
+}: {
+  runId: string;
+  irId: string;
+  run?: BacktestRunSummary;
+  schedule?: BacktestRunSummary["schedule"];
+  onOpen: () => void;
+}) {
+  const gateQuery = useQuery({
+    queryKey: ["promotion-gate", runId, irId.trim()],
+    queryFn: () => fetchPromotionGate(irId.trim(), runId),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const verdict = deployVerdict({
+    run: { ...(run ?? { run_id: runId }), schedule: schedule ?? run?.schedule } as BacktestRunSummary,
+    gate: gateQuery.data,
+    gateError: gateQuery.error,
+    gateLoading: gateQuery.isLoading,
+  });
+  if (verdict.kind === "can_deploy") {
+    return (
+      <Button type="button" size="sm" onClick={onOpen}>
+        Deploy to paper
+      </Button>
+    );
+  }
+  if (verdict.kind === "checking") {
+    return (
+      <Button type="button" variant="outline" size="sm" onClick={onOpen}>
+        Open in Deploy
+      </Button>
+    );
+  }
+  return (
+    <span data-testid="paper-unavailable" className="flex max-w-xs flex-col items-end gap-0.5 text-right">
+      <Button type="button" variant="outline" size="sm" disabled aria-describedby="paper-unavailable-why">
+        Paper trading: not available yet
+      </Button>
+      <span id="paper-unavailable-why" className="text-[11px] text-ink-muted">{verdict.text}</span>
+    </span>
+  );
+}
+
 function ReportPanel({
   report,
   run,
@@ -442,16 +499,7 @@ function ReportPanel({
                 <span>Open in the editor</span>
               </Button>
             )}
-            {onPromote && report.ir_id ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onPromote}
-              >
-                Promote to paper
-              </Button>
-            ) : null}
+            {onPromote && report.ir_id ? <PaperButton runId={report.run_id} irId={report.ir_id} run={run} schedule={report.schedule ?? schedule} onOpen={onPromote} /> : null}
           </div>
         </div>
         {report.period || timing ? (

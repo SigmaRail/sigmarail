@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 
 import { fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
 import { ApiError } from "../api/httpErrors";
+import { fetchPromotionGate } from "../api/live";
 import { BacktestView } from "./BacktestView";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -15,6 +16,7 @@ jest.mock("../api/backtests", () => {
   }
   return mocked;
 });
+jest.mock("../api/live");
 jest.mock("./RunReportStatus", () => ({
   ...jest.requireActual("./RunReportStatus"),
   REPORT_PREPARE_RETRY_MS: 10,
@@ -30,6 +32,7 @@ beforeEach(() => {
     removeEventListener: jest.fn(),
   })) as unknown as typeof window.matchMedia;
   (fetchBacktestReport as jest.Mock).mockReset();
+  (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: true });
 });
 
 function renderRun(status: string) {
@@ -107,4 +110,36 @@ it("keeps the list in front on a phone when the bare runs page opens the newest 
   await screen.findByTestId("report-strategy-name");
   expect(screen.getByTestId("runs-list-pane").className).not.toMatch(/(^|\s)hidden(\s|$)/);
   expect(screen.getByRole("button", { name: "New backtest" })).toBeTruthy();
+});
+
+describe("the run page's way to paper (#923)", () => {
+  function renderWithPromote(onTabChange: jest.Mock) {
+    (fetchBacktestRuns as jest.Mock).mockReset().mockResolvedValue([{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/en/backtests/run-1/overview"]}>
+          <BacktestView activeTab={"runs" as never} onTabChange={onTabChange} savedScreens={[]} savedScreenId={null} liveSpec={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("says paper isn't available yet, with the gate's reason, and promises no promotion", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "not_promoted" });
+    renderWithPromote(jest.fn());
+    const unavailable = await screen.findByTestId("paper-unavailable");
+    expect(unavailable).toHaveTextContent("Paper trading: not available yet");
+    expect(unavailable).toHaveTextContent(/Not approved for paper yet/);
+    expect(screen.getByRole("button", { name: "Paper trading: not available yet" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
+  });
+
+  it("offers Deploy to paper once the gate passes the run", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: true });
+    const onTabChange = jest.fn();
+    renderWithPromote(onTabChange);
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    expect(onTabChange).toHaveBeenCalledWith("deploy");
+  });
 });

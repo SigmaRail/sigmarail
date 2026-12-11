@@ -18,7 +18,7 @@ const CAN_DEPLOY = "This strategy trades at the open. You can run it on a paper 
 const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
 
 /** Each gate refusal's reason in plain words; never the server's code, field names or record numbers. */
-const GATE_REASONS: Record<string, string> = {
+export const GATE_REASONS: Record<string, string> = {
   job_not_done: "it hasn't finished",
   not_found: "it wasn't found",
   ir_mismatch: "it belongs to a different strategy",
@@ -27,7 +27,8 @@ const GATE_REASONS: Record<string, string> = {
   run_snapshot_mismatch: "the strategy it ran differs from the copy saved with it",
 };
 
-function gateCode(gate: PromotionGateResult | undefined, error: unknown): string | null {
+/** The refusal's code; null when the gate passed or hasn't answered. */
+export function gateCode(gate: PromotionGateResult | undefined, error: unknown): string | null {
   if (gate && !gate.ok) return gate.code ?? "";
   if (error instanceof ApiError) return error.code ?? "";
   return error ? "" : null;
