@@ -16,6 +16,10 @@ rule 4), shipped in ``data/transforms.json``:
 - A transform may be listed column by column (``transform.column``, with ``*`` wildcards). Such
   an entry counts only at the first step, where the column is known. A column of that transform
   with no entry fails there: some of its columns are known by the close and that one is not.
+- An entry may name the transforms it holds for: ``daily.pe for screener_ratings`` (several
+  readers are separated by commas). It counts only when the column is reached from one of those
+  transforms, the one whose declared ``reads`` names it. Reached from any other transform it
+  fails as an unlisted column does (ADR 0106 rule 2).
 
 :data:`POINT_IN_TIME` is the list ``docs/architecture/data-sources.md`` shows; a test keeps the two
 equal. SF1 is not on it until #983 keys it on the filing date.
@@ -56,7 +60,8 @@ POINT_IN_TIME: dict[str, str] = {
 }
 """What is known by a session's close, and under what rule. Keys are ``table.column``,
 ``table.*`` for every column of a provider table, a transform's target table, or
-``transform.column`` (``*`` wildcards) for some of a transform's columns."""
+``transform.column`` (``*`` wildcards) for some of a transform's columns. A key may end with
+`` for <reader>[, <reader>]``: the entry then holds only when read by those transforms."""
 
 
 @dataclass(frozen=True)
@@ -88,13 +93,28 @@ def _looks_ahead(value: Any) -> bool:
     return not (isinstance(value, int) and not isinstance(value, bool) and value == 0)
 
 
-def _on_list(key: str, listed: Mapping[str, str]) -> bool:
-    """``table.column`` matches its own entry or a wildcard one (``sep.*``, ``t.insider_*_90d``)."""
-    return key in listed or any("*" in entry and fnmatchcase(key, entry) for entry in listed)
+def _entry(key: str) -> tuple[str, frozenset[str] | None]:
+    """A list key as ``(pattern, readers)``; ``readers`` is ``None`` when it holds for every reader."""
+    pattern, named, readers = key.partition(" for ")
+    return pattern.strip(), frozenset(r.strip() for r in readers.split(",") if r.strip()) if named else None
+
+
+def _on_list(key: str, listed: Mapping[str, str], reader: str | None = None) -> bool:
+    """Whether ``key`` (``table.column`` or a transform) is listed for ``reader``.
+
+    A key matches its own entry or a wildcard one (``sep.*``, ``t.insider_*_90d``). An entry
+    that names its readers counts only when ``reader`` is one of them.
+    """
+    for entry in listed:
+        pattern, readers = _entry(entry)
+        if (pattern == key or ("*" in pattern and fnmatchcase(key, pattern))) and (
+                readers is None or reader in readers):
+            return True
+    return False
 
 
 def _listed_by_column(target: str, listed: Mapping[str, str]) -> bool:
-    return any(entry.startswith(f"{target}.") for entry in listed)
+    return any(_entry(entry)[0].startswith(f"{target}.") for entry in listed)
 
 
 class _Walk:
@@ -110,11 +130,12 @@ class _Walk:
             self.failed_source = source
         self.failures.append(what)
 
-    def leaf(self, source: str, columns: list[str] | None) -> None:
+    def leaf(self, source: str, columns: list[str] | None, reader: str) -> None:
+        """A provider table's columns, as read by the transform ``reader``."""
         for column in columns or ["*"]:
             key = f"{source}.{column}"
             self.reached.add(key)
-            if not _on_list(key, self.listed):
+            if not _on_list(key, self.listed, reader):
                 self.fail(key, source)
 
     def looks_ahead(self, target: str) -> bool:
@@ -129,20 +150,22 @@ class _Walk:
         self.fail(f"{target} (lookahead_sessions {lookahead}){reads}", providers[0] if providers else target)
         return True
 
-    def transform(self, target: str, column: str | None = None) -> None:
-        """Walk ``target``. ``column`` is set only at the first step, where the column is known."""
-        if column is not None and target not in self.listed and _listed_by_column(target, self.listed):
+    def transform(self, target: str, reader: str, column: str | None = None) -> None:
+        """Walk ``target`` as read by ``reader``. ``column`` is set only at the first step, where
+        the column is known."""
+        # Listed for this reader: stop. Checked before ``seen``, since another reader may not be held.
+        if _on_list(target, self.listed, reader):
+            self.reached.add(target)
+            return
+        if column is not None and _listed_by_column(target, self.listed):
             key = f"{target}.{column}"
             self.reached.add(key)
-            if not _on_list(key, self.listed):
+            if not _on_list(key, self.listed, reader):
                 self.fail(key, target)
             return
         if target in self.seen:
             return
         self.seen.add(target)
-        if target in self.listed:
-            self.reached.add(target)
-            return
         if self.looks_ahead(target):
             return
         t = self.transforms[target]
@@ -151,9 +174,9 @@ class _Walk:
             if source == target:
                 continue  # its own earlier rows add nothing new
             if source in self.transforms:
-                self.transform(source)
+                self.transform(source, target)
             else:
-                self.leaf(source, reads.get(source))
+                self.leaf(source, reads.get(source), target)
 
 
 def column_verdict(
@@ -168,15 +191,15 @@ def column_verdict(
     step: list[str] = []
     if view is None:
         walk.fail(f"{table} (no delivery view)", table)
-    elif table in listed or not walk.looks_ahead(table):
+    elif _on_list(table, listed) or not walk.looks_ahead(table):
         reads = view.get("reads") or {}
         named = sorted(s for s, cols in reads.items() if s != table and column in cols)
         step = named if len(named) == 1 else sorted(s for s in view.get("inputs") or [] if s != table)
         for source in step:
             if source in transforms:
-                walk.transform(source, column if len(named) == 1 else None)
+                walk.transform(source, table, column if len(named) == 1 else None)
             else:
-                walk.leaf(source, [column] if named else reads.get(source))
+                walk.leaf(source, [column] if named else reads.get(source), table)
     failed_on = walk.failures[0] if walk.failures else None
     return ColumnVerdict(
         table, column, failed_on is None, tuple(sorted(walk.reached)), failed_on,

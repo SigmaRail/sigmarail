@@ -59,7 +59,7 @@ A ticker-date with no SF1 value (a fund, a filer without that dimension, or a fi
 
 ## Point in time
 
-What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-screener-source-reads-sibling-tables.md) rule 5, #622). A screener sibling column joins the version 3 `row` catalog only if every source column its lineage reaches is listed here, and every transform on the way that declares anything but `lookahead_sessions` 0 is listed too. A transform's entry stops the walk there. A transform can be listed column by column (`transform.column`, `*` as a wildcard); then a column of it with no entry stays out. The Spec holds the same list (`sigmarail_spec.lang.point_in_time.POINT_IN_TIME`), and a package test keeps the two equal.
+What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-screener-source-reads-sibling-tables.md) rule 5, #622). A screener sibling column joins the version 3 `row` catalog only if every source column its lineage reaches is listed here, and every transform on the way that declares anything but `lookahead_sessions` 0 is listed too. A transform's entry stops the walk there. A transform can be listed column by column (`transform.column`, `*` as a wildcard); then a column of it with no entry stays out. An entry can name the transforms it holds for, written `daily.pe for screener_ratings`; read by any other transform, that column counts as not listed ([ADR 0106](../adr/0106-fundamental-ratings-read-point-in-time-inputs.md) rule 2). The Spec holds the same list (`sigmarail_spec.lang.point_in_time.POINT_IN_TIME`), and a package test keeps the two equal.
 
 Not listed, so kept out:
 
