@@ -154,8 +154,11 @@ Original SigmaRail code is Copyright © 2026 Mark Diggory and is licensed under
 the [Apache License, Version 2.0](LICENSE). The license grants permission to use,
 modify, and distribute the code under its terms; it does not transfer copyright
 ownership. Third-party and vendored components retain their own copyright notices
-and license terms; see their individual notices and license files. See [NOTICE](NOTICE)
-for attribution and the distinction between the code license and third-party data.
+and license terms. Most of `packages/` is derived from the
+[AppTension SaaS Boilerplate](https://github.com/apptension/saas-boilerplate)
+(MIT). [NOTICE](NOTICE) lists every third-party component with its paths, and
+[`licenses/`](licenses) holds their license texts. NOTICE also explains the
+distinction between the code license and third-party data.
 
 The Apache license applies to SigmaRail code only. It does not grant rights to
 third-party datasets, provider APIs, credentials, or trademarks. Provider data
