@@ -57,15 +57,16 @@ const SALE_GAVE_UP: PaperDeployment = {
   version_check: null,
 };
 
+/** The runner's exact give-up alert (paper_runner._sale_failed, after MAX_SALE_TRIES = 3) for a missing key. */
 const GAVE_UP_ALERT =
-  "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account's profile. The account still holds its positions and open orders. Add its keys, then stop and sell again.";
+  "stop and sell: nothing was sold and the runner stopped trying after 3 failed tries: the keys file has no keys for paper account 'acct-paper-1'. The account still holds its positions and open orders. Add the account's keys to the runner's keys file, then ask for another stop and sell.";
 
 function client(deployments: PaperDeployment[]): QueryClient {
   const c = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchInterval: false } } });
   c.setQueryData(["paper-deployments"], deployments);
   c.setQueryData(["backtest-runs", "deploy"], [RUN]);
   c.setQueryData(["backtest-runs", "stages", IR], [RUN]);
-  c.setQueryData(["promotion-gate", RUN.run_id, IR], { ok: false, code: "risk_sign_off_withdrawn", message: "Not approved for paper." });
+  c.setQueryData(["promotion-gate", RUN.run_id, IR], { ok: false, code: "risk_sign_off_withdrawn", message: "Not approved for paper: Risk withdrew its sign-off on this run's limits." });
   c.setQueryData(["paper-deployment", SALE_GAVE_UP.deployment_id], {
     ...SALE_GAVE_UP,
     alerts: [{ at: ago(2), source: "runner", kind: "liquidation_failed", message: GAVE_UP_ALERT, ticker: null, session: null }],
