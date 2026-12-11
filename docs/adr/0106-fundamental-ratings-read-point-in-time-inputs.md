@@ -21,7 +21,7 @@
    - So `screener_ratings` reads those three columns from DAILY's row of the session before the data date. `valuation_rating` for session D uses D−1's values, and `fundamental_composite`, `overall_score` and `classification` move with it.
    - It reads `daily` directly and stops reading `daily_valuation`, whose transform also reads four DAILY columns this record doesn't list.
    - "The session before" is the ticker's latest DAILY row dated before the data date and at most seven days back. With none, the three values are unknown (0003), and the rating treats them as it treats an unknown today. Transform 82 declares that lookback (0068 rule 4).
-   - **0071 rule 5's check gains one thing:** a list entry may name the transforms it holds for. These three entries hold only for `screener_ratings`. Reached from any other transform, `daily_valuation` included, they fail as an unlisted column does.
+   - The check already takes a transform listed column by column, counted only at the first step (#985). **It gains one more thing:** a list entry may name the transforms it holds for. These three entries hold only for `screener_ratings`. Reached from any other transform, `daily_valuation` included, they fail as an unlisted column does.
    - `daily_valuation` is unchanged and not in the catalog.
    - DAILY's `marketcap`, which the spine reads for the same session, is not decided here. #995 called it clean; this measurement says its fundamentals side may step the same way. That goes back to #995.
 3. **The industry label is read as of the data date.** `screener_ratings` joins `industry_group_strength` on `sicindustry` from `ticker_classification_daily`, the latest snapshot on or before the session (0047 rule 2). It stops reading TICKERS' label.
@@ -46,8 +46,8 @@ A rating is only as point in time as its worst input. 0105 fixes the growth inpu
 
 ## Consequences
 
-- **Owner's yes needed for one removal.** `screener_ratings` is a registered core dataset (`sigmarail.core.screener_ratings`), and rule 4 removes `is_bull_market` from it. The column stays served on `screener_ratings_daily`. The Lead asks the owner. The other rules can be built without it, but no rating column passes the check until rule 4 is in.
-- **For the Lead to confirm with the owner's request:** rules 1 and 2 change the values of seven served rating fields, because their inputs become point in time. Rule 3 is already decided by 0047 rule 1.
+- **Rule 4's build step waits for the owner.** `screener_ratings` is a registered core dataset (`sigmarail.core.screener_ratings`), and rule 4 removes `is_bull_market` from it. The column stays served on `screener_ratings_daily`. The Lead has asked the owner, and that step waits for the owner's word. Rules 1 to 3 don't wait, but no rating column passes the check until rule 4 is in.
+- **Rules 1 and 2 are covered by the owner's request.** They replace inputs that were not known on the day, which is the defect. Seven served rating fields change value, and the Lead reports them to the owner. Rule 3 is already decided by 0047 rule 1.
 - **Depends on 0105's column move.** Until the restated columns leave `daily_fundamentals` (0105 rule 5, waiting for the owner's word), every rating still fails on that table's restated inputs, whatever this record fixes.
 - **Done when:**
   - the lineage check passes 23 `screener_ratings` columns, `high_growth_momentum_rating` among them, and fails `is_bull_market` on the market lineage;
