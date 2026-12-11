@@ -151,12 +151,50 @@ def test_one_paper_account_is_traded_by_one_deployment_at_a_time(setup):
     assert WorkspaceDeploymentReference.objects.count() == 1
     assert _ask(setup, action="start", deployment_id=first)["ok"]  # its own restart is fine
 
-    # Stopped, the account is free again.
-    assert _ask(setup, action="stop", deployment_id=first)["ok"]
+    # Sold in full, the account is free again.
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=first)["ok"]
+    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status="liquidated")
     second = _start_new(setup)
     assert second["ok"], second
     # And now the first can't restart onto the account the second trades.
     assert _ask(setup, action="start", deployment_id=first)["code"] == "account_in_use"
+
+
+@pytest.mark.parametrize("runner_status", ["", "stopped", "failed"])
+def test_a_plain_stop_keeps_the_account_until_a_full_sale(setup, runner_status):
+    """#917 recheck, the Lead's rule: an account stays held until the runner has reported the
+    deployment stopped and it holds nothing there. A plain stop leaves positions and open orders
+    at the broker, which the backend can't see, so only a full sale frees it: before the runner
+    stops the container both engines would trade, and after it the new one would count the old
+    one's shares as its own."""
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    assert _ask(setup, action="stop", deployment_id=first)["ok"]
+    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status=runner_status)
+
+    refused = _start_new(setup)
+    assert refused["code"] == "account_in_use" and refused["message"] == REFUSAL_WORDS["account_in_use"]
+
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=first)["ok"]
+    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status="liquidated")
+    assert _start_new(setup)["ok"]
+
+
+def test_a_sale_is_refused_while_another_deployment_holds_its_account(setup):
+    """#917 recheck: selling closes every position in the account, so it would close another
+    deployment's too. Starts can't put two on one account; this holds if one ever does."""
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=first)
+    other = WorkspaceDeploymentReference.objects.create(
+        tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id="other",
+        configuration={"account_profile_id": "paper-1"}, requested_action="start")
+
+    refused = _ask(setup, action="stop_and_liquidate", deployment_id=first)
+
+    assert refused["code"] == "account_in_use" and refused["message"] == REFUSAL_WORDS["account_in_use"]
+    assert WorkspaceDeploymentReference.objects.get(pk=row.pk).requested_action == "start"
+    # A plain stop is always allowed: it is how an engine is taken off the account.
+    assert _ask(setup, action="stop", deployment_id=first)["ok"]
+    assert other.requested_action == "start"
 
 
 @pytest.mark.parametrize("runner_status", ["", "failed", "partially_liquidated"])

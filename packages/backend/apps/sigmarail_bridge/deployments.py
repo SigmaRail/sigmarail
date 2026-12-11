@@ -61,8 +61,8 @@ REFUSAL_WORDS = {
                         "Studio never asks for keys."),
     "account_mismatch": "This deployment already trades another account. Deploy the strategy again to use this one.",
     # ADR 0028 rule 6: two engines on one account each count the other's shares as their own.
-    "account_in_use": ("Another paper deployment is still using this account: it's running, or it still has "
-                       "positions to sell. Stop it or finish its sale first, or choose another account."),
+    "account_in_use": ("Another paper deployment still holds this paper account: it is running, or it hasn't "
+                       "sold everything there. One deployment uses an account until it has sold everything."),
     "missing_fields": "Choose a finished backtest and a paper account first.",
     "not_allowed": "Only someone who may run this strategy can sell its deployment's positions.",
     "not_found": "The strategy, run or deployment wasn't found in this workspace.",
@@ -193,9 +193,13 @@ def _sale_pending(row: WorkspaceDeploymentReference) -> bool:
 
 
 def _uses_account(row: WorkspaceDeploymentReference) -> bool:
-    """The deployment trades its account, or its sale isn't finished: a pending sale sells the
-    whole account and a partial one left shares in it (ADR 0028 rule 6, #917 review 2)."""
-    return holds_slot(row) or (row.requested_action == "stop_and_liquidate" and row.runner_status != SOLD)
+    """The deployment holds its account until the runner reports it stopped and it holds
+    nothing there (ADR 0028 rule 6; #917 review 2 and recheck). A plain stop leaves positions and
+    open orders at the broker, which the backend can't see, and the engine's own count misses
+    resting orders; so only a full sale (``liquidated``, after the runner stopped the container
+    and canceled the orders) frees it. A pending or partial sale, a running or starting engine,
+    and a stop the runner hasn't carried out all hold it."""
+    return row.runner_status != SOLD
 
 
 def _account_in_use(profile_id: str, exclude_pk=None) -> bool:
@@ -234,7 +238,9 @@ def request_deployment_action(
     pending stop-and-sell. A stop-and-sell needs the deployment's active paper account and is
     refused once the runner reports the sale fully done; after a partial one another may be asked
     for (#909 findings 1 and 5, #917 review 1). A start is refused while another deployment uses
-    its paper account (#917 review 2, ADR 0028 rule 6). A start never silently
+    its paper account, which it does until the runner reports a full sale; a stop-and-sell is
+    refused too while another deployment holds the account (#917 review 2 and recheck, ADR 0028
+    rule 6). A start never silently
     replaces a pending stop-and-sell: it is refused unless ``cancel_pending_sale`` says the person
     chose to cancel the sale (#909 finding 3). A start of an ended deployment reopens it. Refusals
     return ``{"ok": False, "code", "message", "detail"}`` and change nothing: ``message`` is the
@@ -267,10 +273,18 @@ def request_deployment_action(
                 return _refused("account_not_found",
                                 "The deployment's paper broker account is no longer active on this server.")
         with transaction.atomic():
+            if action == "stop_and_liquidate":
+                with connection.cursor() as cursor:  # as a start, so the two can't interleave
+                    cursor.execute("SELECT pg_advisory_xact_lock(%s)", [START_LOCK])
             row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk)
             if (action == "stop_and_liquidate" and row.requested_action == "stop_and_liquidate"
                     and row.runner_status == SOLD):
                 return _refused("already_sold", "The runner already reported this deployment liquidated.")
+            # A sale closes every position in the account; it must not reach another deployment's
+            # (#917 recheck). Starts already keep a second one off; this holds if one ever isn't.
+            if action == "stop_and_liquidate" and _account_in_use(profile, row.pk):
+                return _refused("account_in_use", "Another deployment holds this paper account; selling would "
+                                "close its positions too.")
             # A plain stop never downgrades a pending stop-and-sell (#896 review, point 3).
             if not (action == "stop" and row.requested_action == "stop_and_liquidate"):
                 _record(row, action)
@@ -321,7 +335,7 @@ def request_deployment_action(
                             "A stop-and-sell is pending; pass cancelPendingSale to start and cancel it.")
         if _account_in_use(account.profile_id, row.pk if row else None):
             return _refused("account_in_use",
-                            "Another deployment holds a slot or an unfinished sale on this paper account.")
+                            "Another deployment holds this paper account: it hasn't reported a full sale.")
         if not (row is not None and holds_slot(row)) and _slots_held(row.pk if row else None) >= MAX_RUNNING:
             return _refused("deployment_limit",
                             f"{MAX_RUNNING} deployments already hold this host's slots.")
