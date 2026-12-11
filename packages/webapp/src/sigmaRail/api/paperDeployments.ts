@@ -284,7 +284,8 @@ export const NOT_APPROVED_WORDS: Record<string, string> = {
   risk_sign_off_missing:
     "Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.",
   risk_sign_off_withdrawn: "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
-  validator_rejected: "Not approved for paper: the Validator rejected this version of the strategy.",
+  validator_rejected: "Not approved for paper: the Validator rejected this version of the strategy. Only the owner's override lets it through.",
+  validator_accept_missing: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy.",
   costs_not_stated: "Not approved for paper yet: this run's trading costs haven't been stated.",
 };
 

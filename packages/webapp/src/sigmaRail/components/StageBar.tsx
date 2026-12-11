@@ -22,7 +22,7 @@ export type Stage = {
   status: "reached" | "open" | "closed";
 };
 
-const BACKTESTS_GATE = "Risk signs off this version's limits and the Validator doesn't reject it; then run it again. Risk and the Validator decide.";
+const BACKTESTS_GATE = "Risk signs off this version's limits and the Validator accepts it; then run it again. Risk and the Validator decide.";
 
 /**
  * The four stages of one strategy (#929): Strategy → Backtests → Paper → Live, each with its state,

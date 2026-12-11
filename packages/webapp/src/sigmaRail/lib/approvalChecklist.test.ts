@@ -8,7 +8,8 @@ describe("what a run still needs for paper (#904)", () => {
   it("names a missing Risk sign-off, and says a run made before the sign-off can't approve", () => {
     const lines = approvalLines({ evidence: { status: "exploratory", sign_off_id: null }, records: none, contentHash: H, gateCode: "risk_sign_off_missing" });
     expect(lines[0]).toEqual({ id: "risk", met: false, text: expect.stringMatching(/^Risk hasn't signed off this version's limits/) });
-    expect(lines[1]).toMatchObject({ id: "validator", met: null });
+    // Since #936 the Validator's accept is required: no decision is a missing line, not "not required".
+    expect(lines[1]).toEqual({ id: "validator", met: false, text: "The Validator hasn't accepted this version yet. Paper needs its accept." });
     expect(lines.map((l) => l.id)).not.toContain("costs");
 
     const signedLater: StrategyEvidence = {

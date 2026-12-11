@@ -5,7 +5,9 @@ import type { RunEvidence } from "../types";
  * What a run still needs before it can approve a paper deployment, each part on its own line
  * (#904): the gate says only the first refusal. The rules are ADR 0036 rule 3 (a run is evidence
  * only if a Risk sign-off stood on its version when it started, fixed for good) and ADR 0037
- * rule 3 (no standing Validator rejection unless the owner overrode it; costs stated).
+ * rule 3 (no standing Validator rejection unless the owner overrode it; costs stated), and since
+ * #936 the Validator's standing accept is required. A rejection stands over a later accept on the
+ * same version until the owner overrides it; the backend serves it as the standing decision.
  */
 export type ApprovalLine = { id: "risk" | "validator" | "costs"; met: boolean | null; text: string };
 
@@ -60,7 +62,7 @@ export function approvalLines({
   } else if (version?.standing_decision === "accept") {
     lines.push({ id: "validator", met: true, text: "The Validator accepted this version." });
   } else {
-    lines.push({ id: "validator", met: null, text: "No Validator decision on this version yet. Only a rejection stops a deployment." });
+    lines.push({ id: "validator", met: false, text: "The Validator hasn't accepted this version yet. Paper needs its accept." });
   }
 
   if (gateCode === "costs_not_stated") {
