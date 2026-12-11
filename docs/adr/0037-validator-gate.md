@@ -2,12 +2,18 @@
 
 - **Status:** Accepted (2026-12-01, #130)
 - **Date:** 2026-12-01
+- **Amended:** 2026-12-11 (#917 review item 4, #904), rule 2, accepted by the Lead 2026-12-11 (ADR 0065 rule 8). **Only the owner clears a rejection on a version.**
+  - A rejection on a content hash stands until an owner override names it (rule 4). A later `accept` on the same hash is recorded, but it no longer clears the rejection.
+  - Why: roles are declared, not authenticated (0036 rule 6), so anyone with the MCP could record an `accept` declared as Validator and undo a rejection. That has the same effect as the override, which rule 4 keeps for the owner alone.
+  - A new hash still starts with no decision. An edited strategy is a new version, and the Validator decides on it afresh. A Validator who changes their mind on the same version asks the owner to override.
+  - **Known limit, not closed here.** Promotion needs no `accept`, only no standing rejection (Consequences; the owner's choice of 2026-12-01). So an edit that makes a new hash leaves the rejection behind. The new version needs its own Risk sign-off and evidence run (0036), but no Validator decision. Closing that means requiring an `accept`, which needs the owner.
+  - The build: the gate and the evidence read treat a rejection as standing unless an override names it, whatever was recorded after it, with a focused test.
 - **Context doc:** none yet; implements ADR 0035 rules 4 and 5 and its promotion consequence. Builds on 0026 and the Risk sign-off in 0036.
 
 ## Decision
 
 1. **The Validator decides on a version.** The record names a strategy's `ir_id` and content hash, and the run IDs the Validator reproduced or examined. The decision is `accept` or `reject`. A rejection lists one or more reasons. The record holds the role (`validator`), the authenticated user, the declared agent or session label and the server time. It is append-only.
-2. **The latest decision on a version stands.** A rejection stands until a later `accept` on the same hash, or an owner override. A new hash has no decision until the Validator makes one.
+2. **The latest decision on a version stands.** A rejection stands until an owner override names it. A later `accept` on the same hash no longer clears it (amended 2026-12-11, above). A new hash has no decision until the Validator makes one.
 3. **Promotion is creating a paper deployment.** Deployment admission already requires an approval run and deploys that run's stored copy. It also refuses when:
    - the approval run is `exploratory`, or its Risk sign-off has since been withdrawn (0036);
    - a rejection stands on the approval run's `strategy_content_hash` and no owner override covers it.
