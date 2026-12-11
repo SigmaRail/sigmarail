@@ -152,6 +152,20 @@ class Query(graphene.ObjectType):
             "and its true, false and unknown counts; plus rows scanned, rows matched and members after the limit."
         ),
     )
+    sigmarail_query_preview = GenericScalar(
+        query=GenericScalar(required=True),
+        as_of=graphene.String(required=True),
+        params=GenericScalar(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Run a version 3 Universe query (type query, version 3) for the session asOf, as a run does. "
+            "Returns rows (exactly the query's fields, members after its limit), count (the rows returned), total "
+            "(the rows that pass where, before the limit, so counts compare across sessions without paging) and "
+            "sql_hash. params gives the query's param values. An invalid query returns code invalid_universe_query "
+            "with diagnostics, each a code, path and message. Read-only. The schema 1 and 2 forms stay on "
+            "sigmarailScreenPreview's spec, read-only (ADR 0025)."
+        ),
+    )
     sigmarail_screen_sector_range = GenericScalar(
         spec=GenericScalar(required=True),
         start_date=graphene.String(required=True),
@@ -809,6 +823,19 @@ class Query(graphene.ObjectType):
             }
         finally:
             client.close()
+
+    @staticmethod
+    def resolve_sigmarail_query_preview(root, info, query, as_of, tenant_id, params=None):
+        _authorize_tenant(info, tenant_id)
+        try:
+            as_of_date = date.fromisoformat(str(as_of))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("asOf must be an ISO date (YYYY-MM-DD).") from exc
+        from .query_preview import query_preview
+
+        return query_preview(
+            _json_object(query, "query"), as_of_date, _json_object(params, "params") if params is not None else None,
+        )
 
     @staticmethod
     def resolve_sigmarail_screen_sector_range(root, info, spec, start_date, end_date, tenant_id):
