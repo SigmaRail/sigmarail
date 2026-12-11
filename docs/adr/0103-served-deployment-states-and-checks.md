@@ -6,7 +6,7 @@
 - **Need:** #33 M3, paper trading the all-slots MVP. The person in Studio and an agent through the MCP must see the same answer that the runner and the gate act on. Today the runner, the backend and Studio each keep their own copy of the runner's statuses and the rules built on them, and Studio rebuilds the gate's checklist from the records and matches its English text (#950, #951, #957). The copies have already drifted: `liquidation_failed` reached the runner and Studio but not the backend, so a retried sale never ran (#947, blocking item 1; fixed there by hand). A Studio checklist rebuilt from the records can also show a run as approved that the gate refuses, which is a second copy of 0037 rule 3 on the path to paper.
 - **Cost:**
   - one runtime module of names, replacing three copies (runner, backend, Studio);
-  - five read-only deployment fields;
+  - six read-only deployment fields;
   - one `checks` list on the gate's answer, with a sentence and next step for each code;
   - the backend's request checks extracted into functions that both admit requests and serve the fields;
   - `api.graphql` regenerated, and four build issues (#960–#963);
@@ -21,6 +21,7 @@
    - A test fails if a status the runner writes is missing from the module, or isn't placed in each set.
 2. **Each deployment serves its states, from the same functions that admit requests.** The backend serves, on every deployment, in GraphQL and the MCP:
    - `holds_slot`;
+   - `ended`: the runner's last report is one of the module's ended statuses (rule 1's `ENDED`), so the deployment runs no engine. Studio offers a new start on it only when this is true (PR #970 review 1); no client infers it from when the runner reported (added 2026-12-11, before acceptance);
    - `holds_account`: the deployment holds its paper account until the runner reports a full sale (`liquidated`), as the backend admits today (`_uses_account`, #917 review). This record states that rule, which no record stated before: a plain stop leaves positions and resting orders at the broker that a second engine on the account would count as its own (the reason of 0028 rule 6);
    - `sale_pending`;
    - `can_start` and `can_sell`: whether a start or a stop-and-sell would pass the request checks that need no warehouse read (access, the account active on this server, a sale already done, the account in use, the slot count). The gate's own verdict is served separately (rule 3).
@@ -60,7 +61,7 @@ Rejected:
 - **Runtime area (#960):** the statuses module, used by the runner, and its coverage test.
 - **Spec and backend area (#961):**
   - `deployments.py` imports the sets and drops its copies;
-  - the five deployment fields;
+  - the six deployment fields;
   - `promotion_records.checks()`, with `refusal()` as its first failure;
   - the sentences and next steps, with their coverage test;
   - the gate's GraphQL field adds `checks`, and `api.graphql` is regenerated.
