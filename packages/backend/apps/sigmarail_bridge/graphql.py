@@ -29,12 +29,12 @@ logger = logging.getLogger(__name__)
 RUN_EVIDENCE_NOT_RECORDED = {"status": "exploratory", "sign_off_id": None}
 
 
-def _runner_fields(row, user) -> dict:
+def _runner_fields(row, user, reads=None) -> dict:
     """The request and the paper runner's report on a deployment (ADR 0100 rule 1), and its
     states for ``user`` (ADR 0103 rule 2)."""
     from .deployments import deployment_fields
 
-    fields = deployment_fields(row, user)
+    fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
             ("requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at",
              "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
@@ -1503,9 +1503,10 @@ class Query(graphene.ObjectType):
     def resolve_sigmarail_live_deployments(root, info, tenant_id, limit=50, status=None):
         tenant = _authorize_tenant(info, tenant_id)
         from .models import WorkspaceDeploymentReference
-        from .deployments import version_check
+        from .deployments import Reads, version_check
 
         rows = WorkspaceDeploymentReference.objects.filter(tenant=tenant).order_by("-created_at")
+        reads = Reads(tenant, info.context.user)  # one read per lookup for the whole list (#958 point 3)
         if status:
             rows = rows.filter(status=str(status).strip().lower()[:24])
         bounded_limit = min(max(int(limit or 50), 1), 200)
@@ -1523,8 +1524,8 @@ class Query(graphene.ObjectType):
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
                 "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
-                **_runner_fields(row, info.context.user),
-                "version_check": version_check(row),
+                **_runner_fields(row, info.context.user, reads),
+                "version_check": version_check(row, reads),
             })
         return {"deployments": deployments, "count": len(deployments)}
 

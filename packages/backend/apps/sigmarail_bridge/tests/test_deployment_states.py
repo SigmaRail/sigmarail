@@ -142,3 +142,33 @@ def test_graphql_serves_the_states_on_the_list_and_the_single_read(setup):
     listed = body["data"]["sigmarailLiveDeployments"]["deployments"][0]
     single = body["data"]["sigmarailLiveDeployment"]
     assert {key: listed[key] for key in STATES} == expected == {key: single[key] for key in STATES}
+
+
+def test_the_lists_queries_dont_grow_with_its_rows(setup):
+    """#958 point 3: the states and version checks read each lookup once for the whole list."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def count():
+        variables = {"tenantId": to_global_id("TenantType", setup.tenant.id), "id": "none"}
+        with CaptureQueriesContext(connection) as queries:
+            body = setup.api.post("/api/graphql/", {"query": LIST, "variables": variables}, format="json").json()
+        assert not body.get("errors"), body
+        return len(queries), body["data"]["sigmarailLiveDeployments"]["count"]
+
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(first, runner_status=statuses.RUNNING)
+    for n in range(2, 4):
+        WorkspaceDeploymentReference.objects.create(
+            tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id=f"ended-{n}",
+            approval_run_id="approval", configuration={"account_profile_id": _account(setup, f"paper-{n}")},
+            requested_action="stop", runner_status=statuses.STOPPED)
+    few, rows = count()
+    for n in range(4, 12):
+        WorkspaceDeploymentReference.objects.create(
+            tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id=f"ended-{n}",
+            approval_run_id="approval", configuration={"account_profile_id": _account(setup, f"paper-{n}")},
+            requested_action="stop", runner_status=statuses.STOPPED)
+    many, more_rows = count()
+    assert (rows, more_rows) == (3, 11)
+    assert many == few, (few, many)
