@@ -35,7 +35,7 @@
 3. **The derived tables hold what was known.** `arq_derived`, `ary_derived` and `art_derived` hold one row per ticker and filing date: the state rule 2 gives once that date's filings are known.
    - The row names the filing in use (its filing date and `reportperiod`), counts the known filings of that period, and carries the growth fields.
    - `daily_fundamentals` reads that row with an ASOF join on `session date > row date`, and takes the base values from the filing the row names.
-   - Growth compares periods by `calendardate`: the quarter four quarters earlier for year over year, one quarter earlier for quarter over quarter, and the year three years earlier for a three-year rate. Each side has the values known at that row (rule 2). When the earlier period has no known filing, the result is unknown. Today's lag over rows pairs the wrong quarters when one is missing.
+   - Growth compares periods by `calendardate`: the quarter four quarters earlier for year over year, one quarter earlier for quarter over quarter, and the year three years earlier for a three-year rate. Each side has the values known at that row (rule 2). When the earlier period has no known filing, the result is unknown. Today's lag over rows pairs the wrong quarters when one is missing. That is a defect, and unknown is the fact (0003), so the owner's request covers the change.
    - Field names and formulas don't otherwise change.
    - These three transforms read only their own dimension's table. They stop reading TICKERS and `mrt_derived` (rule 5).
 4. **Each dimension serves its filing as facts.** `screener_fundamentals_daily` gains, for each of `arq`, `ary` and `art`:
@@ -46,7 +46,7 @@
 5. **Restated values move to their own table and stay out of the catalog.** `daily_fundamentals` keeps only what rules 1 to 4 make point in time. A new table, `daily_fundamentals_restated`, takes the rest with the values they have today:
    - every MR-dimension column (`mrq_*`, `mry_*`, `mrt_*`);
    - the eight AR industry and sector ranks and `art_cash_posture_disagree`. They rank a calendar quarter across companies that filed on different days, by today's sector labels, or read `mrt_derived`. Two new transforms, `ary_derived_restated` and `art_derived_restated`, compute them as today: per `calendardate`, from each ticker's latest filing of that quarter;
-   - `company_name`, `sector` and `industry`, which are today's TICKERS labels. The spine carries the point-in-time ones (0047), and a spine name wins (0071 rule 3).
+   - `company_name`, `sector` and `industry`, which are today's TICKERS labels. The spine carries its own `sector` and `industry` (0047), and a spine name wins (0071 rule 3). This record reads no label, so the gap in that history (#996) changes nothing here; it is an input to the second record.
 
    `screener_fundamentals_daily` reads both tables and keeps every column it has today, so nothing is removed from Screens. Under 0071 rule 5 the restated columns fail on their own, one by one. Their field text says "restated; shows values that were not known on this date". Besides the delivery view, only `screener_ratings` reads the restated table, for its four `mrt_*` inputs, until the second record settles them.
 6. **The point-in-time list gains `arq`, `ary` and `art`** as transform entries (0071 rule 5), with rule 2's wording. They stop declaring `lookahead_sessions` `all`, because a row now depends only on its own source row. `sf1` itself is not listed, so anything that still reads the MR dimensions fails. The entry states one limit: the vendor can correct an as-reported row in place, and the earlier value can't be recovered.
@@ -66,7 +66,7 @@ A backtest that reads a quarter's numbers a month early buys on earnings nobody 
 - **The session after, not the filing day.** A filing date doesn't say whether the filing came before the close. EDGAR accepts filings after 4:00 PM under the same date. Counting from the next session can be one session late under `before_open`. That is the safe side.
 - **The current period, not the latest filing.** A plain "latest filing by date" would let an amended annual report from last year replace this year's quarter. About 27,600 ARQ periods have more than one filing, and 6,081 of those change revenue, net income or EPS (#983).
 - **Facts, not a company-switch filter.** SF1 doesn't carry the filing's form. A platform guess at "this is a merger" would be a runtime default. The count of filings and the filing date are facts, and an author's rule can use them.
-- **A second table, not removed columns.** MR values and calendar-quarter ranks can't be made point in time: the vendor keeps no history of a restatement, and a rank needs every peer's filing. Removing those 90 columns from Screens needs a wider yes than #983 has. Yet 0071 rule 5 counts every column a transform reads, so they can't stay in `daily_fundamentals` without failing every fundamentals column. Splitting the table lets each side get its own verdict.
+- **A second table, not removed columns.** MR values and calendar-quarter ranks can't be made point in time: the vendor keeps no history of a restatement (#995: GE's 2017 MRQ revenue is stored as 30.7B against 33.5B as reported), and a rank needs every peer's filing. Removing those 90 columns from Screens needs a wider yes than #983 has. Yet 0071 rule 5 counts every column a transform reads, so they can't stay in `daily_fundamentals` without failing every fundamentals column. Splitting the table lets each side get its own verdict.
 - **Not here: point-in-time ranks.** A rank per session over the values known that day, by that day's labels (0047), is a possible later record. Nothing on the M3 path reads a rank.
 - **Not here: what the ratings read.** Moving the ratings from `mrt_*` to `art_*` inputs changes three ratings' values. It belongs with the ratings' other inputs in the second record.
 
@@ -79,7 +79,7 @@ A backtest that reads a quarter's numbers a month early buys on earnings nobody 
   - `market_regime_signals`, which declares `lookahead_sessions` 5;
   - the TICKERS columns `ticker_classification_daily` reads.
 
-  A second record settles them, with whatever the data audit now running adds. Until it is built, the point-in-time `screener_fundamentals_daily` columns join the catalog and the `screener_ratings` columns stay out, each with its failing input on #482. #983 stays open until both are built.
+  A second record settles them, with the audit's findings (#995) and #996. Until it is built, the point-in-time `screener_fundamentals_daily` columns join the catalog and the `screener_ratings` columns stay out, each with its failing input on #482. #983 stays open until both are built.
 - **Done when:**
   - AAPL's FY24 Q4 ARQ row first shows on the session after 2024-11-01;
   - LCNB's 2026-09-30 quarter shows `arq_datekey` 2026-11-04 and `arq_filings` 1 from the session after 2026-11-04, then 2026-11-19 and 2 from the session after 2026-11-19;
