@@ -8,6 +8,7 @@ import {
   canStop,
   canSell,
   canRestart,
+  salePending,
   fetchPaperDeployment,
   fetchPaperDeployments,
   holdsSlot,
@@ -170,16 +171,24 @@ const SELL_ENDED = {
   confirm: "Yes, sell everything",
 };
 
-/** The confirm's question; selling says how many positions when the engine reported it. */
-function stopQuestion(action: Choice, positions: number | null | undefined, running: boolean): string {
+/** Starting again while a sale still waits: the start replaces the sale (#909 finding 3). */
+const START_CANCELS_SALE =
+  "That cancels the sale still waiting to run: nothing is sold, and the account's positions and orders stay as they are.";
+
+/**
+ * The confirm's question. The engine's count is this deployment's, while a sale covers the whole
+ * paper account, so the count is said as this deployment's only (#909 finding 4).
+ */
+function stopQuestion(action: Choice, deployment: PaperDeployment, running: boolean): string {
+  if (action === "start") {
+    return salePending(deployment) ? `${STOP_CHOICES.start.ask} ${START_CANCELS_SALE}` : STOP_CHOICES.start.ask;
+  }
   if (action !== "stop_and_liquidate") return STOP_CHOICES[action].ask;
   const ask = running ? STOP_CHOICES.stop_and_liquidate.ask : SELL_ENDED.ask;
+  const positions = deployment.open_positions;
   if (positions == null) return ask;
-  const held =
-    positions === 0
-      ? "It holds no positions now, so this only cancels the account's open orders."
-      : `That sells ${positions === 1 ? "1 position" : `${positions} positions`} at market.`;
-  return `${ask} ${held}`;
+  const own = positions === 0 ? "no positions" : positions === 1 ? "1 position" : `${positions} positions`;
+  return `${ask} This deployment last reported ${own} of its own; the account can hold more, and the sale sells those too.`;
 }
 
 function confirmWords(action: Choice, running: boolean): string {
@@ -396,7 +405,7 @@ function DeploymentMonitor({
           </p>
           {asking ? (
             <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
-              <p className="text-ink">{stopQuestion(asking, deployment.open_positions, running)}</p>
+              <p className="text-ink">{stopQuestion(asking, deployment, running)}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   type="button"

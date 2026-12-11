@@ -48,6 +48,7 @@ function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
     created_at: ago(3),
     strategy_content_hash: "abcdef0123456789",
     stopped_at: null,
+    configuration: { account_profile_id: "acct-1" },
     ...over,
   };
 }
@@ -237,7 +238,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("includes any other deployment trading the same account");
-    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("That sells 3 positions at market.");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("This deployment last reported 3 positions of its own; the account can hold more, and the sale sells those too.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
@@ -259,7 +260,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(within(controls).queryByRole("button", { name: "Stop" })).toBeNull();
     fireEvent.click(within(controls).getByRole("button", { name: "Sell its positions" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
-      "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone. That sells 2 positions at market.",
+      "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone. This deployment last reported 2 positions of its own; the account can hold more, and the sale sells those too.",
     );
     expect(paper.requestDeployment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, sell everything" }));
@@ -290,6 +291,26 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
     expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  it("offers no sale on a deployment with no paper account (#909 finding 1)", async () => {
+    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null } })] });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
+    expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  it("Start again says it cancels a sale still waiting to run (#909 finding 3)", async () => {
+    const pending = deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "stopped" });
+    renderPanel({ deployments: [pending] });
+    fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("That cancels the sale still waiting to run: nothing is sold");
+  });
+
+  it("Start again after a finished sale says nothing about cancelling one", async () => {
+    renderPanel({ deployments: [deployment({ requested_action: "stop_and_liquidate", runner_status: "liquidated" })] });
+    fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
+    expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("cancels the sale");
   });
 
   it("shows the refusal's own sentence, as for a sale without access to the strategy", async () => {

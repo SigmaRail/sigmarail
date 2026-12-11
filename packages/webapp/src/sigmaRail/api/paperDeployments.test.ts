@@ -8,6 +8,7 @@ import {
   alertWords,
   canRestart,
   canSell,
+  salePending,
   clockSkew,
   orderWords,
   refusalSentence,
@@ -28,6 +29,7 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
+  configuration: { account_profile_id: "acct-1" },
 };
 
 describe("paper deployments client (#883)", () => {
@@ -104,6 +106,11 @@ describe("paper deployments client (#883)", () => {
     expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: null })).toBe(true);
     expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(false);
     expect(canSell({ ...d, requested_action: "stop_and_liquidate", runner_status: "running" })).toBe(false);
+    expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: { account_profile_id: null } })).toBe(false);
+    expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: undefined })).toBe(false);
+    expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "stopped" })).toBe(true);
+    expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "liquidated" })).toBe(false);
+    expect(salePending({ ...d, requested_action: "stop", runner_status: "stopped" })).toBe(false);
     expect(canRestart({ ...d, runner_status: "failed" })).toBe(true);
     expect(canRestart({ ...d, runner_status: "running" })).toBe(false);
   });

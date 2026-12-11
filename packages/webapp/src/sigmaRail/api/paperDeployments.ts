@@ -238,9 +238,23 @@ export function hasEnded(deployment: PaperDeployment): boolean {
  * while a liquidation is already asked for: a second one adds nothing.
  */
 export function canSell(deployment: PaperDeployment): boolean {
+  if (!hasPaperAccount(deployment)) return false;
   if (deployment.requested_action === "stop_and_liquidate") return false;
   if (deployment.runner_status === "liquidated") return false;
   return !(deployment.runner_status === "stopped" && deployment.open_positions === 0);
+}
+
+/**
+ * Whether the deployment names a paper account. A sale needs one: without it the runner has no
+ * keys to sell with (#909 finding 1). Unknown until the single deployment (its configuration) loads.
+ */
+export function hasPaperAccount(deployment: PaperDeployment): boolean {
+  return Boolean(deployment.configuration?.account_profile_id);
+}
+
+/** A stop and sell is asked for and the runner hasn't finished it; a start replaces it (#909 finding 3). */
+export function salePending(deployment: PaperDeployment): boolean {
+  return deployment.requested_action === "stop_and_liquidate" && deployment.runner_status !== "liquidated";
 }
 
 /** A stopped or failed deployment can be started again; it takes a slot like a new one. */
