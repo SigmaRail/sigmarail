@@ -68,7 +68,9 @@ REFUSAL_WORDS = {
                               "and deploy that run."),
     "live_schedule_not_built": "This strategy trades at the close. Paper trading at the close isn't available yet.",
     "not_promoted": "Not approved for paper: this run's sign-off records couldn't be read. Try again in a minute.",
-    "risk_sign_off_missing": "Not approved for paper yet: Risk hasn't signed off this run's limits.",
+    # A run's evidence is fixed when it starts (ADR 0036 rule 3): a later sign-off needs a new run.
+    "risk_sign_off_missing": ("Not approved for paper: this run wasn't made under a Risk sign-off on its version. "
+                              "Once Risk signs off, run a new backtest of it."),
     "risk_sign_off_withdrawn": "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
     "validator_rejected": "Not approved for paper: the Validator rejected this version of the strategy.",
     "costs_not_stated": "Not approved for paper yet: this run's trading costs haven't been stated.",
