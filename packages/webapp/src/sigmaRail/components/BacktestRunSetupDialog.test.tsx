@@ -166,6 +166,21 @@ describe("BacktestRunSetupDialog from a strategy (#436)", () => {
       expect(inline).toHaveTextContent("Settings from the last run (2025-01-02 to 2025-12-31), costs included.");
     });
 
+    it("until the form's own topic is served, Explain this form opens what a backtest is", async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const backtestOnly = learnContentFromSpec({ glossary: [{ id: "backtest", term: "Backtest", definition: "A replay.", records: [] }] });
+      render(
+        <QueryClientProvider client={client}>
+          <LearnProvider content={backtestOnly} storage={null} initialEnabled={false}>
+            <BacktestRunSetupDialog open onOpenChange={() => undefined} initialIrId="strat-1" />
+            <LearnState />
+          </LearnProvider>
+        </QueryClientProvider>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Explain this form" }));
+      expect(screen.getByTestId("learn-state")).toHaveTextContent("on:glossary:backtest");
+    });
+
     it("in Learn mode the form sits in the page with its heading as a tour target", async () => {
       renderWithLearn(true);
       const inline = await screen.findByTestId("backtest-setup-inline");

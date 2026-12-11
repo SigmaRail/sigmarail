@@ -12,11 +12,12 @@ import { EMPTY_RUN_COSTS, RUN_COST_FIELDS, parseRunCosts, type RunCostsDraft } f
 import { costsDraft, strategyRunNote, type LastRunSettings } from "../lib/strategyRun";
 import { INITIAL_EVALUATION_CONFIG, EvaluationSettingsPanel } from "./workbench/EvaluationSettingsPanel";
 import { GraduationCap } from "lucide-react";
-import { Learnable } from "../learn/Learnable";
+import { Learnable, topicHasText } from "../learn/Learnable";
 import { useLearn } from "../learn/LearnProvider";
 
-/** The form's Learn topic: running a backtest, from the Spec glossary (#918). */
+/** The form's Learn topic: running a backtest, from the Spec glossary (#918); until it's served, what a backtest is. */
 const FORM_TOPIC = "glossary:run_backtest";
+const FORM_TOPIC_FALLBACK = "glossary:backtest";
 
 export function BacktestRunSetupDialog({
   open,
@@ -38,6 +39,7 @@ export function BacktestRunSetupDialog({
   const queryClient = useQueryClient();
   const learn = useLearn();
   const learnBeside = Boolean(learn?.enabled && !learn.narrow);
+  const formTopic = !learn || topicHasText(learn.topic(FORM_TOPIC)) ? FORM_TOPIC : FORM_TOPIC_FALLBACK;
   const [irId, setIrId] = useState(initialIrId ?? "");
   const [config, setConfig] = useState<EvaluationConfig>(INITIAL_EVALUATION_CONFIG);
   const [costs, setCosts] = useState<RunCostsDraft>(EMPTY_RUN_COSTS);
@@ -227,7 +229,7 @@ export function BacktestRunSetupDialog({
         aria-labelledby="backtest-setup-inline-title"
         className="fixed left-4 right-[23rem] top-16 z-40 mx-auto max-h-[calc(100dvh-5rem)] max-w-xl overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-xl"
       >
-        <Learnable topic={FORM_TOPIC} id="backtest-form">
+        <Learnable topic={formTopic} id="backtest-form">
           <h2 id="backtest-setup-inline-title" className="mb-3 text-base font-semibold text-ink">New backtest</h2>
         </Learnable>
         {body}
@@ -258,7 +260,7 @@ export function BacktestRunSetupDialog({
               className="h-7 gap-1 px-2 text-[11px]"
               onClick={() => {
                 learn.setEnabled(true);
-                learn.open(FORM_TOPIC);
+                learn.open(formTopic);
               }}
             >
               <GraduationCap aria-hidden="true" className="h-4 w-4" />
