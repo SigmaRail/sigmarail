@@ -1152,7 +1152,13 @@ export function V3StrategyPanel({
           />
         ) : null}
 
-        {loaded?.ir_id ? <StageBar irId={loaded.ir_id} current="strategy" /> : null}
+        {loaded?.ir_id ? (
+          <StageBar
+            irId={loaded.ir_id}
+            current="strategy"
+            runsHref={`${generateLocalePath("backtests")}?ir_id=${encodeURIComponent(loaded.ir_id)}`}
+          />
+        ) : null}
         {loaded?.ir_id && base?.hash ? <VersionRecords irId={loaded.ir_id} contentHash={base.hash} /> : null}
         {queuedRunId ? (
           <div

@@ -1,6 +1,7 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@sb/webapp-core/components/ui/popover";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { fetchBacktestRuns } from "../api/backtests";
 import { fetchPaperDeployments, holdsSlot } from "../api/paperDeployments";
 import { LAPSE_CHIP, lapseWords, useApprovalLapses, type LapseCode } from "../lib/approvalLapse";
@@ -141,12 +142,15 @@ export function StageBar({
   saved = true,
   current,
   paper,
+  runsHref,
 }: {
   irId: string | null | undefined;
   saved?: boolean;
   current: StageId;
   /** The run page's own run: its verdict says Paper and the next step, and its action sits beside it. */
   paper?: { verdict: DeployVerdict; action?: ReactNode; next?: string };
+  /** The run list filtered to this strategy; the Backtests chip leads there (#949 point 3). */
+  runsHref?: string;
 }) {
   const id = irId?.trim() ?? "";
   const runsQuery = useQuery({
@@ -217,6 +221,11 @@ export function StageBar({
                   <p className="text-ink-muted">
                     <span className="font-medium text-ink">To go on:</span> {stage.gate}
                   </p>
+                ) : null}
+                {stage.id === "backtests" && runsHref ? (
+                  <Link data-testid="stage-backtests-runs" to={runsHref} className="inline-block pt-1 font-medium text-accent underline">
+                    See this strategy's runs
+                  </Link>
                 ) : null}
               </PopoverContent>
             </Popover>
