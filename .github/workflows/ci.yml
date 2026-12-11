@@ -85,6 +85,18 @@ jobs:
           python packages/sigmarail-spec/tools/build.py --check --lean-source custom-lean
           && python packages/sigmarail-spec/tools/sync_lean_vendor.py
           --destination trading_lab/sigmarail_spec
+      # The lineage and module manifests, and their src/sigmarail/spec copies, are generated
+      # from src/sigmarail/sql/schema; a stale file fails here (docs/architecture/contracts.md, #928).
+      - name: Lineage and module manifests match the SQL schema
+        run: |
+          python tools/generate_lineage_manifest.py
+          if ! git diff --exit-code -- spec/lineage-manifest.json spec/module-manifest.json \
+              src/sigmarail/spec/lineage-manifest.json src/sigmarail/spec/module-manifest.json; then
+            echo "::error::Lineage manifests are stale: run python tools/generate_lineage_manifest.py and commit the result"
+            exit 1
+          fi
+      - name: Extension contracts match their SQL manifests
+        run: python tools/generate_extension_contracts.py --check
       - name: Run tests that need no database
         env:
           SIGMARAIL_LEAN_SOURCE: ${{ github.workspace }}/custom-lean
@@ -108,6 +120,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Type-check SigmaRail in AppTension
         run: pnpm --filter webapp run type-check
+      - name: Generated GraphQL types match the bundled schema
+        # The webapp's types are generated from webapp-api-client/graphql/schema/api.graphql and the
+        # app's documents; regenerating must change nothing (#928).
+        run: |
+          pnpm nx run webapp-api-client:graphql:generate-types --skip-nx-cache
+          generated=packages/webapp-libs/webapp-api-client/src/graphql/__generated
+          if [ -n "$(git status --porcelain -- "$generated")" ]; then
+            git status --short -- "$generated"
+            git diff --stat -- "$generated"
+            echo "::error::The generated GraphQL types are out of date. Run: pnpm nx run webapp-api-client:graphql:generate-types, and commit the result."
+            exit 1
+          fi
       - name: Run SigmaRail web tests
         # The AppTension template's own component tests under src/app, src/routes and
         # src/shared render without a router and fail; they are not run until fixed.
@@ -207,9 +231,10 @@ jobs:
       contents: read
     env:
       # Pinned by digest; the backtest worker's default in deploy/compose.primary.yml matches
-      # (tests/test_lean_image_pin.py). SigmaRail/Lean 9b2cd26fa4ef (split rounding, #127).
-      # Rollback pin: sha256:b28686a3a29c7ff27bb5cd5acc7bc1408155078294d8b3b73e7dd6b523450b45.
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d
+      # (tests/test_lean_image_pin.py). SigmaRail/Lean 2c62dc72e6d9 (the Alpaca brokerage,
+      # org.sigmarail.alpaca_commit 5b14476, #883).
+      # Rollback pin: sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d (Lean 9b2cd26fa4ef).
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:cab838848d61031d2e7ade53b681dc8ee1d1cf3bc25ca7193a5763e33e22f7e6
     steps:
       - name: Check out SigmaRail
         uses: actions/checkout@v4
@@ -347,7 +372,7 @@ jobs:
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:cab838848d61031d2e7ade53b681dc8ee1d1cf3bc25ca7193a5763e33e22f7e6
     steps:
       - uses: actions/checkout@v4
         with:

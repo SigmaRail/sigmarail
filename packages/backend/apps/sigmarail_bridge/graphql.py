@@ -19,18 +19,14 @@ from sigmarail_lab.run_failure import failure_reason
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
+from .evidence import run_evidence
 from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
 
 logger = logging.getLogger(__name__)
 
 
-#: A run's evidence status (ADR 0036 rule 3). No Risk sign-off is recorded yet (the gap is
-#: listed in docs/architecture/contracts.md), so by 0036's consequences every run is exploratory.
-RUN_EVIDENCE_NOT_RECORDED = {
-    "status": "exploratory",
-    "sign_off_id": None,
-    "note": "Risk sign-off (ADR 0036) is not recorded yet, so no run is admitted as evidence.",
-}
+#: The evidence of a run with no control record: exploratory (ADR 0036 rule 3).
+RUN_EVIDENCE_NOT_RECORDED = {"status": "exploratory", "sign_off_id": None}
 
 
 def _runner_fields(row) -> dict:
@@ -310,6 +306,18 @@ class Query(graphene.ObjectType):
             "The glossary of strategy concepts (ADR 0083): {entries: [{id, term, definition, records, fields, see_also, example?}]}. "
             "Each entry defines one concept, such as insight, target, R, data date or a run-result word, in plain sentences, "
             "with the accepted records that decide it, the fields and actions that express it, and related entry ids."
+        ),
+    )
+    sigmarail_strategy_evidence = GenericScalar(
+        ir_id=graphene.String(required=True),
+        content_hash=graphene.String(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest "
+            "first. versions lists, per content hash, the sign-off that stands (none withdrawn), the latest "
+            "Validator decision, which stands, and whether an owner override covers a standing rejection. "
+            "contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its "
+            "version when it was admitted; backtest job, run and report reads give each run's evidence."
         ),
     )
     sigmarail_strategy_validate = GenericScalar(
@@ -1249,6 +1257,7 @@ class Query(graphene.ObjectType):
                 "failure": failure_reason(row.status, row.error_message),
                 "schedule": run_schedule(row.strategy_snapshot),
                 "result_summary": row.result_summary,
+                "evidence": run_evidence(row),
             })
         return {"jobs": jobs, "count": len(jobs)}
 
@@ -1275,6 +1284,7 @@ class Query(graphene.ObjectType):
             "strategy_content_hash": row.strategy_content_hash,
             "schedule": run_schedule(row.strategy_snapshot),
             "result_summary": row.result_summary,
+            "evidence": run_evidence(row),
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         }
@@ -1305,6 +1315,7 @@ class Query(graphene.ObjectType):
                 "strategy_content_hash": row.strategy_content_hash,
                 "schedule": run_schedule(row.strategy_snapshot),
                 "failure": failure_reason(row.status, row.error_message),
+                "evidence": run_evidence(row),
             })
         return {"runs": runs, "count": len(runs)}
 
@@ -1316,15 +1327,38 @@ class Query(graphene.ObjectType):
         from sigmarail.features.backtest_report import get_backtest_report
 
         run_id = str(run_id).strip()
-        if not run_id or not WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(
+        row = WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(
             Q(run_id=run_id) | Q(job_id=run_id)
-        ).exists():
+        ).first() if run_id else None
+        if row is None:
             return {"error": "Backtest run not found.", "code": "not_found"}
         client = _clickhouse_client()
         try:
-            return get_backtest_report(client, run_id)
+            report = get_backtest_report(client, run_id)
         finally:
             client.close()
+        if isinstance(report, dict):
+            report = {**report, "evidence": run_evidence(row)}  # ADR 0036 rule 5
+        return report
+
+    @staticmethod
+    def resolve_sigmarail_strategy_evidence(root, info, tenant_id, ir_id, content_hash=None):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import evidence
+
+        return evidence.version_records(tenant, info.context.user, ir_id=ir_id, content_hash=content_hash)
+
+    @staticmethod
+    def _owned_run(info, tenant_id, run_id):
+        """The tenant's control record of a run, or ``None``."""
+        tenant = _authorize_tenant(info, tenant_id)
+        from django.db.models import Q
+        from .models import WorkspaceBacktestReference
+
+        run_id = str(run_id).strip()
+        return WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(
+            Q(run_id=run_id) | Q(job_id=run_id)
+        ).first() if run_id else None
 
     @staticmethod
     def _owned_run_client(info, tenant_id, run_id):
@@ -1346,12 +1380,13 @@ class Query(graphene.ObjectType):
 
         if str(run).strip().startswith(PAPER_RUN_PREFIX):
             return Query._paper_run_facts(info, tenant_id, str(run).strip(), view, from_, to, tickers, cursor)
-        client = Query._owned_run_client(info, tenant_id, run)
-        if client is None:
+        row = Query._owned_run(info, tenant_id, run)
+        if row is None:
             return {"error": "Backtest run not found.", "code": "not_found"}
+        client = _clickhouse_client()
         try:
             return get_run_facts(client, str(run).strip(), view, from_, to, tickers, cursor,
-                                 evidence=RUN_EVIDENCE_NOT_RECORDED)
+                                 evidence=run_evidence(row))
         finally:
             client.close()
 
@@ -1363,13 +1398,20 @@ class Query(graphene.ObjectType):
         from sigmarail.features.run_facts import get_paper_run_facts
         from .models import WorkspaceDeploymentReference
 
+        from .models import WorkspaceBacktestReference
+
         deployment_id = run[len(PAPER_RUN_PREFIX):]
-        if not WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).exists():
+        deployment = WorkspaceDeploymentReference.objects.filter(tenant=tenant, deployment_id=deployment_id).first()
+        if deployment is None:
             return {"error": "Paper deployment not found.", "code": "not_found"}
         folder, state = monitor_folder(deployment_id)
         if folder is None:
             return {"error": "The deployment's record can't be read.", "code": state}
-        return get_paper_run_facts(folder, view, from_, to, tickers, cursor, evidence=RUN_EVIDENCE_NOT_RECORDED,
+        # A paper session's evidence is its approval run's, which the promotion gate passed.
+        approval = WorkspaceBacktestReference.objects.filter(
+            tenant=tenant, run_id=deployment.approval_run_id).first() if deployment.approval_run_id else None
+        return get_paper_run_facts(folder, view, from_, to, tickers, cursor,
+                                   evidence=run_evidence(approval) if approval else RUN_EVIDENCE_NOT_RECORDED,
                                    run_id=run)
 
     @staticmethod
@@ -1875,6 +1917,7 @@ class Mutation(graphene.ObjectType):
         ir_id=graphene.String(),
         approval_run_id=graphene.String(),
         account_profile_id=graphene.String(),
+        cancel_pending_sale=graphene.Boolean(),
         tenant_id=graphene.ID(required=True),
         description=(
             "Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is "
@@ -1885,12 +1928,71 @@ class Mutation(graphene.ObjectType):
             "To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on "
             "the approval run first; you must be allowed to run the strategy, and so must stop_and_liquidate; any "
             "member may stop. At most 2 deployments hold a slot at once: one holds a slot from its start request "
-            "until a stop request, or until the runner reports it stopped, failed or liquidated; stopping one frees "
+            "until a stop request, or until the runner reports it stopped, failed or (partially) liquidated; stopping "
+            "one frees "
             "its slot, and starting an ended one takes a slot again. A deployment registered without an account "
             "takes accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
             "stop_and_liquidate also closes them, even for a deployment that has ended, and a later stop doesn't "
-            "undo it. Paper accounts only. A refusal returns ok false, a code, "
+            "undo it; it is refused for a deployment with no active paper account, or one whose sale the runner "
+            "already reported fully done (after a partial sale another may be asked for). One paper account is "
+            "held by one deployment at a time, from its start until the runner reports a full sale (a plain stop "
+            "doesn't free it, as positions and orders stay at the broker): a start on an account another deployment "
+            "holds is refused (account_in_use), and so is a stop_and_liquidate. A start of a deployment with a "
+            "pending "
+            "stop_and_liquidate cancels that sale, "
+            "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
+            "whether it did. Paper accounts only. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason)."
+        ),
+    )
+    sigmarail_record_risk_sign_off = GenericScalar(
+        ir_id=graphene.String(required=True),
+        content_hash=graphene.String(required=True),
+        limits=GenericScalar(required=True),
+        rationale=graphene.String(required=True),
+        label=graphene.String(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Record Risk's sign-off on one strategy version (ADR 0036): irId and contentHash, a saved revision "
+            "of the strategy with no diagnostics. limits are the approved limits as named numbers, such as "
+            "{max_drawdown_pct: 20, max_position_weight: 0.1}; label is the declared agent or session. Sign "
+            "off before running: a run counts as evidence only if a sign-off stood on its version when it was "
+            "admitted, and a later sign-off never upgrades a run. Records only; it never promotes or trades."
+        ),
+    )
+    sigmarail_withdraw_risk_sign_off = GenericScalar(
+        sign_off_id=graphene.String(required=True),
+        reason=graphene.String(required=True),
+        label=graphene.String(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Withdraw a Risk sign-off with a reason (ADR 0036 rule 2): a new record naming it; nothing is "
+            "edited. Runs admitted under it stay evidence, but none can approve a paper deployment."
+        ),
+    )
+    sigmarail_record_validator_decision = GenericScalar(
+        ir_id=graphene.String(required=True),
+        content_hash=graphene.String(required=True),
+        decision=graphene.String(required=True),
+        run_ids=graphene.List(graphene.NonNull(graphene.String), required=True),
+        reasons=graphene.List(graphene.NonNull(graphene.String)),
+        rationale=graphene.String(),
+        label=graphene.String(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Record the Validator's decision on one strategy version (ADR 0037): accept or reject, the runs "
+            "of that version it reproduced or examined (runIds), and, for a rejection, one or more reasons. "
+            "Paper needs the Validator's accept on the version; a rejection blocks paper until the owner "
+            "overrides it, and a later accept doesn't clear it. Records only; it never promotes or trades."
+        ),
+    )
+    sigmarail_override_validator_rejection = GenericScalar(
+        rejection_id=graphene.String(required=True),
+        reason=graphene.String(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "The workspace owner overrides one Validator rejection, with a reason (ADR 0037 rule 4). A Studio "
+            "action only: no MCP tool calls it."
         ),
     )
     sigmarail_record_experiment_decision = GenericScalar(
@@ -2119,7 +2221,8 @@ class Mutation(graphene.ObjectType):
 
     @staticmethod
     def resolve_sigmarail_request_deployment(root, info, tenant_id, action, deployment_id=None, ir_id=None,
-                                             approval_run_id=None, account_profile_id=None):
+                                             approval_run_id=None, account_profile_id=None,
+                                             cancel_pending_sale=False):
         tenant = _authorize_tenant(info, tenant_id)
         from . import promotion_gate
         from .deployments import request_deployment_action
@@ -2127,8 +2230,42 @@ class Mutation(graphene.ObjectType):
         return request_deployment_action(
             tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
             approval_run_id=approval_run_id, account_profile_id=account_profile_id,
+            cancel_pending_sale=bool(cancel_pending_sale),
             client_factory=promotion_gate._clickhouse_client,
         )
+
+    @staticmethod
+    def resolve_sigmarail_record_risk_sign_off(root, info, tenant_id, ir_id, content_hash, limits, rationale, label):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import evidence
+
+        return evidence.record_sign_off(tenant, info.context.user, ir_id=ir_id, content_hash=content_hash,
+                                        limits=limits, rationale=rationale, label=label)
+
+    @staticmethod
+    def resolve_sigmarail_withdraw_risk_sign_off(root, info, tenant_id, sign_off_id, reason, label):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import evidence
+
+        return evidence.withdraw_sign_off(tenant, info.context.user, sign_off_id=sign_off_id, reason=reason,
+                                          label=label)
+
+    @staticmethod
+    def resolve_sigmarail_record_validator_decision(root, info, tenant_id, ir_id, content_hash, decision, run_ids,
+                                                    label, reasons=None, rationale=None):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import evidence
+
+        return evidence.record_validator_decision(
+            tenant, info.context.user, ir_id=ir_id, content_hash=content_hash, decision=decision,
+            run_ids=run_ids, reasons=reasons, rationale=rationale or "", label=label)
+
+    @staticmethod
+    def resolve_sigmarail_override_validator_rejection(root, info, tenant_id, rejection_id, reason):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import evidence
+
+        return evidence.override_rejection(tenant, info.context.user, rejection_id=rejection_id, reason=reason)
 
     @staticmethod
     def resolve_sigmarail_record_experiment_decision(

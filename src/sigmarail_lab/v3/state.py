@@ -71,6 +71,11 @@ class Position:
     #: Execution rule whose order attached the stop. ``None`` when no rule is known (a stop
     #: restored from state written before this field).
     stop_rule: str | None = None
+    #: #919: whether an entry of the position attached its stop (``attach_stop``), so that a
+    #: protective stop rests at the broker, as in a backtest; ``set_stop`` then moves it. A stop
+    #: set only by ``set_stop`` is a price the Risk rules check at the decision (ADR 0015, ADR 0028
+    #: rule 3) and rests nowhere.
+    stop_attached: bool = False
     #: ADR 0040: the setup of the candidate whose entry opened the position. Adds keep it;
     #: a full close removes the position and with it the setup.
     entry_setup: str | None = None
@@ -407,8 +412,9 @@ class StateBook:
                 self._close(symbol, fill_session)
         if quantity > 0 and order.attach_stop is not None and symbol in self.positions:
             # ADR 0028 rule 3: the attached stop becomes the position's stop, and its
-            # initial_stop when it has none (ADR 0044 rule 3).
+            # initial_stop when it has none (ADR 0044 rule 3). It rests at the broker (#919).
             self.set_stop(symbol, order.attach_stop, rule=order.attach_stop_rule)
+            self.positions[symbol].stop_attached = True
         if not order.pending_quantity:
             order.end_entry()  # the order is done; the next buy is a new entry
             order.attach_stop = None

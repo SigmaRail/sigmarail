@@ -92,8 +92,11 @@ class NamespaceText:
 #: Every namespace a slot lists, with its title and meaning for a person (ADR 0082).
 NAMESPACE_TEXT: MappingProxyType[str, NamespaceText] = MappingProxyType({t.ns: t for t in (
     NamespaceText("row", "Row",
-                  "The symbol's screener values as of the last close before the decision: a decision before "
-                  "session D's open reads D−1's close. In Universe, the query row; in later slots, the fields the query returns, plus row.in_universe."),
+                  "Everything the strategy knows about one stock at a decision: the values your screen "
+                  "returned for it, as of the last close the decision reads. A decision before Tuesday's "
+                  "open reads Monday's close; under Trade at the close, a decision at Tuesday's close reads "
+                  "Tuesday's. In Universe it is the query's row; later slots also read whether the stock is "
+                  "still in the universe (row.in_universe)."),
     NamespaceText("param", "Parameter", "The document's own named values, which an optimization may vary."),
     NamespaceText("def", "Definition",
                   "The document's own named expressions, written once and read wherever they are used."),

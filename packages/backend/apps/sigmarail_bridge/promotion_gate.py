@@ -43,7 +43,7 @@ LIVE_DECIDE = frozenset({"before_open"})
 
 #: The refusals of ADR 0037 rule 3's checks (``promotion_records``): the run isn't approved.
 PROMOTION_CODES = frozenset({"not_promoted", "risk_sign_off_missing", "risk_sign_off_withdrawn",
-                             "validator_rejected", "costs_not_stated"})
+                             "validator_rejected", "validator_accept_missing", "costs_not_stated"})
 
 
 def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:
@@ -76,8 +76,7 @@ def check_v3_promotion_gate(
     The run must belong to the strategy, its job must be done, and the hash the runner recorded
     in ``strategy_runs`` must equal the hash of the copy stored with the run, which is the
     document a deployment runs. The strategy's current revision is not compared. Then the run's
-    sign-offs must pass ADR 0037 rule 3 (``promotion_records``); the gate fails closed, so while
-    those records aren't stored every run is refused as ``not_promoted``.
+    sign-offs must pass ADR 0037 rule 3 (``promotion_records``), read from the #904 stores.
     """
     run_id = (run.run_id or run.job_id or "").strip()
     ir_id = strategy.ir_id

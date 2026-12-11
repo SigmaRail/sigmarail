@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchLiveAccountProfiles, fetchPromotionGate } from "../api/live";
+import { READINESS_CHECKING, usePaperReadiness } from "../lib/paperReadiness";
 import {
   MAX_RUNNING,
   ageWords,
@@ -8,6 +9,11 @@ import {
   canStop,
   canSell,
   canRestart,
+  salePending,
+  hasActivePaperAccount,
+  hasPaperAccount,
+  releasesAccount,
+  NOT_APPROVED_WORDS,
   fetchPaperDeployment,
   fetchPaperDeployments,
   holdsSlot,
@@ -24,10 +30,13 @@ import {
   type PaperDeployment,
   type RunnerState,
 } from "../api/paperDeployments";
-import { fetchBacktestRuns } from "../api/backtests";
+import { fetchBacktestJob, fetchBacktestRuns } from "../api/backtests";
+import { fetchStrategyEvidence } from "../api/evidence";
+import { approvalLines } from "../lib/approvalChecklist";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
-import { deployVerdict } from "../lib/deployVerdict";
+import { StageBar } from "./StageBar";
+import { deployVerdict, gateCode } from "../lib/deployVerdict";
 import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
@@ -139,7 +148,10 @@ function requestOutcome(
   running = true,
 ): { ok: boolean; text: string } {
   if (!result.ok) return { ok: false, text: refusalSentence(result) };
-  if (action === "start") return { ok: true, text: "Requested. The paper runner picks it up within a minute; its status shows below." };
+  if (action === "start") {
+    const cancelled = result.cancelledSale ? " The sale that was waiting is cancelled; nothing was sold." : "";
+    return { ok: true, text: `Requested. The paper runner picks it up within a minute; its status shows below.${cancelled}` };
+  }
   if (action === "stop_and_liquidate" && !running) {
     return { ok: true, text: "Sale requested. The runner cancels the account's open orders and sells every position at market." };
   }
@@ -151,11 +163,11 @@ type Choice = "stop" | "stop_and_liquidate" | "start";
 
 const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
   stop: {
-    ask: "Stop this deployment? Its positions and open orders stay at the broker as they are; nothing is sold.",
+    ask: "Stop this deployment? Its positions and open orders stay at the broker as they are; nothing is sold. The paper account stays with this deployment until it sells everything.",
     confirm: "Yes, stop it",
   },
   stop_and_liquidate: {
-    ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
+    ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? This can't be undone.",
     confirm: "Yes, stop and sell everything",
   },
   start: {
@@ -166,23 +178,41 @@ const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
 
 /** Selling once it no longer runs: nothing to stop, only orders to cancel and positions to sell. */
 const SELL_ENDED = {
-  ask: "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
+  ask: "Cancel every open order and sell every position in this paper account at market? This can't be undone.",
   confirm: "Yes, sell everything",
 };
 
-/** The confirm's question; selling says how many positions when the engine reported it. */
-function stopQuestion(action: Choice, positions: number | null | undefined, running: boolean): string {
+/** An empty stopped deployment: the sale only frees its account, so it is asked calmly. */
+const RELEASE = {
+  label: "Release the account",
+  ask: "Release this deployment's paper account? The runner cancels any orders left and sells anything still held, then another deployment can use the account. This deployment last reported no positions of its own.",
+  confirm: "Yes, release it",
+};
+
+/** Starting again while a sale still waits: the start replaces the sale (#909 finding 3). */
+const START_CANCELS_SALE =
+  "Starting again cancels the stop and sell you asked for. Anything already sold stays sold; every other position and order stays in the account.";
+
+/**
+ * The confirm's question. The engine's count is this deployment's, while a sale covers the whole
+ * paper account, so the count is said as this deployment's only (#909 finding 4).
+ */
+function stopQuestion(action: Choice, deployment: PaperDeployment, running: boolean): string {
+  if (action === "start") {
+    return salePending(deployment) ? `${STOP_CHOICES.start.ask} ${START_CANCELS_SALE}` : STOP_CHOICES.start.ask;
+  }
   if (action !== "stop_and_liquidate") return STOP_CHOICES[action].ask;
+  if (releasesAccount(deployment)) return RELEASE.ask;
   const ask = running ? STOP_CHOICES.stop_and_liquidate.ask : SELL_ENDED.ask;
+  const positions = deployment.open_positions;
   if (positions == null) return ask;
-  const held =
-    positions === 0
-      ? "It holds no positions now, so this only cancels the account's open orders."
-      : `That sells ${positions === 1 ? "1 position" : `${positions} positions`} at market.`;
-  return `${ask} ${held}`;
+  if (positions === 0) return `${ask} This deployment last reported no positions of its own. The sale still sells every position in the account.`;
+  const own = positions === 1 ? "1 position" : `${positions} positions`;
+  return `${ask} This deployment last reported ${own} of its own. The sale also sells any other position in the account.`;
 }
 
-function confirmWords(action: Choice, running: boolean): string {
+function confirmWords(action: Choice, running: boolean, release: boolean): string {
+  if (action === "stop_and_liquidate" && release) return RELEASE.confirm;
   return action === "stop_and_liquidate" && !running ? SELL_ENDED.confirm : STOP_CHOICES[action].confirm;
 }
 
@@ -293,7 +323,12 @@ function DeploymentMonitor({
   const deployment = detailQuery.data ?? summary;
 
   const stopMutation = useMutation({
-    mutationFn: (action: DeploymentAction) => requestDeployment({ action, deploymentId }),
+    mutationFn: (action: DeploymentAction) =>
+      requestDeployment(
+        action === "start" && deployment && salePending(deployment)
+          ? { action, deploymentId, cancelPendingSale: true }
+          : { action, deploymentId },
+      ),
     onSuccess: (result, action) => {
       setAsking(null);
       setOutcome(requestOutcome(action, result, Boolean(deployment && holdsSlot(deployment))));
@@ -345,7 +380,7 @@ function DeploymentMonitor({
         </dd>
       </dl>
 
-      {canStop(deployment) || canSell(deployment) || canRestart(deployment) ? (
+      {canStop(deployment) || canSell(deployment, accounts) || canRestart(deployment) ? (
         <div className="space-y-2" data-testid="deployment-controls">
           <div className="flex flex-wrap gap-2">
             {canStop(deployment) ? (
@@ -362,17 +397,17 @@ function DeploymentMonitor({
                 </Button>
               </Learnable>
             ) : null}
-            {canSell(deployment) ? (
+            {canSell(deployment, accounts) ? (
               <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className={`${TOUCH} border-danger text-danger`}
+                  className={releasesAccount(deployment) ? TOUCH : `${TOUCH} border-danger text-danger`}
                   disabled={stopMutation.isPending}
                   onClick={() => setAsking("stop_and_liquidate")}
                 >
-                  {running ? "Stop and sell everything" : "Sell its positions"}
+                  {running ? "Stop and sell everything" : releasesAccount(deployment) ? RELEASE.label : "Sell its positions"}
                 </Button>
               </Learnable>
             ) : null}
@@ -389,24 +424,34 @@ function DeploymentMonitor({
               </Button>
             ) : null}
           </div>
-          <p className="text-[11px] text-ink-muted">
-            {running
-              ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
-              : "It no longer runs. Its positions and orders stay at the broker until you sell them."}
+          <p data-testid="deployment-controls-note" className="text-[11px] text-ink-muted">
+            {!hasPaperAccount(deployment)
+              ? running
+                ? "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it."
+                : "It no longer runs. It names no paper account, so anything it holds is managed at the broker."
+              : !hasActivePaperAccount(deployment, accounts)
+                ? running
+                  ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
+                  : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
+              : releasesAccount(deployment)
+                ? "It no longer runs and last reported no positions. Its paper account stays with it until you release it."
+              : running
+                ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
+                : "It no longer runs. Its positions and orders stay at the broker, and its paper account stays with it, until you sell them."}
           </p>
           {asking ? (
-            <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
-              <p className="text-ink">{stopQuestion(asking, deployment.open_positions, running)}</p>
+            <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
+              <p className="text-ink">{stopQuestion(asking, deployment, running)}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  variant={asking === "stop_and_liquidate" ? "destructive" : "default"}
+                  variant={asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "destructive" : "default"}
                   className={TOUCH}
                   disabled={stopMutation.isPending}
                   onClick={() => stopMutation.mutate(asking)}
                 >
-                  {stopMutation.isPending ? "Asking…" : confirmWords(asking, running)}
+                  {stopMutation.isPending ? "Asking…" : confirmWords(asking, running, releasesAccount(deployment))}
                 </Button>
                 <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAsking(null)}>
                   Cancel
@@ -527,6 +572,7 @@ export function PromotePanel({
   const account = paperAccounts.find((item) => item.id === selectedAccountId) ?? paperAccounts[0];
 
   const runs = runsQuery.data ?? [];
+  const readiness = usePaperReadiness(runsQuery.data);
   const deployments = deploymentsQuery.data ?? [];
   const slotsHeld = deployments.filter(holdsSlot).length;
   const slotsFull = slotsHeld >= MAX_RUNNING;
@@ -603,6 +649,30 @@ export function PromotePanel({
     : null;
   const canDeploy = verdict?.kind === "can_deploy";
 
+  // What the run still needs, each part on its own line (#904); the gate names only the first.
+  // Only for an approval refusal or a pass: a technical refusal is about the run, not its sign-offs.
+  const refusalCode = gateQuery.isLoading ? undefined : gateCode(gateQuery.data, gateQuery.error);
+  const showApproval =
+    Boolean(selectedRunId && irId) &&
+    (refusalCode === null || (refusalCode !== undefined && refusalCode !== "not_promoted" && Boolean(NOT_APPROVED_WORDS[refusalCode])));
+  const jobQuery = useQuery({
+    queryKey: ["backtest-job", selectedRunId],
+    queryFn: () => fetchBacktestJob(selectedRunId!),
+    enabled: showApproval,
+    staleTime: 60_000,
+  });
+  const contentHash = String(jobQuery.data?.strategy_content_hash ?? "");
+  const evidenceQuery = useQuery({
+    queryKey: ["strategy-evidence", irId, contentHash],
+    queryFn: () => fetchStrategyEvidence(irId, contentHash),
+    enabled: showApproval && Boolean(contentHash),
+    staleTime: 60_000,
+  });
+  const approval =
+    showApproval && jobQuery.data && evidenceQuery.data
+      ? approvalLines({ evidence: jobQuery.data.evidence, records: evidenceQuery.data, contentHash, gateCode: refusalCode ?? null })
+      : null;
+
   // --- WebMCP action bindings (agent control of the deploy panel). Starting a paper
   // deployment is a person's step in Studio only (ADR 0100), so agents can only select a run.
   useEffect(() => {
@@ -630,9 +700,18 @@ export function PromotePanel({
         <header className="shrink-0 border-b px-3 py-3 sm:px-4">
           <PageHeadline
             header="Deploy"
-            subheader="Choose a finished backtest to run its strategy on a paper account, then watch and stop it here."
+            subheader="Runs a finished backtest's strategy on a paper account, and watches and stops it here."
             className="space-y-1"
           />
+          {/* Said once: not again when the chosen run's verdict already says the same (#923 review). */}
+          {(readiness.kind === "closed" && readiness.text !== verdict?.text) ||
+          (readiness.kind === "unknown" && verdict?.kind !== "check_failed") ? (
+            <p data-testid="paper-closed" role="status" className="mt-2 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] font-medium text-ink">
+              {readiness.text}
+            </p>
+          ) : readiness.kind === "checking" ? (
+            <p data-testid="paper-checking" role="status" className="mt-2 text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
+          ) : null}
         </header>
       </Learnable>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -686,6 +765,11 @@ export function PromotePanel({
               <p className="mt-0.5 text-[12px] text-ink-muted">
                 {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
               </p>
+              {selectedRun.ir_id ? (
+                <div className="mt-2">
+                  <StageBar irId={selectedRun.ir_id} current="paper" />
+                </div>
+              ) : null}
               <div className="mt-1">
                 <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
               </div>
@@ -705,6 +789,23 @@ export function PromotePanel({
                   {verdict.text}
                 </p>
                 </Learnable>
+              ) : null}
+              {approval ? (
+                <ul data-testid="approval-checklist" aria-label="What this run needs for paper" className="mt-2 space-y-1 text-[12px]">
+                  {approval.map((line) => (
+                    <li key={line.id} data-testid={`approval-${line.id}`} data-met={line.met === null ? "none" : String(line.met)} className="flex gap-2">
+                      <span aria-hidden="true" className={line.met === false ? "font-semibold text-danger" : line.met ? "text-accent" : "text-ink-muted"}>
+                        {line.met === false ? "✕" : line.met ? "✓" : "–"}
+                      </span>
+                      <span className={line.met === false ? "text-ink" : "text-ink-muted"}>
+                        <span className="sr-only">{line.met === false ? "Missing: " : line.met ? "Done: " : "Not required: "}</span>
+                        {line.text}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : showApproval && (jobQuery.isError || evidenceQuery.isError) ? (
+                <p className="mt-2 text-[11px] text-ink-muted">This run's sign-offs couldn't be read just now.</p>
               ) : null}
               {canDeploy ? (
                 <>
@@ -848,7 +949,11 @@ export function PromotePanel({
               ) : deploymentsQuery.isError ? (
                 <div className="px-3 py-6 text-[12px] text-danger">{(deploymentsQuery.error as Error).message}</div>
               ) : deployments.length === 0 ? (
-                <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">No paper deployments yet. Choose a finished run above and deploy it to paper.</div>
+                <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">{readiness.kind === "closed"
+                    ? "No paper deployments yet. None can start until a run is approved for paper."
+                    : readiness.kind === "open"
+                      ? "No paper deployments yet. Choose a finished run and deploy it to paper."
+                      : "No paper deployments yet."}</div>
               ) : (
                 deployments.map((d) => (
                   <DeploymentRow

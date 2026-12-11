@@ -241,7 +241,7 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
     },
     {
       id: 'operations',
-      label: 'Live Trading',
+      label: 'Paper Trading', // until live trading exists (#929)
       items: [
         {
           path: 'deploy',

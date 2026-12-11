@@ -41,10 +41,7 @@ def test_the_words_name_no_codes_or_fields():
 
 
 def test_the_gate_fails_closed_without_sign_off_records():
-    from types import SimpleNamespace
-
     from apps.sigmarail_bridge import promotion_records
 
-    assert promotion_records.load(SimpleNamespace()) is None  # #904 builds the stores
-    code, _ = promotion_records.refusal(None)
+    code, _ = promotion_records.refusal(None)  # a record that can't be read
     assert code == "not_promoted" and code in promotion_gate.PROMOTION_CODES

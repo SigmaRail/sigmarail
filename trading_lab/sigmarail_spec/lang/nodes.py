@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
 
@@ -33,6 +34,12 @@ _NS_LABELS = {
     "param": "parameter ", "pos": "position ", "order": "order ", "acct": "account ",
     "sym": "symbol ", "cand": "candidate ", "grp": "group ",
 }
+
+#: Plain titles for field references, keyed by ``(ns, field)``, while a description for a person
+#: is built (#671): a reference with a title describes itself by it. Unset, ``describe()`` names
+#: fields by namespace and name, as every other caller expects.
+FIELD_TITLES: ContextVar[Mapping[tuple[str, str], str] | None] = ContextVar("sigmarail_field_titles",
+                                                                           default=None)
 
 
 class EvaluationError(ValueError):
@@ -159,7 +166,9 @@ class Ref(Node):
         return UNKNOWN if value is None else value
 
     def describe(self) -> str:
-        return _NS_LABELS.get(self.ns, "") + self.field
+        titles = FIELD_TITLES.get()
+        title = titles.get((self.ns, self.field)) if titles else None
+        return title or _NS_LABELS.get(self.ns, "") + self.field
 
 
 # --- comparisons ----------------------------------------------------------------------

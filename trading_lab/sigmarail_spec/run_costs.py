@@ -58,7 +58,8 @@ RUN_SETTING_TEXT: dict[str, dict[str, str]] = {
         "title": "Run costs",
         "meaning": (
             "What each fill pays in this run, set when you run the backtest, not in the strategy: a commission "
-            "per order (per share, with a minimum) and slippage in basis points (5 bps is 0.05%). Slippage is "
+            "per share, with a minimum per order, and slippage in basis points (5 bps is 0.05%). The form needs "
+            "all three; enter 0 for none. Slippage is "
             "the price given up on each fill: buys fill higher and sells lower than the price before costs. "
             "It never takes a limit or stop-limit fill past its limit. Both are already in the returns. A "
             "run's trading cost is its fees plus its slippage, in dollars, summed over its fills. A run that "

@@ -52,13 +52,13 @@ const validate = validateV3Document as jest.Mock;
 
 const SAVED = { ir_id: "strat-1", title: example.name, schema_status: "v3", spec: example, ir_content_hash: "h1" };
 
-function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null) {
+function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null, entry = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onNavigateStrategy = jest.fn();
   const onStartFromExample = jest.fn();
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} onStartFromExample={onStartFromExample} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -449,6 +449,14 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     await waitFor(() => expect(run).toBeEnabled());
     await user.click(run);
     expect((await screen.findByRole("dialog", { name: "New backtest" })).textContent).toBe("run strat-1");
+  });
+
+  it("opens the New backtest form from the address, so a tour step can show it, and marks Save and Run for the tour (#918)", async () => {
+    renderPanel("strat-1", null, "/strategies/strat-1?slot=execution&backtest=new");
+    await nameInput();
+    expect((await screen.findByRole("dialog", { name: "New backtest" })).textContent).toBe("run strat-1");
+    expect(header().querySelector('[data-learn-id="strategy:save"]')).toHaveTextContent(/Save/);
+    expect(header().querySelector('[data-learn-id="strategy:run-backtest"]')).toHaveTextContent("Run backtest");
   });
 
   it("disables it with the reason and links to the problems", async () => {

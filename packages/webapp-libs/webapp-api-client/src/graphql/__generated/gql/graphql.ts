@@ -297,6 +297,28 @@ export type ApiMutation = {
    * The response is streamed via the AiChatSubscription.
    */
   sendAiMessage?: Maybe<SendAiMessageMutation>;
+  /** Cancel a pending or running backtest owned by the active tenant. This stops that backtest job; it does not affect live deployments or broker orders. */
+  sigmarailCancelBacktest?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Apply edit operations, addressed by rule ID, to a saved version 3 strategy in one step. expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. Returns the new irContentHash, the touched items, diagnostics, runnable and rule descriptions. */
+  sigmarailEditStrategy?: Maybe<Scalars['GenericScalar']['output']>;
+  /** The workspace owner overrides one Validator rejection, with a reason (ADR 0037 rule 4). A Studio action only: no MCP tool calls it. */
+  sigmarailOverrideValidatorRejection?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Record a tenant-owned research verdict for a successfully completed backtest. Allowed decisions are retain, revise, discard, and defer. This records a review decision only; it does not change strategies, launch jobs, or place trades. */
+  sigmarailRecordExperimentDecision?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Record Risk's sign-off on one strategy version (ADR 0036): irId and contentHash, a saved revision of the strategy with no diagnostics. limits are the approved limits as named numbers, such as {max_drawdown_pct: 20, max_position_weight: 0.1}; label is the declared agent or session. Sign off before running: a run counts as evidence only if a sign-off stood on its version when it was admitted, and a later sign-off never upgrades a run. Records only; it never promotes or trades. */
+  sigmarailRecordRiskSignOff?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Record the Validator's decision on one strategy version (ADR 0037): accept or reject, the runs of that version it reproduced or examined (runIds), and, for a rejection, one or more reasons. Paper needs the Validator's accept on the version; a rejection blocks paper until the owner overrides it, and a later accept doesn't clear it. Records only; it never promotes or trades. */
+  sigmarailRecordValidatorDecision?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is start, stop or stop_and_liquidate. This records the request on the deployment; the paper runner starts or stops its LEAN container, and the deployment's runnerStatus says what it did. To start a new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId (a paper broker account in this workspace); the deployment runs the approval run's stored document. To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on the approval run first; you must be allowed to run the strategy, and so must stop_and_liquidate; any member may stop. At most 2 deployments hold a slot at once: one holds a slot from its start request until a stop request, or until the runner reports it stopped, failed or (partially) liquidated; stopping one frees its slot, and starting an ended one takes a slot again. A deployment registered without an account takes accountProfileId on its first start. stop leaves positions and orders at the broker as they are; stop_and_liquidate also closes them, even for a deployment that has ended, and a later stop doesn't undo it; it is refused for a deployment with no active paper account, or one whose sale the runner already reported fully done (after a partial sale another may be asked for). One paper account is held by one deployment at a time, from its start until the runner reports a full sale (a plain stop doesn't free it, as positions and orders stay at the broker): a start on an account another deployment holds is refused (account_in_use), and so is a stop_and_liquidate. A start of a deployment with a pending stop_and_liquidate cancels that sale, so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says whether it did. Paper accounts only. A refusal returns ok false, a code, message (the plain sentence to show a person, as Studio does) and detail (the technical reason). */
+  sigmarailRequestDeployment?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Create a private screen in the active tenant from a canonical UniverseQueryV1 AST. Compile and preview the AST first; this writes the screen to AppTension PostgreSQL. */
+  sigmarailSaveScreen?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Save a whole version 3 strategy document ({kind: sigmarail.strategy, version: 3}), passed as pipelineDocument, in the active tenant. Saving an existing strategy requires expectedHash, the irContentHash you read; a new irId needs none. An incomplete document is saved and returned with its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes. irId is your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; keep it for every revision. */
+  sigmarailSaveStrategy?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Submit an asynchronous historical backtest for a saved, tenant-owned strategy. Requires a stable idempotencyKey, explicit date bounds and explicit costAssumptions: either {commission_per_share, commission_minimum, slippage_bps} (all numbers >= 0; there are no defaults; unknown keys are rejected), or, for a version 3 strategy, {schema_version: 2, max_fill_quantity, slippage_bps, commission, fees}, four expressions evaluated per fill over fill.* (side, opens, order_type, session, ordered_quantity; then quantity, price, notional; then fill_price), row.* screener fields and literals (ADR 0046). Each must give a known number >= 0 and slippage at most 1000 bps, or the run fails. A capped fill's rest expires (order.last_status partial). Costs are reported as the run's effective cost model, with per-term totals. outOfSamplePeriod is recorded as experiment metadata only and does not create a second run. A version 3 strategy also requires initialCash and benchmark (ADR 0007: no defaults). Inspect the resulting run before conclusions. */
+  sigmarailSubmitBacktest?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Withdraw a Risk sign-off with a reason (ADR 0036 rule 2): a new record naming it; nothing is edited. Runs admitted under it stay evidence, but none can approve a paper deployment. */
+  sigmarailWithdrawRiskSignOff?: Maybe<Scalars['GenericScalar']['output']>;
   signUp?: Maybe<SingUpMutationPayload>;
   /** Sync translation keys from master JSON. */
   syncTranslationKeys?: Maybe<SyncTranslationKeysMutationPayload>;
@@ -599,6 +621,111 @@ export type ApiMutationSendAiMessageArgs = {
   history?: InputMaybe<Array<InputMaybe<Scalars['JSONString']['input']>>>;
   message: Scalars['String']['input'];
   tenantId: Scalars['String']['input'];
+};
+
+
+export type ApiMutationSigmarailCancelBacktestArgs = {
+  jobId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailEditStrategyArgs = {
+  expectedHash: Scalars['String']['input'];
+  irId: Scalars['String']['input'];
+  operations: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailOverrideValidatorRejectionArgs = {
+  reason: Scalars['String']['input'];
+  rejectionId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailRecordExperimentDecisionArgs = {
+  decision: Scalars['String']['input'];
+  evidence?: InputMaybe<Scalars['GenericScalar']['input']>;
+  jobId: Scalars['String']['input'];
+  rationale: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailRecordRiskSignOffArgs = {
+  contentHash: Scalars['String']['input'];
+  irId: Scalars['String']['input'];
+  label: Scalars['String']['input'];
+  limits: Scalars['GenericScalar']['input'];
+  rationale: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailRecordValidatorDecisionArgs = {
+  contentHash: Scalars['String']['input'];
+  decision: Scalars['String']['input'];
+  irId: Scalars['String']['input'];
+  label: Scalars['String']['input'];
+  rationale?: InputMaybe<Scalars['String']['input']>;
+  reasons?: InputMaybe<Array<Scalars['String']['input']>>;
+  runIds: Array<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailRequestDeploymentArgs = {
+  accountProfileId?: InputMaybe<Scalars['String']['input']>;
+  action: Scalars['String']['input'];
+  approvalRunId?: InputMaybe<Scalars['String']['input']>;
+  cancelPendingSale?: InputMaybe<Scalars['Boolean']['input']>;
+  deploymentId?: InputMaybe<Scalars['String']['input']>;
+  irId?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailSaveScreenArgs = {
+  screenDescription?: InputMaybe<Scalars['String']['input']>;
+  screenName: Scalars['String']['input'];
+  sourceTemplateId?: InputMaybe<Scalars['String']['input']>;
+  spec: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailSaveStrategyArgs = {
+  category?: InputMaybe<Scalars['String']['input']>;
+  expectedHash?: InputMaybe<Scalars['String']['input']>;
+  irId: Scalars['String']['input'];
+  notes?: InputMaybe<Scalars['String']['input']>;
+  pipelineDocument: Scalars['GenericScalar']['input'];
+  tags?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
+  tenantId: Scalars['ID']['input'];
+  title: Scalars['String']['input'];
+};
+
+
+export type ApiMutationSigmarailSubmitBacktestArgs = {
+  benchmark?: InputMaybe<Scalars['String']['input']>;
+  costAssumptions: Scalars['GenericScalar']['input'];
+  endDate: Scalars['String']['input'];
+  idempotencyKey: Scalars['String']['input'];
+  initialCash?: InputMaybe<Scalars['Float']['input']>;
+  irId: Scalars['String']['input'];
+  outOfSamplePeriod?: InputMaybe<Scalars['GenericScalar']['input']>;
+  startDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type ApiMutationSigmarailWithdrawRiskSignOffArgs = {
+  label: Scalars['String']['input'];
+  reason: Scalars['String']['input'];
+  signOffId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
 };
 
 
@@ -1602,6 +1729,7 @@ export type CurrentUserType = {
   __typename?: 'CurrentUserType';
   appearance?: Maybe<Scalars['String']['output']>;
   avatar?: Maybe<Scalars['String']['output']>;
+  benchmarkPreferences?: Maybe<Scalars['JSONString']['output']>;
   chartPreferences?: Maybe<Scalars['JSONString']['output']>;
   email: Scalars['String']['output'];
   firstName?: Maybe<Scalars['String']['output']>;
@@ -1611,7 +1739,9 @@ export type CurrentUserType = {
   otpEnabled: Scalars['Boolean']['output'];
   otpVerified: Scalars['Boolean']['output'];
   roles?: Maybe<Array<Maybe<Scalars['String']['output']>>>;
+  tablePreferences?: Maybe<Scalars['JSONString']['output']>;
   tenants?: Maybe<Array<Maybe<TenantType>>>;
+  watchlistPreferences?: Maybe<Scalars['JSONString']['output']>;
 };
 
 /** Deactivate an SSO connection. Requires tenantId for tenant context. */
@@ -2940,7 +3070,123 @@ export type Query = {
   paymentIntent?: Maybe<StripePaymentIntentType>;
   /** Get restore records for a tenant */
   restoreRecords?: Maybe<RestoreRecordConnection>;
+  /** Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it. A paper deployment's sessions read the same way with run "paper:<deploymentId>" (ADR 0099 rule 6), as each session's record in sigmarailLiveDeployment gives it. */
+  runFacts?: Maybe<Scalars['GenericScalar']['output']>;
   scimTokens?: Maybe<ScimTokenConnection>;
+  /** Compare two tenant-owned backtest reports and their principal performance metrics. */
+  sigmarailBacktestCompare?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read one tenant-owned backtest job, its progress snapshot and its document's schedule (Trade at the open or Trade at the close). */
+  sigmarailBacktestJob?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List AppTension-owned backtest jobs for the active tenant, each with its document's schedule and title. */
+  sigmarailBacktestJobs?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read the LEAN order events of a tenant-owned backtest run: submissions, fills and fees. */
+  sigmarailBacktestOrderEvents?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read the analytical report for a backtest run owned by the active tenant. */
+  sigmarailBacktestReport?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List tenant-owned backtest runs, their stored result summaries and each document's schedule. */
+  sigmarailBacktestRuns?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List registered SigmaRail fields with stable IDs, owners, physical columns, and types. */
+  sigmarailCatalogColumns?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Describe one SigmaRail dataset by stable ID or physical table name. */
+  sigmarailCatalogEntity?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List declared SigmaRail join relationships, optionally filtered by source and destination. */
+  sigmarailCatalogJoinPaths?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List schema-registered SigmaRail datasets and declared join relationships. */
+  sigmarailCatalogTables?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Describe one registered dataset and its stable selectable field IDs. */
+  sigmarailCoreDataset?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List schema-registered SigmaRail datasets, grains, time semantics, and lineage roots. */
+  sigmarailCoreDatasets?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Execute a bounded read-only DataQueryV1 AST. The query's select list determines the returned row fields; field IDs, joins, expressions, date bounds, and limits are validated against SigmaRail's canonical schema. */
+  sigmarailCoreQuery?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Return the canonical DataQueryV1 JSON schema for authoring bounded queries. */
+  sigmarailCoreQuerySchema?: Maybe<Scalars['GenericScalar']['output']>;
+  /** The glossary of strategy concepts (ADR 0083): {entries: [{id, term, definition, records, fields, see_also, example?}]}. Each entry defines one concept, such as insight, target, R, data date or a run-result word, in plain sentences, with the accepted records that decide it, the fields and actions that express it, and related entry ids. */
+  sigmarailGlossary?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read one tenant-owned deployment and its latest analytical account snapshot. The snapshot may lag the broker/runtime mark; its timestamp is returned separately. A paper deployment also returns its newest 50 alerts ({at, source, kind, message, ticker, session}, from the engine and the paper runner) and skipped sessions ({session, reason}), newest first, read from its monitor folder; paper_record says whether that folder was available, not_started or unavailable. It also returns sessions ({session, skipped, reason, record}; record holds the runFacts run, from and to that open the session's record), open_positions, next_session and clock_skew_seconds (host minus broker), each null when not yet reported. */
+  sigmarailLiveDeployment?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List live and paper deployments owned by the active tenant, with strategy version, approval run, environment, lifecycle state, and timestamps. */
+  sigmarailLiveDeployments?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read a bounded historical series of daily live account snapshots for one tenant-owned deployment. This is analytical reporting, not a broker control surface. */
+  sigmarailLivePerformance?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read the market-regime and allocation context for one session date. */
+  sigmarailMarketRegime?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Check authenticated tenant access, effective permission codes, and read-only ClickHouse coverage for the latest price and market-context sessions. Returns actionable status codes; an unavailable dataset is never represented as a zero-valued market result. */
+  sigmarailReadiness?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Explain the regime allocation for a ticker and session date, optionally for a named policy. */
+  sigmarailRegimeAllocation?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Compare market breadth and regime allocation aggregates across two date windows. */
+  sigmarailRegimeComparePeriods?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Evaluate the daily market entry gate from the canonical SigmaRail rule set. */
+  sigmarailRegimeEntryGate?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Rank a supplied list of already-passing tickers using SigmaRail regime and alpha context. */
+  sigmarailRegimeRankCandidates?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Compute the market-regime transition weight for a session date and base weight. */
+  sigmarailRegimeTransitionWeight?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Compile a canonical UniverseQueryV1 AST into parameterized SigmaRail SQL without executing it. */
+  sigmarailScreenCompile?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Run one named point-in-time SigmaRail screener preset. */
+  sigmarailScreenPresetPreview?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List supported named screen presets backed by the canonical SigmaRail universe templates. */
+  sigmarailScreenPresets?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Pass exactly one of spec or document. With spec: run a bounded point-in-time UniverseQueryV1 screen; returned row fields follow the AST select list. With document (a version 3 strategy document): the funnel of its Universe where on asOf from one live screener scan (ADR 0054 rule 3). For each line of a top-level all, in order: the rows left after it, the rows it alone removes, whether it is redundant, and its true, false and unknown counts; plus rows scanned, rows matched and members after the limit. */
+  sigmarailScreenPreview?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Inspect canonical screener AST stage prefixes using the bounded layers, asof, range, or diff probe. */
+  sigmarailScreenProbe?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Return the canonical UniverseQueryV1 schema used to author screener ASTs. */
+  sigmarailScreenSchema?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Summarize point-in-time universe membership by sector over a bounded date range. */
+  sigmarailScreenSectorRange?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read the latest or point-in-time price, trend, and relative-strength snapshot for one stock from SigmaRail's read-only daily dataset. The result reports its actual asOfDate, requestedAsOfDate, availabilityStatus, and latestAvailableDate; historical requests may resolve to the latest prior available session. */
+  sigmarailStockSnapshot?: Maybe<SigmaRailStockSnapshot>;
+  /** Start here to write a version 3 strategy. Everything a version 3 document can contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions. Each slot also gives the question it answers, its profile (what it does, what its rules can use, its capabilities and outputs with their records, and how its rules run), which also says what SigmaRail does in it on its own. Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs. */
+  sigmarailStrategyAuthoring?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Compile a validated SigmaRail PipelineDocument into the LEAN-compatible runtime spec. */
+  sigmarailStrategyCompilePipeline?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Compile a canonical PortfolioDocument AST into a LEAN-compatible strategy spec. */
+  sigmarailStrategyCompilePortfolio?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Compile a named canonical strategy preset to its LEAN-compatible spec. */
+  sigmarailStrategyCompilePreset?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Compose a canonical PipelineDocument from a strategy preset and setup recipe IDs. */
+  sigmarailStrategyComposeDocument?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Decompile a LEAN-compatible strategy spec into its editable canonical PipelineDocument AST. */
+  sigmarailStrategyDecompilePipeline?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Decompile a LEAN-compatible portfolio spec into an editable PortfolioDocument AST. */
+  sigmarailStrategyDecompilePortfolio?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Legacy schema 2, not for version 3 strategies: a slot-level diff between two schema 2 pipeline or compiled strategy specs. */
+  sigmarailStrategyDiff?: Maybe<Scalars['GenericScalar']['output']>;
+  /** A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest first. versions lists, per content hash, the sign-off that stands (none withdrawn), the latest Validator decision, which stands, and whether an owner override covers a standing rejection. contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its version when it was admitted; backtest job, run and report reads give each run's evidence. */
+  sigmarailStrategyEvidence?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Legacy schema 2, not for version 3 strategies: the schema 2 semantic factors and their field mappings. Version 3 fields are in sigmarailStrategyAuthoring. */
+  sigmarailStrategyFactors?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Validate a PipelineDocument and report runtime-contract errors and warnings. */
+  sigmarailStrategyLint?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Return the canonical SigmaRail PipelineDocument JSON schema for strategy authoring. */
+  sigmarailStrategyPipelineSchema?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Return the canonical PortfolioDocument schema for portfolio strategy authoring. */
+  sigmarailStrategyPortfolioSchema?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List canonical position-field bindings available to strategy expressions. */
+  sigmarailStrategyPositionFields?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List canonical built-in SigmaRail strategy presets. */
+  sigmarailStrategyPresets?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Load one tenant-owned or shared strategy record with its canonical AST and lineage. */
+  sigmarailStrategySavedSpec?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List strategies saved in the active tenant, limited to records visible to the signed-in user. */
+  sigmarailStrategySavedSpecs?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List canonical setup recipe packs used to compose strategy PipelineDocuments. */
+  sigmarailStrategySetupRecipes?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Validate a version 3 strategy document without saving it. Returns the diagnostics Save would return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version. */
+  sigmarailStrategyValidate?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Validate a versioned SigmaRail PipelineDocument AST using the canonical strategy package. */
+  sigmarailStrategyValidatePipeline?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Load one installed screener or strategy template, including its canonical AST body. Strategy templates are legacy schema 2 presets that cannot be saved or run. */
+  sigmarailTemplate?: Maybe<Scalars['GenericScalar']['output']>;
+  /** List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run. */
+  sigmarailTemplates?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Members after the Universe rules for a version 3 document as edited (ADR 0097): the run's own Universe step on the query's rows, every screener session of the window, served in calendar buckets with members_after_rules mean, min and max beside the query's members (labelled mean over sessions). members gives each query row on asOf (a data date, default the last session): included, the matched rules with their effects, and every rule's status. Refused, with a reason, when the Universe has Check problems, a Universe rule has once, or the window is over 260 sessions. A preview, not a run. */
+  sigmarailUniverseAfterRules?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Stored facts of a version 3 document's Universe query (ADR 0051-0053): members, entries, exits, the equal-weight return, sector shares and rs_rating quantiles per calendar bucket (session, week, month, quarter or year; default: the finest with at most 260 points). stored is false until the query's mask is registered and backfilled. */
+  sigmarailUniverseFacts?: Maybe<Scalars['GenericScalar']['output']>;
   ssoAuditLogs?: Maybe<SsoAuditLogConnection>;
   ssoConnection?: Maybe<SsoConnectionType>;
   ssoConnections?: Maybe<SsoConnectionConnection>;
@@ -3227,11 +3473,382 @@ export type QueryRestoreRecordsArgs = {
 };
 
 
+export type QueryRunFactsArgs = {
+  cursor?: InputMaybe<Scalars['String']['input']>;
+  from?: InputMaybe<Scalars['String']['input']>;
+  run: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+  tickers?: InputMaybe<Array<Scalars['String']['input']>>;
+  to?: InputMaybe<Scalars['String']['input']>;
+  view: Scalars['String']['input'];
+};
+
+
 export type QueryScimTokensArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
   last?: InputMaybe<Scalars['Int']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailBacktestCompareArgs = {
+  runIdA: Scalars['String']['input'];
+  runIdB: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailBacktestJobArgs = {
+  jobId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailBacktestJobsArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  status?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailBacktestOrderEventsArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  runId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailBacktestReportArgs = {
+  runId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailBacktestRunsArgs = {
+  irId?: InputMaybe<Scalars['String']['input']>;
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailCatalogColumnsArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailCatalogEntityArgs = {
+  entity: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailCatalogJoinPathsArgs = {
+  fromEntity?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+  toEntity?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QuerySigmarailCatalogTablesArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailCoreDatasetArgs = {
+  datasetId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailCoreDatasetsArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailCoreQueryArgs = {
+  query: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailCoreQuerySchemaArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailGlossaryArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailLiveDeploymentArgs = {
+  deploymentId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailLiveDeploymentsArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  status?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailLivePerformanceArgs = {
+  days?: InputMaybe<Scalars['Int']['input']>;
+  deploymentId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailMarketRegimeArgs = {
+  asOfDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailReadinessArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailRegimeAllocationArgs = {
+  asOfDate: Scalars['String']['input'];
+  policyName?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+  ticker?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QuerySigmarailRegimeComparePeriodsArgs = {
+  focusEnd: Scalars['String']['input'];
+  focusStart: Scalars['String']['input'];
+  referenceEnd: Scalars['String']['input'];
+  referenceStart: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailRegimeEntryGateArgs = {
+  asOfDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailRegimeRankCandidatesArgs = {
+  asOfDate: Scalars['String']['input'];
+  passingTickers: Array<InputMaybe<Scalars['String']['input']>>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailRegimeTransitionWeightArgs = {
+  asOfDate: Scalars['String']['input'];
+  baseWeight?: InputMaybe<Scalars['Float']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenCompileArgs = {
+  spec: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenPresetPreviewArgs = {
+  asOf: Scalars['String']['input'];
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  preset?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenPresetsArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenPreviewArgs = {
+  asOf: Scalars['String']['input'];
+  document?: InputMaybe<Scalars['GenericScalar']['input']>;
+  spec?: InputMaybe<Scalars['GenericScalar']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenProbeArgs = {
+  input: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenSchemaArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenSectorRangeArgs = {
+  endDate: Scalars['String']['input'];
+  spec: Scalars['GenericScalar']['input'];
+  startDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStockSnapshotArgs = {
+  asOfDate?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+  ticker: Scalars['String']['input'];
+};
+
+
+export type QuerySigmarailStrategyAuthoringArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyCompilePipelineArgs = {
+  pipeline: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyCompilePortfolioArgs = {
+  portfolio: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyCompilePresetArgs = {
+  presetId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyComposeDocumentArgs = {
+  presetId?: InputMaybe<Scalars['String']['input']>;
+  setupRecipeIds?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyDecompilePipelineArgs = {
+  spec: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyDecompilePortfolioArgs = {
+  spec: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyDiffArgs = {
+  specA: Scalars['GenericScalar']['input'];
+  specB: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyEvidenceArgs = {
+  contentHash?: InputMaybe<Scalars['String']['input']>;
+  irId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyFactorsArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyLintArgs = {
+  pipeline: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyPipelineSchemaArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyPortfolioSchemaArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyPositionFieldsArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyPresetsArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategySavedSpecArgs = {
+  irId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategySavedSpecsArgs = {
+  limit?: InputMaybe<Scalars['Int']['input']>;
+  search?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategySetupRecipesArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyValidateArgs = {
+  document: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyValidatePipelineArgs = {
+  pipeline: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailTemplateArgs = {
+  templateId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailTemplatesArgs = {
+  kind?: InputMaybe<Scalars['String']['input']>;
+  status?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailUniverseAfterRulesArgs = {
+  asOf?: InputMaybe<Scalars['String']['input']>;
+  bucket?: InputMaybe<Scalars['String']['input']>;
+  document: Scalars['GenericScalar']['input'];
+  endDate: Scalars['String']['input'];
+  startDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailUniverseFactsArgs = {
+  bucket?: InputMaybe<Scalars['String']['input']>;
+  document: Scalars['GenericScalar']['input'];
+  endDate: Scalars['String']['input'];
+  startDate: Scalars['String']['input'];
   tenantId: Scalars['ID']['input'];
 };
 
@@ -3630,6 +4247,24 @@ export type SendAiMessageMutation = {
   __typename?: 'SendAiMessageMutation';
   error?: Maybe<Scalars['String']['output']>;
   ok?: Maybe<Scalars['Boolean']['output']>;
+};
+
+export type SigmaRailStockSnapshot = {
+  __typename?: 'SigmaRailStockSnapshot';
+  asOfDate?: Maybe<Scalars['String']['output']>;
+  atr14Pct?: Maybe<Scalars['Float']['output']>;
+  availabilityStatus: Scalars['String']['output'];
+  close?: Maybe<Scalars['Float']['output']>;
+  companyName?: Maybe<Scalars['String']['output']>;
+  industry?: Maybe<Scalars['String']['output']>;
+  latestAvailableDate?: Maybe<Scalars['String']['output']>;
+  requestedAsOfDate?: Maybe<Scalars['String']['output']>;
+  rsRating?: Maybe<Scalars['Float']['output']>;
+  sector?: Maybe<Scalars['String']['output']>;
+  sma50d?: Maybe<Scalars['Float']['output']>;
+  sma200d?: Maybe<Scalars['Float']['output']>;
+  stageCode?: Maybe<Scalars['String']['output']>;
+  ticker: Scalars['String']['output'];
 };
 
 export type SingUpMutationInput = {
@@ -4592,11 +5227,14 @@ export type UpdateCrudDemoItemMutationPayload = {
 export type UpdateCurrentUserMutationInput = {
   appearance?: InputMaybe<Scalars['String']['input']>;
   avatar?: InputMaybe<Scalars['Upload']['input']>;
+  benchmarkPreferences?: InputMaybe<Scalars['JSONString']['input']>;
   chartPreferences?: InputMaybe<Scalars['JSONString']['input']>;
   clientMutationId?: InputMaybe<Scalars['String']['input']>;
   firstName?: InputMaybe<Scalars['String']['input']>;
   language?: InputMaybe<Scalars['String']['input']>;
   lastName?: InputMaybe<Scalars['String']['input']>;
+  tablePreferences?: InputMaybe<Scalars['JSONString']['input']>;
+  watchlistPreferences?: InputMaybe<Scalars['JSONString']['input']>;
 };
 
 export type UpdateCurrentUserMutationPayload = {
@@ -4820,8 +5458,12 @@ export type UserDeviceType = Node & {
 
 export type UserProfileType = Node & {
   __typename?: 'UserProfileType';
-  appearance: Scalars['String']['output'];
+  appearance?: Maybe<Scalars['String']['output']>;
   avatar?: Maybe<Scalars['String']['output']>;
+  /** User's saved custom benchmark symbols for backtest comparisons */
+  benchmarkPreferences?: Maybe<Scalars['JSONString']['output']>;
+  /** User's SigmaRail chart display preferences */
+  chartPreferences: Scalars['JSONString']['output'];
   email?: Maybe<Scalars['String']['output']>;
   firstName: Scalars['String']['output'];
   /** The ID of the object */
@@ -4829,9 +5471,13 @@ export type UserProfileType = Node & {
   /** User's preferred language for emails and notifications */
   language: UsersUserProfileLanguageChoices;
   lastName: Scalars['String']['output'];
+  /** User's saved SigmaRail table display preferences */
+  tablePreferences?: Maybe<Scalars['JSONString']['output']>;
   user: CurrentUserType;
   /** The hashid of the associated user */
   userId?: Maybe<Scalars['String']['output']>;
+  /** User's saved SigmaRail watchlists */
+  watchlistPreferences?: Maybe<Scalars['JSONString']['output']>;
 };
 
 export type UserType = {

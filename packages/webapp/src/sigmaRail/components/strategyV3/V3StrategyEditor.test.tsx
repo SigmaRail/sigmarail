@@ -62,8 +62,9 @@ describe("V3StrategyEditor (design section 6.5)", () => {
       ),
     });
     const card = screen.getByRole("article", { name: "Rule p1" });
+    // The sentence shows each parameter's value beside its name (#671).
     expect(within(card).getByTestId("rule-description").textContent).toBe(
-      descriptions["liquid-rs-leaders"]!["portfolio.rule.p1"],
+      descriptions["liquid-rs-leaders"]!["portfolio.rule.p1"]!.replace("parameter exit_rs", "parameter exit_rs (70)"),
     );
   });
 

@@ -16,7 +16,7 @@ jest.mock("../api/paperDeployments", () => ({
 function renderMonitor(deployments: unknown[], onModeChange = jest.fn(), onOpenDeployment?: jest.Mock) {
   jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
-  jest.mocked(live.fetchLocalLiveRuntime).mockRejectedValue(new ApiError("The server isn't available right now.", 502, null));
+  if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MonitorView onModeChange={onModeChange} onOpenDeployment={onOpenDeployment} />
@@ -33,15 +33,40 @@ const running = {
 };
 
 describe("Monitor with nothing deployed (#869)", () => {
+  it("while the gate is checked, says so and doesn't send the person to Deploy (#923 review)", async () => {
+    jest.mocked(live.fetchPromotionGate).mockImplementation(() => new Promise(() => undefined));
+    renderMonitor([]);
+    expect(await screen.findByTestId("paper-checking")).toHaveTextContent("Checking whether any run can go to paper…");
+    expect(screen.queryByRole("button", { name: "Go to Deploy" })).toBeNull();
+    jest.mocked(live.fetchPromotionGate).mockReset();
+  });
+
+  it("a failed check says Studio couldn't check (#923 review)", async () => {
+    jest.mocked(live.fetchPromotionGate).mockRejectedValue(new ApiError("Unauthorized", 401, null));
+    renderMonitor([]);
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^Studio couldn't check/);
+    jest.mocked(live.fetchPromotionGate).mockReset();
+  });
+
+  it("while no run can be approved, says why instead of sending the person to Deploy (#923)", async () => {
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" } as never);
+    renderMonitor([]);
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^None of the latest finished runs is approved for paper yet/);
+    expect(screen.queryByRole("button", { name: "Go to Deploy" })).toBeNull();
+    jest.mocked(live.fetchPromotionGate).mockReset();
+  });
+
   it("says Nothing deployed yet, not a server error", async () => {
     renderMonitor([]);
     expect((await screen.findAllByText("Nothing deployed yet.")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Runtime status is unavailable")).toBeNull();
   });
 
-  it("still reports a runtime outage when something is deployed", async () => {
+  it("reads only the paper runner's deployments, never the older local launcher (#932)", async () => {
     renderMonitor([running]);
-    expect(await screen.findByText("Runtime status is unavailable")).toBeTruthy();
+    await screen.findByTestId("monitor-paper-deployments");
+    expect(live.fetchLocalLiveRuntime).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Runtime performance|older local launcher/)).toBeNull();
   });
 });
 
@@ -57,11 +82,10 @@ describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
     expect(onModeChange).toHaveBeenCalledWith("deploy");
   });
 
-  it("opens Deploy on the row's own deployment, and labels the legacy launcher's card", async () => {
+  it("opens Deploy on the row's own deployment", async () => {
     const open = jest.fn();
     renderMonitor([running], jest.fn(), open);
     fireEvent.click(await screen.findByRole("button", { name: /RS leaders/ }));
     expect(open).toHaveBeenCalledWith("dep-1");
-    expect(screen.getByText(/From the older local launcher, which is being retired/)).toBeTruthy();
   });
 });

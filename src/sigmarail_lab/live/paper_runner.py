@@ -13,7 +13,8 @@ canonical record (``WorkspaceDeploymentReference``) and:
   is started again, and its state restores as ADR 0012 says.
 * **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
   exit and log, removes it, closes the positions and orders only when asked, deletes the
-  deployment's engine config (keys included), and reports ``stopped``.
+  deployment's engine config (keys included), and reports ``stopped``; a stop and sell reports
+  ``liquidated``, or ``partially_liquidated`` when the broker refused some positions' closes.
 * **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
   session's capture file in date order, from the session before its first decision.
 
@@ -49,19 +50,25 @@ MAX_CLOCK_SKEW_SECONDS = 2.0
 MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
 CAPTURE_EVERY = timedelta(minutes=10)
+#: Calendar days before a deployment's start that the session before its first decision lies
+#: within, a long weekend with a holiday included.
+SESSION_BEFORE_START_DAYS = 10
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
 #: The runner's status once a stop and sell is done: the broker sold everything (#896).
 LIQUIDATED = "liquidated"
+#: A stop and sell the broker carried out only in part: some positions' closes were refused
+#: (#917 item 1). It ends the request; a person's new stop and sell tries again.
+PARTIALLY_LIQUIDATED = "partially_liquidated"
 #: Runner statuses after which a start or a plain stop needs nothing more. The backend resets
 #: an ended deployment's status to "" on a person's start (#896).
-ENDED = ("stopped", "failed", LIQUIDATED)
+ENDED = ("stopped", "failed", LIQUIDATED, PARTIALLY_LIQUIDATED)
 
 
 def listed(requested_action: str, runner_status: str) -> bool:
     """Whether the runner acts on a deployment: a stop and sell on any deployment until it is
     done, ended ones included; a start or plain stop until the deployment ended (#896)."""
     if requested_action == "stop_and_liquidate":
-        return runner_status != LIQUIDATED
+        return runner_status not in (LIQUIDATED, PARTIALLY_LIQUIDATED)
     return requested_action in ("start", "stop") and runner_status not in ENDED
 #: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
@@ -87,7 +94,8 @@ class Deployment:
 class Store(Protocol):
     def deployments(self) -> list[Deployment]: ...
 
-    def report(self, deployment_id: str, runner_status: str, container_name: str | None = None) -> None: ...
+    def report(self, deployment_id: str, runner_status: str, container_name: str | None = None, *,
+               action: str) -> bool: ...  # written only while ``action`` is still the requested one
 
 
 class Docker(Protocol):
@@ -123,12 +131,21 @@ class Settings:
 
 
 @dataclass
+class Produced:
+    """What a pass of the capture job did: the data dates it wrote, in order, and the alerts it
+    found, each ``(kind, message)``."""
+
+    written: list[str] = field(default_factory=list)
+    alerts: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass
 class PaperRunner:
     store: Store
     docker: Docker
     settings: Settings
     broker_for: Callable[[str], AlpacaPaper]
-    produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], list[str]]
+    produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], Produced]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
@@ -136,6 +153,9 @@ class PaperRunner:
     clock_checked: dict[str, date] = field(default_factory=dict)
     captured_at: dict[str, datetime] = field(default_factory=dict)
     corrections_checked: dict[str, date] = field(default_factory=dict)
+    #: The capture job's alerts already raised for each deployment: a gap stays until someone
+    #: acts, and is raised once per runner process, not at every pass.
+    capture_alerted: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
     swept: bool = False
 
     # ----- one pass ------------------------------------------------------------------------
@@ -161,9 +181,9 @@ class PaperRunner:
         state = self.docker.state(name)
         if state == "running":
             if not self._clock_ok(deployment, daily=True):
-                self.store.report(deployment.deployment_id, "clock_alert", name)
+                self._report(deployment, "clock_alert", name)
             else:
-                self.store.report(deployment.deployment_id, "running", name)
+                self._report(deployment, "running", name)
             self._capture(deployment)
             return
         if state is not None:
@@ -172,10 +192,10 @@ class PaperRunner:
             if self._gave_up(deployment, name, "stopped"):
                 return
         if len(self.docker.running_live() - {name}) >= MAX_LIVE:
-            self.store.report(deployment.deployment_id, "waiting_slot")
+            self._report(deployment, "waiting_slot")
             return
         if not self._clock_ok(deployment, daily=False):
-            self.store.report(deployment.deployment_id, "clock_skew")  # refused; tried again next pass
+            self._report(deployment, "clock_skew")  # refused; tried again next pass
             return
         self._start(deployment, name)
 
@@ -194,9 +214,9 @@ class PaperRunner:
             # Only what can't change on a retry; a bad broker reply is tried again next pass.
             # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
             self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
-            self.store.report(deployment.deployment_id, "failed", name)
+            self._report(deployment, "failed", name)
             return
-        self.store.report(deployment.deployment_id, "starting", name)
+        self._report(deployment, "starting", name)
         # The session before the first decision, if it's loaded. A failed capture doesn't hold
         # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
@@ -211,9 +231,9 @@ class PaperRunner:
                 if self._gave_up(deployment, name, "failed to start"):
                     return
             # A container that exited is kept, counted and removed when the next pass finds it.
-            self.store.report(deployment.deployment_id, "start_failed", name)
+            self._report(deployment, "start_failed", name)
             return
-        self.store.report(deployment.deployment_id, "running", name)
+        self._report(deployment, "running", name)
 
     def _launch(self, deployment: Deployment, folder: project.DeploymentFolder, keys: Any) -> engine.EngineLaunch:
         """The engine's config, written afresh from the secret at every start, and the container."""
@@ -284,7 +304,7 @@ class PaperRunner:
         if count <= MAX_RESTARTS:
             return False
         self._alert(deployment, "gave_up", f"{what} {count} times today; giving up")
-        self.store.report(deployment.deployment_id, "failed", name)
+        self._report(deployment, "failed", name)
         return True
 
     def _stop(self, deployment: Deployment) -> None:
@@ -300,16 +320,23 @@ class PaperRunner:
         if deployment.requested_action == "stop_and_liquidate":
             # At the broker, with or without an engine: an ended deployment's positions too (#896).
             try:
-                self.broker_for(deployment.account_profile_id).liquidate()
+                sold = self.broker_for(deployment.account_profile_id).liquidate()
             except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
                 self._alert(deployment, "liquidate_failed", f"stop and sell: the broker refused; tried again: {exc}")
-                self.store.report(deployment.deployment_id, "stopped", name)
+                self._report(deployment, "stopped", name)
+                return
+            if sold.held:
+                still = ", ".join(f"{symbol} ({reason})" for symbol, reason in sold.held.items())
+                self._alert(deployment, PARTIALLY_LIQUIDATED, (
+                    f"stop and sell: the broker's open orders canceled and {', '.join(sold.closed) or 'no position'} "
+                    f"closed; still held: {still}. Ask for another stop and sell to try again."))
+                self._report(deployment, PARTIALLY_LIQUIDATED, name)
                 return
             self._alert(deployment, "liquidated",
                         "stop and sell: the broker's open orders canceled and every position closed")
-            self.store.report(deployment.deployment_id, LIQUIDATED, name)
+            self._report(deployment, LIQUIDATED, name)
             return
-        self.store.report(deployment.deployment_id, "stopped", name)
+        self._report(deployment, "stopped", name)
 
     # ----- the clock (rule 4) --------------------------------------------------------------
 
@@ -348,14 +375,19 @@ class PaperRunner:
         # start or a heartbeat.
         try:
             held = self.broker_for(deployment.account_profile_id).held_tickers()
-            written = self.produce(folder, package, held)
+            produced = self.produce(folder, package, held)
         except Exception as exc:  # tried again at the next pass
             logger.debug("paper deployment %s: the capture job's error", deployment.deployment_id, exc_info=True)
             self._alert(deployment, "capture_failed", f"the capture job failed; tried again: {exc}")
             return
         self.captured_at[deployment.deployment_id] = now
-        if written:
-            logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(written))
+        if produced.written:
+            logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(produced.written))
+        alerted = self.capture_alerted.setdefault(deployment.deployment_id, set())
+        for kind, message in produced.alerts:
+            if (kind, message) not in alerted:
+                alerted.add((kind, message))
+                self._alert(deployment, kind, message)
         if self.corrections is not None and self.corrections_checked.get(deployment.deployment_id) != now.date():
             # ADR 0099 rule 2 (amended): a table loaded again after a file was written is an
             # alert; the file stays, and a correction needs a new deployment.
@@ -368,6 +400,22 @@ class PaperRunner:
             self.corrections_checked[deployment.deployment_id] = now.date()
             for message in messages:
                 self._alert(deployment, "correction", message)
+
+    # ----- the record (ADR 0100 rule 1) --------------------------------------------------------
+
+    def _report(self, deployment: Deployment, runner_status: str, container_name: str | None = None) -> bool:
+        """Report what this pass did for the deployment's requested action. If another request
+        was recorded meanwhile, nothing is written and that request is carried out at the next
+        pass (#909 finding 3); what this pass did is an alert, so the record keeps it."""
+        if self.store.report(deployment.deployment_id, runner_status, container_name,
+                             action=deployment.requested_action):
+            return True
+        self._alert(deployment, "request_changed", (
+            f"a new request arrived while the runner carried out {deployment.requested_action!r}, which ended "
+            f"{runner_status!r}"
+            + (": the sale stands, and the new request is carried out at the next pass"
+               if runner_status == LIQUIDATED else "; the new request is carried out at the next pass")))
+        return False
 
     # ----- alerts (#883) ------------------------------------------------------------------------
 
@@ -434,10 +482,17 @@ def _append_line(path: Path, line: Mapping[str, Any]) -> None:
 
 
 def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str], *,
-                client_factory: Callable[[], Any], sessions: Callable[[Any, str], Iterable[str]] | None = None,
-                producer: Callable[..., Any] | None = None) -> list[str]:
+                client_factory: Callable[[], Any], sessions: Callable[[Any, str, str], Iterable[str]] | None = None,
+                producer: Callable[..., Any] | None = None) -> Produced:
     """Write every loaded session's file the deployment doesn't have yet, in date order, from
-    the session before its first decision. Stops at the first date that isn't loaded."""
+    the session before its first decision (ADR 0099 rule 1). Stops at the first date that isn't
+    loaded.
+
+    The sessions are listed from the deployment's start, not a fixed number back, so an outage
+    of any length is caught up (#932). Files go in date order, so a session missing before the
+    last indexed date can't be written: it is a ``capture_gap`` alert. A torn last line of the
+    index (a crash mid-append, which the producer cuts at its next append and only logs) is a
+    ``capture_repaired`` alert."""
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
 
     from sigmarail.v3_session_capture import (
@@ -448,24 +503,37 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
 
     produce = producer or produce_session_capture
     start = str(package["run_spec"]["start"])
+    produced = Produced()
+    torn = _torn_index_line(folder.project)
+    if torn is not None:
+        produced.alerts.append(("capture_repaired", (
+            f"capture/index.jsonl ended in a torn line, a crash mid-append: {torn!r}. It isn't a record, and "
+            "the capture job cuts it at its next append.")))
     have = {line["date"] for line in read_index(folder.project)}
     costs = parse_run_costs(package["run_spec"]["costs"])
     cost_fields = list(costs.row_fields()) if isinstance(costs, ExpressionCosts) else []
     client = client_factory()
     try:
-        listed = sorted(set((sessions or _sessions)(client, date.today().isoformat())))
+        # From before the start, so the session before the first decision is listed too.
+        since = (date.fromisoformat(start) - timedelta(days=SESSION_BEFORE_START_DAYS)).isoformat()
+        listed = sorted(set((sessions or _sessions)(client, date.today().isoformat(), since)))
         before = [s for s in listed if s < start]
-        due = [s for s in listed if s >= (before[-1] if before else start) and s not in have]
-        written = []
-        for day in due:
+        expected = [s for s in listed if s >= (before[-1] if before else start)]
+        last = max(have, default="")
+        missing = [s for s in expected if s < last and s not in have]
+        if missing:
+            produced.alerts.append(("capture_gap", (
+                f"no capture file for {', '.join(missing)}: the capture index skips past it, and files are written "
+                "in date order, so it can't be written now. Those sessions' members are missing from the record.")))
+        for day in [s for s in expected if s > last]:
             try:
                 produce(folder.project, package["strategy"], package["params"], data_date=day, held=held,
                         client=client, cost_fields=cost_fields)
             except NotLoaded as exc:
                 logger.info("paper capture %s waits: %s", day, exc)
                 break
-            written.append(day)
-        return written
+            produced.written.append(day)
+        return produced
     finally:
         close = getattr(client, "close", None)
         if close is not None:
@@ -485,10 +553,26 @@ def check_corrections(folder: project.DeploymentFolder, *, client_factory: Calla
             close()
 
 
-def _sessions(client: Any, through: str) -> list[str]:
+def _sessions(client: Any, through: str, since: str) -> list[str]:
+    """The screener's sessions from ``since`` through ``through``: no more than one a calendar day."""
     from sigmarail.universe import universe_session_dates
 
-    return universe_session_dates(through=through, limit=10, client=client)
+    days = (date.fromisoformat(through) - date.fromisoformat(since)).days + 1
+    listed = universe_session_dates(through=through, limit=max(days, 1), client=client)
+    return [s for s in listed if s >= since]
+
+
+def _torn_index_line(project_dir: Path) -> str | None:
+    """The capture index's last line when a crash left it without its newline, else None."""
+    from sigmarail.v3_session_capture import CAPTURE_DIR, INDEX_NAME
+
+    path = Path(project_dir) / CAPTURE_DIR / INDEX_NAME
+    if not path.exists():
+        return None
+    data = path.read_bytes()
+    if not data or data.endswith(b"\n"):
+        return None
+    return data[data.rfind(b"\n") + 1:].decode("utf-8", errors="replace")
 
 
 class DockerSdk:

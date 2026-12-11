@@ -1,4 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { fetchPromotionGate } from "../api/live";
+import { deployVerdict, gateCode } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -26,6 +29,7 @@ import type {
   WorkbenchTab,
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
+import { NEXT_FOR_CODE, StageBar } from "./StageBar";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -84,6 +88,7 @@ import {
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
 import {
+  forgetRunDetails,
   prefetchRunDetails,
   runArtifactsQuery,
   runClosedTradesQuery,
@@ -245,6 +250,55 @@ const RUN_STATUS_STYLE: Record<string, string> = {
   failed: "border-rose-500/40 text-rose-500",
   cancelled: "border-line text-ink-muted",
 };
+
+/**
+ * The run page's way to paper, labelled for what the gate says of this run (#923): "Deploy to
+ * paper" only when it can go; otherwise it says it can't yet, with the gate's reason, and doesn't
+ * invite a deployment. The same words as Deploy's verdict (deployVerdict).
+ */
+function RunStageBar({
+  runId,
+  irId,
+  run,
+  schedule,
+  onOpen,
+}: {
+  runId: string;
+  irId: string;
+  run?: BacktestRunSummary;
+  schedule?: BacktestRunSummary["schedule"];
+  onOpen?: () => void;
+}) {
+  const gateQuery = useQuery({
+    queryKey: ["promotion-gate", runId, irId.trim()],
+    queryFn: () => fetchPromotionGate(irId.trim(), runId),
+    retry: false,
+    staleTime: 60_000,
+    enabled: Boolean(onOpen),
+  });
+  if (!onOpen) return <StageBar irId={irId} current="backtests" />;
+  const verdict = deployVerdict({
+    run: { ...(run ?? { run_id: runId }), schedule: schedule ?? run?.schedule } as BacktestRunSummary,
+    gate: gateQuery.data,
+    gateError: gateQuery.error,
+    gateLoading: gateQuery.isLoading,
+  });
+  // The run's way to paper is the Paper stage: its state in the chip, its reason as Next, and its
+  // one action beside it; nothing is said twice (#929 review 2).
+  const action =
+    verdict.kind === "can_deploy" ? (
+      <Button type="button" size="sm" className="h-7" onClick={onOpen}>
+        Deploy to paper
+      </Button>
+    ) : verdict.kind === "check_failed" ? (
+      <Button type="button" variant="outline" size="sm" className="h-7" onClick={onOpen}>
+        Open in Deploy
+      </Button>
+    ) : null;
+  const code = verdict.kind === "gate_failed" ? gateCode(gateQuery.data, gateQuery.error) : null;
+  const next = code ? NEXT_FOR_CODE[code] : undefined;
+  return <StageBar irId={irId} current="backtests" paper={{ verdict, action, next }} />;
+}
 
 function ReportPanel({
   report,
@@ -441,18 +495,13 @@ function ReportPanel({
                 <span>Open in the editor</span>
               </Button>
             )}
-            {onPromote && report.ir_id ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onPromote}
-              >
-                Promote to paper
-              </Button>
-            ) : null}
           </div>
         </div>
+        {report.ir_id ? (
+          <div className="mt-2">
+            <RunStageBar runId={report.run_id} irId={report.ir_id} run={run} schedule={report.schedule ?? schedule} onOpen={onPromote} />
+          </div>
+        ) : null}
         {report.period || timing ? (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[12px] text-ink-muted">
             {report.period ? (
@@ -1229,11 +1278,24 @@ function RunsTab({
   // a placeholder rather than the panels, so nothing is fetched for it, and nothing unfinished
   // is cached as its result.
   const queryClient = useQueryClient();
-  const runUnfinished = selectedRunStatus === "failed" || selectedRunStatus === "running";
+  // Only once the list says the run finished: a queued run's answers are empty, and caching them
+  // showed "No orders recorded" beside a finished run's 114 orders until a reload (#922).
+  const runUnfinished = !selectedRunStatus || runHasNoReport;
   useEffect(() => {
     if (!reportEnabled || !selectedRunId || runUnfinished) return;
     prefetchRunDetails(queryClient, selectedRunId, section === "overview");
   }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
+  // When the open run finishes, anything read for it while it ran is dropped and read again.
+  const seenLive = useRef<{ runId: string | null; live: boolean }>({ runId: null, live: false });
+  useEffect(() => {
+    const live = selectedRunStatus === "pending" || selectedRunStatus === "running";
+    const before = seenLive.current;
+    if (selectedRunId && before.runId === selectedRunId && before.live && !live && selectedRunStatus) {
+      forgetRunDetails(queryClient, selectedRunId);
+      void queryClient.invalidateQueries({ queryKey: ["backtest-report", selectedRunId] });
+    }
+    seenLive.current = { runId: selectedRunId ?? null, live };
+  }, [queryClient, selectedRunId, selectedRunStatus]);
 
   const narrowShowsRun = viewMode === "split" && Boolean(selectedRunId || isCompareMode) && !narrowList;
 

@@ -106,12 +106,18 @@ export function V3StrategyEditor({
     [expressionDescriptions, where, query, authoring],
   );
 
+  const fieldTitles = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const field of authoring.fields) if (field.title) out[`${field.ns}.${field.name}`] = field.title;
+    return out;
+  }, [authoring.fields]);
+
   // One title row per slot page; the teaching lives in the Learn sidecar (#810).
   const header = (slot: V3SlotKey) => <V3SlotTitle slot={slot} authoring={authoring} />;
 
   return (
     <UniverseFunnelProvider doc={doc}>
-    <V3ExprViewProvider descriptions={descriptions}>
+    <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} params={doc.params}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
           part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
@@ -669,7 +675,9 @@ function orderValue(keys: V3OrderKey[], descriptions: V3ExprDescriptions, path: 
   const words = keys.map((key, i) => {
     const what = descriptions[`${path}[${i}].expr`];
     if (!what) return null;
-    return what === "ticker" ? `ticker ${key.direction === "asc" ? "A–Z" : "Z–A"}` : `${what} ${key.direction === "asc" ? "ascending" : "descending"}`;
+    // The ticker reads A–Z by its expression, not its description, which is now the field's title (#671).
+    const ticker = key.expr?.type === "ref" && key.expr.ns === "row" && key.expr.field === "ticker";
+    return ticker ? `ticker ${key.direction === "asc" ? "A–Z" : "Z–A"}` : `${what} ${key.direction === "asc" ? "ascending" : "descending"}`;
   });
   return words.length && words.every(Boolean) ? words.join(", then ") : undefined;
 }
@@ -788,9 +796,11 @@ function SettingsEditor({
         <legend className="sr-only">{decideField?.title ?? "decide"}</legend>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {/* On a phone the label has its own line and the modes line up under it (#816 review). */}
-          <span className="shrink-0 font-semibold text-ink-muted max-sm:w-full sm:w-40" title="schedule.decide">
-            {decideField?.title ?? "decide"}
-          </span>
+          <Learnable topic="glossary:when_it_trades" id="settings:when-it-trades">
+            <span className="shrink-0 font-semibold text-ink-muted max-sm:w-full sm:w-40" title="schedule.decide">
+              {decideField?.title ?? "decide"}
+            </span>
+          </Learnable>
           {/* The served values with their served titles and meanings (ADR 0096); each is a Learn target. */}
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {decideValues.map((value) => {

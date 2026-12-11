@@ -1,0 +1,4 @@
+# Read a strategy's Risk sign-offs, Validator decisions and owner overrides, with what stands on each version (ADR 0036, 0037). contentHash narrows it to one version.
+query GetSigmaRailStrategyEvidence($tenantId: ID!, $irId: String!, $contentHash: String) {
+  sigmarailStrategyEvidence(tenantId: $tenantId, irId: $irId, contentHash: $contentHash)
+}

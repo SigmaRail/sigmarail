@@ -207,7 +207,11 @@ class ManageCookiesMiddleware:
 
 class SlowRequestLogMiddleware:
     """Log each request that takes longer than ``SLOW_REQUEST_SECONDS`` (default 10), with its path
-    and, for GraphQL, its operation name (#882). Uvicorn's access log has no durations."""
+    and, for GraphQL, its operation name (#882). Uvicorn's access log has no durations.
+
+    Django runs this sync chain on each worker's one sync thread, so the time measured here is the
+    request's own run. ``queued`` is the time before that, from the worker receiving it
+    (``config.asgi``); the request counts as slow when the two together pass the threshold (#484)."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -217,14 +221,16 @@ class SlowRequestLogMiddleware:
         started = time.monotonic()
         # Read before the view does: a view that reads the body as a stream leaves none to read after.
         operation = _graphql_operation(request)
+        received = (getattr(request, "scope", None) or {}).get("sigmarail.received")
+        queued = max(0.0, started - received) if received is not None else 0.0
         response = self.get_response(request)
         elapsed = time.monotonic() - started
-        if elapsed >= self.threshold:
+        if elapsed + queued >= self.threshold:
             import logging
 
             logging.getLogger("slow_requests").warning(
-                "slow request %.1fs %s %s %s status=%s",
-                elapsed, request.method, request.path, operation, getattr(response, "status_code", "?"),
+                "slow request %.1fs queued=%.1fs %s %s %s status=%s",
+                elapsed, queued, request.method, request.path, operation, getattr(response, "status_code", "?"),
             )
         return response
 
@@ -238,7 +244,18 @@ def _graphql_operation(request) -> str:
 
         if int(request.META.get("CONTENT_LENGTH") or 0) > 1_000_000:
             return ""
-        body = request.body
-        return f"op={json.loads(body).get('operationName') or ''}"
+        payload = json.loads(request.body)
+        name = payload.get("operationName") or _operation_name(payload.get("query") or "")
+        return f"op={name}"
     except Exception:
         return ""
+
+
+def _operation_name(query: str) -> str:
+    """A query's own name (``query RunsList``), else its first field (``{ me { id } }`` gives
+    ``me``): Studio's requests send no operationName (#484)."""
+    import re
+
+    match = re.match(r"\s*(?:(?:query|mutation|subscription)\s+(\w+)|(?:query|mutation|subscription)?\s*"
+                     r"(?:\([^)]*\))?\s*\{\s*(?:\w+\s*:\s*)?(\w+))", query)
+    return (match.group(1) or match.group(2)) if match else ""

@@ -1,0 +1,70 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import * as backtests from "../api/backtests";
+import * as live from "../api/live";
+import * as paper from "../api/paperDeployments";
+import type { BacktestRunSummary } from "../types";
+import { StageBar, stagesFor } from "./StageBar";
+
+jest.mock("../api/backtests");
+jest.mock("../api/live");
+jest.mock("../api/paperDeployments", () => ({ ...jest.requireActual("../api/paperDeployments"), fetchPaperDeployments: jest.fn() }));
+
+const run: BacktestRunSummary = { run_id: "r1", ir_id: "s1", status: "done", schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } };
+const byId = (stages: ReturnType<typeof stagesFor>) => Object.fromEntries(stages.map((s) => [s.id, s]));
+
+describe("a strategy's stages (#929)", () => {
+  it("says each stage's state, its gate and who can pass it", () => {
+    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "closed", text: "x" }, paperRunning: 0, paperEver: 0 }));
+    expect(s.strategy).toMatchObject({ state: "Written", status: "reached" });
+    expect(s.backtests).toMatchObject({ state: "1 run", status: "reached" });
+    expect(s.backtests!.gate).toMatch(/Risk and the Validator decide\.$/);
+    expect(s.paper).toMatchObject({ state: "Not approved", status: "closed" });
+    // How it got to Paper is apart from what comes after it (#929 review 4).
+    expect(s.paper!.reachedBy).toBe("A person starts a deployment of an approved run. Anyone, agents too, can stop it.");
+    expect(s.paper!.gate).toBe("Live trading isn't built yet.");
+    expect(s.live!.gate).toBeNull();
+    expect(s.live).toMatchObject({ state: "Not built", status: "closed" });
+  });
+
+  it("opens Paper once a run is approved, and marks it reached while a deployment runs", () => {
+    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0 })).paper)
+      .toMatchObject({ state: "Approved", status: "open" });
+    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1 })).paper)
+      .toMatchObject({ state: "Running", status: "reached" });
+  });
+
+  it("never calls an unread approval open, and a strategy without runs isn't approved", () => {
+    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "unknown", text: "x" }, paperRunning: 0, paperEver: 0 })).paper!.state)
+      .toBe("Couldn't check");
+    expect(byId(stagesFor({ saved: true, runs: [], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0 })).paper)
+      .toMatchObject({ state: "Not deployed", status: "closed" });
+  });
+
+  it("never calls a strategy approved when all its runs trade at the close: none of them is checked (#929 review 1)", () => {
+    const atClose: BacktestRunSummary = { ...run, schedule: { decide: "at_close", title: "Trade at the close" } };
+    const s = byId(stagesFor({ saved: true, runs: [atClose], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0 }));
+    expect(s.paper).toMatchObject({ state: "Not at the close", status: "closed" });
+    expect(s.backtests!.gate).toMatch(/^This strategy trades at the close\. Paper trading at the close isn't available yet/);
+  });
+
+  it("renders one bar with the current stage marked", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });
+    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([]);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StageBar irId="s1" current="paper" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Approved"));
+    expect(screen.getByTestId("stage-paper")).toHaveAttribute("aria-current", "step");
+    // One "Next:" line: what gets the strategy past the last stage it reached.
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(/^Next: Risk signs off this version's limits/);
+    // Got here by and To go on open on click, not inline.
+    expect(screen.queryByTestId("stage-paper-details")).toBeNull();
+    fireEvent.click(screen.getByTestId("stage-paper"));
+    expect(await screen.findByTestId("stage-paper-details")).toHaveTextContent("Got here by: A person starts a deployment");
+    expect(screen.getByRole("navigation", { name: "Strategy stages" })).toBeTruthy();
+  });
+});

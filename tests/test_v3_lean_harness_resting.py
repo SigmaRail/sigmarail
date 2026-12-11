@@ -161,7 +161,7 @@ def _held_with_stop(harness, stop=95.0):
     algorithm._orders = {7: _record(7, harness.PROTECTIVE_STOP, -100, stop=stop, entry_order_id=3)}
     algorithm._protective = {"AAA": 7}
     algorithm._runtime = types.SimpleNamespace(book=types.SimpleNamespace(
-        positions={"AAA": types.SimpleNamespace(stop=stop)}))
+        positions={"AAA": types.SimpleNamespace(stop=stop, stop_attached=True)}))
     algorithm.Time = datetime(2025, 6, 4, 9, 0)
     algorithm._count_record_bytes = lambda *items: None
     return algorithm
@@ -414,7 +414,7 @@ def _restored(harness, broker_open=()):
     algorithm.LiveMode = True
     algorithm.Time = datetime(2025, 6, 4, 9, 0)
     algorithm.Transactions.GetOpenOrders = lambda: list(broker_open)
-    position = types.SimpleNamespace(stop=95.0)
+    position = types.SimpleNamespace(stop=95.0, stop_attached=True)
     algorithm._runtime = types.SimpleNamespace(book=types.SimpleNamespace(positions={"AAA": position}, orders={}))
     return algorithm
 

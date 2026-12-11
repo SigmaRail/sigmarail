@@ -712,6 +712,9 @@ export type BacktestJobListItem = {
   [key: string]: unknown;
 };
 
+/** "evidence" only if a Risk sign-off stood on the run's version when it was admitted. */
+export type RunEvidence = { status: "evidence" | "exploratory" | string; sign_off_id: string | null };
+
 export type BacktestJobLog = {
   job_id: string;
   log_path?: string | null;
@@ -744,6 +747,10 @@ export type BacktestJob = {
   estimated_remaining_seconds?: number | null;
   last_heartbeat?: string | null;
   last_log_line?: string | null;
+  /** The strategy version the run ran. */
+  strategy_content_hash?: string | null;
+  /** Fixed when the run was admitted (ADR 0036 rule 3, #904). */
+  evidence?: RunEvidence | null;
   [key: string]: unknown;
 };
 
@@ -914,6 +921,8 @@ export type PromotionGateResult = {
   ir_id?: string;
   error?: string;
   code?: string;
+  /** A refusal's plain sentence, the same GraphQL gives (#896 review 4). */
+  message?: string;
   job_status?: string;
   run_summary?: {
     period_start?: string | null;

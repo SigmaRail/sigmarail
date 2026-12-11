@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 
 import { fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
 import { ApiError } from "../api/httpErrors";
+import { fetchPromotionGate } from "../api/live";
 import { BacktestView } from "./BacktestView";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -15,6 +16,7 @@ jest.mock("../api/backtests", () => {
   }
   return mocked;
 });
+jest.mock("../api/live");
 jest.mock("./RunReportStatus", () => ({
   ...jest.requireActual("./RunReportStatus"),
   REPORT_PREPARE_RETRY_MS: 10,
@@ -30,6 +32,7 @@ beforeEach(() => {
     removeEventListener: jest.fn(),
   })) as unknown as typeof window.matchMedia;
   (fetchBacktestReport as jest.Mock).mockReset();
+  (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: true });
 });
 
 function renderRun(status: string) {
@@ -107,4 +110,57 @@ it("keeps the list in front on a phone when the bare runs page opens the newest 
   await screen.findByTestId("report-strategy-name");
   expect(screen.getByTestId("runs-list-pane").className).not.toMatch(/(^|\s)hidden(\s|$)/);
   expect(screen.getByRole("button", { name: "New backtest" })).toBeTruthy();
+});
+
+describe("the run page's way to paper (#923)", () => {
+  function renderWithPromote(onTabChange: jest.Mock) {
+    (fetchBacktestRuns as jest.Mock).mockReset().mockResolvedValue([{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/en/backtests/run-1/overview"]}>
+          <BacktestView activeTab={"runs" as never} onTabChange={onTabChange} savedScreens={[]} savedScreenId={null} liveSpec={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("says paper isn't available yet, with the gate's reason, and promises no promotion", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" });
+    renderWithPromote(jest.fn());
+    // The run's way to paper is the stage bar's Paper chip and Next line, said once (#929 review 2).
+    await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Not available yet"));
+    // Next says the step, not the refusal again (#929 review).
+    expect(screen.getByTestId("stage-next")).toHaveTextContent("Next: Risk signs off this version's limits, then run it again.");
+    expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
+  });
+
+  it("promises nothing while the gate is checked, and says a failed check couldn't check (#923 review)", async () => {
+    (fetchPromotionGate as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+    renderWithPromote(jest.fn());
+    await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Checking…"));
+    expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
+  });
+
+  it("sign-off records that couldn't be read (not_promoted) say Studio couldn't check (#904)", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "not_promoted" });
+    renderWithPromote(jest.fn());
+    await waitFor(() => expect(screen.getByTestId("stage-next")).toHaveTextContent("Studio couldn't check"));
+  });
+
+  it("a failed gate check says Studio couldn't check, with Deploy to look again", async () => {
+    (fetchPromotionGate as jest.Mock).mockRejectedValue(new ApiError("Unauthorized", 401, null));
+    renderWithPromote(jest.fn());
+    await waitFor(() => expect(screen.getByTestId("stage-next")).toHaveTextContent("Studio couldn't check whether this run can go to paper just now."));
+    expect(screen.getByRole("button", { name: "Open in Deploy" })).toBeTruthy();
+  });
+
+  it("offers Deploy to paper once the gate passes the run", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: true });
+    const onTabChange = jest.fn();
+    renderWithPromote(onTabChange);
+    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    expect(onTabChange).toHaveBeenCalledWith("deploy");
+  });
 });

@@ -37,8 +37,10 @@ ENVIRONMENT = "live-paper"
 #: Seconds a stop gives the engine before it is killed (ADR 0100 rule 2, amended).
 STOP_TIMEOUT = 60
 
-#: The brokerage's names. Provisional: the LEAN fork's pull request that adds the brokerage
-#: lists the exact names, and the build checks each against the brokerage's source (#898).
+#: The brokerage's names, as SigmaRail/Lean.Brokerages.Alpaca reads them: its factory takes the
+#: key, secret and paper setting from these config keys, and LEAN finds the brokerage and data
+#: queue handler by the class name. The LEAN fork's image check starts the image with this
+#: config against a stand-in for Alpaca (sigmarail-brokerages/probe, #914).
 BROKERAGE = "AlpacaBrokerage"
 DATA_QUEUE_HANDLER = "AlpacaBrokerage"
 KEY_NAMES = {"key_id": "alpaca-api-key", "secret_key": "alpaca-api-secret"}

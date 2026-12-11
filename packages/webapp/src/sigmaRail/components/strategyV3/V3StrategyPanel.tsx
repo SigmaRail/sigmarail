@@ -34,6 +34,7 @@ import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { Learnable } from "../../learn/Learnable";
+import { StageBar } from "../StageBar";
 import { V3NameInput } from "./V3NameInput";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
@@ -191,7 +192,21 @@ export function V3StrategyPanel({
   /** The stored draft this tab took as its own instead of writing the same edits again (#533). */
   const adoptedDraft = useRef<string | null>(null);
   /** The Run backtest dialog for this saved strategy (#506, #436). */
-  const [runOpen, setRunOpen] = useState(false);
+  // The New backtest form also opens from the address (?backtest=new), so a tour step can show it (#918).
+  const [runOpenState, setRunOpenState] = useState(false);
+  const runFromAddress = searchParams.get("backtest") === "new";
+  const runOpen = runOpenState || runFromAddress;
+  const setRunOpen = useCallback(
+    (open: boolean) => {
+      setRunOpenState(open);
+      if (!open && runFromAddress) {
+        const next = new URLSearchParams(searchParams);
+        next.delete("backtest");
+        setSearchParams(next, { replace: true });
+      }
+    },
+    [runFromAddress, searchParams, setSearchParams],
+  );
   /** The run this page last queued, linked from the notice (#436). */
   const [queuedRunId, setQueuedRunId] = useState<string | null>(null);
   const generateLocalePath = useGenerateLocalePath();
@@ -920,16 +935,18 @@ export function V3StrategyPanel({
                       Show problems
                     </Button>
                   ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!canRun}
-                    title={canRun ? undefined : runBlockedReason}
-                    onClick={() => setRunOpen(true)}
-                  >
-                    Run backtest
-                  </Button>
+                  <Learnable topic="glossary:backtest" id="strategy:run-backtest">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!canRun}
+                      title={canRun ? undefined : runBlockedReason}
+                      onClick={() => setRunOpen(true)}
+                    >
+                      Run backtest
+                    </Button>
+                  </Learnable>
                 </>
               ) : null}
               {doc && editable ? (
@@ -943,15 +960,17 @@ export function V3StrategyPanel({
                       Undo revert
                     </Button>
                   ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => void save()}
-                    disabled={saving || conflictCount > 0 || (!dirty && !isNew)}
-                    title={conflictCount ? "Resolve every conflict before saving" : undefined}
-                  >
-                    {saving ? "Saving…" : "Save"}
-                  </Button>
+                  <Learnable topic="glossary:save_strategy" id="strategy:save">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void save()}
+                      disabled={saving || conflictCount > 0 || (!dirty && !isNew)}
+                      title={conflictCount ? "Resolve every conflict before saving" : undefined}
+                    >
+                      {saving ? "Saving…" : "Save"}
+                    </Button>
+                  </Learnable>
                 </>
               ) : null}
               {/* Rarely used actions sit behind one menu, so the header keeps two rows beside an open
@@ -1132,6 +1151,7 @@ export function V3StrategyPanel({
           />
         ) : null}
 
+        {loaded?.ir_id ? <StageBar irId={loaded.ir_id} current="strategy" /> : null}
         {queuedRunId ? (
           <div
             role="status"

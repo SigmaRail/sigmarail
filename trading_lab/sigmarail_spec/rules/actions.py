@@ -152,9 +152,9 @@ class InsightAction(Action):
     type: Literal["insight"] = "insight"
     title: ClassVar[str] = "Emit an insight"
     meaning: ClassVar[str] = (
-        "Gives the symbol an insight that Portfolio rules read as cand; later Alpha rules don't run for it. "
-        "By itself an insight buys and sells nothing. It stays live for its whole life even if the symbol "
-        "leaves the universe, and when it ends nothing is sold.")
+        "Flags the stock as a candidate for the sessions its life sets, so Portfolio rules can size it. A flag "
+        "buys nothing by itself. Later Alpha rules don't run for the stock. The flag lasts its whole life "
+        "even if the stock leaves the universe, and when it ends nothing is sold.")
     direction: fx.Direction = Field(**text(
         "Direction", "text", "Only up is accepted: SigmaRail is long only, and Check refuses down or flat."))
     period_days: Expr = Field(**text(
@@ -296,13 +296,12 @@ class SetStopAction(Action):
     type: Literal["set_stop"] = "set_stop"
     title: ClassVar[str] = "Set the stop"
     meaning: ClassVar[str] = (
-        "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an "
-        "attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered "
-        "at this decision and fills as its Execution order does: a market order at the open fills at the next "
-        "open, and a market order at the close (Trade at the close) fills at this decision's close. An "
-        "attached stop moves to the new price from the next session. Rules in the same pass all read the stop "
-        "as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules "
-        "not yet matched run again on the new stop.")
+        "Records the price below which you mean to sell. It sends no order by itself: your Risk rule that "
+        "compares the price with the stop does the selling. That sale is ordered at the decision and fills "
+        "as its Execution order does: a market order at the open fills at the next open; one at the close, "
+        "under Trade at the close, at that close. If the entry attached a stop (Execution), that resting order moves to the new "
+        "price from the next session. In one pass every rule reads the stop as it stood when the pass "
+        "started, the last stop set wins, and Risk rules not yet matched run again on the new stop.")
     price: Expr = Field(**text("Stop price", "price", "The stop price, as traded (not adjusted)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("price", RAW_PRICE),)
 

@@ -32,6 +32,26 @@ This is the current contract: each surface other code, documents or agents depen
 | Screener and catalog fields | `src/sigmarail/universe.py`, Spec field registry | [0016](../adr/0016-security-type-universe.md), [0017](../adr/0017-rs-rating-pool.md), [0020](../adr/0020-membership-floors.md), [0021](../adr/0021-source-field-names.md), [0022](../adr/0022-structure-bands-and-extension.md), [0023](../adr/0023-breadth-by-universe.md), [0047](../adr/0047-pit-classification.md), [0057](../adr/0057-stored-ema50d.md); [0071](../adr/0071-screener-source-reads-sibling-tables.md) |
 | Version 1 scope | — | [0011](../adr/0011-version-1-scope.md); [0056](../adr/0056-v1-scope-intraday-timing-and-snaptrade.md) proposed |
 
+## Generated and copied files (#928)
+
+Every file that is generated from another, or copied from it, has a CI check that fails when it drifts, or a reason it needs none. A new generated or copied file is added here with its check, in the same pull request.
+
+| File | Made from | Check |
+|---|---|---|
+| `packages/sigmarail-spec/src/sigmarail_spec/data/**` (field and expression catalogs, slot and authoring documents, MCP index, capability and glossary copies) | Spec sources, `glossary.json`, SigmaRail SQL and lineage | `build.py --check` (CI `spec` job) |
+| `packages/sigmarail-spec/spec/sources.lock.json` | hashes of the paths in `SOURCES` | `build.py --check` |
+| `trading_lab/sigmarail_spec/**` | the Spec runtime subset | `sync_lean_vendor.py --destination trading_lab/sigmarail_spec` (CI `spec` job) |
+| `packages/sigmarail-spec/tests/fixtures/editing/**` | `tools/editing_fixtures.py` | `test_edits.py` (stale or missing fixture fails) |
+| `packages/webapp-libs/webapp-api-client/graphql/schema/api.graphql` (also bundled into the MCP image) | the backend's GraphQL schema | `test_mcp_schema.py` (backend job, #911) |
+| `packages/webapp-libs/webapp-api-client/src/graphql/__generated/**` | `api.graphql` and the webapp's operations | regenerate and `git status` (CI `webapp` job, ce90428e) |
+| `spec/lineage-manifest.json`, `spec/module-manifest.json` and their `src/sigmarail/spec/` copies | `tools/generate_lineage_manifest.py` over `src/sigmarail/sql/schema` | "Lineage and module manifests match the SQL schema" (CI unit job, 4d08a967): regenerate, then `git diff --exit-code`. `test_core_lineage.py` also checks that the two lineage copies are equal. |
+| `src/sigmarail/sql/extensions/<module>/contract.json` | `tools/generate_extension_contracts.py` over each module's `manifest.json` and SQL | "Extension contracts match their SQL manifests" (CI unit job, 4d08a967): `--check` |
+| `packages/backend/apps/sigmarail_bridge/migrations/**` | the bridge's Django models | `test_migrations_match_models.py` (`makemigrations --check`) |
+| `pnpm-lock.yaml`, `packages/backend/uv.lock` | package manifests | `pnpm install --frozen-lockfile`, `uv sync --frozen` |
+| `packages/mcp-server/mutation-allowlist.txt` | written by hand, checked against the operations | `test_mcp_tool_list.py`, `test_evidence.py` |
+| LEAN image pin in `deploy/compose.primary.yml` | a deliberate choice of `SigmaRail/Lean` image | None needed: the pin is chosen, not derived (`AGENTS.md`, "Production and LEAN"). |
+| Storybook mockup pages | `packages/webapp` stories | None needed: built by `mockups-pages.yml` and not committed. |
+
 ## Known gaps between records and code
 
 Accepted decisions the code does not yet follow. Each is an issue for the Lead's queue, not a reason to redesign.
@@ -39,7 +59,7 @@ Accepted decisions the code does not yet follow. Each is an issue for the Lead's
 | Record | Gap | Issue |
 |---|---|---|
 | [0025](../adr/0025-v3-only.md), [0038](../adr/0038-v3-validate-in-mcp.md) | The schema 2 MCP tools and `sigmarail_spec/strategy/` pipeline code are still served; there is no version 3 validate tool. The MCP's own instructions still point agents to the pipeline and portfolio schemas. | [#123](https://github.com/SigmaRail/sigmarail/issues/123) |
-| [0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md) | No sign-off or Validator decision is recorded anywhere, and runs carry no evidence status. Promotion to paper (0065 rule 8) depends on both. | none yet |
+| [0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md) | Built (#904): the sign-off, Validator decision and override tables, each run's evidence status fixed at admission, the promotion gate reading them (amended by 0d6f6f65: paper needs the Validator's standing `accept` on the run's exact hash or an owner override of its rejection, and a rejection stands over a later `accept`, per 0037 as amended 2026-12-11), and the MCP's record and read tools. The owner's override is a GraphQL mutation with no Apollo operation (0037 rule 4). Not built: the override as a Studio action, and Studio showing a version's sign-offs, decisions and overrides (0037). | [#934](https://github.com/SigmaRail/sigmarail/issues/934) |
 | [0061](../adr/0061-run-facts-and-tab-readers.md) | Rule 1 is built (#327). Rule 4's `runFacts` reads the session record (#329) without the capture row join of rule 2, which 0064 defers (the capture is kept only in the run's LEAN project), and Studio's view does not use it yet (#330). Rule 6 is not built. | [#330](https://github.com/SigmaRail/sigmarail/issues/330), [#331](https://github.com/SigmaRail/sigmarail/issues/331) |
 | [0022](../adr/0022-structure-bands-and-extension.md), [0023](../adr/0023-breadth-by-universe.md) | Partly built: `ema21d` is computed in code (#337), production fill pending; the bands, extension metrics and per-universe breadth are not. | [#77](https://github.com/SigmaRail/sigmarail/issues/77) |
 | [0058](../adr/0058-entry-values.md) | Not built. | [#271](https://github.com/SigmaRail/sigmarail/issues/271) |

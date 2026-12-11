@@ -1,0 +1,27 @@
+import { authenticatedFetch } from "./authenticatedFetch";
+import { ApiError } from "./httpErrors";
+import { fetchPromotionGate } from "./live";
+
+jest.mock("./authenticatedFetch");
+
+const respond = (status: number, body: unknown) =>
+  jest.mocked(authenticatedFetch).mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+
+describe("the promotion gate's answer (#923 review)", () => {
+  it("returns a coded 403 refusal as an answer, so it is kept like a pass", async () => {
+    respond(403, { ok: false, code: "validator_rejected", error: "x", message: "Not approved for paper: the Validator rejected this version of the strategy." });
+    await expect(fetchPromotionGate("s1", "r1")).resolves.toEqual({
+      ok: false,
+      code: "validator_rejected",
+      error: "x",
+      message: "Not approved for paper: the Validator rejected this version of the strategy.",
+    });
+  });
+
+  it("keeps a 403 without a code, and a 401, as errors: Studio couldn't check", async () => {
+    respond(403, { detail: "forbidden" });
+    await expect(fetchPromotionGate("s1", "r1")).rejects.toBeInstanceOf(ApiError);
+    respond(401, { detail: "no login" });
+    await expect(fetchPromotionGate("s1", "r1")).rejects.toBeInstanceOf(ApiError);
+  });
+});

@@ -448,10 +448,13 @@ class _LeanDesk:
                 and r["quantity"] > 0 and r.get("attach_stop") is not None]
 
     def stop_price(self, ticker):
-        """The rules' stop: the attached stop of the last entry filled since the decision, else
-        the position's (``attach_stop`` or ``set_stop``), else, after a restart, the attached
-        stop of the entry the stored state has pending. A split since the decision, which the
-        book applies only at the next one, divides it as LEAN divided the broker's prices."""
+        """The stop to rest at the broker: the attached stop of the last entry filled since the
+        decision, else the position's stop when an entry attached it (at the price ``set_stop``
+        last moved it to), else, after a restart, the attached stop of the entry the stored state
+        has pending. ``None`` for a stop set only by ``set_stop``: as in a backtest, the Risk
+        rules check that price at the decision, and no stop rests (#919). A split since the
+        decision, which the book applies only at the next one, divides it as LEAN divided the
+        broker's prices."""
         algorithm = self.algorithm
         ratio = float((getattr(algorithm, "_pending_splits", None) or {}).get(ticker, 1.0))
         entries = self._filled_entries(ticker)
@@ -471,6 +474,8 @@ class _LeanDesk:
         book = getattr(getattr(self.algorithm, "_runtime", None), "book", None)
         position = book.positions.get(ticker) if book is not None else None
         stop = getattr(position, "stop", None) if position is not None else None
+        if position is not None and not position.stop_attached:
+            stop = None  # set only by set_stop: the Risk rules check it at the decision (#919)
         if stop is None and book is not None:
             pending = book.orders.get(ticker)
             if pending is not None and getattr(pending, "attach_stop", None) is not None \
@@ -479,12 +484,17 @@ class _LeanDesk:
         return None if stop is None else float(stop)
 
     def stop_due(self, ticker):
-        """An entry filled at a session's close gets its stop from the next session (ADR 0096
-        rule 5, 0098)."""
+        """An entry filled at a session's close gets its stop once the fill is reported, at or
+        after that session's close (ADR 0098 rule 4), so it works from the next session (0096
+        rule 5). Paper simulates close fills and may report one early; the stop then waits for
+        the close, as a day's last minutes aren't the stop's."""
         entries = self._filled_entries(ticker)
         if not entries or entries[-1]["order_type"] != "moc":
             return True
-        return _as_date(self.algorithm.Time) > date.fromisoformat(entries[-1]["submitted_for"])
+        algorithm = self.algorithm
+        hours = algorithm.Securities[algorithm._anchor].Exchange.Hours
+        close = hours.GetNextMarketClose(_as_datetime(date.fromisoformat(entries[-1]["submitted_for"])), False)
+        return _as_datetime(algorithm.Time) >= _as_datetime(close)
 
     def unexplained(self, ticker, held):
         runtime = getattr(self.algorithm, "_runtime", None)

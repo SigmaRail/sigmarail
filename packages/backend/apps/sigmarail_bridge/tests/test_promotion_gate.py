@@ -30,9 +30,10 @@ from .v3_examples import at_the_open, example
 pytestmark = pytest.mark.django_db
 
 LEADERS = "liquid-rs-leaders"
-#: A run that passes ADR 0037 rule 3: Risk-signed evidence, no standing rejection, costs stated.
+#: A run that passes ADR 0037 rule 3 (amended 2026-12-11): Risk-signed evidence, no standing rejection,
+#: the Validator's accept (or the owner's override of its rejection) on the version, costs stated.
 PROMOTED = PromotionRecord(evidence_status="evidence", sign_off_id="sign-off-1", sign_off_withdrawn=False,
-                           standing_decision=None, rejection_overridden=False, costs_stated=True)
+                           rejection_stands=False, validator_accepted=True, costs_stated=True)
 GATE = "/api/live/promotion-gate?ir_id=leaders&approval_backtest_run_id=approval"
 
 
@@ -288,22 +289,23 @@ def test_a_strategy_that_trades_at_the_close_is_refused_live(client, saved):
 
 # --- fail closed: ADR 0037 rule 3, ADR 0036, ADR 0065 rule 8 (#883) ---------------------------
 
-def test_a_finished_run_at_the_open_is_refused_while_sign_offs_arent_stored(client, saved):
-    """The #816 control run: done, at the open, hashes matching. Without the 0036/0037 stores
-    the gate must refuse it, on GET and on deploy alike, and register nothing."""
+def test_a_finished_run_at_the_open_with_no_sign_off_is_refused(client, saved):
+    """The #816 control run: done, at the open, hashes matching, but admitted with no Risk
+    sign-off (#904 reads the real stores). The gate refuses it, on GET and on deploy alike, and
+    registers nothing."""
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
 
     response = _get_gate(client, fake)
     assert response.status_code == 403 and response.json()["ok"] is False
-    assert response.json()["code"] == "not_promoted"
+    assert response.json()["code"] == "risk_sign_off_missing"
 
     from apps.sigmarail_bridge.deployments import REFUSAL_WORDS
 
-    assert response.json()["message"] == REFUSAL_WORDS["not_promoted"]  # GraphQL's sentence (#896 point 4)
+    assert response.json()["message"] == REFUSAL_WORDS["risk_sign_off_missing"]  # GraphQL's sentence
 
     deployed = _deploy(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
-    assert deployed.status_code == 403 and deployed.json()["code"] == "not_promoted"
-    assert deployed.json()["message"] == REFUSAL_WORDS["not_promoted"]
+    assert deployed.status_code == 403 and deployed.json()["code"] == "risk_sign_off_missing"
+    assert deployed.json()["message"] == REFUSAL_WORDS["risk_sign_off_missing"]
     assert not WorkspaceDeploymentReference.objects.exists()
 
 
@@ -311,7 +313,9 @@ def test_a_finished_run_at_the_open_is_refused_while_sign_offs_arent_stored(clie
     ({"evidence_status": "exploratory", "sign_off_id": None}, "risk_sign_off_missing"),
     ({"sign_off_id": None}, "risk_sign_off_missing"),
     ({"sign_off_withdrawn": True}, "risk_sign_off_withdrawn"),
-    ({"standing_decision": "reject"}, "validator_rejected"),
+    ({"rejection_stands": True}, "validator_rejected"),
+    ({"rejection_stands": True, "validator_accepted": False}, "validator_rejected"),
+    ({"validator_accepted": False}, "validator_accept_missing"),
     ({"costs_stated": False}, "costs_not_stated"),
 ])
 def test_each_missing_sign_off_is_its_own_refusal(client, saved, change, code):
@@ -323,12 +327,9 @@ def test_each_missing_sign_off_is_its_own_refusal(client, saved, change, code):
     assert response.status_code == 403 and response.json()["code"] == code
 
 
-def test_an_overridden_rejection_and_no_accept_pass(client, saved):
-    """0037 rule 4: an owner override names the rejection; Consequences: no accept is needed."""
-    from dataclasses import replace
-
-    for record in (replace(PROMOTED, standing_decision="reject", rejection_overridden=True),
-                   replace(PROMOTED, standing_decision=None)):
-        fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
-        with _with_record(record):
-            assert _get_gate(client, fake).json()["ok"] is True
+def test_an_accept_or_an_overridden_rejection_passes(client, saved):
+    """Owner, 2026-12-11: paper needs the Validator's accept, or an owner override of its rejection
+    (0037 rule 4); load() reads either as validator_accepted."""
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    with _with_record(PROMOTED):
+        assert _get_gate(client, fake).json()["ok"] is True

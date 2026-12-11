@@ -5,5 +5,8 @@ SaveSigmaRailStrategy
 EditSigmaRailStrategy
 SubmitSigmaRailBacktest
 RecordSigmaRailExperimentDecision
+RecordSigmaRailRiskSignOff
+WithdrawSigmaRailRiskSignOff
+RecordSigmaRailValidatorDecision
 CancelSigmaRailBacktest
 StopSigmaRailDeployment

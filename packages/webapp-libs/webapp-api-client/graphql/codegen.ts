@@ -65,6 +65,9 @@ const config: CodegenConfig = {
         // Include all webapp-libs packages for GraphQL files
         ...webappLibs.map((dirName) => `../${dirName}/src/**/*.ts`),
         ...webappLibs.map((dirName) => `../${dirName}/src/**/*.tsx`),
+
+        // This test's Apollo link check sends a made-up mutation the schema doesn't have (#928).
+        '!../webapp-api-client/src/graphql/__tests__/refreshTokenLink.spec.ts',
       ],
 
       config: {

@@ -214,6 +214,56 @@ def test_a_stop_between_the_file_and_its_line_is_finished_by_the_next_run(tmp_pa
                                                 separators=(",", ":"))]
 
 
+@pytest.mark.parametrize("cut", [1, 20, "all_but_newline"])
+def test_a_crash_mid_append_leaves_the_next_pass_working(tmp_path, caplog, cut):
+    """A crash while the index line is appended leaves the date's file and a torn last line
+    (#932). The torn line was never a record: reading skips it with a warning, the next run
+    cuts it and appends the date's line, and every complete line is kept."""
+    from sigmarail.v3_session_capture import read_index
+
+    client = _Warehouse(FAKE_ROWS)
+    first = produce(tmp_path, client, DATES[0])
+    second = produce(tmp_path, client, DATES[1])
+    index = tmp_path / "capture" / "index.jsonl"
+    whole = index.read_bytes()
+    keep = len(whole) - (1 if cut == "all_but_newline" else len(whole.splitlines()[-1]) + 1 - cut)
+    index.write_bytes(whole[:keep])  # the crash: 03-02's file is written, its line is torn
+    assert not index.read_bytes().endswith(b"\n")
+
+    with caplog.at_level("WARNING", logger="sigmarail.v3_session_capture"):
+        assert read_index(tmp_path) == [{"date": DATES[0], "sha256": first.sha256}]
+    assert "torn" in caplog.text
+
+    again = produce(tmp_path, client, DATES[1])
+    assert again.status == "indexed" and again.sha256 == second.sha256
+    third = produce(tmp_path, client, DATES[2])
+    assert third.status == "written"
+    assert read_index(tmp_path) == [{"date": d, "sha256": r.sha256}
+                                    for d, r in zip(DATES, (first, second, third))]
+    assert index.read_bytes().startswith(whole)  # the cut line came back whole, as it was
+    assert index.read_bytes().endswith(b"\n") and len(index_lines(tmp_path)) == 3
+
+
+def test_a_torn_line_before_the_last_is_corruption_and_fails_loudly(tmp_path):
+    """A torn line with complete lines after it is not a crash the producer can repair (#932):
+    reading refuses the index, and nothing is appended."""
+    from sigmarail.v3_session_capture import CaptureIndexError, read_index
+
+    client = _Warehouse(FAKE_ROWS)
+    produce(tmp_path, client, DATES[0])
+    index = tmp_path / "capture" / "index.jsonl"
+    torn = index.read_bytes()[:20]
+    produce(tmp_path, client, DATES[1])
+    index.write_bytes(torn + index.read_bytes())  # a torn line, then two complete ones
+    before = index.read_bytes()
+    with pytest.raises(CaptureIndexError, match="line 1"):
+        read_index(tmp_path)
+    with pytest.raises(CaptureIndexError, match="line 1"):
+        produce(tmp_path, client, DATES[2])
+    assert index.read_bytes() == before
+    assert not (tmp_path / "capture" / f"{DATES[2]}.json").exists()
+
+
 # --- the daily-load marker ---------------------------------------------------------------------
 
 def test_no_marker_for_every_table_read_writes_nothing(tmp_path):

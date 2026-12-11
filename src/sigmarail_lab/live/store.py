@@ -43,7 +43,11 @@ class DjangoStore:
                 approval_spec=run_config.get("v3_run_spec") or {}))
         return out
 
-    def report(self, deployment_id: str, runner_status: str, container_name: str | None = None) -> None:
+    def report(self, deployment_id: str, runner_status: str, container_name: str | None = None, *,
+               action: str) -> bool:
+        """Write what the runner did for ``action``, only while it is still the requested action.
+        A request recorded meanwhile (a start over a stop and sell, #909 finding 3) is left for
+        the next pass; returns False then, and nothing is written."""
         from django.utils import timezone
 
         models = _django()
@@ -51,7 +55,9 @@ class DjangoStore:
                                    "updated_at": timezone.now()}
         if container_name is not None:
             updates["container_name"] = container_name
-        models.WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(**updates)
+        written = models.WorkspaceDeploymentReference.objects.filter(
+            deployment_id=deployment_id, requested_action=action).update(**updates)
+        return bool(written)
 
 
 __all__ = ["DjangoStore"]

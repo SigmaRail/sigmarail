@@ -3,7 +3,7 @@ import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
-import { fallbackDescription, useExprView } from "./V3ExprView";
+import { DescribedText, fallbackDescription, useExprView } from "./V3ExprView";
 
 export type ExprExpect = "bool" | "number" | "any";
 
@@ -97,12 +97,16 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
         data-learn-pass
         data-path={`${path}:open`}
         aria-expanded={false}
-        aria-label={`Edit ${name}: ${view.descriptions[path] ?? fallbackDescription(value)}`}
+        aria-label={`Edit ${name}: ${view.descriptions[path] ?? fallbackDescription(value, view.fieldTitles)}`}
         title="Edit"
         className="min-w-0 max-w-full flex-1 rounded border border-transparent px-1.5 py-1 text-left text-[12px] leading-snug text-ink [overflow-wrap:anywhere] hover:border-line hover:bg-surface-raised/60 focus:outline-none focus:ring-1 focus:ring-accent"
         onClick={() => view.setOpen(path, true)}
       >
-        {view.descriptions[path] ?? <span className="italic text-ink-muted">{fallbackDescription(value)}</span>}
+        {view.descriptions[path] ? (
+          <DescribedText text={view.descriptions[path]!} />
+        ) : (
+          <span className="italic text-ink-muted">{fallbackDescription(value, view.fieldTitles)}</span>
+        )}
       </button>
     );
   }
@@ -302,7 +306,7 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                     key={i}
                     topic="glossary:test"
                     id={itemPath}
-                    value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item)}
+                    value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item, view?.fieldTitles)}
                   >
                     {row}
                   </Learnable>

@@ -9,6 +9,8 @@ export type ExampleWalkRoutes = {
   /** A run of the example strategy: its results and its trades. Without one the walk ends at Execution. */
   results?: string;
   trades?: string;
+  /** The example strategy with its New backtest form open (#918). */
+  runForm?: string;
 };
 
 export const EXAMPLE_WALK_ID = "example-walk";
@@ -26,6 +28,8 @@ export function exampleWalkTour(routes: ExampleWalkRoutes): LearnTour {
   const steps: LearnTour["steps"] = [
     { route: routes.home, target: `strategy:${EXAMPLE_WALK_STRATEGY}`, topic: "glossary:strategy" },
     { route: s("universe"), target: "pipeline", topic: "glossary:slot" },
+    // The decision comes before every step that reads it (#918 item 2): it's chosen in Settings.
+    { route: s("settings"), target: "settings:when-it-trades", topic: "glossary:decision" },
     { route: s("universe"), target: "slot:universe", topic: "slot:universe" },
     { route: s("universe"), target: "query", topic: "namespace:row" },
     { route: s("alpha"), target: "slot:alpha", topic: "slot:alpha" },
@@ -44,11 +48,20 @@ export function exampleWalkTour(routes: ExampleWalkRoutes): LearnTour {
     { route: s("risk"), target: "rule:r2.when", topic: "glossary:r" },
     { route: s("risk"), target: "rule:r2.once", topic: "glossary:once" },
     { route: s("execution"), target: "slot:execution", topic: "slot:execution" },
-    { route: s("execution"), target: "rule:e1", topic: "glossary:decision" },
+    // From the strategy to a backtest of it (#918 item 1): save, run, and the form's settings.
+    { route: s("execution"), target: "strategy:save", topic: "glossary:save_strategy" },
+    { route: s("execution"), target: "strategy:run-backtest", topic: "glossary:backtest" },
   ];
+  if (routes.runForm) steps.push({ route: routes.runForm, target: "backtest-form", topic: "glossary:run_backtest" });
   if (routes.results && routes.trades) {
     steps.push(
-      { route: routes.results, target: "model:run.costs", topic: "model:run.costs" },
+      {
+        route: routes.results,
+        target: "model:run.costs",
+        topic: "model:run.costs",
+        // The tour doesn't wait for the learner's own run: it shows one made earlier (#918).
+        note: "This is the example's run of these settings, made earlier.",
+      },
       { route: routes.results, target: "glossary:total_return", topic: "glossary:total_return" },
       { route: routes.results, target: "glossary:max_drawdown", topic: "glossary:max_drawdown" },
       { route: routes.trades, target: "trade:RBRK", topic: "glossary:trade" },

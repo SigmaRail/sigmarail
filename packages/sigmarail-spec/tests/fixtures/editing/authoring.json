@@ -1290,7 +1290,7 @@
       ],
       "terminal": true,
       "title": "Emit an insight",
-      "meaning": "Gives the symbol an insight that Portfolio rules read as cand; later Alpha rules don't run for it. By itself an insight buys and sells nothing. It stays live for its whole life even if the symbol leaves the universe, and when it ends nothing is sold.",
+      "meaning": "Flags the stock as a candidate for the sessions its life sets, so Portfolio rules can size it. A flag buys nothing by itself. Later Alpha rules don't run for the stock. The flag lasts its whole life even if the stock leaves the universe, and when it ends nothing is sold.",
       "doc": "Set the symbol's insight. Terminal: later Alpha rules do not run for the symbol (ADR 0040).\n\n    ``setup`` names the setup the insight comes from; without it, the setup is the rule's id."
     },
     {
@@ -1446,7 +1446,7 @@
       ],
       "terminal": false,
       "title": "Set the stop",
-      "meaning": "Records a stop price on the position as pos.stop. It places no order: unless the entry carried an attached stop, a Risk rule must compare the price with pos.stop and exit, and that sale is ordered at this decision and fills as its Execution order does: a market order at the open fills at the next open, and a market order at the close (Trade at the close) fills at this decision's close. An attached stop moves to the new price from the next session. Rules in the same pass all read the stop as it stood when the pass started; when several set a stop, the last one applied wins. Risk rules not yet matched run again on the new stop.",
+      "meaning": "Records the price below which you mean to sell. It sends no order by itself: your Risk rule that compares the price with the stop does the selling. That sale is ordered at the decision and fills as its Execution order does: a market order at the open fills at the next open; one at the close, under Trade at the close, at that close. If the entry attached a stop (Execution), that resting order moves to the new price from the next session. In one pass every rule reads the stop as it stood when the pass started, the last stop set wins, and Risk rules not yet matched run again on the new stop.",
       "doc": "Set the protective stop. The price is a raw traded price (ADR 0015)."
     },
     {
@@ -1967,7 +1967,7 @@
     {
       "ns": "row",
       "title": "Row",
-      "meaning": "The symbol's screener values as of the last close before the decision: a decision before session D's open reads D−1's close. In Universe, the query row; in later slots, the fields the query returns, plus row.in_universe."
+      "meaning": "Everything the strategy knows about one stock at a decision: the values your screen returned for it, as of the last close the decision reads. A decision before Tuesday's open reads Monday's close; under Trade at the close, a decision at Tuesday's close reads Tuesday's. In Universe it is the query's row; later slots also read whether the stock is still in the universe (row.in_universe)."
     },
     {
       "ns": "param",
@@ -4101,7 +4101,7 @@
           {
             "value": "at_close",
             "title": "Trade at the close",
-            "meaning": "Decides at the session's close, on data through that close. A market order at the close fills at that close, with the run's costs and slippage on top. A market order at the open fills at the next session's open, and a limit, stop or stop_limit day order works through the next session and is canceled at its close. A stop the day's low reached has already sold before the decision. A live deployment is refused until live trading at the close is built; backtests run now."
+            "meaning": "Decides at the session's close, on data through that close. A market order at the close fills at that close, with the run's costs and slippage on top. A market order at the open fills at the next session's open, and a limit, stop or stop_limit day order works through the next session and is canceled at its close. A stop the day's low reached has already sold before the decision. A backtest decides on the close itself, as its stand-in for the price live trading will read: live decides at 15:47 ET on prices cut at 15:45 from the broker's IEX feed, because closing orders are due by 15:50 (ADR 0098). A live deployment is refused until live trading at the close is built; backtests run now."
           }
         ],
         "kind": "enum",
@@ -4172,7 +4172,7 @@
         "name": "costs",
         "unit": "text",
         "title": "Run costs",
-        "meaning": "What each fill pays in this run, set when you run the backtest, not in the strategy: a commission per order (per share, with a minimum) and slippage in basis points (5 bps is 0.05%). Slippage is the price given up on each fill: buys fill higher and sells lower than the price before costs. It never takes a limit or stop-limit fill past its limit. Both are already in the returns. A run's trading cost is its fees plus its slippage, in dollars, summed over its fills. A run that stated slippage without recording its dollars still paid it in its fill prices."
+        "meaning": "What each fill pays in this run, set when you run the backtest, not in the strategy: a commission per share, with a minimum per order, and slippage in basis points (5 bps is 0.05%). The form needs all three; enter 0 for none. Slippage is the price given up on each fill: buys fill higher and sells lower than the price before costs. It never takes a limit or stop-limit fill past its limit. Both are already in the returns. A run's trading cost is its fees plus its slippage, in dollars, summed over its fills. A run that stated slippage without recording its dollars still paid it in its fill prices."
       }
     ]
   },

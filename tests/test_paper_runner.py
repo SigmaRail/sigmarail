@@ -5,16 +5,24 @@ from __future__ import annotations
 import json
 import logging
 import stat
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from sigmarail_lab.live import engine, project
-from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, Keys, load_keys
+from sigmarail_lab.live.alpaca import (
+    AlpacaPaper,
+    BrokerKeysError,
+    Keys,
+    Liquidation,
+    load_keys,
+)
 from sigmarail_lab.live.paper_runner import (
     Deployment,
     PaperRunner,
+    Produced,
     Settings,
     listed,
     produce_due,
@@ -37,13 +45,18 @@ class FakeStore:
         self.rows, self.reports = deployments, []
 
     def deployments(self):
-        return [d for d in self.rows if listed(d.requested_action, d.runner_status)]  # as DjangoStore
+        # As DjangoStore: a fresh read, so a request recorded during a pass doesn't change what it acts on.
+        return [replace(d) for d in self.rows if listed(d.requested_action, d.runner_status)]
 
-    def report(self, deployment_id, runner_status, container_name=None):
-        self.reports.append((runner_status, container_name))
+    def report(self, deployment_id, runner_status, container_name=None, *, action=None):
+        """As DjangoStore: written only while ``action`` is still the requested one."""
         for d in self.rows:
             if d.deployment_id == deployment_id:
+                if action is not None and d.requested_action != action:
+                    return False
                 d.runner_status = runner_status
+        self.reports.append((runner_status, container_name))
+        return True
 
 
 class FakeDocker:
@@ -91,6 +104,7 @@ class FakeBroker:
 
     def liquidate(self):
         self.liquidated = True
+        return Liquidation(closed=["AAA"], held={})
 
 
 @pytest.fixture
@@ -131,7 +145,8 @@ def _runner(settings, deployment, docker, broker, *, on_launch="running", correc
     captured = []
     runner = PaperRunner(store=FakeStore([deployment]), docker=docker, settings=settings,
                          broker_for=lambda profile: broker,
-                         produce=lambda folder, package, held: captured.append(sorted(held)) or [], now=lambda: NOW,
+                         produce=lambda folder, package, held: captured.append(sorted(held)) or Produced(),
+                         now=lambda: NOW,
                          corrections=corrections)
     return runner, docker.launches, captured
 
@@ -496,11 +511,115 @@ def test_the_capture_job_writes_loaded_sessions_in_order_from_the_one_before_the
             raise NotLoaded(data_date, ["screener_price_tech_daily"])
         calls.append((data_date, sorted(held), cost_fields))
 
-    written = produce_due(folder, package, {"AAA"}, client_factory=lambda: SimpleNamespace(),
-                          sessions=lambda client, through: ["2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08"],
-                          producer=producer)
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: SimpleNamespace(),
+                           sessions=lambda client, through, since: ["2026-12-11", "2026-12-10", "2026-12-09",
+                                                                    "2026-12-08"],
+                           producer=producer)
 
-    assert written == ["2026-12-10"] and calls == [("2026-12-10", ["AAA"], [])]
+    assert produced.written == ["2026-12-10"] and calls == [("2026-12-10", ["AAA"], [])]
+
+
+class _Screener:
+    """ClickHouse for ``universe_session_dates``: the sessions on or before ``through``, newest
+    first, as many as the query's LIMIT allows."""
+
+    def __init__(self, days):
+        self.days = sorted(days)
+
+    def query(self, sql, parameters):
+        import re
+
+        limit = int(re.search(r"LIMIT (\d+)", sql).group(1))
+        rows = [d for d in reversed(self.days) if d <= parameters["through"]][:limit]
+        return SimpleNamespace(result_rows=[(date.fromisoformat(d),) for d in rows])
+
+
+# Sessions from just before the first decision (2026-12-10) to 2026-12-29: 13 after 2026-12-09.
+SESSIONS = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16",
+            "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28",
+            "2026-12-29"]
+
+
+def _capture_folder(setup, index_text):
+    package = project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                                    today=date(2026, 12, 9))  # first decision 2026-12-10
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    project.stage(folder, repo_root=setup.repo_root, package=package, deployment_id=DEPLOYMENT)
+    (folder.project / "capture" / "index.jsonl").write_text(index_text)
+    return folder, package
+
+
+def _on(monkeypatch, day):
+    from sigmarail_lab.live import paper_runner
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return day
+
+    monkeypatch.setattr(paper_runner, "date", Today)
+
+
+def test_an_outage_of_more_than_ten_sessions_writes_every_missed_session_in_order(setup, monkeypatch):
+    # ADR 0099 rule 1: every data date the deployment reads gets its file; files go in date order.
+    folder, package = _capture_folder(setup, '{"date":"2026-12-09","sha256":"sha256:x"}\n')
+    _on(monkeypatch, date(2026, 12, 29))
+    calls = []
+
+    def producer(project_dir, document, params, *, data_date, held, client, cost_fields):
+        calls.append(data_date)
+
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: _Screener(SESSIONS), producer=producer)
+
+    assert calls == SESSIONS[2:] and produced.written == SESSIONS[2:]
+    assert produced.alerts == []
+
+
+def test_a_gap_in_the_capture_index_is_an_alert_and_not_written_out_of_order(setup, monkeypatch):
+    # Files go in date order, so a session missing before the last indexed one can't be filled: an alert.
+    folder, package = _capture_folder(setup, '{"date":"2026-12-09","sha256":"sha256:x"}\n'
+                                             '{"date":"2026-12-11","sha256":"sha256:y"}\n')
+    _on(monkeypatch, date(2026, 12, 14))
+    calls = []
+
+    def producer(project_dir, document, params, *, data_date, held, client, cost_fields):
+        calls.append(data_date)
+
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: _Screener(SESSIONS), producer=producer)
+
+    assert calls == ["2026-12-14"] and produced.written == ["2026-12-14"]
+    ((kind, message),) = produced.alerts
+    assert kind == "capture_gap" and "2026-12-10" in message
+
+
+def test_a_torn_last_line_of_the_capture_index_is_an_alert(setup, monkeypatch):
+    # #932: the producer cuts it at its next append and only logs that; the deployment's alerts say so too.
+    folder, package = _capture_folder(setup, '{"date":"2026-12-09","sha256":"sha256:x"}\n{"date":"2026-12-1')
+    _on(monkeypatch, date(2026, 12, 10))
+
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: _Screener(SESSIONS),
+                           producer=lambda *args, **kwargs: None)
+
+    ((kind, message),) = produced.alerts
+    assert kind == "capture_repaired" and '{"date":"2026-12-1' in message
+
+
+def test_the_runner_raises_the_capture_jobs_alerts_once_each(setup):
+    docker = FakeDocker({NAME: "running"})
+    runner, _, _ = _runner(setup, _deployment(status="running"), docker, FakeBroker())
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  package=project.build_package(_pyramid_doc(max_entries=1, max_exposure=0.95), {}, APPROVAL,
+                                                cash=25000.0, account_type="cash", today=NOW.date()),
+                  deployment_id=DEPLOYMENT)
+    runner.produce = lambda folder, package, held: Produced([], [("capture_gap", "2026-12-10 has no file")])
+    clock = [NOW]
+    runner.now = lambda: clock[0]
+    runner.tick()
+    clock[0] = NOW + timedelta(hours=1)  # past the capture interval: the job runs again
+    runner.tick()
+
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup) if a["kind"] == "capture_gap"] == [
+        ("capture_gap", "2026-12-10 has no file")]
 
 
 # ----- pieces ----------------------------------------------------------------------------------
@@ -521,6 +640,41 @@ def test_the_broker_reads_and_keeps_its_keys_out_of_its_repr(tmp_path):
     assert broker.cash_and_type() == (25000.5, "margin")
     assert broker.held_tickers() == {"AAA", "BBB"}
     assert SECRET not in repr(broker) and set(seen) == {SECRET}
+
+
+# Alpaca's answer to DELETE /v2/positions: 207 Multi-Status, one entry per position.
+PARTIAL_207 = [
+    {"symbol": "AAA", "status": 200, "body": {"id": "o-1", "symbol": "AAA", "side": "sell", "qty": "10"}},
+    {"symbol": "BBB", "status": 403, "body": {"code": 40310000, "message": "insufficient qty available for order"}},
+    {"symbol": "CCC", "status": 500, "body": None},
+]
+
+
+def test_a_liquidation_reads_each_positions_status_from_alpacas_207():
+    # #917 item 1: a refused close is a position still held, not a sale.
+    seen = []
+
+    def fetch(request):
+        seen.append((request.get_method(), request.full_url.removeprefix("https://paper-api.alpaca.markets")))
+        return PARTIAL_207
+
+    result = AlpacaPaper(Keys("PKID", SECRET), fetch=fetch).liquidate()
+
+    assert seen == [("DELETE", "/v2/positions?cancel_orders=true")]
+    assert result.closed == ["AAA"]
+    assert result.held == {"BBB": "insufficient qty available for order (403)", "CCC": "HTTP 500"}
+
+
+def test_a_liquidation_with_no_positions_closes_nothing_and_holds_nothing():
+    for answer in (None, []):
+        result = AlpacaPaper(Keys("PKID", SECRET), fetch=lambda request, a=answer: a).liquidate()
+        assert (result.closed, result.held) == ([], {})
+
+
+@pytest.mark.parametrize("answer", [{"code": 1}, ["AAA"], [{"symbol": "AAA"}], [{"symbol": "AAA", "status": "x"}]])
+def test_a_liquidation_answer_alpaca_never_sends_is_an_error(answer):
+    with pytest.raises(ValueError, match="207"):
+        AlpacaPaper(Keys("PKID", SECRET), fetch=lambda request: answer).liquidate()
 
 
 def test_a_keys_file_readable_by_others_is_refused(tmp_path):
@@ -548,7 +702,7 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
             if "requested_action__in" in criteria:
                 return _Query(r for r in self if r.requested_action in criteria["requested_action__in"])
             if "deployment_id" in criteria:
-                return types.SimpleNamespace(update=lambda **u: written.append((criteria["deployment_id"], u)))
+                return types.SimpleNamespace(update=lambda **u: written.append((criteria, u)) or 1)
             return _Query([run]) if criteria.get("run_id") == "run-1" else _Query()
 
         def exclude(self, **criteria):
@@ -578,9 +732,11 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
     assert [d.deployment_id for d in selling] == ["sell-stopped", "sell-failed"]
     assert (deployment.deployment_id, deployment.account_profile_id, deployment.approval_spec, deployment.params) == (
         DEPLOYMENT, "alpaca-paper-1", APPROVAL, {})
-    store_module.DjangoStore().report(DEPLOYMENT, "running", NAME)
-    assert written == [(DEPLOYMENT, {"runner_status": "running", "heartbeat_at": "now", "updated_at": "now",
-                                     "container_name": NAME})]
+    # #909 finding 3: written only while the action the runner carried out is still the requested one.
+    assert store_module.DjangoStore().report(DEPLOYMENT, "running", NAME, action="start") is True
+    assert written == [({"deployment_id": DEPLOYMENT, "requested_action": "start"},
+                        {"runner_status": "running", "heartbeat_at": "now", "updated_at": "now",
+                         "container_name": NAME})]
 
 
 # ----- alerts the backend reads (#883, step 10's monitor) -----------------------------------------
@@ -725,6 +881,51 @@ def test_a_stop_and_sell_on_an_ended_deployment_sells_at_the_broker_once(setup, 
     assert broker.liquidated is False and runner.store.reports == [("liquidated", NAME)]
     assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [
         ("liquidated", "stop and sell: the broker's open orders canceled and every position closed")]
+
+
+def test_a_start_recorded_while_the_sale_runs_is_kept_and_the_sale_recorded(setup):
+    # #909 finding 3: a start with cancelPendingSale lands while the runner sells. The sale stands
+    # and is recorded; the start isn't overwritten with "liquidated", so the next pass carries it out.
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
+    (row,) = runner.store.rows
+
+    def sold_as_the_start_lands():
+        broker.liquidated = True
+        row.requested_action, row.runner_status = "start", ""  # the backend's _record of a start on an ended one
+        return Liquidation(closed=["AAA"], held={})
+
+    broker.liquidate = sold_as_the_start_lands
+    runner.tick()
+
+    assert broker.liquidated is True
+    assert (row.requested_action, row.runner_status) == ("start", "")
+    assert [d.deployment_id for d in runner.store.deployments()] == [DEPLOYMENT]  # the next pass starts it
+    alerts = _runner_alerts(setup)
+    assert [a["kind"] for a in alerts] == ["liquidated", "request_changed"]
+    assert alerts[1]["message"] == ("a new request arrived while the runner carried out 'stop_and_liquidate', which "
+                                    "ended 'liquidated': the sale stands, and the new request is carried out at the "
+                                    "next pass")
+
+
+def test_a_partial_sale_is_its_own_status_naming_what_is_still_held(setup):
+    # #917 item 1: Alpaca closed AAA and refused BBB. The request ends as partially_liquidated, not
+    # liquidated, with an alert naming BBB; the runner doesn't sell again until a new request.
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
+    broker.liquidate = lambda: Liquidation(closed=["AAA"], held={"BBB": "insufficient qty available for order"})
+
+    runner.tick()
+    sold_again = []
+    broker.liquidate = lambda: sold_again.append(True)
+    runner.tick()
+
+    assert runner.store.reports == [("partially_liquidated", NAME)] and sold_again == []
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [(
+        "partially_liquidated",
+        ("stop and sell: the broker's open orders canceled and AAA closed; still held: BBB "
+         "(insufficient qty available for order). Ask for another stop and sell to try again."))]
+    assert not listed("stop_and_liquidate", "partially_liquidated")
 
 
 def test_a_sale_the_broker_refuses_is_tried_again_at_the_next_pass(setup):

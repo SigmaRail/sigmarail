@@ -8,6 +8,9 @@ import {
   alertWords,
   canRestart,
   canSell,
+  hasEnded,
+  releasesAccount,
+  salePending,
   clockSkew,
   orderWords,
   refusalSentence,
@@ -28,6 +31,7 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
+  configuration: { account_profile_id: "acct-1" },
 };
 
 describe("paper deployments client (#883)", () => {
@@ -45,6 +49,18 @@ describe("paper deployments client (#883)", () => {
     expect(body.variables).toEqual({
       tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1", accountProfileId: "a1",
     });
+  });
+
+  it("a start over a pending sale sends cancelPendingSale and reads cancelled_sale (#909)", async () => {
+    fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: true, deployment: base, cancelled_sale: true } }));
+    const result = await requestDeployment({ action: "start", deploymentId: "d1", cancelPendingSale: true });
+    expect(result).toEqual({ ok: true, deployment: base, cancelledSale: true });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.query).toContain("cancelPendingSale: $cancelPendingSale");
+    expect(body.variables.cancelPendingSale).toBe(true);
+    for (const code of ["nothing_to_sell", "already_sold", "sale_pending", "account_not_found"]) {
+      expect(refusalWords(code)).not.toMatch(/refused this request|_/);
+    }
   });
 
   it("returns a refusal's code, and its words never show the code", async () => {
@@ -72,6 +88,8 @@ describe("paper deployments client (#883)", () => {
     const asked = { ...base, requested_at: "2026-12-10T14:58:00Z" };
     const heard = { ...asked, heartbeat_at: "2026-12-10T14:59:30Z" };
     expect(runnerWords(asked, now).text).toBe("Requested, waiting for the runner");
+    expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
+      .toMatch(/some positions weren't sold\. Sell can be asked for again$/);
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -95,6 +113,15 @@ describe("paper deployments client (#883)", () => {
     expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
       .toMatch(/asks again each minute.*The broker's answer: stop and sell: rejected: account restricted$/);
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
+    // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
+    const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });
+    expect(gap.what).toMatch(/^No members file for 2026-12-08, 2026-12-09/);
+    expect(gap.act).toBe(true);
+    expect(alertWords({ at: "", source: "runner", kind: "capture_repaired", message: "torn" }).did).toMatch(/Nothing is lost/);
+    expect(alertWords({ at: "", source: "runner", kind: "request_changed", message: "…: the sale stands, and the new request is carried out at the next pass" }).did)
+      .toBe("The sale stands. The new request is carried out next.");
+    expect(alertWords({ at: "", source: "runner", kind: "request_changed", message: "…; the new request is carried out at the next pass" }).did)
+      .toBe("The new request is carried out next.");
     expect(refusalSentence({ code: "not_allowed", message: "" })).toMatch(/^Only someone with access/);
   });
 
@@ -102,8 +129,34 @@ describe("paper deployments client (#883)", () => {
     const d = { ...base, requested_at: null };
     expect(canSell({ ...d, requested_action: "start", runner_status: "running" })).toBe(true);
     expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: null })).toBe(true);
-    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(false);
+    // Only a full sale frees the account (backend 54264317): an empty stopped deployment releases it.
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(true);
+    expect(releasesAccount({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(true);
+    expect(releasesAccount({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 2 })).toBe(false);
     expect(canSell({ ...d, requested_action: "stop_and_liquidate", runner_status: "running" })).toBe(false);
+    expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: { account_profile_id: null } })).toBe(false);
+    expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: undefined })).toBe(false);
+    // The account must be an active paper account on this server (#917 review).
+    const running = { ...d, requested_action: "start" as const, runner_status: "running", configuration: { account_profile_id: "acct-1" } };
+    const account = { id: "acct-1", provider: "alpaca", data_provider: "alpaca", environment: "paper" as const, display_name: "", account_identifier: "",
+      active: true, credentials_configured: true, connection_verification_available: false, updated_at: "" };
+    expect(canSell(running, [account])).toBe(true);
+    expect(canSell(running, [{ ...account, active: false }])).toBe(false);
+    expect(canSell(running, [{ ...account, environment: "live" }])).toBe(false);
+    expect(canSell(running, [])).toBe(false);
+
+    // A sale the broker refused in part ends the deployment, and another can be asked for (#917 item 1).
+    const partial = { ...running, requested_action: "stop_and_liquidate" as const, runner_status: "partially_liquidated" };
+    expect(canSell(partial, [account])).toBe(true);
+    expect(salePending(partial)).toBe(false);
+    expect(hasEnded(partial)).toBe(true);
+    const words = alertWords({ at: "", source: "runner", kind: "partially_liquidated",
+      message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
+    expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
+    expect(words.act).toBe(true);
+    expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "stopped" })).toBe(true);
+    expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "liquidated" })).toBe(false);
+    expect(salePending({ ...d, requested_action: "stop", runner_status: "stopped" })).toBe(false);
     expect(canRestart({ ...d, runner_status: "failed" })).toBe(true);
     expect(canRestart({ ...d, runner_status: "running" })).toBe(false);
   });
@@ -118,7 +171,11 @@ describe("paper deployments client (#883)", () => {
   it("shows the server's refusal sentence, the MCP's too, and its own words only when none came", () => {
     expect(refusalSentence({ code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." }))
       .toBe("At most 2 paper deployments run at once. Stop one first.");
-    expect(refusalSentence({ code: "not_promoted", message: "" })).toMatch(/^Not approved for paper yet/);
+    expect(refusalSentence({ code: "account_in_use", message: "" })).toMatch(/^Another paper deployment still holds this paper account/);
+    expect(refusalSentence({ code: "validator_accept_missing", message: "" })).toBe(
+      "Not approved for paper yet: the Validator hasn't accepted this version of the strategy.",
+    );
+    expect(refusalSentence({ code: "not_promoted", message: "" })).toMatch(/^Not approved for paper: this run's sign-off records couldn't be read/);
   });
 
   it("says a recorded order in words and lists a session's members", () => {

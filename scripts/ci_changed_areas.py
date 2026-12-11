@@ -72,7 +72,8 @@ AREAS: dict[str, tuple[str, ...]] = {
                # The backend's tests check the MCP's bundled schema and operations (#910).
                "packages/mcp-server/*",
                "packages/webapp-libs/webapp-api-client/graphql/schema/*"),
-    "webapp": ("packages/webapp/*", "packages/internal/*", "package.json",
+    # webapp-libs: the bundled schema and the types generated from it are checked here (#928).
+    "webapp": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*", "package.json",
                "pnpm-lock.yaml", "pnpm-workspace.yaml", "nx.json", "tsconfig*.json",
                "packages/sigmarail-spec/src/sigmarail_spec/data/*"),
     "lean": LEAN,

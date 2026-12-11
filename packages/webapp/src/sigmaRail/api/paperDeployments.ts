@@ -11,13 +11,17 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse } from "./httpErrors";
+import type { LiveAccountProfile } from "../types";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
 
 /** Runner statuses that mean the container has ended and won't be restarted. */
-/** Ended: the runner no longer runs it. "liquidated" is a finished stop and sell (#896). */
-const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated"]);
+/**
+ * Ended: the runner no longer runs it. "liquidated" is a finished stop and sell (#896);
+ * "partially_liquidated" one the broker refused for some positions (#917 item 1).
+ */
+const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated", "partially_liquidated"]);
 
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 
@@ -84,7 +88,7 @@ export type PaperAlert = {
 export type SkippedSession = { session: string; reason: string | null };
 
 export type DeploymentRequestResult =
-  | { ok: true; deployment: PaperDeployment }
+  | { ok: true; deployment: PaperDeployment; cancelledSale?: boolean }
   | { ok: false; code: string; message: string };
 
 
@@ -98,15 +102,20 @@ export const LIVE_DEPLOYMENT_QUERY = `query SigmaRailLiveDeployment($tenantId: I
 
 export const REQUEST_DEPLOYMENT_MUTATION = `mutation SigmaRailRequestDeployment(
   $tenantId: ID!, $action: String!, $deploymentId: String, $irId: String,
-  $approvalRunId: String, $accountProfileId: String
+  $approvalRunId: String, $accountProfileId: String, $cancelPendingSale: Boolean
 ) {
   sigmarailRequestDeployment(
     tenantId: $tenantId, action: $action, deploymentId: $deploymentId, irId: $irId,
-    approvalRunId: $approvalRunId, accountProfileId: $accountProfileId
+    approvalRunId: $approvalRunId, accountProfileId: $accountProfileId, cancelPendingSale: $cancelPendingSale
   )
 }`;
 
 type GraphQLResponse = { data?: Record<string, unknown>; errors?: Array<{ message?: string }> };
+
+/** One SigmaRail GraphQL field in the active workspace; shared with the evidence reads (#904). */
+export async function sigmarailGraphql(query: string, variables: Record<string, unknown>, field: string): Promise<unknown> {
+  return graphql(query, variables, field);
+}
 
 async function graphql(query: string, variables: Record<string, unknown>, field: string): Promise<unknown> {
   const tenantId = getActiveTenantId();
@@ -196,6 +205,8 @@ export async function requestDeployment(request: {
   irId?: string;
   approvalRunId?: string;
   accountProfileId?: string;
+  /** A start that replaces a pending stop and sell, said in the confirm (#909 finding 3). */
+  cancelPendingSale?: boolean;
 }): Promise<DeploymentRequestResult> {
   const data = (await graphql(
     REQUEST_DEPLOYMENT_MUTATION,
@@ -205,10 +216,13 @@ export async function requestDeployment(request: {
       irId: request.irId ?? null,
       approvalRunId: request.approvalRunId ?? null,
       accountProfileId: request.accountProfileId ?? null,
+      ...(request.cancelPendingSale ? { cancelPendingSale: true } : {}),
     },
     "sigmarailRequestDeployment",
-  )) as { ok?: boolean; code?: string; message?: string; deployment?: PaperDeployment } | null;
-  if (data?.ok && data.deployment) return { ok: true, deployment: data.deployment };
+  )) as { ok?: boolean; code?: string; message?: string; deployment?: PaperDeployment; cancelled_sale?: boolean } | null;
+  if (data?.ok && data.deployment) {
+    return data.cancelled_sale ? { ok: true, deployment: data.deployment, cancelledSale: true } : { ok: true, deployment: data.deployment };
+  }
   return { ok: false, code: String(data?.code ?? ""), message: String(data?.message ?? "") };
 }
 
@@ -237,10 +251,46 @@ export function hasEnded(deployment: PaperDeployment): boolean {
  * and once ended, until the runner reports it stopped with no positions (#896 review 1, 7). Not
  * while a liquidation is already asked for: a second one adds nothing.
  */
-export function canSell(deployment: PaperDeployment): boolean {
-  if (deployment.requested_action === "stop_and_liquidate") return false;
-  if (deployment.runner_status === "liquidated") return false;
-  return !(deployment.runner_status === "stopped" && deployment.open_positions === 0);
+export function canSell(deployment: PaperDeployment, accounts?: LiveAccountProfile[]): boolean {
+  if (!hasPaperAccount(deployment)) return false;
+  // The runner sells with the account's keys: an account that isn't an active paper account on this
+  // server can't be sold from (#917 review). Without the list, only the named account is checked.
+  if (accounts && !hasActivePaperAccount(deployment, accounts)) return false;
+  // A sale the broker refused in part can be asked for again; any other asked-for sale is in hand.
+  if (deployment.requested_action === "stop_and_liquidate" && deployment.runner_status !== "partially_liquidated") return false;
+  // Only a full sale frees the account (backend 54264317), so even an empty stopped deployment is
+  // offered one: there it releases the account (releasesAccount).
+  return deployment.runner_status !== "liquidated";
+}
+
+/**
+ * A stopped deployment that last reported no positions: its "sale" only cancels any orders left and
+ * sells anything still held, which frees its paper account for another deployment (54264317).
+ */
+export function releasesAccount(deployment: PaperDeployment): boolean {
+  return !holdsSlot(deployment) && deployment.runner_status === "stopped" && deployment.open_positions === 0;
+}
+
+/**
+ * Whether the deployment names a paper account. A sale needs one: without it the runner has no
+ * keys to sell with (#909 finding 1). Unknown until the single deployment (its configuration) loads.
+ */
+export function hasActivePaperAccount(deployment: PaperDeployment, accounts: LiveAccountProfile[]): boolean {
+  const id = deployment.configuration?.account_profile_id;
+  return Boolean(id && accounts.some((a) => a.id === id && a.environment === "paper" && a.active));
+}
+
+export function hasPaperAccount(deployment: PaperDeployment): boolean {
+  return Boolean(deployment.configuration?.account_profile_id);
+}
+
+/** A stop and sell is asked for and the runner hasn't finished it; a start replaces it (#909 finding 3). */
+export function salePending(deployment: PaperDeployment): boolean {
+  return (
+    deployment.requested_action === "stop_and_liquidate" &&
+    deployment.runner_status !== "liquidated" &&
+    deployment.runner_status !== "partially_liquidated"
+  );
 }
 
 /** A stopped or failed deployment can be started again; it takes a slot like a new one. */
@@ -254,10 +304,14 @@ export function canRestart(deployment: PaperDeployment): boolean {
  * gate's verdict says what a refused request says.
  */
 export const NOT_APPROVED_WORDS: Record<string, string> = {
-  not_promoted: "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
-  risk_sign_off_missing: "Not approved for paper yet: Risk hasn't signed off this run's limits.",
+  // Since #904, not_promoted means only that the sign-off records couldn't be read: a check that
+  // failed, not a run that failed it. Studio says it couldn't check (#923 review).
+  not_promoted: "Not approved for paper: this run's sign-off records couldn't be read. Try again in a minute.",
+  risk_sign_off_missing:
+    "Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.",
   risk_sign_off_withdrawn: "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
-  validator_rejected: "Not approved for paper: the Validator rejected this version of the strategy.",
+  validator_rejected: "Not approved for paper: the Validator rejected this version of the strategy. Only the owner's override lets it through.",
+  validator_accept_missing: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy.",
   costs_not_stated: "Not approved for paper yet: this run's trading costs haven't been stated.",
 };
 
@@ -265,6 +319,8 @@ const REFUSALS: Record<string, string> = {
   deployment_limit: `At most ${MAX_RUNNING} paper deployments run at once. Stop one first.`,
   account_not_found: "That paper account isn't active on this server. A person must add the account's key file; Studio never asks for keys.",
   account_missing: "There is no paper account on this server. A person must add the account's key file; Studio never asks for keys.",
+  account_in_use:
+    "Another paper deployment still holds this paper account: it is running, or it hasn't sold everything there. One deployment uses an account until it has sold everything.",
   account_mismatch: "This deployment already trades another account. Deploy the strategy again to use this one.",
   missing_fields: "Choose a finished backtest and a paper account first.",
   not_found: "The strategy, run or deployment wasn't found in this workspace.",
@@ -276,6 +332,9 @@ const REFUSALS: Record<string, string> = {
   run_strategy_hash_missing: "This run didn't record which version of the strategy it ran. Run a new backtest and deploy that run.",
   run_snapshot_mismatch: "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.",
   live_schedule_not_built: "This strategy trades at the close. Paper trading at the close isn't available yet.",
+  nothing_to_sell: "This deployment has never had a paper account, so it has nothing to sell.",
+  already_sold: "This deployment's positions were already sold. Nothing was changed.",
+  sale_pending: "This deployment is still selling its positions. Starting it again cancels the sale; confirm that to go ahead.",
   ...NOT_APPROVED_WORDS,
 };
 
@@ -329,6 +388,10 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   if (status === "liquidated" && answered) {
     const at = clockTime(deployment.heartbeat_at);
     return { tone: "off", text: at ? `Stopped and sold everything at ${at}` : "Stopped and sold everything" };
+  }
+  if (status === "partially_liquidated" && answered) {
+    const at = clockTime(deployment.heartbeat_at);
+    return { tone: "warn", text: `Stopped${at ? ` at ${at}` : ""}; some positions weren't sold. Sell can be asked for again` };
   }
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
@@ -463,6 +526,14 @@ export function alertWords(alert: PaperAlert): AlertWords {
         did: "The broker canceled the account's open orders and closed every position. The deployment has ended.",
         act: false,
       };
+    case "partially_liquidated": {
+      const held = /still held: (.*?)\. Ask for another/.exec(message)?.[1];
+      return {
+        what: `The stop and sell finished only in part${held ? `: still held ${held}` : ""}`,
+        did: "The broker canceled the open orders and sold the rest. Ask for another stop and sell to try again.",
+        act: true,
+      };
+    }
     case "liquidate_failed":
       return {
         what: "The broker refused the sale",
@@ -487,6 +558,32 @@ export function alertWords(alert: PaperAlert): AlertWords {
         did: "What was already sent stands and isn't sent again.",
         act: false,
       };
+    case "capture_gap": {
+      const days = /no capture file for (.*?): /.exec(message)?.[1];
+      return {
+        what: `${days ? `No members file for ${days}` : "A session's members file is missing"}, and it can't be written now because the files after it are already written`,
+        did: "Those sessions are missing from the deployment's record. Trading went on.",
+        act: true,
+      };
+    }
+    case "capture_repaired":
+      return {
+        what: "The members record ended in a half-written line, left by a crash",
+        did: "That line isn't a record; the runner cuts it the next time it writes. Nothing is lost.",
+        act: false,
+      };
+    case "request_changed":
+      return /the sale stands/.test(message)
+        ? {
+            what: "A new request arrived while the stop and sell was going through",
+            did: "The sale stands. The new request is carried out next.",
+            act: false,
+          }
+        : {
+            what: "A new request arrived while the runner was carrying out the last one",
+            did: "The new request is carried out next.",
+            act: false,
+          };
     case "split_history":
       return {
         what: `${ticker}the split history couldn't be read`,
