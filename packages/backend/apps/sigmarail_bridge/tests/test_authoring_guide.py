@@ -217,3 +217,26 @@ def test_slot_profiles_come_from_the_spec():
     served = {s["slot"]: s for s in strategy_authoring()["slots"]}
     for slot, rules in SLOT_RULES.items():
         assert served[slot]["profile"] == profile_json(rules.profile, slot)
+
+
+def test_authoring_read_returns_the_decision_timeline_for_each_decide_value(user, tenant, tenant_membership_factory):
+    """ADR 0101 rule 6: Studio and agents read one timeline, from the Spec, on the strategy-authoring read."""
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+    from sigmarail_spec.decision_timeline import decision_timeline
+    from sigmarail_spec.document import DECIDE_VALUES
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    body = client.post(
+        "/api/graphql/",
+        {"query": "query A($tenantId: ID!) { sigmarailStrategyAuthoring(tenantId: $tenantId) }",
+         "variables": {"tenantId": to_global_id("TenantType", tenant.id)}},
+        format="json",
+    ).json()
+    assert "errors" not in body, body
+    timelines = body["data"]["sigmarailStrategyAuthoring"]["decision_timeline"]
+    assert list(timelines) == list(DECIDE_VALUES) == ["before_open", "at_close"]
+    for decide, timeline in timelines.items():
+        assert timeline == decision_timeline(decide)

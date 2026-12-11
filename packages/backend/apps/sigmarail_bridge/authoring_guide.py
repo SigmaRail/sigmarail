@@ -6,7 +6,8 @@ tables validation uses, with each field's, action's and namespace's title, unit 
 runnable document, an outline of
 every position saying whether it takes a literal or an expression and which namespaces an
 expression there may read, and the ``irId`` rules for Save. Every namespace list below is the
-one ``validate_document`` checks that position with; the tests hold them to it.
+one ``validate_document`` checks that position with; the tests hold them to it. It also carries
+the Spec's decision timeline for each ``schedule.decide`` value (ADR 0101 rule 6).
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ import copy
 from typing import Any
 
 from sigmarail_spec.authoring_v3 import v3_authoring
+from sigmarail_spec.decision_timeline import decision_timeline
+from sigmarail_spec.document import DECIDE_VALUES
 from sigmarail_spec.lang.query import QUERY_NAMESPACES
 from sigmarail_spec.rules import SLOT_RULES, SLOTS
 
@@ -191,9 +194,10 @@ def guide() -> dict[str, Any]:
 
 
 def strategy_authoring() -> dict[str, Any]:
-    """The Spec's authoring metadata with the guide added."""
+    """The Spec's authoring metadata with the guide and each decide value's timeline added."""
     data = v3_authoring()
     data["guide"] = guide()
+    data["decision_timeline"] = {decide: decision_timeline(decide) for decide in DECIDE_VALUES}
     return data
 
 

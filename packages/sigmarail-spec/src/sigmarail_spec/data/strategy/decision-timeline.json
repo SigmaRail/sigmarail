@@ -1,0 +1,909 @@
+{
+  "timelines": {
+    "at_close": {
+      "decide": "at_close",
+      "differences": [
+        {
+          "cites": [
+            {
+              "record": "0098",
+              "rule": "3"
+            }
+          ],
+          "id": "stand_in_prices",
+          "kind": "inputs",
+          "step": "data",
+          "text": "The backtest decides on D's stored close as its stand-in for the 15:45 ET price. Paper reads the stand_in_source at 15:45 ET."
+        },
+        {
+          "cites": [
+            {
+              "record": "0098",
+              "rule": "3"
+            }
+          ],
+          "id": "live_source_none_refused",
+          "kind": "inputs",
+          "step": "data",
+          "text": "A document that reads a field whose live_source is none, outside a lag, is refused at deploy. A backtest reads every field."
+        },
+        {
+          "cites": [
+            {
+              "record": "0099",
+              "rule": "3"
+            }
+          ],
+          "id": "capture_missing",
+          "kind": "skipped_sessions",
+          "step": "decision",
+          "text": "Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
+        },
+        {
+          "cites": [
+            {
+              "record": "0098",
+              "rule": "6"
+            }
+          ],
+          "id": "stand_ins_late",
+          "kind": "skipped_sessions",
+          "step": "decision",
+          "text": "Paper skips a session whose stand-in rows aren't appended by the decision time, with an alert naming what was late; resting orders and stops keep working. A backtest never skips for this reason."
+        },
+        {
+          "cites": [
+            {
+              "record": "0028",
+              "rule": "6"
+            },
+            {
+              "record": "0099",
+              "rule": "7"
+            },
+            {
+              "record": "0098",
+              "rule": "5"
+            }
+          ],
+          "id": "sale_waits_for_stop_change",
+          "kind": "sales_and_stops",
+          "outcomes": [
+            "stop_filled_first",
+            "cancel_unconfirmed",
+            "split_to_none",
+            "stop_restored_triggered"
+          ],
+          "reconcile": true,
+          "step": "stops",
+          "text": "Paper holds every sale until the broker confirms its stop change, requested at the decision, and sends it by 15:48:30 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the reconcile restores a stop the market has passed, stop_restored_triggered. A rejected market-on-close sale has its stop placed again at once. After the close the reconcile gives shares a sale didn't sell their stop again before the next open. A backtest has no broker confirmation to wait for."
+        },
+        {
+          "cites": [
+            {
+              "record": "0098",
+              "rule": "7"
+            }
+          ],
+          "id": "close_fills_simulated",
+          "kind": "fills",
+          "step": "fills",
+          "text": "Alpaca paper simulates market-on-close fills against quotes and may not fill at the official close, so paper's close fills aren't evidence of close fills. Each fill records the official close beside its price."
+        },
+        {
+          "cites": [
+            {
+              "record": "0098",
+              "rule": "4"
+            }
+          ],
+          "id": "later_orders_after_close",
+          "kind": "fills",
+          "step": "orders_sent",
+          "text": "Orders for later sessions are sent after D's close: day orders after 16:00 ET, a market order at the open after 19:00 ET, and the attached stop of an entry filled at the close once its fill is reported. A backtest places them at the decision; both work from D+1."
+        }
+      ],
+      "records": [
+        "0007",
+        "0015",
+        "0028",
+        "0087",
+        "0096",
+        "0098",
+        "0099",
+        "0101"
+      ],
+      "session": "D",
+      "stages": [
+        "backtest",
+        "paper",
+        "live"
+      ],
+      "steps": [
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0096",
+                "rule": "1"
+              },
+              {
+                "record": "0098",
+                "rule": "3"
+              }
+            ],
+            "text": "Data through D's close. D's stored close is the stand-in for the 15:45 ET price.",
+            "time": "through D's close"
+          },
+          "id": "data",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "measurement": {
+            "bars": "SIP",
+            "breakout_rule_disagreement_pct": 15.8,
+            "cites": [
+              {
+                "record": "0098",
+                "rule": "2"
+              },
+              {
+                "record": "0098",
+                "rule": "7"
+              }
+            ],
+            "label": "measurement",
+            "median_gap_to_close_bp": 24,
+            "p90_gap_to_close_bp": 76,
+            "period": "2024-11 to 2025",
+            "source": "#816",
+            "text": "Measured, not modelled: on SIP bars from 2024-11 through 2025, the price at 15:45 ET was a median 24 bp from the close (p90 76 bp), and a \"close above the prior 20-day high\" rule disagreed with the close on 15.8% of the days it was true at either time. A paper run's own drift, measured against its feed, is shown beside it once the run has one."
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0099",
+                "rule": "2"
+              },
+              {
+                "record": "0098",
+                "rule": "2"
+              },
+              {
+                "record": "0098",
+                "rule": "3"
+              }
+            ],
+            "differences": [
+              "stand_in_prices",
+              "live_source_none_refused"
+            ],
+            "text": "History through D−1 from the nightly capture, plus a stand-in row for D from the stand_in_source, reading trades up to 15:45 ET.",
+            "time": "cut at 15:45 ET"
+          },
+          "title": "The data the decision reads"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0096",
+                "rule": "1"
+              }
+            ],
+            "text": "At D's close, on D's bar: the slots run in order.",
+            "time": "D's close"
+          },
+          "id": "decision",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0098",
+                "rule": "2"
+              }
+            ],
+            "differences": [
+              "capture_missing",
+              "stand_ins_late"
+            ],
+            "text": "At 15:47 ET, two minutes after the data cut: the slots run in order. On an early close the same offsets apply from that day's close.",
+            "time": "15:47 ET"
+          },
+          "slots": [
+            "Universe",
+            "Alpha",
+            "Portfolio",
+            "Risk",
+            "Execution"
+          ],
+          "title": "The decision"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0096",
+                "rule": "2"
+              }
+            ],
+            "text": "At the decision. A market order at the close fills at D's close; every other order works from D+1.",
+            "time": "D's close"
+          },
+          "id": "orders_sent",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0098",
+                "rule": "2"
+              },
+              {
+                "record": "0098",
+                "rule": "4"
+              },
+              {
+                "record": "0098",
+                "rule": "5"
+              }
+            ],
+            "differences": [
+              "later_orders_after_close",
+              "sale_waits_for_stop_change"
+            ],
+            "text": "Market-on-close orders, including closing sales whose stop cancel has confirmed, by 15:48:30 ET. Orders for later sessions after D's close.",
+            "time": "by 15:48:30 ET"
+          },
+          "title": "When orders are sent"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0096",
+                "rule": "2"
+              },
+              {
+                "record": "0028",
+                "rule": "4"
+              }
+            ],
+            "text": "Each order type fills as its row says."
+          },
+          "id": "fills",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "orders": [
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "4"
+                  },
+                  {
+                    "record": "0096",
+                    "rule": "2"
+                  }
+                ],
+                "text": "Rests through D+1 and is judged on D+1's daily bar: A buy fills when the low reaches the limit, at the lower of the open and the limit; a sell when the high reaches it, at the higher of the open and the limit. Unfilled, it expires at D+1's close.",
+                "time": "during D+1"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "limit:day",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  },
+                  {
+                    "record": "0098",
+                    "rule": "4"
+                  }
+                ],
+                "text": "Rests at the broker through D+1, which fills it during the session. A partial fill keeps the filled quantity; the rest expires at the close.",
+                "time": "during D+1"
+              }
+            },
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0096",
+                    "rule": "2"
+                  },
+                  {
+                    "record": "0007"
+                  },
+                  {
+                    "record": "0087",
+                    "rule": "1"
+                  }
+                ],
+                "text": "A market-on-close order: fills at D's stored close, with the run's costs and slippage on top. Market fills aren't capped.",
+                "time": "D's close"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "market:close",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0098",
+                    "rule": "1"
+                  },
+                  {
+                    "record": "0098",
+                    "rule": "2"
+                  },
+                  {
+                    "record": "0098",
+                    "rule": "7"
+                  }
+                ],
+                "differences": [
+                  "close_fills_simulated"
+                ],
+                "text": "A market-on-close order (Alpaca time_in_force cls), sent by 15:48:30 ET. It fills in the closing auction; Alpaca paper simulates that fill.",
+                "time": "D's close"
+              }
+            },
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0096",
+                    "rule": "2"
+                  },
+                  {
+                    "record": "0007"
+                  }
+                ],
+                "text": "Fills at D+1's open, with the run's costs and slippage on top.",
+                "time": "D+1's open"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "market:open",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  },
+                  {
+                    "record": "0098",
+                    "rule": "4"
+                  }
+                ],
+                "text": "Sent to the broker for D+1's opening auction; the broker fills it.",
+                "time": "D+1's open"
+              }
+            },
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "4"
+                  },
+                  {
+                    "record": "0096",
+                    "rule": "2"
+                  }
+                ],
+                "text": "Rests through D+1 and is judged on D+1's daily bar: A buy stop fills when the high reaches the stop, at the higher of the open and the stop. Unfilled, it expires at D+1's close.",
+                "time": "during D+1"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "stop:day",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  },
+                  {
+                    "record": "0098",
+                    "rule": "4"
+                  }
+                ],
+                "text": "Rests at the broker through D+1, which fills it during the session. A partial fill keeps the filled quantity; the rest expires at the close.",
+                "time": "during D+1"
+              }
+            },
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "4"
+                  },
+                  {
+                    "record": "0096",
+                    "rule": "2"
+                  }
+                ],
+                "text": "Rests through D+1 and is judged on D+1's daily bar: Doesn't fill when the open is above the limit; otherwise it fills as a stop. Unfilled, it expires at D+1's close.",
+                "time": "during D+1"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "stop_limit:day",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  },
+                  {
+                    "record": "0098",
+                    "rule": "4"
+                  }
+                ],
+                "text": "Rests at the broker through D+1, which fills it during the session. A partial fill keeps the filled quantity; the rest expires at the close.",
+                "time": "during D+1"
+              }
+            }
+          ],
+          "paper": {
+            "cites": [
+              {
+                "record": "0098",
+                "rule": "1"
+              },
+              {
+                "record": "0098",
+                "rule": "7"
+              }
+            ],
+            "differences": [
+              "close_fills_simulated"
+            ],
+            "text": "Each order type fills as its row says."
+          },
+          "title": "When each order type fills"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0096",
+                "rule": "5"
+              },
+              {
+                "record": "0015"
+              },
+              {
+                "record": "0028",
+                "rule": "3"
+              },
+              {
+                "record": "0028",
+                "rule": "6"
+              }
+            ],
+            "text": "A resting stop is judged on D's bar before the decision: one that D's low reached has sold, and the decision sees the position as sold. An attached stop for an entry filled at D's close rests from D+1. A stop set only by set_stop rests no order: it is checked at the decision, by the author's Risk rule."
+          },
+          "id": "stops",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0028",
+                "rule": "3"
+              },
+              {
+                "record": "0028",
+                "rule": "6"
+              },
+              {
+                "record": "0098",
+                "rule": "4"
+              },
+              {
+                "record": "0098",
+                "rule": "5"
+              }
+            ],
+            "differences": [
+              "sale_waits_for_stop_change"
+            ],
+            "text": "An attached stop rests at the broker, sized to the shares not already being sold, and the reconcile restores it every minute. An entry filled at the close gets its stop once the fill is reported, working from D+1. A stop set only by set_stop rests no broker order: it is checked at the decision, as in the backtest."
+          },
+          "title": "Where stops are checked"
+        }
+      ],
+      "title": "Trade at the close",
+      "version": 1
+    },
+    "before_open": {
+      "decide": "before_open",
+      "differences": [
+        {
+          "cites": [
+            {
+              "record": "0099",
+              "rule": "3"
+            }
+          ],
+          "id": "capture_missing",
+          "kind": "skipped_sessions",
+          "step": "decision",
+          "text": "Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
+        },
+        {
+          "cites": [
+            {
+              "record": "0028",
+              "rule": "6"
+            },
+            {
+              "record": "0099",
+              "rule": "7"
+            }
+          ],
+          "id": "sale_waits_for_stop_change",
+          "kind": "sales_and_stops",
+          "outcomes": [
+            "stop_filled_first",
+            "cancel_unconfirmed",
+            "split_to_none",
+            "stop_restored_triggered"
+          ],
+          "reconcile": true,
+          "step": "stops",
+          "text": "Paper holds every sale until the broker confirms its stop change, and sends a closing sale by 09:25 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the reconcile restores a stop the market has passed, stop_restored_triggered. The reconcile runs every minute and restores each attached stop. A resting stop doesn't trigger before the open, so stop_filled_first can't happen in the morning. A backtest has no broker confirmation to wait for."
+        }
+      ],
+      "records": [
+        "0007",
+        "0015",
+        "0028",
+        "0080",
+        "0096",
+        "0099",
+        "0101"
+      ],
+      "session": "D",
+      "stages": [
+        "backtest",
+        "paper",
+        "live"
+      ],
+      "steps": [
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0015"
+              },
+              {
+                "record": "0096",
+                "rule": "1"
+              }
+            ],
+            "text": "Data through D−1's completed session, from the run's capture.",
+            "time": "through D−1's close"
+          },
+          "id": "data",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0099",
+                "rule": "1"
+              },
+              {
+                "record": "0099",
+                "rule": "2"
+              }
+            ],
+            "text": "D−1's capture file, written by the producer after the daily load and hashed, holding the backtest's queries for that one date.",
+            "time": "through D−1's close"
+          },
+          "title": "The data the decision reads"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0015"
+              },
+              {
+                "record": "0080",
+                "rule": "2"
+              },
+              {
+                "record": "0096",
+                "rule": "1"
+              }
+            ],
+            "text": "30 minutes before D's open: the slots run in order.",
+            "time": "09:00 ET"
+          },
+          "id": "decision",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0099",
+                "rule": "7"
+              }
+            ],
+            "differences": [
+              "capture_missing"
+            ],
+            "text": "At 09:00 ET, on D−1's capture file: the slots run in order.",
+            "time": "09:00 ET"
+          },
+          "slots": [
+            "Universe",
+            "Alpha",
+            "Portfolio",
+            "Risk",
+            "Execution"
+          ],
+          "title": "The decision"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0028",
+                "rule": "2"
+              }
+            ],
+            "text": "At the decision. Orders work in session D, their quantity fixed at the decision.",
+            "time": "09:00 ET"
+          },
+          "id": "orders_sent",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0028",
+                "rule": "6"
+              },
+              {
+                "record": "0099",
+                "rule": "7"
+              }
+            ],
+            "differences": [
+              "sale_waits_for_stop_change"
+            ],
+            "text": "To the broker before the open. A closing sale held for its stop's confirmed cancel is sent by 09:25 ET.",
+            "time": "by 09:25 ET"
+          },
+          "title": "When orders are sent"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0015"
+              },
+              {
+                "record": "0028",
+                "rule": "4"
+              }
+            ],
+            "text": "Each order type fills as its row says."
+          },
+          "id": "fills",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "orders": [
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "4"
+                  }
+                ],
+                "text": "Rests through D and is judged on D's daily bar: A buy fills when the low reaches the limit, at the lower of the open and the limit; a sell when the high reaches it, at the higher of the open and the limit. Unfilled, it expires at D's close.",
+                "time": "during D"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "limit:day",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  }
+                ],
+                "text": "Rests at the broker through D, which fills it during the session. A partial fill keeps the filled quantity; the rest expires at the close.",
+                "time": "during D"
+              }
+            },
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0015"
+                  },
+                  {
+                    "record": "0007"
+                  }
+                ],
+                "text": "Fills at D's open, with the run's costs and slippage on top.",
+                "time": "D's open"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "market:open",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  }
+                ],
+                "text": "Sent to the broker for D's opening auction; the broker fills it.",
+                "time": "D's open"
+              }
+            },
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "4"
+                  }
+                ],
+                "text": "Rests through D and is judged on D's daily bar: A buy stop fills when the high reaches the stop, at the higher of the open and the stop. Unfilled, it expires at D's close.",
+                "time": "during D"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "stop:day",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  }
+                ],
+                "text": "Rests at the broker through D, which fills it during the session. A partial fill keeps the filled quantity; the rest expires at the close.",
+                "time": "during D"
+              }
+            },
+            {
+              "backtest": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "4"
+                  }
+                ],
+                "text": "Rests through D and is judged on D's daily bar: Doesn't fill when the open is above the limit; otherwise it fills as a stop. Unfilled, it expires at D's close.",
+                "time": "during D"
+              },
+              "live": {
+                "available": false,
+                "text": "not available yet"
+              },
+              "order": "stop_limit:day",
+              "paper": {
+                "cites": [
+                  {
+                    "record": "0028",
+                    "rule": "6"
+                  }
+                ],
+                "text": "Rests at the broker through D, which fills it during the session. A partial fill keeps the filled quantity; the rest expires at the close.",
+                "time": "during D"
+              }
+            }
+          ],
+          "paper": {
+            "cites": [
+              {
+                "record": "0028",
+                "rule": "6"
+              }
+            ],
+            "text": "Each order type fills as its row says."
+          },
+          "title": "When each order type fills"
+        },
+        {
+          "backtest": {
+            "cites": [
+              {
+                "record": "0015"
+              },
+              {
+                "record": "0028",
+                "rule": "3"
+              },
+              {
+                "record": "0028",
+                "rule": "4"
+              },
+              {
+                "record": "0028",
+                "rule": "6"
+              }
+            ],
+            "text": "An attached stop (attach_stop) rests from its entry's fill and is judged on each daily bar, as set_stop moves it. A stop set only by set_stop rests no order: it is checked at the decision, by the author's Risk rule."
+          },
+          "id": "stops",
+          "live": {
+            "available": false,
+            "text": "not available yet"
+          },
+          "paper": {
+            "cites": [
+              {
+                "record": "0015"
+              },
+              {
+                "record": "0028",
+                "rule": "3"
+              },
+              {
+                "record": "0028",
+                "rule": "6"
+              }
+            ],
+            "differences": [
+              "sale_waits_for_stop_change"
+            ],
+            "text": "An attached stop rests at the broker, sized to the shares not already being sold, and the reconcile restores it every minute. A stop set only by set_stop rests no broker order: it is checked at the decision, as in the backtest."
+          },
+          "title": "Where stops are checked"
+        }
+      ],
+      "title": "Trade at the open",
+      "version": 1
+    }
+  },
+  "version": 1
+}

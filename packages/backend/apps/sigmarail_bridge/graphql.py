@@ -297,7 +297,11 @@ class Query(graphene.ObjectType):
             "slots and the actions each allows, expression nodes, and fields with their types and descriptions. "
             "Each slot also gives the question it answers, its profile (what it does, what its rules can use, "
             "its capabilities and outputs with their records, and how its rules run), which also says what "
-            "SigmaRail does in it on its own. Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs."
+            "SigmaRail does in it on its own. decision_timeline gives, for each schedule.decide value, one "
+            "decision session step by step: the data read and when it is cut, the decision, when orders are sent, "
+            "when each order type fills and where stops are checked, for backtest, paper and live, with every way "
+            "paper differs from the backtest and the record that allows it. Then validate, save or edit, submit a "
+            "backtest, read its job, report and run facts, and compare runs."
         ),
     )
     sigmarail_glossary = GenericScalar(

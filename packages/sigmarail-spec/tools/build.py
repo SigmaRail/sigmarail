@@ -543,6 +543,8 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
             "unclassified_runtime_type_ids": models["unclassified_runtime_type_ids"],
         },
         "strategy/universe-query.json": strategy["universe_query_schema"],
+        # ADR 0101: one decision session's timeline per decide value, authored in the package.
+        "strategy/decision-timeline.json": importlib.import_module("sigmarail_spec.decision_timeline").decision_timelines(),
         "data/query-v1.json": models["strategy"]["data_query_schema"],
         "runtime-capabilities.json": capabilities,
         "annotations.json": annotations,
@@ -608,6 +610,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         ("strategy.authoring", "sigmarail-spec://v1/strategy/authoring", "Studio authoring contract", "strategy/authoring.json"),
         ("strategy.execution", "sigmarail-spec://v1/strategy/execution", "LEAN execution contract", "strategy/execution.json"),
         ("strategy.universe-query", "sigmarail-spec://v1/strategy/universe-query", "SigmaRail universe query schema", "strategy/universe-query.json"),
+        ("strategy.decision-timeline", "sigmarail-spec://v1/strategy/decision-timeline", "Decision timeline by stage", "strategy/decision-timeline.json"),
         ("strategy.runtime-capabilities", "sigmarail-spec://v1/strategy/runtime-capabilities", "LEAN model parameters and actions", "runtime-capabilities.json"),
         *((f"strategy.slot.{name}", f"sigmarail-spec://v1/strategy/slots/{name}", f"Strategy slot: {details['slot']}", f"strategy/slots/{name}.json") for name, details in STRATEGY_SLOTS.items()),
         ("mcp.index", "sigmarail-spec://v1/mcp", "MCP tool catalog", "mcp/index.json"),
@@ -627,6 +630,10 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "strategy.authoring": "Studio PipelineDocument and universe-query authoring schemas.",
         "strategy.execution": "SigmaRailStrategyV1 and LEAN framework execution schemas and slot index.",
         "strategy.universe-query": "SigmaRail universe query JSON schema.",
+        "strategy.decision-timeline": (
+            "One decision session per decide value, step by step for backtest, paper and live, with every paper "
+            "difference and the record that allows it (ADR 0101)."
+        ),
         "strategy.runtime-capabilities": "Generated runtime type parameters, actions, and behavior flags.",
         "mcp.index": "Compact catalog of the SigmaRail-aligned MCP tool operations and their resource URIs.",
     }
