@@ -156,7 +156,7 @@ def test_the_deployment_tools_return_and_describe_the_served_states(tool, user, 
 
     from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
 
-    states = ("holds_slot", "holds_account", "sale_pending", "can_start", "can_sell", "version_check")
+    states = ("ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell", "version_check")
     _, description, source = _tools()[tool]
     assert all(state in description for state in states) and "never rebuild them from runner_status" in description
     tenant_membership_factory(user=user, tenant=tenant)
