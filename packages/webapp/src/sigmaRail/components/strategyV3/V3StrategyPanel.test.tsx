@@ -13,6 +13,7 @@ import {
   submitBacktest,
 } from "../../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
+import { fetchScreenToV3Query } from "../../api/screenToV3";
 import type { ScreenHandoff } from "../../types";
 import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
 import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
@@ -33,6 +34,7 @@ jest.mock("../../api/backtests", () => ({
   submitBacktest: jest.fn(),
 }));
 jest.mock("../../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(), validateV3Document: jest.fn() }));
+jest.mock("../../api/screenToV3", () => ({ fetchScreenToV3Query: jest.fn() }));
 jest.mock("./V3UniverseResults", () => ({ V3UniverseResults: () => <div data-testid="universe-results" /> }));
 jest.mock("../workbench/SpecLibraryModal", () => ({ SpecLibraryModal: () => null }));
 jest.mock("../BacktestRunSetupDialog", () => ({
@@ -783,6 +785,31 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       limit_per_day: 50,
     },
   };
+  const row = (field: string) => ({ type: "ref", ns: "row", field });
+  /** The Spec's conversion of HIGH_RS, as the server answers it (#624). */
+  const HIGH_RS_QUERY = {
+    type: "query",
+    version: 3,
+    from: "screener",
+    fields: { ticker: row("ticker"), rs_rating: row("rs_rating"), close: row("close") },
+    where: {
+      type: "all",
+      items: [
+        { type: "gte", left: row("rs_rating"), right: { type: "lit", value: 90 } },
+        { type: "gte", left: row("close"), right: { type: "lit", value: 5 } },
+      ],
+    },
+    order_by: [
+      { expr: row("rs_rating"), direction: "desc" },
+      { expr: row("ticker"), direction: "asc" },
+    ],
+    limit: { type: "lit", value: 50 },
+  };
+
+  beforeEach(() => {
+    jest.mocked(fetchScreenToV3Query).mockReset();
+    jest.mocked(fetchScreenToV3Query).mockResolvedValue({ usable: true, query: HIGH_RS_QUERY } as never);
+  });
 
   function renderWithScreen(handoff: ScreenHandoff) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -827,13 +854,36 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     });
   });
 
-  it("says why a screen can't be used instead of opening a blank draft", async () => {
+  it("sends the screen as Screens holds it to the Spec's conversion", async () => {
+    renderWithScreen(HIGH_RS);
+    await waitFor(() => expect(fetchScreenToV3Query).toHaveBeenCalledWith(HIGH_RS.spec));
+  });
+
+  it("says why a screen can't be used, in the Spec's words, instead of opening a blank draft", async () => {
+    jest.mocked(fetchScreenToV3Query).mockResolvedValue({
+      usable: false,
+      code: "unknown_field",
+      reason: "version 3 has no field named “legacy_score” (filter 1)",
+      field: "legacy_score",
+      place: "filter 1",
+    });
     const { onScreenHandoffDone } = renderWithScreen({
       ...HIGH_RS,
       spec: { ...HIGH_RS.spec, where: { type: "gt", left: col("legacy_score"), right: { type: "lit", value: 1 } } },
     });
     const alert = await screen.findByTestId("screen-handoff-error");
-    expect(alert.textContent).toMatch(/can't be used as a version 3 Universe query: version 3 has no field named “legacy_score”/);
+    expect(alert.textContent).toMatch(
+      /^The screen “High Relative Strength” can't be used as a version 3 Universe query: version 3 has no field named “legacy_score” \(filter 1\)\. The screen is unchanged/,
+    );
+    expect(onScreenHandoffDone).toHaveBeenCalled();
+    expect(screen.queryByTestId("remote-notice")).toBeNull();
+  });
+
+  it("says the check failed when the conversion request fails, and changes nothing", async () => {
+    jest.mocked(fetchScreenToV3Query).mockRejectedValue(new Error("Server error (502)"));
+    const { onScreenHandoffDone } = renderWithScreen(HIGH_RS);
+    const alert = await screen.findByTestId("screen-handoff-error");
+    expect(alert.textContent).toMatch(/Could not check whether the screen “High Relative Strength” can be a version 3 Universe query: Server error \(502\)\. The screen is unchanged in Screens/);
     expect(onScreenHandoffDone).toHaveBeenCalled();
   });
 

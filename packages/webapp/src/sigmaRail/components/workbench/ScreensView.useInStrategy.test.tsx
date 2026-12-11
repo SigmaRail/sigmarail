@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { astToWhere } from "../../lib/screenAst";
 import type { SavedScreen, UniverseQueryV1 } from "../../types";
-import { screenToV3Query } from "../../lib/screenToV3Query";
 import { fetchTemplate } from "../../api/screens";
 import { ScreensView } from "./ScreensView";
 
@@ -76,12 +75,8 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
     expect(name).toBe("Liquidity");
     // As stored: not the template, and without the default sort the screener fills in.
     expect(spec).toEqual(LIQUIDITY.spec);
-    // So Strategies can open it as a draft. The filled-in form sorts by overall_score, which
-    // version 3 does not have: that is the refusal Strategies showed.
-    const known = new Set(["ticker", "close", "dollar_volume"]);
-    expect(screenToV3Query(spec, known).ok).toBe(true);
-    const filledIn = { ...LIQUIDITY.spec, order_by: [{ field: "overall_score", direction: "desc" }], limit_per_day: 50 } as UniverseQueryV1;
-    expect(screenToV3Query(filledIn, known)).toMatchObject({ ok: false, reason: expect.stringContaining("overall_score") });
+    // So Strategies can open it as a draft: the filled-in form sorts by overall_score, which
+    // version 3 does not have (the Spec's conversion cases: test_screen_to_v3.py).
   });
 
   it("sends a saved screen with no limit as all its matches, not the screener's 50-row page", async () => {
@@ -92,8 +87,6 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
     await useInStrategy();
     const [spec] = send.mock.calls[0]!;
     expect((spec as UniverseQueryV1).limit_per_day).toBeUndefined();
-    const converted = screenToV3Query(spec, new Set(["ticker", "dollar_volume"]));
-    expect(converted).toMatchObject({ ok: true, query: { limit: null } });
   });
 
   it("names an edited saved screen as edited, and sends what the screener runs", async () => {
@@ -128,7 +121,6 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
     const [spec, name] = send.mock.calls[0]!;
     expect(name).toBe("Minervini Trend Template");
     expect(spec).toEqual(highRs);
-    expect(screenToV3Query(spec, new Set(["ticker", "close", "rs_rating"]))).toMatchObject({ ok: true });
   });
 
   it("names an edited template as edited (#534)", async () => {
@@ -142,8 +134,6 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
   });
 
   describe("the screener's default ranking and cap are not sent (#520)", () => {
-    const known = new Set(["ticker", "close", "dollar_volume"]);
-
     it("an edited saved screen with no sort chosen opens as a version 3 draft", async () => {
       const edited = astToWhere({ type: "all", items: [{ type: "gte", left: { type: "col", name: "dollar_volume" }, right: { type: "lit", value: 2e7 } }] });
       const send = renderScreens(LIQUIDITY, jest.fn(), edited as never);
@@ -151,7 +141,6 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
       const [spec] = send.mock.calls[0]!;
       expect((spec as UniverseQueryV1).order_by).toBeUndefined();
       expect((spec as UniverseQueryV1).limit_per_day).toBeUndefined();
-      expect(screenToV3Query(spec, known).ok).toBe(true);
     });
 
     it("a template with no sort chosen opens as a version 3 draft", async () => {
@@ -159,7 +148,6 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
       await useInStrategy();
       const [spec] = send.mock.calls[0]!;
       expect((spec as UniverseQueryV1).order_by).toBeUndefined();
-      expect(screenToV3Query(spec, known).ok).toBe(true);
     });
 
     it("a template whose author chose overall_score is still refused, naming it", async () => {
@@ -172,7 +160,6 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
       const [spec] = send.mock.calls[0]!;
       expect((spec as UniverseQueryV1).order_by).toEqual([{ field: "overall_score", direction: "desc" }]);
       expect((spec as UniverseQueryV1).limit_per_day).toBe(25);
-      expect(screenToV3Query(spec, known)).toMatchObject({ ok: false, reason: expect.stringContaining("overall_score") });
     });
   });
 });
