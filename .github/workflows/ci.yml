@@ -85,6 +85,18 @@ jobs:
           python packages/sigmarail-spec/tools/build.py --check --lean-source custom-lean
           && python packages/sigmarail-spec/tools/sync_lean_vendor.py
           --destination trading_lab/sigmarail_spec
+      # The lineage and module manifests, and their src/sigmarail/spec copies, are generated
+      # from src/sigmarail/sql/schema; a stale file fails here (docs/architecture/contracts.md, #928).
+      - name: Lineage and module manifests match the SQL schema
+        run: |
+          python tools/generate_lineage_manifest.py
+          if ! git diff --exit-code -- spec/lineage-manifest.json spec/module-manifest.json \
+              src/sigmarail/spec/lineage-manifest.json src/sigmarail/spec/module-manifest.json; then
+            echo "::error::Lineage manifests are stale: run python tools/generate_lineage_manifest.py and commit the result"
+            exit 1
+          fi
+      - name: Extension contracts match their SQL manifests
+        run: python tools/generate_extension_contracts.py --check
       - name: Run tests that need no database
         env:
           SIGMARAIL_LEAN_SOURCE: ${{ github.workspace }}/custom-lean

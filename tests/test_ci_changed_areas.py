@@ -35,6 +35,14 @@ def on(*names: str) -> dict[str, bool]:
     # The webapp checks its generated GraphQL types against the bundled schema (#928).
     (["packages/webapp-libs/webapp-api-client/src/graphql/__generated/gql/graphql.ts"], on("webapp", "e2e")),
     (["packages/mcp-server/operations/get-sigmarail-glossary.graphql"], on("python")),
+    # The unit job regenerates the lineage manifests and checks the extension contracts (#928):
+    # their tools, inputs and outputs all run it.
+    (["tools/generate_lineage_manifest.py", "tools/generate_extension_contracts.py",
+      "spec/lineage-manifest.json", "spec/module-manifest.json"], on("python")),
+    (["src/sigmarail/spec/lineage-manifest.json"], on("python", "e2e")),
+    (["src/sigmarail/sql/schema/01-schema-data-tables.sql"], on("python", "lean", "e2e", "e2e_lean")),
+    (["src/sigmarail/sql/extensions/etf/manifest.json",
+      "src/sigmarail/sql/extensions/etf/contract.json"], on("python", "lean", "e2e", "e2e_lean")),
     # What a LEAN run loads.
     (["packages/sigmarail-spec/src/sigmarail_spec/lang/nodes.py"], on("python", "lean", "e2e", "e2e_lean")),
     (["packages/sigmarail-spec/examples/v3/liquid-rs-leaders.json"], on("python", "lean", "e2e", "e2e_lean")),
