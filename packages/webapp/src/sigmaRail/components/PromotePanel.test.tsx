@@ -374,7 +374,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     renderPanel({ deployments: [pending] });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...pending, requested_action: "start" }, cancelledSale: true });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
-    expect(screen.getByTestId("deployment-controls-note")).toHaveTextContent("The sale you asked for is with the runner; Start again cancels it.");
+    expect(screen.getByTestId("deployment-controls-note")).toHaveTextContent("The sale you asked for is with the runner; Start again cancels the sale.");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("Starting again cancels the stop and sell you asked for. Anything already sold stays sold; every other position and order stays in the account.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
     await waitFor(() =>

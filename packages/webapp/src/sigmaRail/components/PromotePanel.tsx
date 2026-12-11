@@ -471,7 +471,7 @@ function DeploymentMonitor({
                 ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
                 : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
             : deployment.sale_pending
-              ? "It no longer runs. The sale you asked for is with the runner; Start again cancels it."
+              ? "It no longer runs. The sale you asked for is with the runner; Start again cancels the sale."
             : !deployment.holds_slot && !deployment.holds_account
               ? "It no longer runs and has sold everything. Its paper account is free for another deployment."
             : releasesAccount(deployment)

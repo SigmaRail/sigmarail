@@ -409,7 +409,7 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
     if (status === "stopped" && answered && asked === "stop_and_liquidate") {
       return saleRetryWaiting(deployment)
-        ? { tone: "warn", text: "Stopped; the broker refused the sale, and a retry is waiting" }
+        ? { tone: "warn", text: "Stopped; the broker refused the sale, and the runner will try it again" }
         : { tone: "wait", text: "Stopped; selling everything" };
     }
     if (status === "stopped" && answered) {
