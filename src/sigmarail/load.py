@@ -111,6 +111,15 @@ def format_download_earliest_date(
     return earliest if earliest else "-"
 
 
+def _to_day(value: Any) -> date:
+    """The calendar day of a watermark that ClickHouse returns as a date or a datetime."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return datetime.fromisoformat(str(value)).date()
+
+
 def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
     """
     Get API parameters for incremental download based on last database update.
@@ -146,8 +155,12 @@ def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
             logger.info(f"No existing data found for {table_name}, will download all data")
             return {}
 
-        # Add one day to avoid duplicate data
-        start_date = (latest_db_update + timedelta(days=1)).strftime('%Y-%m-%d')
+        # Start on the watermark's own day, not the day after. Sharadar stamps lastupdated (and
+        # dates) by day and keeps publishing rows for that day until evening, so a load that ran
+        # earlier that day would otherwise skip the rest of the day's rows for good: a 13:52 load
+        # on 2026-12-09 lost most of 12-09's prices. Every source table is a ReplacingMergeTree,
+        # so the rows read again replace their copies.
+        start_date = _to_day(latest_db_update).strftime('%Y-%m-%d')
         logger.info(f"Found existing data for {table_name} up to {latest_db_update}, downloading from {start_date}")
 
         # Use the configured date field for incremental download
