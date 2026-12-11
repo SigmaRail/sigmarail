@@ -1,10 +1,14 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { render, screen, within } from "@testing-library/react";
-import spec from "../../../../sigmarail-spec/src/sigmarail_spec/data/strategy/decision-timeline.json";
 import { timelineFor, type DecisionTimeline } from "../lib/decisionTimeline";
 import { DecisionTimelineView } from "./DecisionTimeline";
+import type { V3Authoring } from "./strategyV3/v3Document";
 
+const SPEC = join(__dirname, "../../../../sigmarail-spec");
+const read = <T,>(path: string): T => JSON.parse(readFileSync(join(SPEC, path), "utf-8")) as T;
 // The Spec's generated timelines (ADR 0101), as the authoring read serves them.
-const timelines = (spec as unknown as { timelines: Record<string, DecisionTimeline> }).timelines;
+const timelines = read<{ timelines: Record<string, DecisionTimeline> }>("src/sigmarail_spec/data/strategy/decision-timeline.json").timelines;
 const atClose = timelines.at_close;
 const beforeOpen = timelines.before_open;
 
@@ -47,6 +51,31 @@ describe("DecisionTimelineView", () => {
     // Trading at the open has no stand-in, so no measurement.
     render(<DecisionTimelineView timeline={beforeOpen} defaultOpen />);
     expect(screen.getAllByTestId("timeline-measurement")).toHaveLength(1);
+  });
+
+  it("tells each difference in full once, at its own step, and points there from any other", () => {
+    render(<DecisionTimelineView timeline={atClose} defaultOpen />);
+    const full = screen.getAllByTestId("timeline-difference").map((li) => li.textContent ?? "");
+    for (const difference of atClose.differences) {
+      expect(full.filter((text) => text.includes(difference.text))).toHaveLength(1);
+    }
+    // The sale that waits for its stop is told at "Where stops are checked"; "When orders are sent" points there.
+    const sent = screen.getByTestId("timeline-step-orders_sent");
+    const stopsNumber = atClose.steps.findIndex((s) => s.id === "stops") + 1;
+    expect(within(sent).getByTestId("timeline-difference-pointer")).toHaveTextContent(
+      `Differs: see step ${stopsNumber}, ${atClose.steps[stopsNumber - 1]!.title}.`,
+    );
+    const waits = atClose.differences.find((d) => d.id === "sale_waits_for_stop_change")!;
+    expect(within(screen.getByTestId("timeline-step-stops")).getByText(waits.text, { exact: false })).toBeInTheDocument();
+  });
+
+  it("titles each order row from the order action's served titles", () => {
+    const authoring = read<V3Authoring>("tests/fixtures/editing/authoring.json");
+    render(<DecisionTimelineView timeline={atClose} authoring={authoring} defaultOpen />);
+    const fills = screen.getByTestId("timeline-step-fills");
+    expect(within(fills).getByText("Limit order, for the day")).toBeInTheDocument();
+    expect(within(fills).getByText("Market order, at the close")).toBeInTheDocument();
+    expect(within(fills).queryByText("limit · day")).toBeNull();
   });
 
   it("draws one row per order type on the fills step", () => {

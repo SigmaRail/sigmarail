@@ -74,6 +74,21 @@ export function isUnavailable(entry: TimelineStageEntry | undefined): entry is T
   return !!entry && (entry as TimelineUnavailable).available === false;
 }
 
+/**
+ * An order row's heading from the order action's served titles (ADR 0082), e.g. "Limit order, for
+ * the day"; the row's own `type:session` token when a title isn't served.
+ */
+export function orderRowTitle(order: string, authoring: { actions?: { type: string; fields: { name: string; value_text?: { value: string; title?: string }[] }[] }[] } | null | undefined): string {
+  const [type, session] = order.split(":");
+  const fields = authoring?.actions?.find((a) => a.type === "order")?.fields ?? [];
+  const title = (name: string, value: string | undefined) =>
+    fields.find((f) => f.name === name)?.value_text?.find((t) => t.value === value)?.title;
+  const typeTitle = title("order_type", type);
+  const sessionTitle = title("session", session);
+  if (!typeTitle || !sessionTitle) return order.replace(":", " · ");
+  return `${typeTitle} order, ${sessionTitle.charAt(0).toLowerCase()}${sessionTitle.slice(1)}`;
+}
+
 /** The served timeline for a decide value, or null from an older server or an unknown value. */
 export function timelineFor(
   timelines: Record<string, DecisionTimeline> | null | undefined,

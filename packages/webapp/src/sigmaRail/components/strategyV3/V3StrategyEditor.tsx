@@ -859,7 +859,7 @@ function SettingsEditor({
           </Learnable>
         ) : null}
         {/* The chosen timing's timeline, from the Spec (ADR 0101, #946). */}
-        {timeline ? <DecisionTimelineView timeline={timeline} /> : null}
+        {timeline ? <DecisionTimelineView timeline={timeline} authoring={authoring} /> : null}
       </fieldset>
 
       <section aria-label="Parameters" className="space-y-1.5">

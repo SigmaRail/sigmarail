@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
@@ -6,7 +8,6 @@ import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
 import * as evidence from "../api/evidence";
 import * as strategyV3 from "../api/strategyV3";
-import spec from "../../../../sigmarail-spec/src/sigmarail_spec/data/strategy/decision-timeline.json";
 import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
 import { LearnProvider } from "../learn/LearnProvider";
@@ -93,6 +94,9 @@ beforeEach(() => {
 });
 
 describe("the chosen run's decision timeline, above Start (ADR 0101, #946)", () => {
+  const spec = JSON.parse(
+    readFileSync(join(__dirname, "../../../../sigmarail-spec/src/sigmarail_spec/data/strategy/decision-timeline.json"), "utf-8"),
+  ) as { timelines: Record<string, { title: string }> };
   it("shows the timeline for the run's timing in the chosen run's card, whether or not it can deploy", async () => {
     jest.mocked(strategyV3.fetchV3Authoring).mockResolvedValueOnce({ decision_timeline: spec.timelines } as never);
     renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" } }, gate: { ok: false, code: "risk_sign_off_missing" } });
