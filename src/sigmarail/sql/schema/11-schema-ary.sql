@@ -5,7 +5,9 @@
 CREATE TABLE IF NOT EXISTS ary
 (
     `ticker` String COMMENT 'Ticker Symbol. Unique identifier for a security.',
-    `date` Date COMMENT 'Calendar date of the fiscal year end for which ARY data is reported.',
+    `date` Date COMMENT 'Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).',
+    `reportperiod` Date COMMENT 'Report Period: the end date of the fiscal period this filing reports.',
+    `calendardate` Date COMMENT 'Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.',
     `revenue` Nullable(Float64) COMMENT 'Revenues (ARY). Amount of Revenue recognised for the fiscal year.',
     `gp` Nullable(Float64) COMMENT 'Gross Profit (ARY): Revenue - CostOfRevenue for the fiscal year.',
     `ebit` Nullable(Float64) COMMENT 'Earnings Before Interest & Taxes (EBIT) (ARY) for the fiscal year.',
@@ -36,7 +38,7 @@ CREATE TABLE IF NOT EXISTS ary
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date)
+ORDER BY (ticker, date, reportperiod)
 SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: ary
@@ -49,6 +51,8 @@ DROP VIEW IF EXISTS xform_ary;
 CREATE VIEW IF NOT EXISTS xform_ary (
     ticker,
     date,
+    reportperiod,
+    calendardate,
     revenue,
     gp,
     ebit,
@@ -64,11 +68,17 @@ CREATE VIEW IF NOT EXISTS xform_ary (
     de,
     lastupdated
 )
-COMMENT '{"order":11,"target":"ary","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARY","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","currentratio","de","dps","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"]}}'
+COMMENT '{"order":11,"target":"ary","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARY","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"sf1":["date","reportperiod","calendardate","currentratio","de","dps","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"]}}'
 AS
+-- One row per SF1 ARY row, keyed on its filing date (ADR 0105 rule 1). A later filing of the
+-- same period is a second row and never overwrites the first. A row filed before its period
+-- end is a source error and is not loaded; the populate log counts them. The calendardate
+-- bound only prunes sf1's partitions: a period is filed on or after its end.
 SELECT
     ticker,
-    calendardate AS date,
+    date,
+    reportperiod,
+    calendardate,
     revenue,
     gp,
     ebit,
@@ -85,4 +95,6 @@ SELECT
     now() AS lastupdated
 FROM sf1 FINAL
 WHERE dimension = 'ARY'
-  AND calendardate BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};
+  AND date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+  AND calendardate <= toDate({chunk_end_date:String}) + INTERVAL 1 YEAR
+  AND date >= reportperiod;

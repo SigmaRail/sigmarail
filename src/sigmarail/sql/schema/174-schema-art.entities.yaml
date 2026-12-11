@@ -12,9 +12,25 @@ entities:
 - id: sigmarail.mart.art.date
   kind: concept
   title: date
-  definition: Calendar Date (e.g., end of quarter) for which ART data is reported.
+  definition: 'Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).'
   binds:
     column: date
+    table: art
+  computability: sigmarail_native
+- id: sigmarail.mart.art.reportperiod
+  kind: concept
+  title: reportperiod
+  definition: 'Report Period: the end date of the fiscal period this filing reports.'
+  binds:
+    column: reportperiod
+    table: art
+  computability: sigmarail_native
+- id: sigmarail.mart.art.calendardate
+  kind: concept
+  title: calendardate
+  definition: 'Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.'
+  binds:
+    column: calendardate
     table: art
   computability: sigmarail_native
 - id: sigmarail.mart.art.roa

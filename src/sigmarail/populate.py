@@ -59,6 +59,7 @@ from sigmarail.refresh_scope import (
     finish_target,
     detect_restatements,
     find_target_stale,
+    is_as_reported,
     is_session_dated,
     latest_target_date,
     target_stale_dates_query,
@@ -1181,10 +1182,15 @@ class DataPopulator:
                     WHERE {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                 """
             elif source_table == 'sf1':
-                # Handle sf1 with optional dimension
+                # An as-reported target is dated by the filing date, as its transform
+                # loads it (ADR 0105 rule 1); a restated one by calendardate.
                 dimension_filter = f"AND dimension = '{sf1_dimension}'" if sf1_dimension else ""
+                if is_as_reported(sf1_dimension):
+                    sf1_date, dimension_filter = 'date', dimension_filter + " AND date >= reportperiod"
+                else:
+                    sf1_date = 'calendardate'
                 source_query = f"""
-                    SELECT calendardate as date, {source_timestamp_col} FROM sf1 {final_clause}
+                    SELECT {sf1_date} as date, {source_timestamp_col} FROM sf1 {final_clause}
                     WHERE {source_timestamp_col} >= toDateTime('1970-01-01 00:00:00')
                     {dimension_filter}
                 """
@@ -1725,6 +1731,7 @@ class DataPopulator:
 
         merge_table = self._transform_target_table(spec)
         self._note_screener_rewrite(merge_table, file_start)
+        self._log_filed_before_period(spec, file_start, end_date)
         stale = self._stale_in_target(merge_table) if is_session_dated(merge_table) else {}
         stale = self._within_scope(merge_table, stale)
         chunk_size_days = self._get_chunk_size_for_transform(spec)
@@ -1912,6 +1919,7 @@ class DataPopulator:
         if plan_only:
             return
         self._note_screener_rewrite(merge_table, history_start if ticker_scope else date_start)
+        self._log_filed_before_period(spec, history_start if ticker_scope else date_start, end_date)
 
         if ticker_scope:
             # The restated tickers run to end_date, as the unscoped run does,
@@ -1953,6 +1961,30 @@ class DataPopulator:
                     raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
+
+    def _log_filed_before_period(self, spec, start: Optional[str], end: Optional[str]) -> None:
+        """Count the as-reported rows a transform leaves out: filed before their period end.
+
+        Such a row is a source error (ADR 0105 rule 1): its values could not have been
+        known on its filing date. The transform does not load it; the log says how many.
+        """
+        dimension = (getattr(spec, 'config', None) or {}).get('sf1_dimension')
+        if not is_as_reported(dimension) or not start or not end:
+            return
+        try:
+            count = self.client.query(
+                "SELECT count() FROM sf1 FINAL WHERE dimension = {dimension:String} "
+                "AND date BETWEEN toDate({start:String}) AND toDate({end:String}) AND date < reportperiod",
+                parameters={'dimension': dimension, 'start': str(start), 'end': str(end)},
+            ).result_rows[0][0]
+        except Exception as error:  # the count is a report, never a reason to stop the load
+            logger.warning("Could not count %s rows filed before their period end: %s", dimension, error)
+            return
+        if count:
+            logger.warning(
+                "%s: %d SF1 %s row(s) filed before their period end between %s and %s are not loaded",
+                self._transform_label(spec), count, dimension, start, end,
+            )
 
     def _note_screener_rewrite(self, target: Optional[str], start: Optional[str]) -> None:
         """Before the screener or a sibling table rewrites rows from ``start``, stored screens stop trusting them.

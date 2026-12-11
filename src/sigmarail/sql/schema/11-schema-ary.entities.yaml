@@ -12,9 +12,25 @@ entities:
 - id: sigmarail.mart.ary.date
   kind: concept
   title: date
-  definition: Calendar date of the fiscal year end for which ARY data is reported.
+  definition: 'Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).'
   binds:
     column: date
+    table: ary
+  computability: sigmarail_native
+- id: sigmarail.mart.ary.reportperiod
+  kind: concept
+  title: reportperiod
+  definition: 'Report Period: the end date of the fiscal period this filing reports.'
+  binds:
+    column: reportperiod
+    table: ary
+  computability: sigmarail_native
+- id: sigmarail.mart.ary.calendardate
+  kind: concept
+  title: calendardate
+  definition: 'Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.'
+  binds:
+    column: calendardate
     table: ary
   computability: sigmarail_native
 - id: sigmarail.mart.ary.revenue

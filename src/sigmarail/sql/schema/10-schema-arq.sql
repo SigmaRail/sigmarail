@@ -5,7 +5,9 @@
 CREATE TABLE IF NOT EXISTS arq
 (
     `ticker` String COMMENT 'Ticker Symbol. Unique identifier for a security.',
-    `date` Date COMMENT 'Calendar date of the quarter end for which ARQ data is reported.',
+    `date` Date COMMENT 'Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).',
+    `reportperiod` Date COMMENT 'Report Period: the end date of the fiscal period this filing reports.',
+    `calendardate` Date COMMENT 'Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.',
     `revenue` Nullable(Float64) COMMENT 'Revenues (ARQ). Amount of Revenue recognised for the quarter.',
     `gp` Nullable(Float64) COMMENT 'Gross Profit (ARQ): Revenue - CostOfRevenue for the quarter.',
     `ebit` Nullable(Float64) COMMENT 'Earnings Before Interest & Taxes (EBIT) (ARQ) for the quarter.',
@@ -31,7 +33,7 @@ CREATE TABLE IF NOT EXISTS arq
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date)
+ORDER BY (ticker, date, reportperiod)
 SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: arq
@@ -44,6 +46,8 @@ DROP VIEW IF EXISTS xform_arq;
 CREATE VIEW IF NOT EXISTS xform_arq (
     ticker,
     date,
+    reportperiod,
+    calendardate,
     revenue,
     gp,
     ebit,
@@ -58,59 +62,32 @@ CREATE VIEW IF NOT EXISTS xform_arq (
     de,
     lastupdated
 )
-COMMENT '{"order":10,"target":"arq","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARQ","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","lastupdated","currentratio","de","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"arq":["lastupdated"]}}'
+COMMENT '{"order":10,"target":"arq","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ARQ","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"sf1":["date","reportperiod","calendardate","currentratio","de","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"]}}'
 AS
-WITH
-ticker_freshness_check AS (
-    SELECT
-        arq.ticker,
-        count() as target_row_count,
-        max(arq.lastupdated) as target_last_updated
-    FROM arq arq FINAL
-    WHERE arq.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY arq.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM sf1 FINAL
-    WHERE dimension = 'ARQ'
-      AND calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
-    GROUP BY ticker
-),
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-)
+-- One row per SF1 ARQ row, keyed on its filing date (ADR 0105 rule 1). A later filing of the
+-- same period is a second row and never overwrites the first. A row filed before its period
+-- end is a source error and is not loaded; the populate log counts them. The calendardate
+-- bound only prunes sf1's partitions: a period is filed on or after its end.
 SELECT
-    s1.ticker,
-    s1.calendardate AS date,
-    s1.revenue,
-    s1.gp,
-    s1.ebit,
-    s1.ebitda,
-    s1.netinccmn,
-    s1.epsdil,
-    s1.fcf,
-    s1.grossmargin,
-    s1.netmargin,
-    s1.ebitdamargin,
-    s1.currentratio,
-    s1.de,
+    ticker,
+    date,
+    reportperiod,
+    calendardate,
+    revenue,
+    gp,
+    ebit,
+    ebitda,
+    netinccmn,
+    epsdil,
+    fcf,
+    grossmargin,
+    netmargin,
+    ebitdamargin,
+    currentratio,
+    de,
     now() AS lastupdated
-FROM sf1 s1 FINAL
-WHERE s1.dimension = 'ARQ'
-  AND s1.calendardate BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-  AND s1.ticker IN (
-      SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
-  );
+FROM sf1 FINAL
+WHERE dimension = 'ARQ'
+  AND date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+  AND calendardate <= toDate({chunk_end_date:String}) + INTERVAL 1 YEAR
+  AND date >= reportperiod;

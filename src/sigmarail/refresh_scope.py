@@ -349,12 +349,22 @@ def transform_benchmarks(config: Optional[Mapping[str, Any]]) -> List[str]:
     return [str(t) for t in (config.get("benchmarks") or [])]
 
 
+def is_as_reported(sf1_dimension: Optional[str]) -> bool:
+    """Whether an SF1 dimension holds filings as first reported (ARQ, ARY, ART).
+
+    Their ``sf1.date`` is the filing date, and their tables hold one row per
+    filing dated by it (ADR 0105 rule 1). The restated dimensions (MRQ, MRY,
+    MRT) are dated by ``calendardate``.
+    """
+    return bool(sf1_dimension) and str(sf1_dimension).upper().startswith("AR")
+
+
 def transform_lookahead_sessions(config: Optional[Mapping[str, Any]]) -> int:
     """Sessions a transform reads after each output date (forward windows).
 
     The refresh plan needs a bounded window. A view that declares
     ``"lookahead_sessions": "all"`` (its rows depend on every later source
-    row, such as the fundamentals tables dated by ``calendardate``) has
+    row, such as the restated fundamentals tables dated by ``calendardate``) has
     none, and asking for one is an error.
     """
     if not config:
