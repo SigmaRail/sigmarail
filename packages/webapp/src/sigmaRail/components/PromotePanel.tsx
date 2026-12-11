@@ -727,7 +727,8 @@ export function PromotePanel({
   const selectedDeployment = deployments.find((d) => d.deployment_id === selectedDeploymentId);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    // Below lg the page scrolls as one: no detail squeezed into a nested box under the runs (#948).
+    <div data-testid="deploy-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background lg:overflow-hidden">
       <Learnable topic={DEPLOY_TOPICS.paperTrading} id="deploy:header">
         <header className="shrink-0 border-b px-3 py-3 sm:px-4">
           <PageHeadline
@@ -746,7 +747,7 @@ export function PromotePanel({
           ) : null}
         </header>
       </Learnable>
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
       {/* On a phone the runs stack in a list about half the screen tall, not one sideways row (#869). */}
       <aside data-testid="deploy-runs" className="flex max-h-[45vh] w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
         <div className="border-b px-3 py-2.5">
@@ -789,7 +790,7 @@ export function PromotePanel({
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-surface-raised p-4">
+      <main data-testid="deploy-detail" className="flex min-w-0 flex-1 flex-col bg-surface-raised p-4 lg:overflow-y-auto">
         <section className="mb-6 max-w-5xl space-y-3">
           {selectedRun ? (
             <div ref={selectedRunRef} data-testid="deploy-selected-run" className="scroll-mt-2 rounded border border-line bg-surface p-3">
@@ -967,14 +968,14 @@ export function PromotePanel({
           ) : null}
         </section>
 
-        <section className="flex min-h-0 flex-1 flex-col border-t border-line pt-4">
+        <section className="flex flex-col border-t border-line pt-4 lg:min-h-0 lg:flex-1">
           <Learnable topic={DEPLOY_TOPICS.runner} id="deploy:monitor">
             <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
           </Learnable>
           <p className="mt-0.5 text-[11px] text-ink-muted">What the paper runner last said about each deployment, refreshed every 10 seconds while one runs.</p>
 
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
-          <div data-testid="paper-deployments" className="mt-3 flex min-h-0 flex-1 flex-col gap-0 rounded border border-line bg-surface md:flex-row">
+          <div data-testid="paper-deployments" className="mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row lg:min-h-0 lg:flex-1">
             <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
               {deploymentsQuery.isLoading ? (
                 <div className="px-3 py-6 text-[12px] text-ink-muted">Loading…</div>
@@ -999,7 +1000,7 @@ export function PromotePanel({
               )}
             </div>
             {deployments.length > 0 ? (
-            <div className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            <div className="min-w-0 flex-1 p-3 sm:p-4 lg:overflow-y-auto">
               {selectedDeploymentId ? (
                 <DeploymentMonitor
                   deploymentId={selectedDeploymentId}
