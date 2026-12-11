@@ -55,8 +55,10 @@ services:
       MCP_SERVER_URL: http://mcp-server:4000
       # #604: DJANGO_DEBUG=on drops gunicorn to 2 workers. A page fires about 20 requests at
       # once and each worker runs Python one request at a time (one GIL), so CPU-heavy ones
-      # queued behind each other. 4 matches the non-debug cap in config/gunicorn.py.
-      WEB_CONCURRENCY: "4"
+      # queued behind each other. #484: 6, not 8. Each worker holds 330-380 MB; the Docker VM has
+      # 7.75 GiB, and the live stack (about 2 GiB), a LEAN run (up to 1.7 GiB) and a test
+      # ClickHouse (up to 2.3 GiB) can all be up at once, which 8 workers (+1.4 GB) wouldn't fit.
+      WEB_CONCURRENCY: "6"
       # Keep dormant AWS-backed integrations from discovering host credentials.
       AWS_EC2_METADATA_DISABLED: "true"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend,turnip.tail850cb1.ts.net
