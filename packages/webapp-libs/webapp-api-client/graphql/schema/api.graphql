@@ -84,8 +84,10 @@ type Query {
   sigmarailStrategyFactors(tenantId: ID!): GenericScalar
   "List canonical built-in SigmaRail strategy presets."
   sigmarailStrategyPresets(tenantId: ID!): GenericScalar
-  "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run."
+  "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run. Each row's usable_in_strategy is computed when asked (ADR 0071 rule 7): for a screener template, {usable: true, query} with the version 3 Universe query, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit); a strategy template is never usable."
   sigmarailTemplates(kind: String, status: String, tenantId: ID!): GenericScalar
+  "A Screens screen (universe_query_v1) as a version 3 Universe query, the answer Use in strategy reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit). Read-only."
+  sigmarailScreenToV3Query(spec: GenericScalar!, tenantId: ID!): GenericScalar
   "Load one installed screener or strategy template, including its canonical AST body. Strategy templates are legacy schema 2 presets that cannot be saved or run."
   sigmarailTemplate(templateId: String!, tenantId: ID!): GenericScalar
   "Compile a named canonical strategy preset to its LEAN-compatible spec."

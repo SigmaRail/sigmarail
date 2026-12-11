@@ -1,0 +1,156 @@
+"""A Screens screen as a version 3 Universe query (ADR 0071 rule 7, #624).
+
+Ported from Studio's ``screenToV3Query`` tests, plus the field and place of each refusal.
+"""
+
+from __future__ import annotations
+
+from sigmarail_spec.screen_to_v3 import screen_to_v3_query
+
+
+def col(name):
+    return {"type": "col", "name": name}
+
+
+def lit(value):
+    return {"type": "lit", "value": value}
+
+
+def ref(field):
+    return {"type": "ref", "ns": "row", "field": field}
+
+
+HIGH_RS = {
+    "version": 1,
+    "from": "daily_screener",
+    "select": ["ticker", "rs_rating", "close", "not_a_v3_field"],
+    "where": {"type": "all", "items": [
+        {"type": "gte", "left": col("rs_rating"), "right": lit(90)},
+        {"type": "gte", "left": col("close"), "right": lit(5)},
+    ]},
+    "order_by": [{"field": "rs_rating", "direction": "desc"}],
+    "limit_per_day": 50,
+}
+
+
+def test_keeps_the_screens_where_order_by_and_limit_as_the_universe_query():
+    assert screen_to_v3_query(HIGH_RS) == {"usable": True, "query": {
+        "type": "query", "version": 3, "from": "screener",
+        "fields": {"ticker": ref("ticker"), "rs_rating": ref("rs_rating"), "close": ref("close")},
+        "where": {"type": "all", "items": [
+            {"type": "gte", "left": ref("rs_rating"), "right": lit(90)},
+            {"type": "gte", "left": ref("close"), "right": lit(5)},
+        ]},
+        # Screens breaks ties by ticker; the query says so.
+        "order_by": [{"expr": ref("rs_rating"), "direction": "desc"}, {"expr": ref("ticker"), "direction": "asc"}],
+        "limit": lit(50),
+    }}
+
+
+def test_maps_not_any_neq_and_arithmetic_chains_onto_version_3_nodes():
+    out = screen_to_v3_query({
+        "from": "daily_screener", "select": ["ticker"],
+        "where": {"type": "any", "items": [
+            {"type": "not", "item": {"type": "lt", "left": col("close"), "right": col("sma50d")}},
+            {"type": "neq", "left": col("close"), "right": lit(0)},
+            {"type": "gt",
+             "left": {"type": "formula", "op": "-", "args": [col("close"), col("sma200d"), lit(1)]},
+             "right": {"type": "formula", "op": "*", "args": [col("sma200d"), lit(0.1)]}},
+        ]},
+        "order_by": [{"expr": {"type": "formula", "op": "/", "args": [col("close"), col("sma50d")]}, "direction": "asc"}],
+    })
+    assert out["usable"], out
+    q = out["query"]
+    assert q["where"] == {"type": "any", "items": [
+        {"type": "not", "item": {"type": "lt", "left": ref("close"), "right": ref("sma50d")}},
+        {"type": "not", "item": {"type": "eq", "left": ref("close"), "right": lit(0)}},
+        {"type": "gt",
+         "left": {"type": "sub", "left": {"type": "sub", "left": ref("close"), "right": ref("sma200d")}, "right": lit(1)},
+         "right": {"type": "mul", "left": ref("sma200d"), "right": lit(0.1)}},
+    ]}
+    assert q["order_by"][0] == {"expr": {"type": "div", "left": ref("close"), "right": ref("sma50d")}, "direction": "asc"}
+    assert q["limit"] is None
+
+
+def test_an_empty_screen_has_no_where():
+    out = screen_to_v3_query({"from": "daily_screener", "select": ["ticker"], "where": {"type": "all", "items": []}})
+    assert out["usable"] and out["query"]["where"] is None
+
+
+def test_a_node_version_3_lacks_is_refused_with_its_place():
+    where = {"type": "all", "items": [
+        {"type": "gte", "left": col("close"), "right": lit(5)},
+        {"type": "between", "left": col("close"), "low": lit(1), "high": lit(2)},
+    ]}
+    out = screen_to_v3_query({**HIGH_RS, "where": where})
+    assert out == {"usable": False, "code": "no_v3_form", "field": None, "place": "filter 2",
+                   "reason": "the condition “between” has no version 3 form (filter 2)"}
+
+
+def test_an_unknown_field_names_the_field_and_its_place():
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("legacy_score"), "right": lit(1)}})
+    assert (out["code"], out["field"], out["place"]) == ("unknown_field", "legacy_score", "filter 1")
+    assert out["reason"] == "version 3 has no field named “legacy_score” (filter 1)"
+    order = [{"field": "rs_rating", "direction": "desc"}, {"field": "technical_rating", "direction": "desc"}]
+    out = screen_to_v3_query({**HIGH_RS, "order_by": order})
+    assert (out["field"], out["place"]) == ("technical_rating", "second sort key")
+
+
+def test_a_check_failure_after_conversion_names_its_place():
+    where = {"type": "all", "items": [
+        {"type": "gte", "left": col("close"), "right": lit(5)},
+        {"type": "gt", "left": col("close"), "right": col("closeadj")},
+    ]}
+    out = screen_to_v3_query({**HIGH_RS, "where": where})
+    assert (out["usable"], out["code"], out["place"]) == (False, "basis_mismatch", "filter 2")
+
+
+def test_refuses_an_empty_any_group_which_screens_refuses_too():
+    where = {"type": "all", "items": [{"type": "gte", "left": col("close"), "right": lit(5)}, {"type": "any", "items": []}]}
+    out = screen_to_v3_query({**HIGH_RS, "where": where})
+    assert out["code"] == "empty_any"
+    assert out["reason"].startswith("it has an empty “any” group, which Screens can't run either")
+
+
+def test_a_bad_node_inside_a_group_is_refused_not_dropped():
+    where = {"type": "all", "items": [{"type": "gte", "left": col("close"), "right": lit(5)},
+                                      {"type": "gt", "left": {"type": "col", "name": "close", "offset": 1}, "right": lit(1)}]}
+    out = screen_to_v3_query({**HIGH_RS, "where": where})
+    assert (out["usable"], out["place"], out["field"]) == (False, "filter 2", "close")
+
+
+def test_refuses_parts_that_change_membership_but_have_no_version_3_place():
+    out = screen_to_v3_query({**HIGH_RS, "post_where": {"type": "gt", "left": col("close"), "right": lit(1)}})
+    assert out["reason"] == "it uses a filter applied after ranking (post_where)"
+    assert not screen_to_v3_query({**HIGH_RS, "computed": {"ratio": {}}})["usable"]
+    assert screen_to_v3_query({**HIGH_RS, "post_where": None, "computed": {}})["usable"]
+
+
+def test_refuses_another_source_and_a_non_integer_limit():
+    assert screen_to_v3_query({**HIGH_RS, "from": "fundamentals"})["code"] == "other_source"
+    out = screen_to_v3_query({**HIGH_RS, "limit_per_day": 2.5})
+    assert (out["code"], out["place"]) == ("bad_limit", "the limit")
+    assert out["reason"] == "its limit “2.5” is not a whole number of stocks (the limit)"
+
+
+def test_sibling_fields_convert():
+    where = {"type": "eq", "left": col("stage_primary"), "right": lit("2")}
+    assert screen_to_v3_query({**HIGH_RS, "where": where})["usable"]
+
+
+def test_a_flag_compared_with_1_or_0_compares_with_true_or_false():
+    where = {"type": "all", "items": [{"type": "eq", "left": col("price_above_sma50d"), "right": lit(1)},
+                                      {"type": "neq", "left": lit(0), "right": col("breakout_signal")}]}
+    out = screen_to_v3_query({**HIGH_RS, "where": where})
+    assert out["usable"], out
+    assert out["query"]["where"]["items"] == [
+        {"type": "eq", "left": ref("price_above_sma50d"), "right": lit(True)},
+        {"type": "not", "item": {"type": "eq", "left": lit(False), "right": ref("breakout_signal")}},
+    ]
+    other = {"type": "eq", "left": col("rs_rating"), "right": lit(1)}
+    assert screen_to_v3_query({**HIGH_RS, "where": other})["query"]["where"]["right"] == lit(1)
+
+
+def test_no_screen_is_not_usable():
+    assert screen_to_v3_query({})["code"] == "no_query"
+    assert screen_to_v3_query(None)["code"] == "no_query"

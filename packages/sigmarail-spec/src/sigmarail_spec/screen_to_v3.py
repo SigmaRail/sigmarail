@@ -1,0 +1,240 @@
+"""A Screens screen as a version 3 Universe query (ADR 0071 rule 7, #624).
+
+A saved screen and a strategy's Universe query are the same mask over the screener (ADR 0051
+rule 1): its ``where``, ``order_by`` and limit. Screens still speaks ``universe_query_v1``,
+whose nodes map one to one onto version 3 nodes over the same source:
+
+- ``col`` is a ``row`` ref and ``lit`` is a ``lit``;
+- ``gt``/``gte``/``lt``/``lte``/``eq``, ``not`` and ``all``/``any`` keep their names and shapes,
+  and ``neq`` is ``not`` of ``eq``;
+- a ``formula`` chain ``a op b op c`` is the left-nested ``add``/``sub``/``mul``/``div``;
+- a flag compared for equality with 1 or 0 is compared with true or false, as the version 3
+  catalog serves flags (``SCREENER_FLAGS``);
+- ``limit_per_day`` is the query's ``limit``, and Screens' tie-break by ticker is written out
+  as a last ``ticker`` ascending sort key.
+
+A part with no version 3 form is reported, never dropped: a partial mask is a different screen.
+The converted query is checked against the screener catalog, so "usable in a strategy" means
+the query validates. Each refusal names the field, when there is one, and its place in the
+screen ("filter 2", "second sort key"), counted as a person reads the screen: filters are the
+conditions in reading order. The answer is computed each time it is asked for, never stored.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .lang import FieldCatalog, check_query, parse_query, screener_catalog
+
+SCREENER_SOURCES = frozenset({"screener", "daily_screener"})
+_ARITH = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
+_COMPARISONS = frozenset({"gt", "gte", "lt", "lte", "eq"})
+_ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+
+UNSUPPORTED_KEYS = {
+    "post_where": "a filter applied after ranking (post_where)",
+    "computed": "computed columns",
+    "joins": "joined tables",
+    "spine": "a custom row spine",
+}
+"""Parts of ``universe_query_v1`` that change membership and have no place in a version 3 query."""
+
+
+class _Refused(Exception):
+    def __init__(self, code: str, reason: str, *, field: str | None = None, place: str | None = None):
+        super().__init__(reason)
+        self.code, self.reason, self.field, self.place = code, reason, field, place
+
+
+def _refusal(code: str, reason: str, field: str | None = None, place: str | None = None) -> dict[str, Any]:
+    sentence = f"{reason} ({place})" if place else reason
+    return {"usable": False, "code": code, "reason": sentence, "field": field, "place": place}
+
+
+def _sort_place(index: int) -> str:
+    return f"{_ORDINALS[index]} sort key" if index < len(_ORDINALS) else f"sort key {index + 1}"
+
+
+def _present(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, (list, dict, str)):
+        return len(value) > 0
+    return True
+
+
+def _empty_where(where: Any) -> bool:
+    """True when ``where`` holds no conditions: none, or ``all`` groups with nothing inside."""
+    if where is None:
+        return True
+    if not isinstance(where, dict):
+        return False
+    items = where.get("items")
+    return where.get("type") == "all" and isinstance(items, list) and all(_empty_where(i) for i in items)
+
+
+def _ref(field: str) -> dict[str, Any]:
+    return {"type": "ref", "ns": "row", "field": field}
+
+
+class _Converter:
+    def __init__(self, catalog: FieldCatalog) -> None:
+        self.catalog = catalog
+        self.used: list[tuple[str, str]] = []  # (field, place), in reading order
+        self.places: dict[str, str] = {}  # version 3 path -> place
+        self.filters = 0
+
+    def operand(self, op: Any, place: str) -> dict[str, Any]:
+        if not isinstance(op, dict):
+            raise _Refused("no_v3_form", "a value has no version 3 form", place=place)
+        kind = op.get("type")
+        if kind == "col":
+            name = str(op.get("name") or "").strip()
+            if not name:
+                raise _Refused("no_v3_form", "a field has no name", place=place)
+            if op.get("offset") not in (None, 0):
+                raise _Refused("no_v3_form", "a field offset has no version 3 form", field=name, place=place)
+            self.used.append((name, place))
+            return _ref(name)
+        if kind == "lit":
+            value = op.get("value")
+            if value is None or not isinstance(value, (int, float, str, bool)):
+                raise _Refused("no_v3_form", "a value has no version 3 form", place=place)
+            return {"type": "lit", "value": value}
+        if kind == "formula":
+            node = _ARITH.get(str(op.get("op") or ""))
+            args = op.get("args")
+            if node is None:
+                raise _Refused("no_v3_form", f"the operator “{op.get('op')}” has no version 3 form", place=place)
+            if not isinstance(args, list) or len(args) < 2:
+                raise _Refused("no_v3_form", "a formula needs two or more values", place=place)
+            first, *rest = (self.operand(a, place) for a in args)
+            for right in rest:
+                first = {"type": node, "left": first, "right": right}
+            return first
+        raise _Refused("no_v3_form", "a value has no version 3 form", place=place)
+
+    def node(self, node: Any, path: str) -> dict[str, Any] | None:
+        kind = node.get("type") if isinstance(node, dict) else None
+        if kind in ("all", "any"):
+            items = node.get("items")
+            if not isinstance(items, list):
+                raise _Refused("no_v3_form", f"an “{kind}” group has no list of conditions",
+                               place=f"after filter {self.filters}" if self.filters else "filters")
+            kept: list[dict[str, Any]] = []
+            for item in items:
+                converted = self.node(item, f"{path}.items[{len(kept)}]")
+                if converted is not None:
+                    kept.append(converted)
+            if kind == "any" and len(kept) < len(items) or kind == "any" and not kept:
+                raise _Refused("empty_any", "it has an empty “any” group, which Screens can't run either",
+                               place=f"after filter {self.filters}" if self.filters else "filters")
+            # An empty ``all`` is always true, as Screens reads it.
+            return {"type": kind, "items": kept} if kept else None
+        if kind == "not":
+            item = self.node(node.get("item"), f"{path}.item")
+            if item is None:
+                raise _Refused("no_v3_form", "a “not” has nothing inside it",
+                               place=f"after filter {self.filters}" if self.filters else "filters")
+            return {"type": "not", "item": item}
+        if kind in _COMPARISONS or kind == "neq":
+            self.filters += 1
+            place = f"filter {self.filters}"
+            self.places[path] = place
+            left, right = self.operand(node.get("left"), place), self.operand(node.get("right"), place)
+            if kind in ("eq", "neq"):
+                left, right = self._flag(left, right), self._flag(right, left)
+            cmp = {"type": "eq" if kind == "neq" else kind, "left": left, "right": right}
+            if kind == "neq":
+                self.places[f"{path}.item"] = place
+                return {"type": "not", "item": cmp}
+            return cmp
+        self.filters += 1
+        raise _Refused("no_v3_form", f"the condition “{kind}” has no version 3 form", place=f"filter {self.filters}")
+
+    def _flag(self, value: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
+        """Screens stores a flag as 1 or 0; compared with a true/false field, 1 is true and 0 false."""
+        if value.get("type") != "lit" or other.get("type") != "ref":
+            return value
+        spec = self.catalog.get("row", other["field"])
+        v = value.get("value")
+        if spec is not None and spec.type == "bool" and not isinstance(v, bool) and v in (0, 1):
+            return {"type": "lit", "value": bool(v)}
+        return value
+
+    def order_key(self, item: Any, index: int) -> dict[str, Any]:
+        place = _sort_place(index)
+        self.places[f"order_by[{index}]"] = place
+        raw = item if isinstance(item, dict) else {}
+        direction = "asc" if str(raw.get("direction") or "desc").lower() == "asc" else "desc"
+        field = raw.get("field")
+        if isinstance(field, str) and field:
+            self.used.append((field, place))
+            return {"expr": _ref(field), "direction": direction}
+        if raw.get("expr") is None:
+            raise _Refused("no_v3_form", "a sort key has no field", place=place)
+        return {"expr": self.operand(raw.get("expr"), place), "direction": direction}
+
+
+def _place_of(path: str, places: dict[str, str]) -> str | None:
+    best = max((p for p in places if path == p or path.startswith(p + ".") or path.startswith(p + "[")),
+               key=len, default=None)
+    if best is not None:
+        return places[best]
+    if path.startswith("limit"):
+        return "the limit"
+    return None
+
+
+def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[str, Any]:
+    """``{"usable": True, "query": {...}}``, or ``{"usable": False, code, reason, field, place}``.
+
+    ``catalog`` defaults to the screener catalog. A field a screen only shows (``select``) and
+    the catalog lacks is left out of the query's fields: shown columns don't decide membership.
+    """
+    catalog = catalog or FieldCatalog(screener_catalog())
+    if not isinstance(spec, dict) or not spec:
+        return _refusal("no_query", "the screen has no query")
+    source = spec.get("from")
+    if source and str(source) not in SCREENER_SOURCES:
+        return _refusal("other_source", f"it reads “{source}”; version 3 queries read the screener")
+    unsupported = [label for key, label in UNSUPPORTED_KEYS.items() if _present(spec.get(key))]
+    if unsupported:
+        return _refusal("unsupported_part", f"it uses {' and '.join(unsupported)}")
+
+    conv = _Converter(catalog)
+    try:
+        where = None if _empty_where(spec.get("where")) else conv.node(spec.get("where"), "where")
+        order_by = [conv.order_key(item, i) for i, item in enumerate(spec.get("order_by") or [])]
+        if not any(key["expr"].get("type") == "ref" and key["expr"].get("field") == "ticker" for key in order_by):
+            order_by.append({"expr": _ref("ticker"), "direction": "asc"})
+        limit_value = spec.get("limit_per_day")
+        limit = None
+        if limit_value is not None:
+            if isinstance(limit_value, bool) or not isinstance(limit_value, int) or limit_value < 1:
+                raise _Refused("bad_limit", f"its limit “{limit_value}” is not a whole number of stocks",
+                               place="the limit")
+            limit = {"type": "lit", "value": limit_value}
+    except _Refused as exc:
+        return _refusal(exc.code, exc.reason, exc.field, exc.place)
+
+    for name, place in conv.used:
+        if catalog.get("row", name) is None:
+            return _refusal("unknown_field", f"version 3 has no field named “{name}”", name, place)
+
+    fields: dict[str, Any] = {"ticker": _ref("ticker")}
+    for name in spec.get("select") or []:
+        if isinstance(name, str) and name and name != "ticker" and catalog.get("row", name) is not None:
+            fields[name] = _ref(name)
+    query = {"type": "query", "version": 3, "from": "screener", "fields": fields,
+             "where": where, "order_by": order_by, "limit": limit}
+
+    problems = check_query(parse_query(query), catalog)
+    if problems:
+        first = problems[0]
+        field = next((name for name, _ in conv.used if f"row.{name}" in first.message), None)
+        return _refusal(first.code, first.message, field, _place_of(first.path, conv.places))
+    return {"usable": True, "query": query}
+
+
+__all__ = ["SCREENER_SOURCES", "UNSUPPORTED_KEYS", "screen_to_v3_query"]
