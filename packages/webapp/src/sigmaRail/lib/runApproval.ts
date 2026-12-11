@@ -43,16 +43,17 @@ export function useRunApproval(runId: string | null | undefined, irId: string, c
  */
 export function nextFromLines(lines: ApprovalLine[] | null): string | null {
   if (!lines) return null;
-  const reasons = new Set(lines.filter((line) => line.met === false).map((line) => line.reason));
+  const unmet = lines.filter((line) => line.met === false);
+  const has = (code: ApprovalLine["code"]) => unmet.some((line) => line.code === code && !line.signedOffSince);
   const steps: string[] = [];
-  if (reasons.has("risk_withdrawn")) steps.push("Risk signs off this version's limits again");
-  if (reasons.has("risk_missing")) steps.push("Risk signs off this version's limits");
-  if (reasons.has("validator_rejected")) steps.push("the owner overrides the Validator's rejection");
-  if (reasons.has("validator_missing")) steps.push("the Validator accepts this version");
-  if (reasons.has("costs_missing")) steps.push("the run's trading costs are stated");
+  if (has("risk_sign_off_withdrawn")) steps.push("Risk signs off this version's limits again");
+  if (has("risk_sign_off_missing")) steps.push("Risk signs off this version's limits");
+  if (has("validator_rejected")) steps.push("the owner overrides the Validator's rejection");
+  if (has("validator_accept_missing")) steps.push("the Validator accepts this version");
+  if (has("costs_not_stated")) steps.push("the run's trading costs are stated");
   // A new run is needed whenever the run itself can't count: Risk's line or its costs (ADR 0036 rule 3).
-  const needsRun: ApprovalLine["reason"][] = ["risk_withdrawn", "risk_missing", "run_before_sign_off", "costs_missing"];
-  const rerun = needsRun.some((r) => reasons.has(r));
+  const needsRun: ApprovalLine["code"][] = ["risk_sign_off_withdrawn", "risk_sign_off_missing", "costs_not_stated"];
+  const rerun = unmet.some((line) => needsRun.includes(line.code));
   if (steps.length === 0) return rerun ? "Run a new backtest of this version." : null;
   const joined = steps.length > 1 ? `${steps.slice(0, -1).join(", ")} and ${steps[steps.length - 1]}` : steps[0]!;
   const sentence = `${joined[0]!.toUpperCase()}${joined.slice(1)}`;
