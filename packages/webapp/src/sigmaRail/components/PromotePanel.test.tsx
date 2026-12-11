@@ -293,16 +293,24 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(within(controls).queryByRole("button", { name: "Start again" })).toBeNull();
   });
 
-  it("offers no sale once stopped with no positions, nor while a sale is already asked for", async () => {
-    renderPanel({
-      deployments: [
-        deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0 }),
-        deployment({ deployment_id: "d3", requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "running" }),
-      ],
-    });
+  it("once stopped with no positions, offers a calm Release the account, since only a sale frees it (54264317)", async () => {
+    renderPanel({ deployments: [deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0 })] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
-    expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
+    expect(screen.getByTestId("deployment-controls-note")).toHaveTextContent("Its paper account stays with it until you release it.");
+    fireEvent.click(within(controls).getByRole("button", { name: "Release the account" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent(/^Release this deployment's paper account\? The runner cancels any orders left and sells anything still held/);
+    expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("can't be undone");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, release it" }));
+    await waitFor(() => expect(paper.requestDeployment).toHaveBeenCalledWith(expect.objectContaining({ action: "stop_and_liquidate" })));
+  });
+
+  it("offers no sale while a sale is already asked for", async () => {
+    renderPanel({
+      deployments: [deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "running" })],
+    });
+    await screen.findByTestId("deployment-monitor");
+    expect(screen.queryByRole("button", { name: /Sell|Release/ })).toBeNull();
   });
 
   it("offers no sale on a deployment with no paper account (#909 finding 1)", async () => {

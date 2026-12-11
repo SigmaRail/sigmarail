@@ -258,8 +258,17 @@ export function canSell(deployment: PaperDeployment, accounts?: LiveAccountProfi
   if (accounts && !hasActivePaperAccount(deployment, accounts)) return false;
   // A sale the broker refused in part can be asked for again; any other asked-for sale is in hand.
   if (deployment.requested_action === "stop_and_liquidate" && deployment.runner_status !== "partially_liquidated") return false;
-  if (deployment.runner_status === "liquidated") return false;
-  return !(deployment.runner_status === "stopped" && deployment.open_positions === 0);
+  // Only a full sale frees the account (backend 54264317), so even an empty stopped deployment is
+  // offered one: there it releases the account (releasesAccount).
+  return deployment.runner_status !== "liquidated";
+}
+
+/**
+ * A stopped deployment that last reported no positions: its "sale" only cancels any orders left and
+ * sells anything still held, which frees its paper account for another deployment (54264317).
+ */
+export function releasesAccount(deployment: PaperDeployment): boolean {
+  return !holdsSlot(deployment) && deployment.runner_status === "stopped" && deployment.open_positions === 0;
 }
 
 /**

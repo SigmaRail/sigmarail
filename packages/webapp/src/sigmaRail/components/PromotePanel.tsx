@@ -12,6 +12,7 @@ import {
   salePending,
   hasActivePaperAccount,
   hasPaperAccount,
+  releasesAccount,
   NOT_APPROVED_WORDS,
   fetchPaperDeployment,
   fetchPaperDeployments,
@@ -181,6 +182,13 @@ const SELL_ENDED = {
   confirm: "Yes, sell everything",
 };
 
+/** An empty stopped deployment: the sale only frees its account, so it is asked calmly. */
+const RELEASE = {
+  label: "Release the account",
+  ask: "Release this deployment's paper account? The runner cancels any orders left and sells anything still held, then another deployment can use the account. This deployment last reported no positions of its own.",
+  confirm: "Yes, release it",
+};
+
 /** Starting again while a sale still waits: the start replaces the sale (#909 finding 3). */
 const START_CANCELS_SALE =
   "Starting again cancels the stop and sell you asked for. Anything already sold stays sold; every other position and order stays in the account.";
@@ -194,6 +202,7 @@ function stopQuestion(action: Choice, deployment: PaperDeployment, running: bool
     return salePending(deployment) ? `${STOP_CHOICES.start.ask} ${START_CANCELS_SALE}` : STOP_CHOICES.start.ask;
   }
   if (action !== "stop_and_liquidate") return STOP_CHOICES[action].ask;
+  if (releasesAccount(deployment)) return RELEASE.ask;
   const ask = running ? STOP_CHOICES.stop_and_liquidate.ask : SELL_ENDED.ask;
   const positions = deployment.open_positions;
   if (positions == null) return ask;
@@ -202,7 +211,8 @@ function stopQuestion(action: Choice, deployment: PaperDeployment, running: bool
   return `${ask} This deployment last reported ${own} of its own. The sale also sells any other position in the account.`;
 }
 
-function confirmWords(action: Choice, running: boolean): string {
+function confirmWords(action: Choice, running: boolean, release: boolean): string {
+  if (action === "stop_and_liquidate" && release) return RELEASE.confirm;
   return action === "stop_and_liquidate" && !running ? SELL_ENDED.confirm : STOP_CHOICES[action].confirm;
 }
 
@@ -393,11 +403,11 @@ function DeploymentMonitor({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className={`${TOUCH} border-danger text-danger`}
+                  className={releasesAccount(deployment) ? TOUCH : `${TOUCH} border-danger text-danger`}
                   disabled={stopMutation.isPending}
                   onClick={() => setAsking("stop_and_liquidate")}
                 >
-                  {running ? "Stop and sell everything" : "Sell its positions"}
+                  {running ? "Stop and sell everything" : releasesAccount(deployment) ? RELEASE.label : "Sell its positions"}
                 </Button>
               </Learnable>
             ) : null}
@@ -423,23 +433,25 @@ function DeploymentMonitor({
                 ? running
                   ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
                   : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
+              : releasesAccount(deployment)
+                ? "It no longer runs and last reported no positions. Its paper account stays with it until you release it."
               : running
                 ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
                 : "It no longer runs. Its positions and orders stay at the broker, and its paper account stays with it, until you sell them."}
           </p>
           {asking ? (
-            <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
+            <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
               <p className="text-ink">{stopQuestion(asking, deployment, running)}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  variant={asking === "stop_and_liquidate" ? "destructive" : "default"}
+                  variant={asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "destructive" : "default"}
                   className={TOUCH}
                   disabled={stopMutation.isPending}
                   onClick={() => stopMutation.mutate(asking)}
                 >
-                  {stopMutation.isPending ? "Asking…" : confirmWords(asking, running)}
+                  {stopMutation.isPending ? "Asking…" : confirmWords(asking, running, releasesAccount(deployment))}
                 </Button>
                 <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAsking(null)}>
                   Cancel

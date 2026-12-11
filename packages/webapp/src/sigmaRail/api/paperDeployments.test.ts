@@ -9,6 +9,7 @@ import {
   canRestart,
   canSell,
   hasEnded,
+  releasesAccount,
   salePending,
   clockSkew,
   orderWords,
@@ -128,7 +129,10 @@ describe("paper deployments client (#883)", () => {
     const d = { ...base, requested_at: null };
     expect(canSell({ ...d, requested_action: "start", runner_status: "running" })).toBe(true);
     expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: null })).toBe(true);
-    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(false);
+    // Only a full sale frees the account (backend 54264317): an empty stopped deployment releases it.
+    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(true);
+    expect(releasesAccount({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(true);
+    expect(releasesAccount({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 2 })).toBe(false);
     expect(canSell({ ...d, requested_action: "stop_and_liquidate", runner_status: "running" })).toBe(false);
     expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: { account_profile_id: null } })).toBe(false);
     expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: undefined })).toBe(false);
