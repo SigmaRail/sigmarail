@@ -3139,6 +3139,8 @@ export type Query = {
   sigmarailScreenSchema?: Maybe<Scalars['GenericScalar']['output']>;
   /** Summarize point-in-time universe membership by sector over a bounded date range. */
   sigmarailScreenSectorRange?: Maybe<Scalars['GenericScalar']['output']>;
+  /** A Screens screen (universe_query_v1) as a version 3 Universe query, the answer Use in strategy reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit). Read-only. */
+  sigmarailScreenToV3Query?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read the latest or point-in-time price, trend, and relative-strength snapshot for one stock from SigmaRail's read-only daily dataset. The result reports its actual asOfDate, requestedAsOfDate, availabilityStatus, and latestAvailableDate; historical requests may resolve to the latest prior available session. */
   sigmarailStockSnapshot?: Maybe<SigmaRailStockSnapshot>;
   /** Start here to write a version 3 strategy. Everything a version 3 document can contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions. Each slot also gives the question it answers, its profile (what it does, what its rules can use, its capabilities and outputs with their records, and how its rules run), which also says what SigmaRail does in it on its own. decision_timeline gives, for each schedule.decide value, one decision session step by step: the data read and when it is cut, the decision, when orders are sent, when each order type fills and where stops are checked, for backtest, paper and live, with every way paper differs from the backtest and the record that allows it. Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs. */
@@ -3183,7 +3185,7 @@ export type Query = {
   sigmarailStrategyValidatePipeline?: Maybe<Scalars['GenericScalar']['output']>;
   /** Load one installed screener or strategy template, including its canonical AST body. Strategy templates are legacy schema 2 presets that cannot be saved or run. */
   sigmarailTemplate?: Maybe<Scalars['GenericScalar']['output']>;
-  /** List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run. */
+  /** List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run. Each row's usable_in_strategy is computed when asked (ADR 0071 rule 7): for a screener template, {usable: true, query} with the version 3 Universe query, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit); a strategy template is never usable. */
   sigmarailTemplates?: Maybe<Scalars['GenericScalar']['output']>;
   /** Members after the Universe rules for a version 3 document as edited (ADR 0097): the run's own Universe step on the query's rows, every screener session of the window, served in calendar buckets with members_after_rules mean, min and max beside the query's members (labelled mean over sessions). members gives each query row on asOf (a data date, default the last session): included, the matched rules with their effects, and every rule's status. Refused, with a reason, when the Universe has Check problems, a Universe rule has once, or the window is over 260 sessions. A preview, not a run. */
   sigmarailUniverseAfterRules?: Maybe<Scalars['GenericScalar']['output']>;
@@ -3703,6 +3705,12 @@ export type QuerySigmarailScreenSectorRangeArgs = {
   endDate: Scalars['String']['input'];
   spec: Scalars['GenericScalar']['input'];
   startDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailScreenToV3QueryArgs = {
+  spec: Scalars['GenericScalar']['input'];
   tenantId: Scalars['ID']['input'];
 };
 
