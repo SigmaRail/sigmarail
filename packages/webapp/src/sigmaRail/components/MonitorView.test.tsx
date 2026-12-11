@@ -17,7 +17,6 @@ function renderMonitor(deployments: unknown[], onModeChange = jest.fn(), onOpenD
   jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
   if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
-  jest.mocked(live.fetchLocalLiveRuntime).mockRejectedValue(new ApiError("The server isn't available right now.", 502, null));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MonitorView onModeChange={onModeChange} onOpenDeployment={onOpenDeployment} />
@@ -63,9 +62,11 @@ describe("Monitor with nothing deployed (#869)", () => {
     expect(screen.queryByText("Runtime status is unavailable")).toBeNull();
   });
 
-  it("still reports a runtime outage when something is deployed", async () => {
+  it("reads only the paper runner's deployments, never the older local launcher (#932)", async () => {
     renderMonitor([running]);
-    expect(await screen.findByText("Runtime status is unavailable")).toBeTruthy();
+    await screen.findByTestId("monitor-paper-deployments");
+    expect(live.fetchLocalLiveRuntime).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Runtime performance|older local launcher/)).toBeNull();
   });
 });
 
@@ -81,11 +82,10 @@ describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
     expect(onModeChange).toHaveBeenCalledWith("deploy");
   });
 
-  it("opens Deploy on the row's own deployment, and labels the legacy launcher's card", async () => {
+  it("opens Deploy on the row's own deployment", async () => {
     const open = jest.fn();
     renderMonitor([running], jest.fn(), open);
     fireEvent.click(await screen.findByRole("button", { name: /RS leaders/ }));
     expect(open).toHaveBeenCalledWith("dep-1");
-    expect(screen.getByText(/From the older local launcher, which is being retired/)).toBeTruthy();
   });
 });
