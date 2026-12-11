@@ -17,7 +17,7 @@
 7. **Hard stop.** At 3 attempts on one failure or 2 hours, a thread stops and reports instead of improvising.
 8. **No one waits on the owner.**
    - Production data writes run after the Operator snapshots every table they rewrite, logged one line per action on #121.
-   - The Lead promotes to paper when a Risk sign-off (0036), stated costs, an evidence run and no standing Validator rejection (0037) are on record, and accepts any record that passes the critic and the spec-checker.
+   - The Lead promotes to paper when a Risk sign-off (0036), stated costs, an evidence run and the Validator's standing `accept` (0037, amended 2026-12-11 by the owner; before that, only no standing rejection) are on record, and accepts any record that passes the critic and the spec-checker.
    - The owner still decides live trading, Validator overrides (0037 rule 4), deleting stored price history, resuming a job the owner paused, and pushback on the guidelines or direction.
 
 ## Why

@@ -20,7 +20,7 @@ You are the Lead ([ADR 0035](../../../docs/adr/0035-team-operating-model.md), [A
 Rules from the ADR:
 
 - **A run counts as evidence only if Risk signed off on that strategy version before it ran.** Any other run is exploratory and cannot be promoted. If the strategy changes after sign-off, go back to step 3.
-- **A Validator rejection blocks promotion to paper trading.**
+- **Paper trading needs the Validator's `accept` on the exact strategy version** (ADR 0037, amended 2026-12-11). A rejection blocks it until the owner overrides it and the Validator accepts. An edited strategy needs a new `accept`.
 - **No role approves its own work.** The Validator and Risk did not author the strategy.
 - **Research is the platform's customer.** The Researcher works only through the product. Anything it cannot express or trust in the MCP becomes a platform issue for the `cycle` skill, not a workaround.
 
