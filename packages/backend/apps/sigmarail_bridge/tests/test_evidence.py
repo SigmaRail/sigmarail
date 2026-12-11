@@ -412,3 +412,59 @@ def test_a_sign_off_on_another_version_never_approves_a_run(setup, field, value)
     refused = promotion_records.refusal(promotion_records.load(run))
 
     assert refused and refused[0] == "risk_sign_off_missing"
+
+
+# --- #942 point 2: what changed on a running deployment's version -----------------------------
+
+def _version_check(setup, deployment_id):
+    """The deployment's version_check, as the list and the single deployment read it."""
+    info = _info(setup.user)
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=setup.tenant):
+        listed = Query.resolve_sigmarail_live_deployments(None, info, "t")["deployments"]
+        single = Query.resolve_sigmarail_live_deployment(None, info, deployment_id, "t")
+    row = next(d for d in listed if d["deployment_id"] == deployment_id)
+    assert row["version_check"] == single["version_check"]
+    return single["version_check"]
+
+
+def _running(setup):
+    _sign_off(setup)
+    _admit(setup, "approval")
+    _decide(setup, "accept", ["approval"])
+    started = _start(setup, "approval")
+    assert started["ok"], started
+    return started["deployment"]["deployment_id"]
+
+
+def test_a_running_deployment_says_when_risk_withdraws_its_sign_off(setup):
+    """The Architect's #942 reading: the start gate's version checks, read-only, on the approval
+    run. Nothing has changed at first; a withdrawal after the start shows with its code."""
+    deployment_id = _running(setup)
+    assert _version_check(setup, deployment_id) is None
+
+    signed = RiskSignOff.objects.get(withdraws__isnull=True).id
+    assert evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=str(signed),
+                                      reason="Limits too loose.", label="risk")["ok"]
+
+    check = _version_check(setup, deployment_id)
+    assert check == {"code": "risk_sign_off_withdrawn", "message": REFUSAL_WORDS["risk_sign_off_withdrawn"]}
+
+
+def test_a_rejection_shows_until_the_owner_overrides_it_and_a_later_accept_doesnt_clear_it(setup):
+    deployment_id = _running(setup)
+    rejection = _decide(setup, "reject", ["approval"], ["Not reproduced."])["decision"]["decision_id"]
+    assert _version_check(setup, deployment_id)["code"] == "validator_rejected"
+    _decide(setup, "accept", ["approval"])
+    assert _version_check(setup, deployment_id)["code"] == "validator_rejected"  # ADR 0037 rule 2
+
+    assert evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejection,
+                                       reason="Checked by hand.")["ok"]
+    assert _version_check(setup, deployment_id) is None
+
+
+def test_only_a_deployment_holding_a_slot_is_checked(setup):
+    deployment_id = _running(setup)
+    _decide(setup, "reject", ["approval"], ["Overfit."])
+    assert request_deployment_action(setup.tenant, setup.user, action="stop", deployment_id=deployment_id,
+                                     client_factory=lambda: None)["ok"]
+    assert _version_check(setup, deployment_id) is None

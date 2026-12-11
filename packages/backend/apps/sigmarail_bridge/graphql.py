@@ -412,7 +412,11 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "List live and paper deployments owned by the active tenant, with strategy version, "
-            "approval run, environment, lifecycle state, and timestamps."
+            "approval run, environment, lifecycle state, and timestamps. "
+            "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
+            "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
+            "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
+            "doesn't). It keeps running until stopped."
         ),
     )
     sigmarail_live_deployment = GenericScalar(
@@ -427,7 +431,11 @@ class Query(graphene.ObjectType):
             "whether that folder was available, not_started or unavailable. It also returns sessions "
             "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
             "session's record), open_positions, "
-            "next_session and clock_skew_seconds (host minus broker), each null when not yet reported."
+            "next_session and clock_skew_seconds (host minus broker), each null when not yet reported. "
+            "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
+            "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
+            "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
+            "doesn't). It keeps running until stopped."
         ),
     )
     sigmarail_live_performance = GenericScalar(
@@ -1479,6 +1487,7 @@ class Query(graphene.ObjectType):
     def resolve_sigmarail_live_deployments(root, info, tenant_id, limit=50, status=None):
         tenant = _authorize_tenant(info, tenant_id)
         from .models import WorkspaceDeploymentReference
+        from .deployments import version_check
 
         rows = WorkspaceDeploymentReference.objects.filter(tenant=tenant).order_by("-created_at")
         if status:
@@ -1499,6 +1508,7 @@ class Query(graphene.ObjectType):
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
                 "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
                 **_runner_fields(row),
+                "version_check": version_check(row),
             })
         return {"deployments": deployments, "count": len(deployments)}
 
@@ -1506,6 +1516,7 @@ class Query(graphene.ObjectType):
     def resolve_sigmarail_live_deployment(root, info, deployment_id, tenant_id):
         tenant = _authorize_tenant(info, tenant_id)
         from .models import WorkspaceDeploymentReference
+        from .deployments import version_check
 
         deployment_id = str(deployment_id or "").strip()
         if not deployment_id:
@@ -1531,6 +1542,7 @@ class Query(graphene.ObjectType):
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
             **_runner_fields(row),
+            "version_check": version_check(row),
             **read_paper_record(row.deployment_id),
             "latest_snapshot": None,
             "snapshot_status": "unavailable",

@@ -17,7 +17,7 @@ from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import strategy_store
+from . import promotion_records, strategy_store
 from .models import (
     WorkspaceBacktestReference,
     WorkspaceBrokerAccountReference,
@@ -162,6 +162,31 @@ def _approval_run(tenant, ir_id: str, run_id: str) -> WorkspaceBacktestReference
     return WorkspaceBacktestReference.objects.filter(tenant=tenant, ir_id=ir_id).filter(
         Q(run_id=run_id) | Q(job_id=run_id)
     ).first()
+
+
+#: The start gate's checks that can change after a start: a version's records (#942 point 2).
+VERSION_CODES = frozenset({"risk_sign_off_withdrawn", "validator_rejected", "validator_accept_missing"})
+
+
+def version_check(row: WorkspaceDeploymentReference) -> dict[str, str] | None:
+    """What a new start of this running deployment would now be refused for, from its version's
+    records, or ``None`` (the Architect on #942, ADR 0100 rule 6).
+
+    The gate runs only at a start, so a running deployment keeps running after Risk withdraws its
+    sign-off or the Validator rejects its version. This reads the gate's own version checks
+    (``promotion_records``, Postgres only, nothing written) on the approval run, so an owner
+    override clears it and a later accept doesn't (ADR 0037 rule 2). The stored-copy and cost
+    checks can't change after a start and aren't read. Only a deployment holding a slot is checked.
+    """
+    if not holds_slot(row):
+        return None
+    run = _approval_run(row.tenant, row.ir_id, row.approval_run_id)
+    if run is None:
+        return None
+    refused = promotion_records.refusal(promotion_records.load(run))
+    if refused is None or refused[0] not in VERSION_CODES:
+        return None
+    return {"code": refused[0], "message": REFUSAL_WORDS[refused[0]]}
 
 
 def _gate(client_factory: Callable[[], Any], strategy, run) -> dict[str, Any]:
@@ -360,5 +385,7 @@ def request_deployment_action(
             "cancelled_sale": cancels_sale}
 
 
-__all__ = ["MAX_RUNNING", "PARTLY_SOLD", "RUNNER_ENDED", "SALE_GAVE_UP", "SOLD", "deployment_fields", "holds_slot",
-           "request_deployment_action"]
+__all__ = [
+    "MAX_RUNNING", "PARTLY_SOLD", "RUNNER_ENDED", "SALE_GAVE_UP", "SOLD", "VERSION_CODES", "deployment_fields",
+    "holds_slot", "request_deployment_action", "version_check"
+]
