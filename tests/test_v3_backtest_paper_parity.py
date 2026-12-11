@@ -8,9 +8,10 @@ path (the live desk and its per-minute protection, ``live_protection``, on the f
 stops by one rule, so what is compared is what each path decides and sends, not a fill model.
 
 After every session the two must agree on the decision's intents, the orders sent (side, size,
-type and time in force) and the stops resting at the broker (shares and price). The only
-differences allowed are the ones an accepted record names, and each is listed in
-``NAMED_DIFFERENCES`` with its record:
+type and time in force) and the stops resting at the broker (shares and price) when the open
+prints, mid-session and at the end of the day. The only differences allowed are the ones an
+accepted record names. ADR 0101 rule 3 lists them all, and ``NAMED_DIFFERENCES`` follows it by
+hand until 0101's decision timeline is its source. Those that can arise here:
 
 - ADR 0028 rule 6 (as amended for the #896 redesign): live, a sale of a guarded position is sent
   once the broker confirms its stop's cancel or shrink; a backtest sends both at once. Compared
@@ -18,13 +19,26 @@ differences allowed are the ones an accepted record names, and each is listed in
   differs.
 - ADR 0099 (amended, rule 7): live, a sale whose stop cancel is unconfirmed by 09:25 ET isn't
   sent. The broker here answers at once, so it doesn't arise.
-- ADR 0096 rule 5 and 0098: an attached stop for an entry filled at the close works from the next
-  session. A backtest places it at the fill and its fill model judges it only from the next
-  session's bar; paper places it at the next session's open. So under ``at_close`` the stops are
-  compared where both work, during the session, and not at the close.
-- ADR 0096 rule 7 and 0098: live decides at 15:47 on a stand-in for the close; a backtest
-  decides on the close. The stand-in here is the close itself, so the decision time differs
-  and nothing else.
+- ADR 0096 rule 5 and 0098 rule 4: an attached stop for an entry filled at the close works from
+  the next session. A backtest places it at the fill, and its fill model judges it only from the
+  next session's bar. Paper places it at its first protection pass dated the next session, at
+  00:00 ET (``stop_due``; LEAN's ``TimeRules.Every`` runs from midnight), so it rests before the
+  open prints. Under ``at_close`` the stops are therefore compared when the open prints and
+  mid-session, not at the end of the day.
+- ADR 0098 rules 2–3: live decides at 15:47 on stand-in rows; a backtest decides on the close.
+  The stand-in here is the close itself, so the decision time differs and nothing else.
+
+Those that can't arise here, because the fake broker answers at once, every capture is present
+and the strategy sends only market orders:
+
+- Skipped sessions: a capture that is late, missing or fails its hash (ADR 0099 rule 3), and late
+  stand-ins (0098 rule 6).
+- The other held-sale outcomes (0028 rule 6): ``stop_filled_first``, ``split_to_none``,
+  ``stop_restored_triggered`` and the five-minute read of a change with no answer.
+- Fills: paper's market-on-close fills are simulated (0098 rule 7). Day limit and stop orders are
+  sent after 16:00 and market-at-open orders after 19:00 (0098 rule 4).
+- The deploy check: a field whose ``live_source`` is ``none`` (0098 rule 3) is refused before
+  deploy, never at run time.
 
 ``AlgorithmImports`` is stubbed.
 """
@@ -47,15 +61,25 @@ ROOT = Path(__file__).resolve().parents[1]
 SPY_DOC = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
 DAYS = [date(2025, 6, d) for d in (2, 3, 4, 5, 6, 9, 10, 11, 12, 13)]
 
-# Each record's named difference, as the comparison applies it. Every one is a timing within a
-# session, so none changes a per-session comparison; a difference this test finds that isn't
-# here is drift between the paths.
+# Each difference ADR 0101 rule 3 allows, with its record. Those that arise here are timings
+# within a session, so none changes a per-session comparison; a difference this test finds that
+# isn't here is drift between the paths.
 NAMED_DIFFERENCES = {
     "0028-6": "a guarded sale is sent on its stop's confirmed cancel or shrink, in the same session",
     "0099-7": "an unconfirmed cancel by 09:25 ET holds the sale; the broker here confirms at once",
-    "0096-5/0098": "under at_close, an entry filled at the close gets its stop placed at the fill (backtest) "
-                   "or the next open (paper); it works from the next session in both",
-    "0096-7/0098": "live decides at 15:47 on a stand-in for the close; the stand-in is the close here",
+    "0096-5/0098-4": "under at_close, an entry filled at the close gets its stop placed at the fill "
+                     "(backtest) or at 00:00 ET of the next session (paper); it rests at that session's "
+                     "open and works from it in both",
+    "0098-2/3": "live decides at 15:47 on stand-in rows; the stand-in is the close here",
+    # ADR 0101 rule 3's differences that can't arise here (see this module's docstring).
+    "0099-3/0098-6": "a session skipped for a late, missing or mismatched capture or late stand-ins; "
+                     "doesn't arise here",
+    "0028-6 outcomes": "stop_filled_first, split_to_none, stop_restored_triggered and the five-minute read "
+                       "of an unanswered change; doesn't arise here",
+    "0098-7/0098-4 fills": "paper's simulated market-on-close fills, and day limit and stop orders after "
+                           "16:00 or market-at-open after 19:00; doesn't arise here",
+    "0098-3 deploy check": "a live_source none field is refused before deploy, never at run time; "
+                           "doesn't arise here",
 }
 
 
@@ -213,6 +237,10 @@ class World:
     def session(self, day):
         """One session: the decision where the schedule puts it, the market's fills, and what
         then rests."""
+        # Live, the protection pass runs every minute from 00:00 of each session's day: LEAN's
+        # TimeRules.Every yields from midnight on every day DateRules.EveryDay(anchor) lists.
+        self._at(day, 0, 0)
+        self._settle()
         self._at(day, 9, 0)
         if day in self.splits:
             # At the start of the day, before any decision or fill; the bars from today are in
@@ -221,14 +249,12 @@ class World:
             self._settle()
         if self.decide == "before_open":
             self._decide_on(day, DAYS[DAYS.index(day) - 1])
-            self._at(day, 9, 30)
-            self._stops_hit(day, at_open=True)
+        at_open = self._stops()  # what rests when the open prints
+        self._at(day, 9, 30)
+        self._stops_hit(day, at_open=True)
+        if self.decide == "before_open":
             self._fill(("moo",), self.bars[day][0])
-            self._settle()
-        else:
-            self._at(day, 9, 30)
-            self._stops_hit(day, at_open=True)
-            self._settle()
+        self._settle()
         self._at(day, 12, 0)
         working = self._stops()  # the stops the session's bar judges
         self._stops_hit(day, at_open=False)
@@ -244,8 +270,12 @@ class World:
             "session": day.isoformat(),
             "intents": decision.get("intents") if decision.get("session") == day.isoformat() else None,
             "sent": [s[1:] for s in self.sent if s[0] == day.isoformat()],
+            "at_open": at_open,
             "working": working,
-            # 0096 rule 5: under at_close a stop placed at the close works only from the next session.
+            # 0096 rule 5: under at_close a stop placed at the close works only from the next
+            # session. Only an entry filled at the close needs this, but the end-of-day stops are
+            # skipped for every at_close session; a wrong stop still shows in the next session's
+            # at_open and working, which are compared in every session.
             "stops": self._stops() if self.decide == "before_open" else None,
             "held": self.broker.positions.get("AAA", 0),
         })
@@ -263,7 +293,7 @@ def run_both(harness, doc, bars, days, splits=None):  # noqa: F811
 def assert_parity(backtest, paper):
     """Every session alike; a difference names its session and what differs."""
     for b, p in zip(backtest.sessions, paper.sessions, strict=True):
-        for key in ("intents", "sent", "working", "stops", "held"):
+        for key in ("intents", "sent", "at_open", "working", "stops", "held"):
             assert b[key] == p[key], (
                 f"{b['session']}: {key} differ: backtest {b[key]!r}, paper {p[key]!r}. No accepted record names "
                 f"this difference; the named ones are {sorted(NAMED_DIFFERENCES)} (see this module's docstring)")
