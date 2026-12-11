@@ -86,7 +86,7 @@ LOCAL_APPS = [
     "apps.notifications",
     "apps.websockets",
     "apps.integrations",
-    "apps.integrations.ai_assistant",
+    "apps.integrations.ai_assistant.apps.AiAssistantConfig",
     "apps.multitenancy",
     "apps.sso",
     "apps.translations",
