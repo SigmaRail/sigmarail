@@ -353,8 +353,8 @@ def test_populate_writes_the_screener_rewrite_to_the_registry_before_the_screene
     monkeypatch.setattr(ss, "ScreenStore", _Store)
     pop = _populator(5)
     pop._note_screener_rewrite("daily_metrics", "1997-12-31")
-    pop._note_screener_rewrite("screener_ratings_daily", "1997-12-31")
-    assert calls == [], "only the screener's and its joined siblings' rewrites count (ratings is held out)"
+    pop._note_screener_rewrite("screener_forecast_models_daily", "1997-12-31")
+    assert calls == [], "only the screener's and its joined siblings' rewrites count (ADR 0071 rule 6)"
     pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
     assert calls == [(date(2024, 3, 1), "screener_price_tech_daily")], "persisted at once, not held until the refresh"
     pop._note_screener_rewrite("screener_stage_weekly_daily", "2024-03-08")

@@ -10,9 +10,7 @@ stored column of the same name in ``WHERE`` or ``ORDER BY``.
 from __future__ import annotations
 
 import math
-import re
 from datetime import date, timedelta
-from functools import lru_cache
 from typing import Any
 
 from sigmarail_spec.lang import (
@@ -35,7 +33,7 @@ from sigmarail_spec.lang import (
     param_specs,
     screener_catalog,
 )
-from sigmarail_spec.lang.screener import SCREENER_SIBLING_TABLES, screener_field_tables, screener_sibling_columns
+from sigmarail_spec.lang.screener import screener_field_tables
 from sqlglot import exp
 
 from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
@@ -43,8 +41,14 @@ from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
 TABLE_ALIAS = "s"
 SOURCE_TABLES = {"screener": SCREENER_TABLE}
 
-SIBLING_ALIAS = {table: f"j{i}" for i, table in enumerate(SCREENER_SIBLING_TABLES)}
-"""Alias of each sibling table joined to the spine (ADR 0071 rule 2). ``j`` can't clash with ``s``."""
+
+def sibling_alias(table: str) -> str:
+    """Alias of a sibling table joined to the spine (ADR 0071 rule 2).
+
+    Named after the table, never after its place in a list, so admitting another table or
+    column (rule 5) leaves the statement, and the ``sql_hash``, of a mask that doesn't read it alone.
+    """
+    return "j_" + table.removeprefix("screener_")
 
 SESSION_COLUMN = "_session"
 """Per-ticker session number in a history query; ``_`` can't start a field name, so no clash."""
@@ -182,11 +186,14 @@ class _History:
 
 
 def sibling_reads(query: Query, roots: list[Node] | None = None) -> dict[str, list[str]]:
-    """``table -> fields`` of each sibling table ``query`` reads, in ``SCREENER_SIBLING_TABLES`` order.
+    """``table -> fields`` of each sibling table ``query`` reads, by table name.
 
-    ADR 0071 rule 2: a query joins only the sibling tables it reads. ``roots`` limits the read
-    to some of the query's expressions (the range statement computes no fields). ``as_raw``
-    reads its ratio's fields from the spine (ADR 0043), so only ``row`` refs name a sibling field.
+    ADR 0071 rule 2: a query joins only the sibling tables it reads, and reads only their
+    fields it uses. A field's table is the Spec catalog's (``screener_field_tables``), which
+    admits a sibling's columns one by one (rule 5, amended), so a table may be joined for some
+    of its columns only. ``roots`` limits the read to some of the query's expressions (the
+    range statement computes no fields). ``as_raw`` reads its ratio's fields from the spine
+    (ADR 0043), so only ``row`` refs name a sibling field.
     """
     owner = screener_field_tables()
     read: dict[str, list[str]] = {}
@@ -196,30 +203,20 @@ def sibling_reads(query: Query, roots: list[Node] | None = None) -> dict[str, li
                 table = owner.get(node.field, SCREENER_TABLE)
                 if table != SCREENER_TABLE and node.field not in read.setdefault(table, []):
                     read[table].append(node.field)
-    return {t: read[t] for t in SCREENER_SIBLING_TABLES if t in read}
-
-
-_TEXT_TYPE = re.compile(r"(?:(?:Nullable|LowCardinality)\()*(?:Date|Enum8\(.*\))\)*")
-"""A sibling ``Date`` or ``Enum8`` column type, which reads as text (ADR 0071 rule 3)."""
-
-
-@lru_cache(maxsize=1)
-def _text_columns() -> frozenset[tuple[str, str]]:
-    """``(table, column)`` of each sibling column that reads as text."""
-    return frozenset((t, c) for t, c, ch_type, _ in screener_sibling_columns() if _TEXT_TYPE.fullmatch(ch_type))
+    return {t: read[t] for t in sorted(read)}
 
 
 def sibling_column(field: str) -> exp.Expression:
     """The spine's or a joined sibling's column for a ``row`` field."""
     table = screener_field_tables().get(field, SCREENER_TABLE)
-    return exp.column(field, table=SIBLING_ALIAS.get(table, TABLE_ALIAS))
+    return exp.column(field, table=TABLE_ALIAS if table == SCREENER_TABLE else sibling_alias(table))
 
 
 def join_siblings(select: exp.Select, reads: dict[str, list[str]], on_dates: Any) -> exp.Select:
     """``select`` (reading the spine as ``s``) with each sibling table in ``reads`` left-joined.
 
     Each sibling is read ``FINAL``, on the dates ``on_dates(date column)`` keeps, with only the
-    fields the query reads; its ``Date`` and ``Enum8`` columns as text. The join is
+    fields the query reads; its text fields as text, whatever their storage type. The join is
     ``LEFT ANY`` on ``(ticker, date)`` with ``join_use_nulls = 1`` on this ``SELECT``, so a
     ticker without a sibling row on a date reads every field of that table as NULL, never a
     type default (ADR 0071 rules 2 and 4). The setting stays on this ``SELECT``: a statement
@@ -227,14 +224,16 @@ def join_siblings(select: exp.Select, reads: dict[str, list[str]], on_dates: Any
     """
     if not reads:
         return select
-    text = _text_columns()
+    catalog = screener_catalog()
     for table, fields in reads.items():
-        alias = SIBLING_ALIAS[table]
+        alias = sibling_alias(table)
         columns: list[exp.Expression] = [exp.column("ticker"), exp.column("date")]
         for name in fields:
+            # A text field's storage may be Date or Enum8; it reads as its ISO date or label (rule 3).
+            spec = catalog.get("row", name)
             col = exp.column(name)
             columns.append(exp.alias_(exp.Anonymous(this="toString", expressions=[col]), name)
-                           if (table, name) in text else col)
+                           if spec is not None and spec.type == "string" else col)
         right = exp.Select(expressions=columns).from_(exp.Final(this=exp.Table(this=exp.to_identifier(table))))
         right = right.where(on_dates(exp.column("date")))
         on = exp.and_(

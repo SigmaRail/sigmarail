@@ -53,6 +53,14 @@ CREATE TABLE screener_ownership_daily (
 INSERT INTO screener_ownership_daily
 SELECT ticker, date, 100 + cityHash64(ticker, 'h') % 50, toDate('2023-11-14'), cityHash64(ticker, 'tr') % 3, now()
 FROM screener_price_tech_daily WHERE ticker NOT IN ('GAP', 'BBB');
+CREATE TABLE screener_ratings_daily (
+  ticker String, date Date, technical_rating Nullable(Float64), high_growth_momentum_rating Nullable(Float64),
+  lastupdated DateTime
+) ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
+INSERT INTO screener_ratings_daily
+SELECT ticker, date, if(ticker = 'DDD' AND toDayOfMonth(date) % 2 = 0, NULL, cityHash64(ticker, date, 'tr') % 99 + 1),
+  cityHash64(ticker, date, 'hg') % 99 + 1, now()
+FROM screener_price_tech_daily WHERE ticker != 'ETF1';
 """
 """Sibling rows (ADR 0071): ``NUL`` and ``TIE2`` have no stage row on any date and ``AAA`` misses
 some; ``CCC``'s stage is NULL in storage; ``GAP`` and ``BBB`` have no ownership row."""
@@ -168,6 +176,35 @@ def test_a_query_joins_only_the_sibling_tables_it_reads():
     data, params = QUERIES["two_siblings_rank_and_text"]
     sql, _ = query_range_to_sql(parse_query(data), start=DATES[0], end=DATES[-1], params=params)
     assert sql.count("LEFT ANY JOIN") == 2
+
+
+@_needs_local
+def test_a_partly_admitted_sibling_table_joins_for_its_admitted_columns_only(monkeypatch):
+    """ADR 0071 rule 5 (amended): a table joins for the columns the catalog admits, one by one."""
+    from sigmarail.lang import query_sql
+
+    admitted = {**query_sql.screener_field_tables(), "technical_rating": "screener_ratings_daily"}
+    monkeypatch.setattr(query_sql, "screener_field_tables", lambda: admitted)
+    query = parse_query(_query(
+        where={"type": "gte", "left": ref("technical_rating"), "right": lit(40)},
+        order_by=[{"expr": ref("price_vs_sma30w"), "direction": "desc"}], limit=lit(4)))
+    sql, values = query_range_to_sql(query, start=DATES[0], end=DATES[-1])
+    assert "SELECT ticker, date, technical_rating FROM screener_ratings_daily FINAL" in sql
+    assert "high_growth_momentum_rating" not in sql and sql.count("LEFT ANY JOIN") == 2
+    by_date: dict[str, list[str]] = {}
+    for day, ticker, _ in _ch(sql, values):
+        by_date.setdefault(day, []).append(ticker)
+    for day in DATES:
+        per_sql, per_values = query_to_sql(query, as_of=day)
+        assert by_date.get(day.isoformat(), []) == [r[0] for r in _ch(per_sql, per_values)], day
+    assert any(by_date.values())
+
+
+def test_a_sibling_alias_is_named_after_its_table_not_its_place():
+    """Admitting another table or column leaves the statement of a mask that doesn't read it alone."""
+    data, params = QUERIES["sibling_filter_and_sort_key"]
+    sql, _ = query_to_sql(parse_query(data), as_of=DATES[0], params=params)
+    assert "AS j_stage_weekly_daily ON j_stage_weekly_daily.ticker = s.ticker" in sql
 
 
 def test_a_history_query_reading_a_sibling_field_is_refused_for_now():
