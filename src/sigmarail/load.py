@@ -6,12 +6,10 @@ import logging
 import argparse
 import os
 import re
-import glob
-import shutil
 import zipfile
 from datetime import datetime, timedelta, date
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Sequence, Tuple, Union
+from typing import Optional, Dict, Any, List, Sequence, Tuple
 import pandas as pd
 
 from sigmarail.database import load_single_csv
@@ -556,7 +554,6 @@ class DataLoader:
 
             # Load each file pattern
             for file_pattern, table_name_lower in file_patterns.items():
-                table_name = table_name_lower.upper() # Use uppercase for lookup, keep lower for DB
                 if allowed_tables and table_name_lower not in allowed_tables:
                     continue
 
@@ -624,50 +621,65 @@ class DataLoader:
             return False
 
     def backup_csv_files(self) -> bool:
-        """Create a backup of CSV files before loading them into ClickHouse.
+        """Archive the downloaded CSV files in ``backup/`` and remove them.
+
+        A backup never writes over a zip that exists (#915): a refill whose downloads failed
+        once replaced that morning's ``SHARADAR_<day>.zip`` with an empty one. The day's first
+        backup is ``SHARADAR_<day>.zip``; a later one that day is ``SHARADAR_<day>_<time>.zip``.
+        Files with no rows are removed without writing a zip.
 
         Returns:
             bool: True if backup was successful, False otherwise
         """
         try:
-            # Create backup directory with timestamp
-            timestamp = datetime.now().strftime('%Y%m%d')
-            backup_dir = os.path.join(self.data_dir, 'backup', f'SHARADAR_{timestamp}')
-            os.makedirs(backup_dir, exist_ok=True)
+            csv_files = sorted(Path(self.data_dir).glob('*.csv'))
+            with_rows = [path for path in csv_files if _csv_has_rows(path)]
+            if not with_rows:
+                logger.warning("No downloaded rows to back up; no backup zip written")
+            else:
+                backup_root = Path(self.data_dir) / 'backup'
+                backup_root.mkdir(parents=True, exist_ok=True)
+                now = datetime.now()
+                zip_path = _free_backup_path(backup_root, now)
+                partial = zip_path.with_name(zip_path.name + '.partial')
+                with zipfile.ZipFile(partial, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                    for csv_file in with_rows:
+                        zipf.write(csv_file, csv_file.name)
+                        logger.info(f"Backed up {csv_file.name}")
+                if zip_path.exists():  # appeared while writing: never replace it
+                    raise FileExistsError(f"{zip_path} appeared during the backup; kept {partial}")
+                os.replace(partial, zip_path)
+                logger.info(f"Created compressed backup at {zip_path}")
 
-            # Copy all CSV files to backup directory
-            csv_files = glob.glob(os.path.join(self.data_dir, '*.csv'))
             for csv_file in csv_files:
-                filename = os.path.basename(csv_file)
-                shutil.copy2(csv_file, os.path.join(backup_dir, filename))
-                logger.info(f"Backed up {filename}")
-
-            # Create zip file
-            zip_path = os.path.join(self.data_dir, 'backup', f'SHARADAR_{timestamp}.zip')
-            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                for root, _, files in os.walk(backup_dir):
-                    for file in files:
-                        if file.endswith('.csv'):  # Only zip the CSV files
-                            file_path = os.path.join(root, file)
-                            arcname = os.path.relpath(file_path, backup_dir)
-                            zipf.write(file_path, arcname)
-
-            logger.info(f"Created compressed backup at {zip_path}")
-
-            # Remove original CSV files
-            for csv_file in csv_files:
-                os.remove(csv_file)
-                logger.info(f"Removed original file: {os.path.basename(csv_file)}")
-
-            # Remove the backup directory
-            shutil.rmtree(backup_dir)
-            logger.info(f"Removed backup directory: {backup_dir}")
-
+                csv_file.unlink()
+                logger.info(f"Removed original file: {csv_file.name}")
             return True
 
         except Exception as e:
             logger.error(f"Failed to create backup: {e}")
             return False
+
+
+def _csv_has_rows(path: Path) -> bool:
+    """Whether a downloaded CSV holds a row beyond its header."""
+    with path.open('rb') as fh:
+        return bool(fh.readline()) and bool(fh.readline().strip())
+
+
+def _free_backup_path(backup_root: Path, now: datetime) -> Path:
+    """``SHARADAR_<day>.zip``, or a name beside it when a backup of that day exists."""
+    day = now.strftime('%Y%m%d')
+    candidate = backup_root / f'SHARADAR_{day}.zip'
+    if not candidate.exists():
+        return candidate
+    stamp = now.strftime('%H%M%S')
+    candidate = backup_root / f'SHARADAR_{day}_{stamp}.zip'
+    n = 2
+    while candidate.exists():
+        candidate = backup_root / f'SHARADAR_{day}_{stamp}_{n}.zip'
+        n += 1
+    return candidate
 
 
 def recent_renames(renames: Sequence[Any], today: date, lookback_days: int = RENAME_LOOKBACK_DAYS) -> List[Any]:
