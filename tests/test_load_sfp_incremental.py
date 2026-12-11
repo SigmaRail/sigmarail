@@ -29,7 +29,7 @@ def test_sfp_incremental_params_use_lastupdated_gte(mock_get_client):
 
     params = get_incremental_download_params('SFP')
 
-    assert params == {'lastupdated.gte': '2026-04-20'}
+    assert params == {'lastupdated.gte': '2026-04-19'}
     query_sql = mock_client.query.call_args[0][0]
     assert 'max(lastupdated)' in query_sql
     assert 'sfp' in query_sql.lower()
@@ -43,7 +43,27 @@ def test_sep_incremental_params_unchanged(mock_get_client):
 
     params = get_incremental_download_params('SEP')
 
-    assert params == {'lastupdated.gte': '2026-04-20'}
+    assert params == {'lastupdated.gte': '2026-04-19'}
+
+
+@pytest.mark.parametrize(
+    'table, watermark, expected',
+    [
+        # A daytime load wrote a row stamped 13:52 on 12-09; the vendor publishes the
+        # rest of 12-09's rows that evening, so the next load must read 12-09 again.
+        ('SEP', datetime(2026, 12, 9, 13, 52, 41), {'lastupdated.gte': '2026-12-09'}),
+        ('SFP', datetime(2026, 12, 9, 0, 0), {'lastupdated.gte': '2026-12-09'}),
+        ('DAILY', date(2026, 12, 9), {'date.gte': '2026-12-09'}),
+        ('ACTIONS', date(2026, 12, 11), {'date.gte': '2026-12-11'}),
+    ],
+)
+@patch('sigmarail.load.get_client')
+def test_incremental_download_reads_the_watermark_day_again(mock_get_client, table, watermark, expected):
+    mock_client = MagicMock()
+    mock_client.query.return_value.result_rows = [(watermark,)]
+    mock_get_client.return_value = mock_client
+
+    assert get_incremental_download_params(table) == expected
 
 
 @patch('sigmarail.load.download_table_with_pagination')
