@@ -344,7 +344,10 @@ class PaperRunner:
             # At the broker, with or without an engine: an ended deployment's positions too (#896).
             failed, next_try = self.sale_failures.get(deployment.deployment_id, (0, None))
             if next_try is not None and self.now() < next_try:
-                return  # waiting after a failed try (#954)
+                # Waiting after a failed try (#954); reported at each pass, so the record's
+                # heartbeat stays fresh through the wait (#958 point 1).
+                self._report(deployment, STOPPED, name)
+                return
             try:
                 sold = self.broker_for(deployment.account_profile_id).liquidate()
             except (BrokerKeysError, OSError, ValueError, KeyError) as exc:

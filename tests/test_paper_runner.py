@@ -961,10 +961,26 @@ def test_a_sale_the_broker_refuses_is_tried_again_after_a_wait(setup):
     runner, clock = _sale_runner(setup, lambda profile: broker)
 
     assert _walk(runner, clock, 10, tried) == [0, 5]
-    assert runner.store.reports == [("stopped", NAME), ("liquidated", NAME)]
+    assert runner.store.reports == [("stopped", NAME)] * 5 + [("liquidated", NAME)]  # a report per pass of the wait
     alerts = _runner_alerts(setup)
     assert [a["kind"] for a in alerts] == ["liquidate_failed", "liquidated"]
     assert alerts[0]["message"] == ("stop and sell failed; tried again in 5 minutes: HTTP 500 for key [redacted]")
+
+
+def test_a_sale_waiting_to_be_tried_again_reports_at_every_pass(setup):
+    # #958 point 1: the wait after a failed try reports each pass, so the record's heartbeat
+    # stays fresh through the 5- and 15-minute waits; the sale isn't tried early.
+    tried, broker = [], FakeBroker()
+
+    def refused():
+        tried.append(clock[0])
+        raise OSError("HTTP 503")
+
+    broker.liquidate = refused
+    runner, clock = _sale_runner(setup, lambda profile: broker)
+
+    assert _walk(runner, clock, 20, tried) == [0, 5]
+    assert runner.store.reports == [("stopped", NAME)] * 20  # one per pass, the waits included
 
 
 def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the_fix(setup):
@@ -980,7 +996,7 @@ def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the
     runner, clock = _sale_runner(setup, no_keys)
 
     assert _walk(runner, clock, 40, tried) == [0, 5, 20]
-    assert runner.store.reports == [("stopped", NAME)] * (MAX_SALE_TRIES - 1) + [("liquidation_failed", NAME)]
+    assert runner.store.reports == [("stopped", NAME)] * 20 + [("liquidation_failed", NAME)]  # each pass of the waits
     alerts = _runner_alerts(setup)
     assert [a["message"] for a in alerts[:-1]] == [
         "stop and sell failed; tried again in 5 minutes: the keys file has no keys for paper account 'alpaca-paper-1'",
