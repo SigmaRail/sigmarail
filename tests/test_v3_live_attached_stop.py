@@ -83,3 +83,32 @@ def test_the_stored_state_keeps_whether_the_stop_is_attached():
     assert attached.positions["AAA"].stop_attached is True
     assert risk_only.positions["AAA"].stop_attached is False
 
+
+
+# ----- when an at_close entry's stop is sent (ADR 0098 rule 4) ------------------------------------
+
+
+def _moc_filled(harness, at, close_hour=16):  # noqa: F811
+    """A desk whose last entry, a market-on-close order for 2025-06-03, has a fill reported."""
+    from datetime import datetime
+
+    hours = types.SimpleNamespace(
+        GetNextMarketClose=lambda t, extended: datetime(t.year, t.month, t.day, close_hour, 0))
+    algorithm = types.SimpleNamespace(
+        Time=at, _anchor="SPY", Securities={"SPY": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))},
+        _orders={31: {"symbol": "AAA", "quantity": 10, "attach_stop": 44.0, "order_type": "moc",
+                      "submitted_for": "2025-06-03"}},
+        _fills_since_decision=[types.SimpleNamespace(order_id=31)])
+    return harness._LeanDesk(algorithm)
+
+
+def test_an_at_close_entrys_stop_is_due_once_its_fill_is_reported_after_the_close(harness):  # noqa: F811
+    # 0098 rule 4: sent after D's close, once the fill is reported; it works from D+1 (0096 rule 5).
+    from datetime import datetime
+
+    assert _moc_filled(harness, datetime(2025, 6, 3, 16, 0)).stop_due("AAA") is True
+    assert _moc_filled(harness, datetime(2025, 6, 3, 16, 1)).stop_due("AAA") is True
+    # Paper simulates the close fill and may report it early: a stop sent then would work in D's last minutes.
+    assert _moc_filled(harness, datetime(2025, 6, 3, 15, 59)).stop_due("AAA") is False
+    # An early close: due from that close.
+    assert _moc_filled(harness, datetime(2025, 6, 3, 13, 0), close_hour=13).stop_due("AAA") is True

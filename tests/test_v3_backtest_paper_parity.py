@@ -21,10 +21,9 @@ hand until 0101's decision timeline is its source. Those that can arise here:
   sent. The broker here answers at once, so it doesn't arise.
 - ADR 0096 rule 5 and 0098 rule 4: an attached stop for an entry filled at the close works from
   the next session. A backtest places it at the fill, and its fill model judges it only from the
-  next session's bar. Paper places it at its first protection pass dated the next session, at
-  00:00 ET (``stop_due``; LEAN's ``TimeRules.Every`` runs from midnight), so it rests before the
-  open prints. Under ``at_close`` the stops are therefore compared when the open prints and
-  mid-session, not at the end of the day.
+  next session's bar. Paper sends it once the fill is reported, at or after the close
+  (``stop_due``): at once here, where the fill is reported at the close. So the stops agree at
+  the end of the day too.
 - ADR 0098 rules 2–3: live decides at 15:47 on stand-in rows; a backtest decides on the close.
   The stand-in here is the close itself, so the decision time differs and nothing else.
 
@@ -67,9 +66,9 @@ DAYS = [date(2025, 6, d) for d in (2, 3, 4, 5, 6, 9, 10, 11, 12, 13)]
 NAMED_DIFFERENCES = {
     "0028-6": "a guarded sale is sent on its stop's confirmed cancel or shrink, in the same session",
     "0099-7": "an unconfirmed cancel by 09:25 ET holds the sale; the broker here confirms at once",
-    "0096-5/0098-4": "under at_close, an entry filled at the close gets its stop placed at the fill "
-                     "(backtest) or at 00:00 ET of the next session (paper); it rests at that session's "
-                     "open and works from it in both",
+    "0096-5/0098-4": "under at_close, an entry filled at the close gets its stop at the fill (backtest) "
+                     "or once the fill is reported, not before the close (paper); it works from the next "
+                     "session in both",
     "0098-2/3": "live decides at 15:47 on stand-in rows; the stand-in is the close here",
     # ADR 0101 rule 3's differences that can't arise here (see this module's docstring).
     "0099-3/0098-6": "a session skipped for a late, missing or mismatched capture or late stand-ins; "
@@ -272,11 +271,7 @@ class World:
             "sent": [s[1:] for s in self.sent if s[0] == day.isoformat()],
             "at_open": at_open,
             "working": working,
-            # 0096 rule 5: under at_close a stop placed at the close works only from the next
-            # session. Only an entry filled at the close needs this, but the end-of-day stops are
-            # skipped for every at_close session; a wrong stop still shows in the next session's
-            # at_open and working, which are compared in every session.
-            "stops": self._stops() if self.decide == "before_open" else None,
+            "stops": self._stops(),
             "held": self.broker.positions.get("AAA", 0),
         })
 

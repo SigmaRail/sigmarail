@@ -195,7 +195,9 @@ def test_a_stop_refused_for_another_reason_alerts_every_time(harness):  # noqa: 
     assert broker.sales() == []
 
 
-def test_an_entry_filled_at_the_close_gets_its_stop_from_the_next_session(harness):  # noqa: F811
+def test_an_entry_filled_at_the_close_gets_its_stop_once_the_close_has_passed(harness):  # noqa: F811
+    # ADR 0098 rule 4: sent after the close, once the fill is reported; it works from the next
+    # session (0096 rule 5). Paper may report a simulated close fill early: the stop waits.
     algorithm = _restarted(harness, held=0, at=(16, 0))
     broker = algorithm.broker
     broker.orders.clear()
@@ -208,11 +210,12 @@ def test_an_entry_filled_at_the_close_gets_its_stop_from_the_next_session(harnes
     for security in algorithm.Securities.values():
         security.Exchange.Hours.GetNextMarketClose = lambda t, extended: datetime(t.year, t.month, t.day, 16, 0)
 
-    broker.fill(40)  # at the 4th's close
+    algorithm.Time = broker.time = datetime(2025, 6, 4, 15, 59)
+    broker.fill(40)  # reported early, a minute before the 4th's close
     algorithm._protection_pass()
     assert broker.stops() == []
 
-    algorithm.Time = datetime(2025, 6, 5, 9, 31)
+    algorithm.Time = datetime(2025, 6, 4, 16, 0)
     algorithm._protection_pass()
     assert [(s, p) for _, s, p in broker.stops()] == [(5, 44.0)]
     broker.check()
