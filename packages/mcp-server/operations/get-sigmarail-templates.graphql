@@ -2,10 +2,9 @@
 # UniverseQueryV1 screens. Strategy templates are legacy schema 2 PipelineDocument presets, which Save and
 # SubmitSigmaRailBacktest refuse; write version 3 strategies from GetSigmaRailStrategyAuthoring. Each row's
 # usable_in_strategy says whether the template can become a strategy's Universe, computed when asked (ADR 0071 rule
-# 7), the same answer Studio's Use in strategy reads: {usable: true, query} with the version 3 Universe query to put
-# in universe.query, or {usable: false, code, reason, field, place} naming the field and where it sits (filter 2,
-# second sort key, the limit). A strategy template is never usable. Read it as served; don't convert a screen
-# yourself.
+# 7): {usable: true, query} with the version 3 Universe query to put in universe.query, or {usable: false, code,
+# reason, field, place} naming the field and where it sits (filter 2, second sort key, the limit). A strategy
+# template is never usable. Read it as served; don't convert a screen yourself.
 query GetSigmaRailTemplates($tenantId: ID!, $kind: String, $status: String) {
   sigmarailTemplates(tenantId: $tenantId, kind: $kind, status: $status)
 }
