@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import patch
 import os
 from graphql_relay import to_global_id
 
@@ -193,8 +194,10 @@ class TestDeleteTenantMutation:
         graphene_client.force_authenticate(user)
         graphene_client.set_tenant_dependent_context(tenant, TenantUserRole.OWNER)
 
-        executed = self.mutate(graphene_client, {"id": to_global_id("TenantType", tenant.id)})
+        with patch("apps.multitenancy.schema.subscriptions.get_schedule") as schedule:
+            executed = self.mutate(graphene_client, {"id": to_global_id("TenantType", tenant.id)})
 
+        schedule.assert_not_called()  # refused before the subscription is touched
         error = executed["errors"][0]
         assert error["message"] == "GraphQlValidationError"
         assert error["extensions"]["non_field_errors"][0] == {
