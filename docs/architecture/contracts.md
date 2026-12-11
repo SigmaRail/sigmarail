@@ -44,9 +44,8 @@ Every file that is generated from another, or copied from it, has a CI check tha
 | `packages/sigmarail-spec/tests/fixtures/editing/**` | `tools/editing_fixtures.py` | `test_edits.py` (stale or missing fixture fails) |
 | `packages/webapp-libs/webapp-api-client/graphql/schema/api.graphql` (also bundled into the MCP image) | the backend's GraphQL schema | `test_mcp_schema.py` (backend job, #911) |
 | `packages/webapp-libs/webapp-api-client/src/graphql/__generated/**` | `api.graphql` and the webapp's operations | regenerate and `git status` (CI `webapp` job, ce90428e) |
-| `src/sigmarail/spec/lineage-manifest.json` | `spec/lineage-manifest.json` | `test_core_lineage.py` (the two copies are equal) |
-| `spec/lineage-manifest.json` | `tools/generate_lineage_manifest.py` over `src/sigmarail/sql/schema` | **None.** It is hashed in the Spec lock, which catches an edit to the file but not a stale file. #928 item: regenerate it in CI and fail on a diff. |
-| `src/sigmarail/sql/extensions/<module>/contract.json` | `tools/generate_extension_contracts.py` over each module's `manifest.json` and SQL | **None in CI.** The tool has a `--check` flag that CI doesn't run. #928 item: run it in the `spec` or core job. |
+| `spec/lineage-manifest.json`, `spec/module-manifest.json` and their `src/sigmarail/spec/` copies | `tools/generate_lineage_manifest.py` over `src/sigmarail/sql/schema` | "Lineage and module manifests match the SQL schema" (CI unit job, 4d08a967): regenerate, then `git diff --exit-code`. `test_core_lineage.py` also checks that the two lineage copies are equal. |
+| `src/sigmarail/sql/extensions/<module>/contract.json` | `tools/generate_extension_contracts.py` over each module's `manifest.json` and SQL | "Extension contracts match their SQL manifests" (CI unit job, 4d08a967): `--check` |
 | `packages/backend/apps/sigmarail_bridge/migrations/**` | the bridge's Django models | `test_migrations_match_models.py` (`makemigrations --check`) |
 | `pnpm-lock.yaml`, `packages/backend/uv.lock` | package manifests | `pnpm install --frozen-lockfile`, `uv sync --frozen` |
 | `packages/mcp-server/mutation-allowlist.txt` | written by hand, checked against the operations | `test_mcp_tool_list.py`, `test_evidence.py` |
