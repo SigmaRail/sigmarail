@@ -374,6 +374,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     renderPanel({ deployments: [pending] });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...pending, requested_action: "start" }, cancelledSale: true });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
+    expect(screen.getByTestId("deployment-controls-note")).toHaveTextContent("The sale you asked for is with the runner; Start again cancels it.");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("Starting again cancels the stop and sell you asked for. Anything already sold stays sold; every other position and order stays in the account.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
     await waitFor(() =>
@@ -446,7 +447,8 @@ describe("what a run still needs for paper: the gate's served checks (#904, ADR 
 
   it("lists each area under the gate's sentence, in its order and words, and says every next step once", async () => {
     renderPanel({ gate: { ok: false, code: "risk_sign_off_missing", message: CHECKS[0].message, checks: CHECKS } });
-    expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent(CHECKS[0].message);
+    // The first failing check says the gate's sentence, so the verdict leads the list instead.
+    expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper yet. What's done and what's missing:");
     const list = await screen.findByTestId("approval-checklist");
     expect(within(list).getAllByRole("listitem").map((item) => item.getAttribute("data-testid"))).toEqual(["approval-risk", "approval-validator", "approval-costs"]);
     expect(within(list).getByTestId("approval-risk")).toHaveAttribute("data-met", "false");

@@ -45,6 +45,12 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 
+/**
+ * The verdict's line above the gate's checklist: the first failing check already says the gate's
+ * sentence, so the verdict doesn't say it twice.
+ */
+const APPROVAL_LEAD = "Not approved for paper yet. What's done and what's missing:";
+
 /** While any deployment is starting, running or stopping, its record is read this often. */
 const MONITOR_EVERY_MS = 10_000;
 
@@ -464,6 +470,8 @@ function DeploymentMonitor({
               ? running
                 ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
                 : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
+            : deployment.sale_pending
+              ? "It no longer runs. The sale you asked for is with the runner; Start again cancels it."
             : !deployment.holds_slot && !deployment.holds_account
               ? "It no longer runs and has sold everything. Its paper account is free for another deployment."
             : releasesAccount(deployment)
@@ -809,7 +817,7 @@ export function PromotePanel({
                         : "border-warn bg-surface-sunk text-ink"
                   }`}
                 >
-                  {verdict.text}
+                  {verdict.kind === "gate_failed" && approval ? APPROVAL_LEAD : verdict.text}
                 </p>
                 </Learnable>
               ) : null}
