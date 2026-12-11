@@ -292,6 +292,10 @@ services:
       SIGMARAIL_UPDATE_SCRIPT: /app/scripts/daily-update.sh
       # Weekly lineage audit day (ISO weekday, 1 = Monday); empty keeps it off (#411).
       SIGMARAIL_LINEAGE_AUDIT_WEEKDAY: ${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY:-}
+      # Populate by recorded lineage (ADR 0068, #413 step 5). Only sigmarail-populate reads it:
+      # the nightly's populate step and any manual populate in this container. The first run
+      # with an empty build_state is the full bootstrap rebuild; set 0 to go back to the old plan.
+      SIGMARAIL_POPULATE_LINEAGE: ${SIGMARAIL_POPULATE_LINEAGE:-1}
       # The checkout revision this image was built from, as for the other services (#202).
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
     secrets:
