@@ -6,10 +6,9 @@ from rest_framework.test import APIClient
 
 pytestmark = pytest.mark.django_db
 
-# What the bridge lists today, not a specification. SigmaRail's template catalog has
-# metadata for 12 more screener ids, but they have no body: the catalog reads their JSON
-# from examples/universe_query_v1/templates, which is not in this repository, and skips
-# an id whose body does not load. If those screens come back, this list grows.
+# What the bridge lists today, not a specification: the catalog ids whose body is a version 1
+# screen. The 25 packaged JSON templates (src/sigmarail/templates/screens, #991) are version 2,
+# which this REST list does not serve; two of them are reached through the alias ids below.
 _CATALOG_PRESET_IDS = frozenset(
     {
         "canslim",
@@ -23,6 +22,7 @@ _CATALOG_PRESET_IDS = frozenset(
         "inst_accumulating",
         "inst_accumulating_strong",
         "julian_komar",
+        "julian_komar_best_winners",
         "leaders",
         "minervini_tt",
         "setup_quality_leaders",
