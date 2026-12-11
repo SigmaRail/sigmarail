@@ -25,7 +25,8 @@ def test_the_worker_checks_where_sigmarail_lab_comes_from_at_startup():
     assert "import sigmarail_lab.docker_slot" in entrypoint
 
 
-def test_the_live_backend_runs_four_workers_even_in_debug():
-    """#604: debug mode alone would give gunicorn 2 workers, and page requests queued."""
+def test_the_live_backend_runs_six_workers_even_in_debug():
+    """#604: debug mode alone would give gunicorn 2 workers, and page requests queued. #484: 6,
+    the most that fits beside a LEAN run and a test ClickHouse in Docker's memory."""
     compose = yaml.safe_load((ROOT / "deploy" / "compose.primary.yml").read_text())
-    assert compose["services"]["backend"]["environment"]["WEB_CONCURRENCY"] == "4"
+    assert compose["services"]["backend"]["environment"]["WEB_CONCURRENCY"] == "6"
