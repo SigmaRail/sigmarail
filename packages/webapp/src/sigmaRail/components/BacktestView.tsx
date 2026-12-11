@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
-import { deployVerdict } from "../lib/deployVerdict";
+import { deployVerdict, gateCode } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -29,7 +29,7 @@ import type {
   WorkbenchTab,
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
-import { StageBar } from "./StageBar";
+import { NEXT_FOR_CODE, StageBar } from "./StageBar";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -295,7 +295,9 @@ function RunStageBar({
         Open in Deploy
       </Button>
     ) : null;
-  return <StageBar irId={irId} current="backtests" paper={{ verdict, action }} />;
+  const code = verdict.kind === "gate_failed" ? gateCode(gateQuery.data, gateQuery.error) : null;
+  const next = code ? NEXT_FOR_CODE[code] : undefined;
+  return <StageBar irId={irId} current="backtests" paper={{ verdict, action, next }} />;
 }
 
 function ReportPanel({

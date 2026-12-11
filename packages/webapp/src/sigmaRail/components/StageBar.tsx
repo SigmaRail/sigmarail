@@ -98,6 +98,18 @@ export function stagesFor({
   ];
 }
 
+/**
+ * The step that gets a refused run to paper, said as what happens next (#929 review): the chip
+ * already says it isn't available. Codes not listed keep the verdict's own sentence.
+ */
+export const NEXT_FOR_CODE: Record<string, string> = {
+  risk_sign_off_missing: "Risk signs off this version's limits, then run it again.",
+  risk_sign_off_withdrawn: "Risk signs off this version's limits again, then run it again.",
+  validator_rejected: "The Validator rejected this version; only the owner's override lets it through.",
+  validator_accept_missing: "The Validator accepts this version.",
+  costs_not_stated: "Run it again with its trading costs stated.",
+};
+
 /** On the run page, the run's own paper verdict says the Paper stage (#929 review 2). */
 const VERDICT_STATE: Record<DeployVerdict["kind"], string> = {
   can_deploy: "Can deploy",
@@ -130,7 +142,7 @@ export function StageBar({
   saved?: boolean;
   current: StageId;
   /** The run page's own run: its verdict says Paper and the next step, and its action sits beside it. */
-  paper?: { verdict: DeployVerdict; action?: ReactNode };
+  paper?: { verdict: DeployVerdict; action?: ReactNode; next?: string };
 }) {
   const id = irId?.trim() ?? "";
   const runsQuery = useQuery({
@@ -161,12 +173,13 @@ export function StageBar({
   if (paper && paperStage.status !== "reached") paperStage.state = VERDICT_STATE[paper.verdict.kind];
   const holding = lastReached(stages);
   // On the run page the run's own verdict is the next step: said once, here (#929 review 2).
-  const next = paper && holding.id === "backtests" && paper.verdict.kind !== "can_deploy" ? paper.verdict.text : holding.gate;
+  const next = paper && holding.id === "backtests" && paper.verdict.kind !== "can_deploy" ? (paper.next ?? paper.verdict.text) : holding.gate;
 
   return (
     <nav aria-label="Strategy stages" data-testid="stage-bar" className="space-y-1 text-[11px]">
       {/* One row; below 768px it scrolls, with a fade at the edge (#929 review 2). */}
-      <ol className="flex items-center gap-1 overflow-x-auto [mask-image:linear-gradient(to_right,black_85%,transparent)] md:overflow-visible md:[mask-image:none]">
+      {/* relative: the chips' sr-only words stay inside the clip, so a phone page doesn't widen (#929 review). */}
+      <ol className="relative flex items-center gap-1 overflow-x-auto [mask-image:linear-gradient(to_right,black_85%,transparent)] md:overflow-visible md:[mask-image:none]">
         {stages.map((stage, i) => (
           <li key={stage.id} className="flex shrink-0 items-center gap-1">
             {i > 0 ? <span aria-hidden className="text-ink-faint">›</span> : null}

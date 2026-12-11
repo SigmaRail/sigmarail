@@ -130,7 +130,8 @@ describe("the run page's way to paper (#923)", () => {
     renderWithPromote(jest.fn());
     // The run's way to paper is the stage bar's Paper chip and Next line, said once (#929 review 2).
     await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Not available yet"));
-    expect(screen.getByTestId("stage-next")).toHaveTextContent(/Next: Not approved for paper: this run wasn't made under a Risk sign-off/);
+    // Next says the step, not the refusal again (#929 review).
+    expect(screen.getByTestId("stage-next")).toHaveTextContent("Next: Risk signs off this version's limits, then run it again.");
     expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
   });
