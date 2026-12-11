@@ -74,9 +74,8 @@ class Position:
     #: #919: whether an entry of the position attached its stop (``attach_stop``), so that a
     #: protective stop rests at the broker, as in a backtest; ``set_stop`` then moves it. A stop
     #: set only by ``set_stop`` is a price the Risk rules check at the decision (ADR 0015, ADR 0028
-    #: rule 3) and rests nowhere. ``None`` in state written before this field: treated as
-    #: attached, as the process that wrote it rested a stop for every rules stop.
-    stop_attached: bool | None = None
+    #: rule 3) and rests nowhere.
+    stop_attached: bool = False
     #: ADR 0040: the setup of the candidate whose entry opened the position. Adds keep it;
     #: a full close removes the position and with it the setup.
     entry_setup: str | None = None
@@ -395,7 +394,7 @@ class StateBook:
             pos = self.positions[symbol] = Position(
                 quantity=quantity, entry_price=price, entry_date=fill_date or self.session_date,
                 entry_session=fill_session, last_price=price, highest_price=price, lowest_price=price,
-                entry_setup=order.entry_setup, entry_count=0, peak_quantity=quantity, stop_attached=False,
+                entry_setup=order.entry_setup, entry_count=0, peak_quantity=quantity,
             )
             order.entry_number = None  # this order's fills open the position: its first entry
             self._record_entry(pos, order, quantity, price, fill_session)

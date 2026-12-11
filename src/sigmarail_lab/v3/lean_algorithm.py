@@ -474,8 +474,8 @@ class _LeanDesk:
         book = getattr(getattr(self.algorithm, "_runtime", None), "book", None)
         position = book.positions.get(ticker) if book is not None else None
         stop = getattr(position, "stop", None) if position is not None else None
-        if getattr(position, "stop_attached", None) is False:
-            stop = None  # set only by set_stop (#919); None: state from before the field, attached
+        if position is not None and not position.stop_attached:
+            stop = None  # set only by set_stop: the Risk rules check it at the decision (#919)
         if stop is None and book is not None:
             pending = book.orders.get(ticker)
             if pending is not None and getattr(pending, "attach_stop", None) is not None \

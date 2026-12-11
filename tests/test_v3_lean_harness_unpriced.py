@@ -150,7 +150,7 @@ def test_a_full_sale_refused_at_submission_leaves_the_attached_stop(harness):
                             "status": "pending", "stop": 45.0, "events": []}
     algorithm._protective = {"AAA": 7}
     algorithm._runtime = types.SimpleNamespace(
-        book=types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=45.0)}), records=[])
+        book=types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=45.0, stop_attached=True)}), records=[])
     canceled = []
     algorithm.Transactions = types.SimpleNamespace(CancelOrder=lambda order_id, tag: canceled.append(order_id))
 

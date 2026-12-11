@@ -83,14 +83,3 @@ def test_the_stored_state_keeps_whether_the_stop_is_attached():
     assert attached.positions["AAA"].stop_attached is True
     assert risk_only.positions["AAA"].stop_attached is False
 
-
-def test_state_written_before_the_field_keeps_resting_its_stop(harness):  # noqa: F811
-    # A process before #919 rested a stop for every rules stop; its state doesn't say which
-    # were attached, so its positions keep theirs.
-    stored = book_to_json(_book((10, None), set_stop=45.0))
-    del stored["positions"]["AAA"]["stop_attached"]
-    book = book_from_json(stored)
-    assert book.positions["AAA"].stop_attached is None
-
-    algorithm = _desk_on(harness, book)
-    assert algorithm._live_protection().desk.stop_price("AAA") == 45.0

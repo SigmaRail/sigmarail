@@ -29,7 +29,7 @@ def _ticket(order_id):
 
 def _book(stop=45.0):
     return types.SimpleNamespace(book=types.SimpleNamespace(
-        positions={"AAA": types.SimpleNamespace(stop=stop)}, orders={}), records=[])
+        positions={"AAA": types.SimpleNamespace(stop=stop, stop_attached=True)}, orders={}), records=[])
 
 
 @pytest.fixture

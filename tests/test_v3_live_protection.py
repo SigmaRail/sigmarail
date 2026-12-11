@@ -458,10 +458,10 @@ class World:
     def _apply_book(self, algorithm):
         book = algorithm._runtime.book
         if self.book_state is None:
-            book.positions = {t: types.SimpleNamespace(stop=self.stops[t]) for t in TICKERS}
+            book.positions = {t: types.SimpleNamespace(stop=self.stops[t], stop_attached=True) for t in TICKERS}
             return
         held, entries = self.book_state
-        book.positions = {t: types.SimpleNamespace(stop=self.stops[t]) for t in held}
+        book.positions = {t: types.SimpleNamespace(stop=self.stops[t], stop_attached=True) for t in held}
         book.orders = {t: types.SimpleNamespace(pending_quantity=q, attach_stop=stop) for t, (q, stop) in entries.items()}
 
     def _decide(self, context):
