@@ -562,11 +562,15 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: true,
       };
     case "liquidate_failed":
-      return {
-        what: "The sale failed",
-        did: `The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.${message ? ` What went wrong: ${message}` : ""}`,
-        act: true,
-      };
+      // The runner's message is the whole sentence, cause and retry time (64f9f7fb): said as it is,
+      // not under a heading that repeats it.
+      return message.trim()
+        ? { what: message.trim(), did: "If it keeps failing, the runner gives up. The deployment shows Stopped until then.", act: true }
+        : {
+            what: "The sale failed",
+            did: "The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.",
+            act: true,
+          };
     case "gave_up":
       return {
         what: "It stopped or failed to start too many times today",

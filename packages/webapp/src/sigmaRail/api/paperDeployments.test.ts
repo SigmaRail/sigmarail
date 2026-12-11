@@ -97,8 +97,10 @@ describe("paper deployments client (#883)", () => {
     expect(runnerWords({ ...d, runner_status: "liquidated" }).text).toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
     expect(runnerWords({ ...d, runner_status: "stopped" }).text).toBe("Stopped; selling everything");
     expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false })).toBe(true);
-    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
-      .toMatch(/tries again after a wait.*What went wrong: stop and sell: rejected: account restricted$/);
+    const retry = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes." });
+    expect(retry.what).toBe("The sale failed: account restricted. The runner tries again in 15 minutes.");
+    expect(retry.did).toBe("If it keeps failing, the runner gives up. The deployment shows Stopped until then.");
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).did).toMatch(/^The runner tries again after a wait/);
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
     // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
     const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });
