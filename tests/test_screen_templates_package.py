@@ -34,6 +34,13 @@ def test_the_catalog_serves_a_body_for_every_template():
     assert bodies["minervini_trend_template"], "the MVP Universe's screen (#267)"
 
 
+# The one served id without a body: its definition was never written, and its description reads
+# SF1 growth fields that ADR 0071 rule 5 holds out. It stays listed as it was served until the
+# owner removes it or its definition is written after #983 (#991).
+NO_BODY = {"julian_komar_growth_leaders"}
+NO_BODY_ALIASES = {"komar_growth"}
+
+
 def test_every_catalog_id_and_alias_has_a_non_empty_body():
     """#991: no listed id, catalog entry or alias resolves to an empty body ("the screen has no query").
 
@@ -44,9 +51,19 @@ def test_every_catalog_id_and_alias_has_a_non_empty_body():
 
     listed = {r["id"] for r in tc.list_templates(kind="screener")}
     with_body = {r["id"] for r in tc.list_templates(kind="screener", include_body=True)}
-    assert listed == with_body, f"listed without a body: {sorted(listed - with_body)}"
-    for tid in sorted(listed | set(tc._ALIASES) | set(tc._SCREENER_META)):
+    assert listed - with_body == NO_BODY, f"listed without a body: {sorted(listed - with_body)}"
+    for tid in sorted((listed | set(tc._ALIASES) | set(tc._SCREENER_META)) - NO_BODY - NO_BODY_ALIASES):
         assert tc.get_template(tid)["body"], f"{tid} has an empty body"
+
+
+def test_the_one_template_without_a_definition_stays_listed_as_it_was_served():
+    from sigmarail.features import template_catalog as tc
+
+    rows = {r["id"]: r for r in tc.list_templates(kind="screener")}
+    assert rows["julian_komar_growth_leaders"]["status"] == "active"
+    for name in ("julian_komar_growth_leaders", "komar_growth"):
+        record = tc.get_template(name)
+        assert record["id"] == "julian_komar_growth_leaders" and record["body"] == {}
 
 
 def test_julian_komar_is_its_own_preset_and_its_names_reach_it():
