@@ -1,0 +1,144 @@
+"""Each deployment serves its states from the functions that admit its requests (ADR 0103 rule 2).
+
+``holds_slot``, ``holds_account``, ``sale_pending``, ``can_start`` and ``can_sell``: what a client
+shows and what the backend refuses can't differ. Synthetic data only; nothing is launched.
+"""
+
+from __future__ import annotations
+
+import pytest
+from django.db import transaction
+from graphql_relay import to_global_id
+
+from apps.sigmarail_bridge.deployments import deployment_fields
+from apps.sigmarail_bridge.models import (
+    WorkspaceBrokerAccountReference,
+    WorkspaceDeploymentReference,
+    WorkspaceStrategyReference,
+)
+from sigmarail_lab.live import statuses
+
+from .test_deployment_requests import _account, _ask, _start_new, _start_on, promoted, setup  # noqa: F401
+
+pytestmark = pytest.mark.django_db
+
+STATES = ("holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")
+
+
+def _states(deployment_id, user):
+    fields = deployment_fields(WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id), user)
+    return {key: fields[key] for key in STATES}
+
+
+def _would_pass(setup, user, deployment_id, action):
+    """Whether the request passes, then undone: the request checks are the served answer's."""
+    with transaction.atomic():
+        result = _ask(setup, user=user, action=action, deployment_id=deployment_id, cancel_pending_sale=True)
+        transaction.set_rollback(True)
+    return result["ok"]
+
+
+def _agrees(setup, deployment_id, user=None):
+    user = user or setup.user
+    states = _states(deployment_id, user)
+    assert states["can_start"] is _would_pass(setup, user, deployment_id, "start"), states
+    assert states["can_sell"] is _would_pass(setup, user, deployment_id, "stop_and_liquidate"), states
+    return states
+
+
+def _runner(deployment_id, **fields):
+    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(**fields)
+
+
+def test_a_started_deployment_holds_a_slot_and_its_account(setup):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(deployment_id, runner_status=statuses.RUNNING)
+    assert _agrees(setup, deployment_id) == {"holds_slot": True, "holds_account": True, "sale_pending": False,
+                                             "can_start": True, "can_sell": True}
+
+
+@pytest.mark.parametrize(("runner_status", "expected"), [
+    ("", {"holds_slot": False, "holds_account": True, "sale_pending": True, "can_start": True, "can_sell": True}),
+    (statuses.STOPPED,
+     {"holds_slot": False, "holds_account": True, "sale_pending": True, "can_start": True, "can_sell": True}),
+    (statuses.PARTIALLY_LIQUIDATED,
+     {"holds_slot": False, "holds_account": True, "sale_pending": False, "can_start": True, "can_sell": True}),
+    (statuses.LIQUIDATION_FAILED,
+     {"holds_slot": False, "holds_account": True, "sale_pending": False, "can_start": True, "can_sell": True}),
+    (statuses.LIQUIDATED,
+     {"holds_slot": False, "holds_account": False, "sale_pending": False, "can_start": True, "can_sell": False}),
+])
+def test_a_sale_holds_the_account_until_the_runner_reports_it_done(setup, runner_status, expected):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(deployment_id, requested_action="stop_and_liquidate", runner_status=runner_status)
+    assert _agrees(setup, deployment_id) == expected
+
+
+def test_a_plain_stop_frees_the_slot_but_not_the_account(setup):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(deployment_id, requested_action="stop", runner_status=statuses.STOPPED)
+    states = _agrees(setup, deployment_id)
+    assert (states["holds_slot"], states["holds_account"]) == (False, True)
+
+
+def test_a_full_host_refuses_a_start_of_an_ended_deployment(setup):
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(first, requested_action="stop", runner_status=statuses.STOPPED)
+    for profile in ("paper-2", "paper-3"):
+        assert _start_on(setup, _account(setup, profile))["ok"]
+    states = _agrees(setup, first)
+    assert states["can_start"] is False and states["can_sell"] is True
+
+
+def test_an_account_another_deployment_holds_refuses_both(setup):
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(first, requested_action="stop", runner_status=statuses.STOPPED)
+    second = WorkspaceDeploymentReference.objects.create(
+        tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id="second",
+        approval_run_id="approval", configuration={"account_profile_id": "paper-1"}, requested_action="start",
+        runner_status=statuses.RUNNING)
+    assert _agrees(setup, first)["can_start"] is False and _agrees(setup, first)["can_sell"] is False
+    assert _agrees(setup, second.deployment_id)["can_sell"] is False
+
+
+def test_an_account_no_longer_active_on_this_server_refuses_both(setup):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    WorkspaceBrokerAccountReference.objects.filter(profile_id="paper-1").update(active=False)
+    states = _agrees(setup, deployment_id)
+    assert (states["can_start"], states["can_sell"]) == (False, False)
+
+
+def test_a_deployment_with_no_account_holds_none_and_has_nothing_to_sell(setup):
+    WorkspaceDeploymentReference.objects.create(
+        tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id="bare",
+        approval_run_id="approval")
+    states = _agrees(setup, "bare")
+    assert states == {"holds_slot": False, "holds_account": False, "sale_pending": False,
+                      "can_start": False, "can_sell": False}
+
+
+def test_the_answers_are_for_the_user_who_asks(setup, user_factory, tenant_membership_factory):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    other = user_factory()
+    tenant_membership_factory(user=other, tenant=setup.tenant)
+    states = _agrees(setup, deployment_id, other)
+    assert (states["can_start"], states["can_sell"]) == (False, False)
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
+    assert _agrees(setup, deployment_id, other)["can_sell"] is True
+
+
+LIST = """query($tenantId: ID!, $id: String!) {
+  sigmarailLiveDeployments(tenantId: $tenantId)
+  sigmarailLiveDeployment(tenantId: $tenantId, deploymentId: $id)
+}"""
+
+
+def test_graphql_serves_the_states_on_the_list_and_the_single_read(setup):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(deployment_id, runner_status=statuses.RUNNING)
+    variables = {"tenantId": to_global_id("TenantType", setup.tenant.id), "id": deployment_id}
+    body = setup.api.post("/api/graphql/", {"query": LIST, "variables": variables}, format="json").json()
+    expected = _states(deployment_id, setup.user)
+    listed = body["data"]["sigmarailLiveDeployments"]["deployments"][0]
+    single = body["data"]["sigmarailLiveDeployment"]
+    assert {key: listed[key] for key in STATES} == expected == {key: single[key] for key in STATES}

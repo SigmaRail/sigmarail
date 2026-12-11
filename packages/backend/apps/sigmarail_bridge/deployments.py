@@ -16,6 +16,7 @@ from typing import Any, Callable
 from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
+from sigmarail_lab.live.statuses import ENDED, SALE_DONE, SALE_NOT_DONE
 
 from . import promotion_records, strategy_store
 from .models import (
@@ -31,19 +32,9 @@ logger = logging.getLogger(__name__)
 #: At most this many deployments hold a slot at once on this host (ADR 0100 rule 2).
 MAX_RUNNING = 2
 
-#: Runner statuses that mean the deployment's container is not running and won't be restarted.
-#: The paper runner writes one of these when a deployment stops or it gives up on one.
-RUNNER_ENDED = frozenset({"stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"})
-
-#: The runner's report that a stop-and-sell closed every position, and that it closed only some
-#: (#917 review 1). Only a full sale is done; another sale may be asked for after a partial one.
-SOLD = "liquidated"
-PARTLY_SOLD = "partially_liquidated"
-#: The runner gave up on a stop-and-sell it couldn't carry out (#942): nothing was sold. Like a
-#: partial sale, it ends that sale; a person may ask for another, and the account stays held.
-SALE_GAVE_UP = "liquidation_failed"
-#: A stop-and-sell the runner ended without selling everything; a new one clears the status.
-SALE_NOT_DONE = frozenset({PARTLY_SOLD, SALE_GAVE_UP})
+# The runner's statuses and their sets are the runtime's (ADR 0103 rule 1): ``ENDED`` (no engine,
+# no slot), ``SALE_DONE`` (a full sale, which alone frees the account) and ``SALE_NOT_DONE`` (a
+# partial or given-up sale; a person may ask for another, and the account stays held).
 
 #: Every start takes this transaction-scoped advisory lock before it counts slots, so two
 #: starts can't both see a free slot (a row lock doesn't stop a concurrent insert).
@@ -131,8 +122,9 @@ def _refused(code: str, detail: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "code": code, "message": refusal_message(code), "detail": detail, **extra}
 
 
-def deployment_fields(row: WorkspaceDeploymentReference) -> dict[str, Any]:
-    """What the record says about a deployment, request and runner included."""
+def deployment_fields(row: WorkspaceDeploymentReference, user) -> dict[str, Any]:
+    """What the record says about a deployment, request and runner included, and its states
+    (ADR 0103 rule 2): each from the function the request checks use, for ``user``."""
     config = row.configuration if isinstance(row.configuration, dict) else {}
 
     def when(value):
@@ -153,6 +145,20 @@ def deployment_fields(row: WorkspaceDeploymentReference) -> dict[str, Any]:
         "created_at": when(row.created_at),
         "updated_at": when(row.updated_at),
         "stopped_at": when(row.stopped_at),
+        **deployment_states(row, user),
+    }
+
+
+def deployment_states(row: WorkspaceDeploymentReference, user) -> dict[str, bool]:
+    """``holds_slot``, ``holds_account``, ``sale_pending``, ``can_start`` and ``can_sell``
+    (ADR 0103 rule 2). ``can_start`` and ``can_sell`` say whether that request would pass the
+    checks that read no warehouse, for ``user``; the promotion gate's verdict is served apart."""
+    return {
+        "holds_slot": holds_slot(row),
+        "holds_account": holds_account(row),
+        "sale_pending": sale_pending(row),
+        "can_start": start_refusal(row, user) is None,
+        "can_sell": sell_refusal(row, user) is None,
     }
 
 
@@ -163,12 +169,12 @@ def holds_slot(row: WorkspaceDeploymentReference) -> bool:
     ``failed``. A deployment whose runner died without reporting keeps its slot until someone
     asks it to stop, which is always allowed.
     """
-    return row.requested_action == "start" and row.runner_status not in RUNNER_ENDED
+    return row.requested_action == "start" and row.runner_status not in ENDED
 
 
 def _slots_held(exclude_pk=None) -> int:
     rows = WorkspaceDeploymentReference.objects.filter(requested_action="start").exclude(
-        runner_status__in=RUNNER_ENDED)
+        runner_status__in=ENDED)
     if exclude_pk is not None:
         rows = rows.exclude(pk=exclude_pk)
     return rows.count()
@@ -235,35 +241,106 @@ def _record(row: WorkspaceDeploymentReference, action: str) -> None:
     an ended deployment as it is."""
     row.requested_action, row.requested_at = action, timezone.now()
     fields = ["requested_action", "requested_at", "updated_at"]
-    if (action in REOPENS and row.runner_status in RUNNER_ENDED) or (
+    if (action in REOPENS and row.runner_status in ENDED) or (
             action == "stop_and_liquidate" and row.runner_status in SALE_NOT_DONE):
         row.runner_status, row.heartbeat_at = "", None
         fields += ["runner_status", "heartbeat_at"]
     row.save(update_fields=fields)
 
 
-def _sale_pending(row: WorkspaceDeploymentReference) -> bool:
+def sale_pending(row: WorkspaceDeploymentReference) -> bool:
     """A stop-and-sell the runner hasn't reported on; a new request replaces it. A partial or
     given-up sale was reported: a start after it cancels nothing (#917 review 1, #942)."""
-    return row.requested_action == "stop_and_liquidate" and row.runner_status not in (SOLD, *SALE_NOT_DONE)
+    return (row.requested_action == "stop_and_liquidate"
+            and row.runner_status not in SALE_DONE | SALE_NOT_DONE)
 
 
-def _uses_account(row: WorkspaceDeploymentReference) -> bool:
-    """The deployment holds its account until the runner reports it stopped and it holds
-    nothing there (ADR 0028 rule 6; #917 review 2 and recheck). A plain stop leaves positions and
-    open orders at the broker, which the backend can't see, and the engine's own count misses
-    resting orders; so only a full sale (``liquidated``, after the runner stopped the container
-    and canceled the orders) frees it. A pending or partial sale, a running or starting engine,
-    and a stop the runner hasn't carried out all hold it."""
-    return row.runner_status != SOLD
+def _account_of(row: WorkspaceDeploymentReference | None) -> str:
+    return str(((row.configuration if row is not None else None) or {}).get("account_profile_id") or "")
+
+
+def holds_account(row: WorkspaceDeploymentReference) -> bool:
+    """The deployment holds its paper account until the runner reports it stopped and it holds
+    nothing there (ADR 0103 rule 2, ADR 0028 rule 6; #917 review 2 and recheck). A plain stop
+    leaves positions and open orders at the broker, which the backend can't see, and the engine's
+    own count misses resting orders; so only a full sale (``liquidated``, after the runner stopped
+    the container and canceled the orders) frees it. A pending or partial sale, a running or
+    starting engine, and a stop the runner hasn't carried out all hold it. A deployment with no
+    account holds none."""
+    return bool(_account_of(row)) and row.runner_status not in SALE_DONE
 
 
 def _account_in_use(profile_id: str, exclude_pk=None) -> bool:
-    """Another deployment on this host uses the paper account (slots are host-wide too)."""
+    """Another deployment on this host holds the paper account (slots are host-wide too)."""
     rows = WorkspaceDeploymentReference.objects.filter(configuration__account_profile_id=profile_id)
     if exclude_pk is not None:
         rows = rows.exclude(pk=exclude_pk)
-    return any(_uses_account(row) for row in rows)
+    return any(holds_account(row) for row in rows)
+
+
+def _active_paper_account(tenant, profile_id: str) -> WorkspaceBrokerAccountReference | None:
+    """The workspace's paper account with that profile, if it is active on this server."""
+    if not profile_id:
+        return None
+    return WorkspaceBrokerAccountReference.objects.filter(
+        tenant=tenant, profile_id=profile_id, active=True, environment="paper").first()
+
+
+Refusal = tuple[str, str]
+
+
+def _start_access_refusal(tenant, user, ir_id: str, approval_run_id: str, profile_id: str) -> Refusal | None:
+    """A start's checks of what it names: an account, a strategy this user may run, its approval
+    run and the account active on this server."""
+    if not profile_id:
+        return ("account_missing", "This deployment has no paper broker account yet; pass accountProfileId to start it.")
+    if _accessible_strategy(tenant, user, ir_id) is None:
+        return ("not_found", "No version 3 strategy with that irId that you may run in this workspace.")
+    if _approval_run(tenant, ir_id, approval_run_id) is None:
+        return ("not_found", "No backtest run with that approvalRunId for this strategy.")
+    if _active_paper_account(tenant, profile_id) is None:
+        return ("account_not_found", "No active paper broker account with that accountProfileId.")
+    return None
+
+
+def _start_hold_refusal(profile_id: str, row: WorkspaceDeploymentReference | None) -> Refusal | None:
+    """A start's checks of what others hold: the account, and the host's slots (ADR 0100 rule 2)."""
+    pk = row.pk if row is not None else None
+    if _account_in_use(profile_id, pk):
+        return ("account_in_use", "Another deployment holds this paper account: it hasn't reported a full sale.")
+    if not (row is not None and holds_slot(row)) and _slots_held(pk) >= MAX_RUNNING:
+        return ("deployment_limit", f"{MAX_RUNNING} deployments already hold this host's slots.")
+    return None
+
+
+def start_refusal(row: WorkspaceDeploymentReference, user) -> Refusal | None:
+    """What a start of ``row`` by ``user`` would be refused for before the promotion gate, or
+    ``None``; the request runs the same checks (ADR 0103 rule 2). A pending sale isn't a refusal
+    here: a start cancels it when the person confirms (``sale_pending``)."""
+    profile_id = _account_of(row)
+    return (_start_access_refusal(row.tenant, user, row.ir_id, row.approval_run_id, profile_id)
+            or _start_hold_refusal(profile_id, row))
+
+
+def sell_refusal(row: WorkspaceDeploymentReference, user) -> Refusal | None:
+    """What a stop-and-sell of ``row`` by ``user`` would be refused for, or ``None``; the request
+    runs the same checks (ADR 0103 rule 2). Selling places orders, so it needs the same access as
+    a start (#896 review, point 2). A sale the runner could never carry out would retry for good
+    (#909 finding 1); a done one can't be asked for again (#917 review 1); and it must not close
+    another deployment's positions (#917 recheck)."""
+    if _accessible_strategy(row.tenant, user, row.ir_id) is None:
+        return ("not_allowed", "Only a user who may run the strategy can stop and sell its deployment.")
+    profile_id = _account_of(row)
+    if not profile_id:
+        return ("nothing_to_sell", "The deployment has no paper broker account to sell from.")
+    if _active_paper_account(row.tenant, profile_id) is None:
+        return ("account_not_found", "The deployment's paper broker account is no longer active on this server.")
+    if row.requested_action == "stop_and_liquidate" and row.runner_status in SALE_DONE:
+        return ("already_sold", "The runner already reported this deployment liquidated.")
+    if _account_in_use(profile_id, row.pk):
+        return ("account_in_use", "Another deployment holds this paper account; selling would close its positions "
+                "too.")
+    return None
 
 
 def refusal_message(code: str) -> str:
@@ -314,37 +391,19 @@ def request_deployment_action(
     if action != "start":
         if existing is None:
             return _refused("not_found", "Stopping needs the deploymentId.")
-        # Any member may stop: stopping is always safe. Selling places orders, so it needs the
-        # same access as a start (#896 review, point 2).
-        if action == "stop_and_liquidate":
-            if _accessible_strategy(tenant, user, existing.ir_id) is None:
-                return _refused("not_allowed",
-                                "Only a user who may run the strategy can stop and sell its deployment.")
-            # A sale the runner can never carry out would retry for good (#909 finding 1).
-            profile = str((existing.configuration or {}).get("account_profile_id") or "")
-            if not profile:
-                return _refused("nothing_to_sell", "The deployment has no paper broker account to sell from.")
-            if not WorkspaceBrokerAccountReference.objects.filter(
-                    tenant=tenant, profile_id=profile, active=True, environment="paper").exists():
-                return _refused("account_not_found",
-                                "The deployment's paper broker account is no longer active on this server.")
+        # Any member may stop: stopping is always safe. A stop-and-sell runs ``sell_refusal``,
+        # under the start lock so the two can't interleave.
         with transaction.atomic():
             if action == "stop_and_liquidate":
-                with connection.cursor() as cursor:  # as a start, so the two can't interleave
+                with connection.cursor() as cursor:
                     cursor.execute("SELECT pg_advisory_xact_lock(%s)", [START_LOCK])
             row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk)
-            if (action == "stop_and_liquidate" and row.requested_action == "stop_and_liquidate"
-                    and row.runner_status == SOLD):
-                return _refused("already_sold", "The runner already reported this deployment liquidated.")
-            # A sale closes every position in the account; it must not reach another deployment's
-            # (#917 recheck). Starts already keep a second one off; this holds if one ever isn't.
-            if action == "stop_and_liquidate" and _account_in_use(profile, row.pk):
-                return _refused("account_in_use", "Another deployment holds this paper account; selling would "
-                                "close its positions too.")
+            if action == "stop_and_liquidate" and (refused := sell_refusal(row, user)) is not None:
+                return _refused(*refused)
             # A plain stop never downgrades a pending stop-and-sell (#896 review, point 3).
             if not (action == "stop" and row.requested_action == "stop_and_liquidate"):
                 _record(row, action)
-            return {"ok": True, "deployment": deployment_fields(row)}
+            return {"ok": True, "deployment": deployment_fields(row, user)}
 
     # Read and check everything first; the gate reads ClickHouse, so no lock is held across it.
     if existing is None:
@@ -355,24 +414,16 @@ def request_deployment_action(
                             "Starting a new deployment needs irId, approvalRunId and accountProfileId.")
     else:
         ir_id, approval_run_id = existing.ir_id, existing.approval_run_id
-    current_account = str(((existing.configuration if existing else None) or {}).get("account_profile_id") or "")
+    current_account = _account_of(existing)
     account_profile_id = str(account_profile_id or "").strip() or current_account
     if existing is not None and current_account and account_profile_id != current_account:
         return _refused("account_mismatch", "This deployment already trades another account; register a new one.")
-    if not account_profile_id:
-        return _refused("account_missing",
-                        "This deployment has no paper broker account yet; pass accountProfileId to start it.")
+    if (refused := _start_access_refusal(tenant, user, ir_id, approval_run_id, account_profile_id)) is not None:
+        return _refused(*refused)
 
     strategy = _accessible_strategy(tenant, user, ir_id)
-    if strategy is None:
-        return _refused("not_found", "No version 3 strategy with that irId that you may run in this workspace.")
     run = _approval_run(tenant, ir_id, approval_run_id)
-    if run is None:
-        return _refused("not_found", "No backtest run with that approvalRunId for this strategy.")
-    account = WorkspaceBrokerAccountReference.objects.filter(
-        tenant=tenant, profile_id=account_profile_id, active=True).first()
-    if account is None or account.environment != "paper":
-        return _refused("account_not_found", "No active paper broker account with that accountProfileId.")
+    account = _active_paper_account(tenant, account_profile_id)
     gate = _gate(client_factory, strategy, run)
     if not gate.get("ok"):
         return {**_refused(str(gate.get("code")), str(gate.get("error")), promotion_gate=gate),
@@ -386,16 +437,12 @@ def request_deployment_action(
             row = WorkspaceDeploymentReference.objects.select_for_update().filter(pk=existing.pk).first()
             if row is None:
                 return _refused("not_found", "Deployment not found in this workspace.")
-        cancels_sale = row is not None and _sale_pending(row)
+        cancels_sale = row is not None and sale_pending(row)
         if cancels_sale and not cancel_pending_sale:
             return _refused("sale_pending",
                             "A stop-and-sell is pending; pass cancelPendingSale to start and cancel it.")
-        if _account_in_use(account.profile_id, row.pk if row else None):
-            return _refused("account_in_use",
-                            "Another deployment holds this paper account: it hasn't reported a full sale.")
-        if not (row is not None and holds_slot(row)) and _slots_held(row.pk if row else None) >= MAX_RUNNING:
-            return _refused("deployment_limit",
-                            f"{MAX_RUNNING} deployments already hold this host's slots.")
+        if (refused := _start_hold_refusal(account.profile_id, row)) is not None:
+            return _refused(*refused)
         if row is None:
             row = WorkspaceDeploymentReference.objects.create(
                 tenant=tenant, created_by=user, ir_id=ir_id, deployment_id=str(uuid.uuid4()),
@@ -408,11 +455,11 @@ def request_deployment_action(
                 row.configuration = {**(row.configuration or {}), "account_profile_id": account.profile_id}
                 row.save(update_fields=["configuration", "updated_at"])
             _record(row, "start")
-    return {"ok": True, "deployment": deployment_fields(row), "promotion_gate": gate,
+    return {"ok": True, "deployment": deployment_fields(row, user), "promotion_gate": gate,
             "cancelled_sale": cancels_sale}
 
 
 __all__ = [
-    "MAX_RUNNING", "PARTLY_SOLD", "RUNNER_ENDED", "SALE_GAVE_UP", "SOLD", "VERSION_CODES", "deployment_fields",
-    "holds_slot", "request_deployment_action", "version_check"
+    "MAX_RUNNING", "VERSION_CODES", "deployment_fields", "deployment_states", "holds_account", "holds_slot",
+    "request_deployment_action", "sale_pending", "sell_refusal", "start_refusal", "version_check",
 ]

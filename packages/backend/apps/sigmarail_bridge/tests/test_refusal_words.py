@@ -13,18 +13,23 @@ pytestmark = pytest.mark.django_db
 
 
 def _codes(module, function_name):
-    """The literal codes ``module`` passes as the first argument of ``function_name``."""
+    """The literal codes ``module`` passes as the first argument of ``function_name``, or returns
+    as the first item of a ``(code, detail)`` refusal (``start_refusal``, ``sell_refusal``)."""
     codes = set()
     for node in ast.walk(ast.parse(inspect.getsource(module))):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == function_name
                 and node.args and isinstance(node.args[0], ast.Constant)):
             codes.add(node.args[0].value)
+        if (isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and node.value.elts
+                and isinstance(node.value.elts[0], ast.Constant) and isinstance(node.value.elts[0].value, str)):
+            codes.add(node.value.elts[0].value)
     return codes
 
 
 def test_every_refusal_code_has_words():
     codes = (_codes(deployments, "_refused") | _codes(promotion_gate, "_denied") | {"gate_unavailable"}
              | promotion_gate.PROMOTION_CODES)
+    assert {"account_in_use", "already_sold", "deployment_limit", "not_allowed"} <= codes  # the scan sees them
     assert codes <= set(REFUSAL_WORDS), sorted(codes - set(REFUSAL_WORDS))
 
 
