@@ -31,6 +31,18 @@
           "cites": [
             {
               "record": "0099",
+              "rule": "1"
+            }
+          ],
+          "id": "others_through_d",
+          "kind": "inputs",
+          "step": "data",
+          "text": "A backtest's others are every ticker that is a member on any date of the run, future dates included. Paper's others as of D are every ticker that was a member in any session of the deployment through D, plus every ticker it holds or has an open order in."
+        },
+        {
+          "cites": [
+            {
+              "record": "0099",
               "rule": "3"
             }
           ],
@@ -50,6 +62,18 @@
           "kind": "skipped_sessions",
           "step": "decision",
           "text": "Paper skips a session whose stand-in rows aren't appended by the decision time, with an alert naming what was late; resting orders and stops keep working. A backtest never skips for this reason."
+        },
+        {
+          "cites": [
+            {
+              "record": "0098",
+              "rule": "2"
+            }
+          ],
+          "id": "early_close_skipped",
+          "kind": "skipped_sessions",
+          "step": "decision",
+          "text": "Paper skips an early-close session with an alert until Alpaca's early-close cls cutoff is confirmed on paper; resting orders and stops keep working. A backtest never skips it."
         },
         {
           "cites": [
@@ -103,6 +127,20 @@
           "text": "Orders for later sessions are sent after D's close: day orders after 16:00 ET, a market order at the open after 19:00 ET, and the attached stop of an entry filled at the close once its fill is reported. A backtest places them at the decision; both work from D+1."
         }
       ],
+      "paper": {
+        "available": false,
+        "cites": [
+          {
+            "record": "0096",
+            "rule": "7"
+          },
+          {
+            "record": "0098",
+            "rule": "8"
+          }
+        ],
+        "text": "Not available yet: paper at the close is refused at deploy until live decisions at the close (ADR 0098) are built. The paper entries say what it will do."
+      },
       "records": [
         "0007",
         "0015",
@@ -177,7 +215,8 @@
             ],
             "differences": [
               "stand_in_prices",
-              "live_source_none_refused"
+              "live_source_none_refused",
+              "others_through_d"
             ],
             "text": "History through D−1 from the nightly capture, plus a stand-in row for D from the stand_in_source, reading trades up to 15:45 ET.",
             "time": "cut at 15:45 ET"
@@ -209,9 +248,10 @@
             ],
             "differences": [
               "capture_missing",
-              "stand_ins_late"
+              "stand_ins_late",
+              "early_close_skipped"
             ],
-            "text": "At 15:47 ET, two minutes after the data cut: the slots run in order. On an early close the same offsets apply from that day's close.",
+            "text": "At 15:47 ET, two minutes after the data cut: the slots run in order. On an early close the same offsets apply from that day's close, but until Alpaca's early-close cutoff is confirmed on paper the session is skipped.",
             "time": "15:47 ET"
           },
           "slots": [
@@ -549,6 +589,18 @@
           "cites": [
             {
               "record": "0099",
+              "rule": "1"
+            }
+          ],
+          "id": "others_through_d",
+          "kind": "inputs",
+          "step": "data",
+          "text": "A backtest's others are every ticker that is a member on any date of the run, future dates included. Paper's others as of D are every ticker that was a member in any session of the deployment through D, plus every ticker it holds or has an open order in."
+        },
+        {
+          "cites": [
+            {
+              "record": "0099",
               "rule": "3"
             }
           ],
@@ -581,6 +633,16 @@
           "text": "Paper holds every sale until the broker confirms its stop change, and sends a closing sale by 09:25 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the reconcile restores a stop the market has passed, stop_restored_triggered. The reconcile runs every minute and restores each attached stop. A resting stop doesn't trigger before the open, so stop_filled_first can't happen in the morning. A backtest has no broker confirmation to wait for."
         }
       ],
+      "paper": {
+        "available": true,
+        "cites": [
+          {
+            "record": "0099",
+            "rule": "7"
+          }
+        ],
+        "text": "Paper runs this timing."
+      },
       "records": [
         "0007",
         "0015",
@@ -626,6 +688,9 @@
                 "record": "0099",
                 "rule": "2"
               }
+            ],
+            "differences": [
+              "others_through_d"
             ],
             "text": "D−1's capture file, written by the producer after the daily load and hashed, holding the backtest's queries for that one date.",
             "time": "through D−1's close"

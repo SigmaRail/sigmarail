@@ -14,7 +14,8 @@ each with its kind and its records (rule 3). It is complete for the records 0101
 backtest-vs-paper parity test (#927) accepts a difference only if it is listed here. A paper
 entry names the differences that apply to it by id.
 
-``live`` is "not available yet" with no times or fills: no record covers real-money trading
+``paper`` says whether paper runs the decide value today (0096 rule 7, 0098 rule 8). ``live`` is
+"not available yet" with no times or fills: no record covers real-money trading
 (rule 5).
 """
 
@@ -40,6 +41,23 @@ SALE_OUTCOMES = ("stop_filled_first", "cancel_unconfirmed", "split_to_none", "st
 STEP_IDS = ("data", "decision", "orders_sent", "fills", "stops")
 
 LIVE = {"available": False, "text": "not available yet"}
+
+#: Whether paper runs each decide value today. Paper at the close is refused at deploy until 0098 is
+#: built (0096 rule 7, 0098 rule 8); its entries still describe what paper will do. The backend's
+#: promotion gate holds the refusal, and its test ties the two together.
+PAPER_AVAILABILITY: dict[str, dict[str, Any]] = {
+    "before_open": {
+        "available": True,
+        "text": "Paper runs this timing.",
+        "cites": [{"record": "0099", "rule": "7"}],
+    },
+    "at_close": {
+        "available": False,
+        "text": ("Not available yet: paper at the close is refused at deploy until live decisions at the close "
+                 "(ADR 0098) are built. The paper entries say what it will do."),
+        "cites": [{"record": "0096", "rule": "7"}, {"record": "0098", "rule": "8"}],
+    },
+}
 
 #: The #816 measurement carried with the stand-in step under at_close (ADR 0101 rule 4).
 STAND_IN_MEASUREMENT = {
@@ -117,8 +135,19 @@ _SKIPPED_CAPTURE = {
     "cites": [_cite("0099", "3")],
 }
 
+_OTHERS = {
+    "id": "others_through_d",
+    "kind": "inputs",
+    "step": "data",
+    "text": ("A backtest's others are every ticker that is a member on any date of the run, future dates included. "
+             "Paper's others as of D are every ticker that was a member in any session of the deployment through D, "
+             "plus every ticker it holds or has an open order in."),
+    "cites": [_cite("0099", "1")],
+}
+
 DIFFERENCES: dict[str, list[dict[str, Any]]] = {
     "before_open": [
+        _OTHERS,
         _SKIPPED_CAPTURE,
         _SALES_AND_STOPS_OPEN,
     ],
@@ -139,6 +168,7 @@ DIFFERENCES: dict[str, list[dict[str, Any]]] = {
                      "A backtest reads every field."),
             "cites": [_cite("0098", "3")],
         },
+        _OTHERS,
         _SKIPPED_CAPTURE,
         {
             "id": "stand_ins_late",
@@ -148,6 +178,14 @@ DIFFERENCES: dict[str, list[dict[str, Any]]] = {
                      "naming what was late; resting orders and stops keep working. A backtest never skips for this "
                      "reason."),
             "cites": [_cite("0098", "6")],
+        },
+        {
+            "id": "early_close_skipped",
+            "kind": "skipped_sessions",
+            "step": "decision",
+            "text": ("Paper skips an early-close session with an alert until Alpaca's early-close cls cutoff is "
+                     "confirmed on paper; resting orders and stops keep working. A backtest never skips it."),
+            "cites": [_cite("0098", "2")],
         },
         _SALES_AND_STOPS_CLOSE,
         {
@@ -228,7 +266,8 @@ def _before_open() -> list[dict[str, Any]]:
                    [_cite("0015"), _cite("0096", "1")], time="through D−1's close"),
             _entry("D−1's capture file, written by the producer after the daily load and hashed, holding the "
                    "backtest's queries for that one date.",
-                   [_cite("0099", "1"), _cite("0099", "2")], time="through D−1's close"),
+                   [_cite("0099", "1"), _cite("0099", "2")], time="through D−1's close",
+                   differences=("others_through_d",)),
         ),
         _step(
             "decision", "The decision",
@@ -277,7 +316,7 @@ def _at_close() -> list[dict[str, Any]]:
             _entry("History through D−1 from the nightly capture, plus a stand-in row for D from the "
                    "stand_in_source, reading trades up to 15:45 ET.",
                    [_cite("0099", "2"), _cite("0098", "2"), _cite("0098", "3")], time="cut at 15:45 ET",
-                   differences=("stand_in_prices", "live_source_none_refused")),
+                   differences=("stand_in_prices", "live_source_none_refused", "others_through_d")),
             measurement=dict(STAND_IN_MEASUREMENT),
         ),
         _step(
@@ -285,9 +324,10 @@ def _at_close() -> list[dict[str, Any]]:
             _entry("At D's close, on D's bar: the slots run in order.",
                    [_cite("0096", "1")], time="D's close"),
             _entry("At 15:47 ET, two minutes after the data cut: the slots run in order. On an early close the "
-                   "same offsets apply from that day's close.",
+                   "same offsets apply from that day's close, but until Alpaca's early-close cutoff is confirmed "
+                   "on paper the session is skipped.",
                    [_cite("0098", "2")], time="15:47 ET",
-                   differences=("capture_missing", "stand_ins_late")),
+                   differences=("capture_missing", "stand_ins_late", "early_close_skipped")),
             slots=list(SLOT_ORDER),
         ),
         _step(
@@ -333,13 +373,14 @@ def decision_timeline(decide: str) -> dict[str, Any]:
         raise ValueError(f"schedule.decide {decide!r} has no decision timeline (ADR 0101)")
     steps = _STEPS[decide]()
     differences = DIFFERENCES[decide]
-    cited = {c["record"] for c in _all_cites(steps, differences)}
+    cited = {c["record"] for c in _all_cites(steps, differences) + PAPER_AVAILABILITY[decide]["cites"]}
     timeline = {
         "version": VERSION,
         "decide": decide,
         "title": DECIDE_VALUES[decide]["title"],
         "session": "D",
         "stages": ["backtest", "paper", "live"],
+        "paper": PAPER_AVAILABILITY[decide],
         "steps": steps,
         "differences": differences,
         "records": sorted(cited | {"0101"}),

@@ -98,7 +98,12 @@ def test_every_difference_cites_a_record_and_is_named_by_a_paper_entry(decide):
 def test_the_differences_are_rule_3s_list():
     kinds = {decide: {d["kind"] for d in t["differences"]} for decide, t in TIMELINES.items()}
     assert kinds["at_close"] == set(DIFFERENCE_KINDS)
-    assert kinds["before_open"] == {"skipped_sessions", "sales_and_stops"}
+    assert kinds["before_open"] == {"inputs", "skipped_sessions", "sales_and_stops"}
+    for decide, timeline in TIMELINES.items():
+        others = next(d for d in timeline["differences"] if d["id"] == "others_through_d")
+        assert others["kind"] == "inputs" and {"record": "0099", "rule": "1"} in others["cites"], decide
+    early = next(d for d in TIMELINES["at_close"]["differences"] if d["id"] == "early_close_skipped")
+    assert early["kind"] == "skipped_sessions" and early["cites"] == [{"record": "0098", "rule": "2"}]
     for timeline in TIMELINES.values():
         sale = next(d for d in timeline["differences"] if d["kind"] == "sales_and_stops")
         assert sale["outcomes"] == list(SALE_OUTCOMES) and sale["reconcile"] is True
@@ -117,7 +122,15 @@ def test_the_stand_in_carries_the_816_measurement_labelled_as_one():
 @pytest.mark.parametrize("decide", sorted(DECIDE_VALUES))
 def test_records_lists_every_cited_record(decide):
     timeline = TIMELINES[decide]
-    assert set(timeline["records"]) == {c["record"] for c in _cites(timeline)} | {"0101"}
+    cited = {c["record"] for c in _cites(timeline)} | {c["record"] for c in timeline["paper"]["cites"]}
+    assert set(timeline["records"]) == cited | {"0101"}
+
+
+def test_paper_availability_says_at_close_is_not_runnable_yet():
+    assert TIMELINES["before_open"]["paper"]["available"] is True
+    at_close = TIMELINES["at_close"]["paper"]
+    assert at_close["available"] is False
+    assert {"record": "0096", "rule": "7"} in at_close["cites"] and {"record": "0098", "rule": "8"} in at_close["cites"]
 
 
 def test_every_cited_record_exists_and_is_accepted():

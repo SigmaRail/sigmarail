@@ -333,3 +333,15 @@ def test_an_accept_or_an_overridden_rejection_passes(client, saved):
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
     with _with_record(PROMOTED):
         assert _get_gate(client, fake).json()["ok"] is True
+
+
+def test_the_timelines_paper_availability_matches_the_gates_decide_values():
+    """ADR 0101: the timeline says paper runs a decide value exactly when the gate lets it deploy
+    (0096 rule 7, 0098 rule 8), so the text changes in the change that lifts the refusal."""
+    from sigmarail_spec.decision_timeline import decision_timeline
+    from sigmarail_spec.document import DECIDE_VALUES
+
+    from apps.sigmarail_bridge.promotion_gate import LIVE_DECIDE
+
+    for decide in DECIDE_VALUES:
+        assert decision_timeline(decide)["paper"]["available"] is (decide in LIVE_DECIDE), decide
