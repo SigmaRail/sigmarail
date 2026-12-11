@@ -9,7 +9,7 @@ It only restates accepted records (rule 2): every entry cites the records its ti
 or rule comes from, as ``{"record": "0098", "rule": "2"}``. It adds no timing of its own, so a
 change to a cited record changes this module in the same pull request.
 
-``differences`` lists, per decide value, every way a paper entry differs from the backtest's,
+``definitions`` says what D, D−1 and D+1 mean. ``differences`` lists, per decide value, every way a paper entry differs from the backtest's,
 each with its kind and its records (rule 3). It is complete for the records 0101 cites, and the
 backtest-vs-paper parity test (#927) accepts a difference only if it is listed here. A paper
 entry names the differences that apply to it by id.
@@ -41,6 +41,18 @@ SALE_OUTCOMES = ("stop_filled_first", "cancel_unconfirmed", "split_to_none", "st
 STEP_IDS = ("data", "decision", "orders_sent", "fills", "stops")
 
 LIVE = {"available": False, "text": "not available yet"}
+
+#: What D, D−1 and D+1 mean, served as the timeline's first line (#946). Text from the Architect's
+#: truth check on #946; the timings restate 0015 and 0096 rule 1, and 0098 rule 2 for "near the end".
+DEFINITIONS = {
+    "session": ("D is the trading day the decision is made on. D−1 is the trading day before it, and D+1 the one "
+                "after."),
+    "timings": {
+        "before_open": "Trade at the open: the strategy decides before D opens, using prices through D−1's close.",
+        "at_close": "Trade at the close: it decides near the end of D, using D's prices.",
+    },
+    "cites": [{"record": "0015"}, {"record": "0096", "rule": "1"}, {"record": "0098", "rule": "2"}],
+}
 
 #: Whether paper runs each decide value today. Paper at the close is refused at deploy until 0098 is
 #: built (0096 rule 7, 0098 rule 8); its entries still describe what paper will do. The backend's
@@ -106,6 +118,9 @@ _SALES_AND_STOPS_OPEN = {
              "reconcile restores a stop the market has passed, stop_restored_triggered. The reconcile runs every "
              "minute and restores each attached stop. A resting stop doesn't trigger before the open, so "
              "stop_filled_first can't happen in the morning. A backtest has no broker confirmation to wait for."),
+    "summary": ("On paper, a sale of a position with a resting stop waits until the broker confirms the stop is "
+                "cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A "
+                "backtest has nothing to wait for."),
     "outcomes": list(SALE_OUTCOMES),
     "reconcile": True,
     "cites": [_cite("0028", "6"), _cite("0099", "7")],
@@ -121,6 +136,9 @@ _SALES_AND_STOPS_CLOSE = {
              "market-on-close sale has its stop placed again at once. After the close the reconcile gives shares "
              "a sale didn't sell their stop again before the next open. A backtest has no broker confirmation to "
              "wait for."),
+    "summary": ("On paper, a sale of a position with a resting stop waits until the broker confirms the stop is "
+                "cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A "
+                "backtest has nothing to wait for."),
     "outcomes": list(SALE_OUTCOMES),
     "reconcile": True,
     "cites": [_cite("0028", "6"), _cite("0099", "7"), _cite("0098", "5")],
@@ -130,6 +148,8 @@ _SKIPPED_CAPTURE = {
     "id": "capture_missing",
     "kind": "skipped_sessions",
     "step": "decision",
+    "summary": ("Paper skips a day whose nightly data file is late, missing or damaged, and alerts you; orders "
+                "already at the broker keep working."),
     "text": ("Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; "
              "resting orders and stops keep working. A backtest never skips for this reason."),
     "cites": [_cite("0099", "3")],
@@ -139,6 +159,10 @@ _OTHERS = {
     "id": "others_through_d",
     "kind": "inputs",
     "step": "data",
+    "summary": ("A stock you hold keeps its data after it leaves the universe, so your rules can still judge it. A "
+                "backtest prepares that data ahead for every stock in the universe on any day of the run. Paper "
+                "prepares it only for stocks that were in the universe by D, or that it holds or has an order in. "
+                "The decision reads the same rows either way."),
     "text": ("A backtest's others are every ticker that is a member on any date of the run, future dates included. "
              "Paper's others as of D are every ticker that was a member in any session of the deployment through D, "
              "plus every ticker it holds or has an open order in."),
@@ -156,6 +180,8 @@ DIFFERENCES: dict[str, list[dict[str, Any]]] = {
             "id": "stand_in_prices",
             "kind": "inputs",
             "step": "data",
+            "summary": ("A backtest decides on D's final close; paper has to decide at 15:47, so it decides on prices "
+                        "up to 15:45. The measurement shows how far apart those usually are."),
             "text": ("The backtest decides on D's stored close as its stand-in for the 15:45 ET price. Paper reads "
                      "the stand_in_source at 15:45 ET."),
             "cites": [_cite("0098", "3")],
@@ -192,6 +218,8 @@ DIFFERENCES: dict[str, list[dict[str, Any]]] = {
             "id": "close_fills_simulated",
             "kind": "fills",
             "step": "fills",
+            "summary": ("Paper's closing fills are the broker's simulation, not real closing-auction fills, so they "
+                        "don't prove what a real close fill would be."),
             "text": ("Alpaca paper simulates market-on-close fills against quotes and may not fill at the official "
                      "close, so paper's close fills aren't evidence of close fills. Each fill records the official "
                      "close beside its price."),
@@ -373,12 +401,14 @@ def decision_timeline(decide: str) -> dict[str, Any]:
         raise ValueError(f"schedule.decide {decide!r} has no decision timeline (ADR 0101)")
     steps = _STEPS[decide]()
     differences = DIFFERENCES[decide]
-    cited = {c["record"] for c in _all_cites(steps, differences) + PAPER_AVAILABILITY[decide]["cites"]}
+    cited = {c["record"] for c in (_all_cites(steps, differences) + PAPER_AVAILABILITY[decide]["cites"]
+                                   + DEFINITIONS["cites"])}
     timeline = {
         "version": VERSION,
         "decide": decide,
         "title": DECIDE_VALUES[decide]["title"],
         "session": "D",
+        "definitions": DEFINITIONS,
         "stages": ["backtest", "paper", "live"],
         "paper": PAPER_AVAILABILITY[decide],
         "steps": steps,

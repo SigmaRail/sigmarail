@@ -2,6 +2,26 @@
   "timelines": {
     "at_close": {
       "decide": "at_close",
+      "definitions": {
+        "cites": [
+          {
+            "record": "0015"
+          },
+          {
+            "record": "0096",
+            "rule": "1"
+          },
+          {
+            "record": "0098",
+            "rule": "2"
+          }
+        ],
+        "session": "D is the trading day the decision is made on. D−1 is the trading day before it, and D+1 the one after.",
+        "timings": {
+          "at_close": "Trade at the close: it decides near the end of D, using D's prices.",
+          "before_open": "Trade at the open: the strategy decides before D opens, using prices through D−1's close."
+        }
+      },
       "differences": [
         {
           "cites": [
@@ -13,6 +33,7 @@
           "id": "stand_in_prices",
           "kind": "inputs",
           "step": "data",
+          "summary": "A backtest decides on D's final close; paper has to decide at 15:47, so it decides on prices up to 15:45. The measurement shows how far apart those usually are.",
           "text": "The backtest decides on D's stored close as its stand-in for the 15:45 ET price. Paper reads the stand_in_source at 15:45 ET."
         },
         {
@@ -37,6 +58,7 @@
           "id": "others_through_d",
           "kind": "inputs",
           "step": "data",
+          "summary": "A stock you hold keeps its data after it leaves the universe, so your rules can still judge it. A backtest prepares that data ahead for every stock in the universe on any day of the run. Paper prepares it only for stocks that were in the universe by D, or that it holds or has an order in. The decision reads the same rows either way.",
           "text": "A backtest's others are every ticker that is a member on any date of the run, future dates included. Paper's others as of D are every ticker that was a member in any session of the deployment through D, plus every ticker it holds or has an open order in."
         },
         {
@@ -49,6 +71,7 @@
           "id": "capture_missing",
           "kind": "skipped_sessions",
           "step": "decision",
+          "summary": "Paper skips a day whose nightly data file is late, missing or damaged, and alerts you; orders already at the broker keep working.",
           "text": "Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
         },
         {
@@ -100,6 +123,7 @@
           ],
           "reconcile": true,
           "step": "stops",
+          "summary": "On paper, a sale of a position with a resting stop waits until the broker confirms the stop is cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A backtest has nothing to wait for.",
           "text": "Paper holds every sale until the broker confirms its stop change, requested at the decision, and sends it by 15:48:30 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the reconcile restores a stop the market has passed, stop_restored_triggered. A rejected market-on-close sale has its stop placed again at once. After the close the reconcile gives shares a sale didn't sell their stop again before the next open. A backtest has no broker confirmation to wait for."
         },
         {
@@ -112,6 +136,7 @@
           "id": "close_fills_simulated",
           "kind": "fills",
           "step": "fills",
+          "summary": "Paper's closing fills are the broker's simulation, not real closing-auction fills, so they don't prove what a real close fill would be.",
           "text": "Alpaca paper simulates market-on-close fills against quotes and may not fill at the official close, so paper's close fills aren't evidence of close fills. Each fill records the official close beside its price."
         },
         {
@@ -584,6 +609,26 @@
     },
     "before_open": {
       "decide": "before_open",
+      "definitions": {
+        "cites": [
+          {
+            "record": "0015"
+          },
+          {
+            "record": "0096",
+            "rule": "1"
+          },
+          {
+            "record": "0098",
+            "rule": "2"
+          }
+        ],
+        "session": "D is the trading day the decision is made on. D−1 is the trading day before it, and D+1 the one after.",
+        "timings": {
+          "at_close": "Trade at the close: it decides near the end of D, using D's prices.",
+          "before_open": "Trade at the open: the strategy decides before D opens, using prices through D−1's close."
+        }
+      },
       "differences": [
         {
           "cites": [
@@ -595,6 +640,7 @@
           "id": "others_through_d",
           "kind": "inputs",
           "step": "data",
+          "summary": "A stock you hold keeps its data after it leaves the universe, so your rules can still judge it. A backtest prepares that data ahead for every stock in the universe on any day of the run. Paper prepares it only for stocks that were in the universe by D, or that it holds or has an order in. The decision reads the same rows either way.",
           "text": "A backtest's others are every ticker that is a member on any date of the run, future dates included. Paper's others as of D are every ticker that was a member in any session of the deployment through D, plus every ticker it holds or has an open order in."
         },
         {
@@ -607,6 +653,7 @@
           "id": "capture_missing",
           "kind": "skipped_sessions",
           "step": "decision",
+          "summary": "Paper skips a day whose nightly data file is late, missing or damaged, and alerts you; orders already at the broker keep working.",
           "text": "Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
         },
         {
@@ -630,6 +677,7 @@
           ],
           "reconcile": true,
           "step": "stops",
+          "summary": "On paper, a sale of a position with a resting stop waits until the broker confirms the stop is cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A backtest has nothing to wait for.",
           "text": "Paper holds every sale until the broker confirms its stop change, and sends a closing sale by 09:25 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the reconcile restores a stop the market has passed, stop_restored_triggered. The reconcile runs every minute and restores each attached stop. A resting stop doesn't trigger before the open, so stop_filled_first can't happen in the morning. A backtest has no broker confirmation to wait for."
         }
       ],
@@ -649,6 +697,7 @@
         "0028",
         "0080",
         "0096",
+        "0098",
         "0099",
         "0101"
       ],

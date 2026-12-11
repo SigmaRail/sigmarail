@@ -122,7 +122,8 @@ def test_the_stand_in_carries_the_816_measurement_labelled_as_one():
 @pytest.mark.parametrize("decide", sorted(DECIDE_VALUES))
 def test_records_lists_every_cited_record(decide):
     timeline = TIMELINES[decide]
-    cited = {c["record"] for c in _cites(timeline)} | {c["record"] for c in timeline["paper"]["cites"]}
+    cited = ({c["record"] for c in _cites(timeline)} | {c["record"] for c in timeline["paper"]["cites"]}
+             | {c["record"] for c in timeline["definitions"]["cites"]})
     assert set(timeline["records"]) == cited | {"0101"}
 
 
@@ -141,3 +142,24 @@ def test_every_cited_record_exists_and_is_accepted():
         assert len(found) == 1, f"ADR {record}: {len(found)} files"
         status = next(line for line in found[0].read_text().splitlines() if "**Status:**" in line)
         assert status.split("**Status:**", 1)[1].strip().startswith("Accepted"), f"ADR {record}: {status}"
+
+
+def test_d_is_defined_for_both_timings():
+    for timeline in TIMELINES.values():
+        definitions = timeline["definitions"]
+        assert definitions["session"].startswith("D is the trading day the decision is made on.")
+        assert set(definitions["timings"]) == set(DECIDE_VALUES)
+
+
+def test_the_teaching_differences_have_a_plain_first_sentence_before_the_detail():
+    """#946: a plain summary leads; the record's text stays as the detail."""
+    wanted = {"others_through_d", "capture_missing", "sale_waits_for_stop_change", "stand_in_prices",
+              "close_fills_simulated"}
+    seen = set()
+    for timeline in TIMELINES.values():
+        for difference in timeline["differences"]:
+            if "summary" in difference:
+                seen.add(difference["id"])
+                assert difference["summary"].strip() and difference["summary"] != difference["text"]
+                assert "_" not in difference["summary"], f"{difference['id']}: engine word in the summary"
+    assert seen == wanted
