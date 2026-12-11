@@ -136,7 +136,7 @@ services:
       SIGMARAIL_TRADING_LAB_SOURCE: /workspace/trading_lab
       SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       # The LEAN engine image, pinned by digest to the image CI's lean-smoke tests
-      # (SigmaRail/Lean 2c62dc72e6d9, with the Alpaca brokerage, #883). Without it the
+      # (SigmaRail/Lean b1fb2e2513fb, with the Alpaca brokerage, #883 and #916). Without it the
       # runner falls back to the mutable lean-local:latest.
       # Change it together with LEAN_IMAGE in .github/workflows/ci.yml.
       LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb}
