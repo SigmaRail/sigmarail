@@ -194,7 +194,11 @@ class WorkspaceStrategyFrameworkTemplate(WorkspaceOwnedModelMixin, TimestampedMi
 
 
 class AppendOnlyModel(models.Model):
-    """A record that is written once: never edited, never deleted (ADR 0036 rule 2, 0037 rule 1)."""
+    """A record that is written once: never edited, never deleted (ADR 0036 rule 2, 0037 rule 1).
+
+    These guards stop the models' own save and delete; Postgres refuses every UPDATE and DELETE
+    on the tables too (migration 0016), and the workspace and user a record names can't be
+    deleted while it does (PROTECT), so a bulk query or a cascade can't change one either (#935)."""
 
     class Meta:
         abstract = True
@@ -216,7 +220,7 @@ class RiskSignOff(AppendOnlyModel):
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.CASCADE,
+    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.PROTECT,
                                related_name="sigmarail_risk_sign_offs")
     ir_id = models.CharField(max_length=255)
     content_hash = models.CharField(max_length=64)
@@ -229,7 +233,7 @@ class RiskSignOff(AppendOnlyModel):
     rationale = models.TextField()
     withdraws = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True,
                                      related_name="withdrawal")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                              related_name="sigmarail_risk_sign_offs")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -251,7 +255,7 @@ class ValidatorDecision(AppendOnlyModel):
     DECISIONS = ("accept", "reject")
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.CASCADE,
+    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.PROTECT,
                                related_name="sigmarail_validator_decisions")
     ir_id = models.CharField(max_length=255)
     content_hash = models.CharField(max_length=64)
@@ -262,7 +266,7 @@ class ValidatorDecision(AppendOnlyModel):
     rationale = models.TextField(blank=True, default="")
     role = models.CharField(max_length=16, default="validator")
     label = models.CharField(max_length=200)
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                              related_name="sigmarail_validator_decisions")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -278,11 +282,11 @@ class ValidatorOverride(AppendOnlyModel):
     """The owner's override of one Validator rejection, with a reason (ADR 0037 rule 4)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.CASCADE,
+    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.PROTECT,
                                related_name="sigmarail_validator_overrides")
     rejection = models.ForeignKey(ValidatorDecision, on_delete=models.PROTECT, related_name="overrides")
     reason = models.TextField()
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                              related_name="sigmarail_validator_overrides")
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -12,6 +12,9 @@ from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
+from django.db.models import ProtectedError
+from django.utils import timezone
 from graphql_relay import to_global_id
 from rest_framework.test import APIClient
 
@@ -22,6 +25,7 @@ from apps.sigmarail_bridge.graphql import Mutation, Query
 from apps.sigmarail_bridge.models import (
     RiskSignOff,
     ValidatorDecision,
+    ValidatorOverride,
     WorkspaceBacktestReference,
     WorkspaceBrokerAccountReference,
     WorkspaceDeploymentReference,
@@ -149,6 +153,43 @@ def test_records_are_append_only(setup):
         row.delete()
 
 
+def _all_three(setup):
+    """One row in each evidence table: a sign-off, a rejection and the owner's override of it."""
+    _sign_off(setup)
+    _admit(setup, "approval")
+    rejection = _decide(setup, "reject", ["approval"], ["Not reproduced."])["decision"]["decision_id"]
+    assert evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejection,
+                                       reason="Checked by hand.")["ok"]
+    return (RiskSignOff, ValidatorDecision, ValidatorOverride)
+
+
+@pytest.mark.parametrize("change", ["update", "delete"])
+def test_the_database_refuses_to_edit_or_delete_evidence(setup, change):
+    """#935, ADR 0036 rule 2: a bulk update or delete skips the model's guards; Postgres refuses it."""
+    for model in _all_three(setup):
+        rows = model.objects.filter(tenant=setup.tenant)
+        assert rows.exists()
+        with pytest.raises(DatabaseError, match="append-only"), transaction.atomic():
+            if change == "update":
+                rows.update(created_at=timezone.now())
+            else:  # straight SQL, as anything outside the models would
+                with connection.cursor() as cursor:
+                    cursor.execute(f"DELETE FROM {model._meta.db_table}")  # noqa: S608 - a model's table
+        assert rows.exists()
+
+
+def test_deleting_the_user_or_workspace_behind_evidence_is_refused(setup):
+    """#935: deleting a user blanked recorded_by (SET_NULL) and deleting a workspace removed its
+    evidence (CASCADE). Both are refused while evidence names them."""
+    models = _all_three(setup)
+    for owner in (setup.user, setup.tenant):
+        with pytest.raises(ProtectedError) as refused, transaction.atomic():
+            owner.delete()
+        protected = {type(row) for row in refused.value.protected_objects}
+        assert set(models) <= protected, protected  # evidence itself stops the delete
+    assert ValidatorOverride.objects.filter(tenant=setup.tenant, user=setup.user).exists()
+
+
 # --- ADR 0037: Validator decisions and overrides ----------------------------------------------
 
 def test_a_decision_names_runs_of_the_version_and_a_rejection_its_reasons(setup):
@@ -269,8 +310,9 @@ def test_an_owner_override_counts_without_an_accept(setup):
 def test_an_accept_on_another_version_doesnt_count(setup):
     _sign_off(setup)
     run = _admit(setup, "approval")
-    _decide(setup, "accept", ["approval"])
-    ValidatorDecision.objects.update(content_hash="f" * 64)  # the accept names another version
+    ValidatorDecision.objects.create(  # an accept that names another version
+        tenant=setup.tenant, user=setup.user, ir_id="leaders", content_hash="f" * 64, run_ids=["approval"],
+        decision="accept", label="validator")
     assert _gate(run) == "validator_accept_missing"
 
 
@@ -331,9 +373,15 @@ def test_withdrawing_a_sign_off_needs_access_to_its_strategy(setup, user_factory
 @pytest.mark.parametrize("field, value", [("ir_id", "another"), ("content_hash", "f" * 64)])
 def test_a_sign_off_on_another_version_never_approves_a_run(setup, field, value):
     """Review minor 5: the run's sign-off must name the run's own ir_id and content hash."""
-    signed = _sign_off(setup)["sign_off"]["sign_off_id"]
+    _sign_off(setup)
     run = _admit(setup, "approval")
-    RiskSignOff.objects.filter(id=signed).update(**{field: value})  # a corrupt or crossed link
+    # A corrupt or crossed link: the run names a sign-off of another version. Evidence can't be
+    # edited (#935), so the crossed sign-off is its own row.
+    crossed = RiskSignOff.objects.create(**{
+        "tenant": setup.tenant, "user": setup.user, "ir_id": "leaders", "content_hash": setup.hash,
+        "limits": LIMITS, "rationale": "Another version.", "label": "risk", field: value})
+    WorkspaceBacktestReference.objects.filter(pk=run.pk).update(sign_off=crossed)
+    run.refresh_from_db()
 
     refused = promotion_records.refusal(promotion_records.load(run))
 
