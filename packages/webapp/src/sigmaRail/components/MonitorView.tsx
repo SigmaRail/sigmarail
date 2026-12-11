@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { fetchLiveDeploymentStatus, fetchLocalLiveRuntime } from '../api/live';
 import { fetchBacktestRuns } from '../api/backtests';
-import { usePaperReadiness } from '../lib/paperReadiness';
+import { READINESS_CHECKING, usePaperReadiness } from '../lib/paperReadiness';
 import { fetchPaperDeployments, holdsSlot } from '../api/paperDeployments';
 import { DeploymentRow } from './PromotePanel';
 import type { LiveDeploymentStatus, StrategyDecisionEvent, StudioMode } from '../types';
@@ -406,8 +406,10 @@ export function MonitorView({
               <p className="text-sm text-muted-foreground">
                 Nothing deployed yet.
               </p>
-              {readiness.kind === 'closed' ? (
+              {readiness.kind === 'closed' || readiness.kind === 'unknown' ? (
                 <p data-testid="paper-closed" className="mx-auto mt-2 max-w-md text-[12px] text-ink">{readiness.text}</p>
+              ) : readiness.kind === 'checking' ? (
+                <p data-testid="paper-checking" className="mx-auto mt-2 max-w-md text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
               ) : (
                 <Button
                   type="button"

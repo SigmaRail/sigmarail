@@ -2,7 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
 import { NOT_APPROVED_WORDS } from "../api/paperDeployments";
-import type { BacktestRunSummary } from "../types";
+import type { BacktestRunSummary, PromotionGateResult } from "../types";
 import { GATE_REASONS, gateCode } from "./deployVerdict";
 
 /** How many of the latest finished runs are asked about; the gate is per run. */
@@ -17,20 +17,38 @@ export const READINESS_SAMPLE = 5;
 export type PaperReadiness =
   | { kind: "checking" }
   | { kind: "open" }
-  | { kind: "closed"; text: string };
+  | { kind: "closed"; text: string }
+  | { kind: "unknown"; text: string };
 
 export const NONE_APPROVED =
   "None of the latest finished runs is approved for paper yet. Choose a run to see what it still needs.";
 
-export function readinessFrom(codes: Array<string | null | undefined>): PaperReadiness {
-  if (codes.length === 0) return { kind: "open" };
-  if (codes.some((code) => code === undefined)) return { kind: "checking" };
-  // A gate that couldn't be read says nothing about approval: only known refusals close it.
-  const refused = (code: string | null | undefined) => Boolean(code && (NOT_APPROVED_WORDS[code] || GATE_REASONS[code]));
-  if (!codes.every(refused)) return { kind: "open" };
-  const first = codes[0]!;
+export const READINESS_CHECKING = "Checking whether any run can go to paper…";
+
+export const COULD_NOT_CHECK = "Studio couldn't check whether any run can go to paper just now. Try again in a minute.";
+
+/** One run's gate answer: passed, refused (with its code), or the check itself failed (#923 review). */
+export type GateAnswer = { kind: "ok" } | { kind: "refused"; code: string } | { kind: "failed" } | undefined;
+
+export function gateAnswer(gate: PromotionGateResult | undefined, error: unknown, loading: boolean): GateAnswer {
+  if (loading) return undefined;
+  if (gate?.ok) return { kind: "ok" };
+  if (gate && !gate.ok) return { kind: "refused", code: gate.code ?? "" };
+  const code = gateCode(gate, error);
+  // An error with a gate code is the gate refusing (it answers 403 with the code); any other
+  // error (no login, no access, the server down) says nothing about approval.
+  if (code && (NOT_APPROVED_WORDS[code] || GATE_REASONS[code] || code === "live_schedule_not_built")) return { kind: "refused", code };
+  return { kind: "failed" };
+}
+
+export function readinessFrom(answers: GateAnswer[]): PaperReadiness {
+  if (answers.length === 0) return { kind: "open" };
+  if (answers.some((answer) => answer === undefined)) return { kind: "checking" };
+  if (answers.some((answer) => answer!.kind === "ok")) return { kind: "open" };
+  if (answers.some((answer) => answer!.kind === "failed")) return { kind: "unknown", text: COULD_NOT_CHECK };
+  const codes = answers.map((answer) => (answer as { code: string }).code);
   // not_promoted is said of every run alike, so its sentence stands for all of them.
-  if (first === "not_promoted" && codes.every((code) => code === first)) return { kind: "closed", text: NOT_APPROVED_WORDS[first] };
+  if (codes.every((code) => code === "not_promoted")) return { kind: "closed", text: NOT_APPROVED_WORDS.not_promoted };
   return { kind: "closed", text: NONE_APPROVED };
 }
 
@@ -47,5 +65,5 @@ export function usePaperReadiness(runs: BacktestRunSummary[] | undefined): Paper
     })),
   });
   if (!runs) return { kind: "checking" };
-  return readinessFrom(gates.map((gate) => (gate.isLoading ? undefined : gateCode(gate.data, gate.error))));
+  return readinessFrom(gates.map((gate) => gateAnswer(gate.data, gate.error, gate.isLoading)));
 }

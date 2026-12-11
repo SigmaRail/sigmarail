@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchLiveAccountProfiles, fetchPromotionGate } from "../api/live";
-import { usePaperReadiness } from "../lib/paperReadiness";
+import { READINESS_CHECKING, usePaperReadiness } from "../lib/paperReadiness";
 import {
   MAX_RUNNING,
   ageWords,
@@ -685,10 +685,13 @@ export function PromotePanel({
             subheader="Runs a finished backtest's strategy on a paper account, and watches and stops it here."
             className="space-y-1"
           />
-          {readiness.kind === "closed" ? (
+          {/* Said once: not again when the chosen run's verdict already says the same (#923 review). */}
+          {(readiness.kind === "closed" || readiness.kind === "unknown") && readiness.text !== verdict?.text ? (
             <p data-testid="paper-closed" role="status" className="mt-2 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] font-medium text-ink">
               {readiness.text}
             </p>
+          ) : readiness.kind === "checking" ? (
+            <p data-testid="paper-checking" role="status" className="mt-2 text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
           ) : null}
         </header>
       </Learnable>
@@ -922,7 +925,11 @@ export function PromotePanel({
               ) : deploymentsQuery.isError ? (
                 <div className="px-3 py-6 text-[12px] text-danger">{(deploymentsQuery.error as Error).message}</div>
               ) : deployments.length === 0 ? (
-                <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">{readiness.kind === "closed" ? "No paper deployments yet. None can start until a run is approved for paper." : "No paper deployments yet. Choose a finished run and deploy it to paper."}</div>
+                <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">{readiness.kind === "closed"
+                    ? "No paper deployments yet. None can start until a run is approved for paper."
+                    : readiness.kind === "open"
+                      ? "No paper deployments yet. Choose a finished run and deploy it to paper."
+                      : "No paper deployments yet."}</div>
               ) : (
                 deployments.map((d) => (
                   <DeploymentRow

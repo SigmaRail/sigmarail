@@ -8,6 +8,13 @@ const v = (args: Partial<Parameters<typeof deployVerdict>[0]>) =>
   deployVerdict({ run: open, gate: { ok: true }, gateError: null, gateLoading: false, ...args });
 
 describe("whether a run can be deployed, said first (#869)", () => {
+  it("says a check that failed couldn't check, without advice about the run (#923 review)", () => {
+    const failed = v({ gate: undefined, gateError: new ApiError("Unauthorized", 401, null) });
+    expect(failed.kind).toBe("check_failed");
+    expect(failed.text).not.toMatch(/Run a new backtest/);
+    expect(v({ gate: undefined, gateError: new ApiError("Forbidden", 403, { code: "validator_rejected" }) }).kind).toBe("gate_failed");
+  });
+
   it("lets a Trade at the open run deploy on paper", () => {
     expect(v({})).toEqual({ kind: "can_deploy", text: "This strategy trades at the open. You can run it on a paper account." });
   });

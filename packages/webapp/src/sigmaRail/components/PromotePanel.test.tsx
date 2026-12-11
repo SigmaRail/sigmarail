@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
+import { ApiError } from "../api/httpErrors";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
 import * as evidence from "../api/evidence";
@@ -369,9 +370,28 @@ describe("Monitor and stop a paper deployment (#883)", () => {
 
   it("while no run can be approved, says so at the top and the empty list doesn't invite a deployment (#923)", async () => {
     renderPanel({ gate: { ok: false, code: "not_promoted" } });
-    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^Not approved for paper yet: Risk sign-offs/);
     expect(await screen.findByTestId("no-deployments")).toHaveTextContent("None can start until a run is approved for paper.");
+    // Said once: the chosen run's verdict says it, so the top line doesn't repeat it (#923 review).
+    await waitFor(() => expect(screen.getAllByText(/^Not approved for paper yet: Risk sign-offs/)).toHaveLength(1));
+    expect(screen.queryByTestId("paper-closed")).toBeNull();
     expect(screen.getByTestId("no-deployments")).not.toHaveTextContent("deploy it to paper");
+  });
+});
+
+describe("while the gate is checked or can't be (#923 review)", () => {
+  it("invites no deployment while checking", async () => {
+    jest.mocked(live.fetchPromotionGate).mockImplementation(() => new Promise(() => undefined));
+    renderPanel();
+    jest.mocked(live.fetchPromotionGate).mockImplementation(() => new Promise(() => undefined));
+    expect(await screen.findByTestId("paper-checking")).toHaveTextContent("Checking whether any run can go to paper…");
+    expect(await screen.findByTestId("no-deployments")).toHaveTextContent(/^No paper deployments yet\.$/);
+  });
+
+  it("a failed check says Studio couldn't check, not that the run failed the check", async () => {
+    renderPanel();
+    jest.mocked(live.fetchPromotionGate).mockRejectedValue(new ApiError("Unauthorized", 401, null));
+    expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("Studio couldn't check whether this run can go to paper just now.");
+    expect(screen.getByTestId("deploy-verdict")).not.toHaveTextContent("Run a new backtest");
   });
 });
 

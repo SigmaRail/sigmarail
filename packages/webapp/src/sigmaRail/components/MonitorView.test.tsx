@@ -34,6 +34,21 @@ const running = {
 };
 
 describe("Monitor with nothing deployed (#869)", () => {
+  it("while the gate is checked, says so and doesn't send the person to Deploy (#923 review)", async () => {
+    jest.mocked(live.fetchPromotionGate).mockImplementation(() => new Promise(() => undefined));
+    renderMonitor([]);
+    expect(await screen.findByTestId("paper-checking")).toHaveTextContent("Checking whether any run can go to paper…");
+    expect(screen.queryByRole("button", { name: "Go to Deploy" })).toBeNull();
+    jest.mocked(live.fetchPromotionGate).mockReset();
+  });
+
+  it("a failed check says Studio couldn't check (#923 review)", async () => {
+    jest.mocked(live.fetchPromotionGate).mockRejectedValue(new ApiError("Unauthorized", 401, null));
+    renderMonitor([]);
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^Studio couldn't check/);
+    jest.mocked(live.fetchPromotionGate).mockReset();
+  });
+
   it("while no run can be approved, says why instead of sending the person to Deploy (#923)", async () => {
     jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: false, code: "not_promoted" } as never);
     renderMonitor([]);

@@ -1,16 +1,26 @@
+import { ApiError } from "../api/httpErrors";
 import { NOT_APPROVED_WORDS } from "../api/paperDeployments";
-import { NONE_APPROVED, readinessFrom } from "./paperReadiness";
+import { COULD_NOT_CHECK, NONE_APPROVED, gateAnswer, readinessFrom } from "./paperReadiness";
+
+const refused = (code: string) => ({ kind: "refused", code }) as const;
 
 describe("paper readiness (#923)", () => {
   it("is closed only when every latest run is refused, with the gate's own sentence for not_promoted", () => {
-    expect(readinessFrom(["not_promoted", "not_promoted"])).toEqual({ kind: "closed", text: NOT_APPROVED_WORDS.not_promoted });
-    expect(readinessFrom(["risk_sign_off_missing", "validator_rejected"])).toEqual({ kind: "closed", text: NONE_APPROVED });
-    expect(readinessFrom(["risk_sign_off_missing", null])).toEqual({ kind: "open" });
+    expect(readinessFrom([refused("not_promoted"), refused("not_promoted")])).toEqual({ kind: "closed", text: NOT_APPROVED_WORDS.not_promoted });
+    expect(readinessFrom([refused("risk_sign_off_missing"), refused("validator_rejected")])).toEqual({ kind: "closed", text: NONE_APPROVED });
+    expect(readinessFrom([refused("risk_sign_off_missing"), { kind: "ok" }])).toEqual({ kind: "open" });
   });
 
-  it("waits for every answer, and an unreadable gate or no runs don't close it", () => {
-    expect(readinessFrom(["not_promoted", undefined])).toEqual({ kind: "checking" });
-    expect(readinessFrom(["", "not_promoted"])).toEqual({ kind: "open" });
+  it("waits for every answer; no runs leave it open", () => {
+    expect(readinessFrom([refused("not_promoted"), undefined])).toEqual({ kind: "checking" });
     expect(readinessFrom([])).toEqual({ kind: "open" });
+  });
+
+  it("a gate check that fails says it couldn't check, never open (#923 review)", () => {
+    expect(readinessFrom([{ kind: "failed" }, refused("not_promoted")])).toEqual({ kind: "unknown", text: COULD_NOT_CHECK });
+    expect(gateAnswer(undefined, new ApiError("Unauthorized", 401, null), false)).toEqual({ kind: "failed" });
+    expect(gateAnswer(undefined, new ApiError("Forbidden", 403, { code: "risk_sign_off_missing" }), false)).toEqual(refused("risk_sign_off_missing"));
+    expect(gateAnswer({ ok: false, code: "something_new" }, null, false)).toEqual(refused("something_new"));
+    expect(gateAnswer(undefined, null, true)).toBeUndefined();
   });
 });

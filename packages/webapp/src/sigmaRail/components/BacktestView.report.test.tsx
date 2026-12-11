@@ -135,6 +135,18 @@ describe("the run page's way to paper (#923)", () => {
     expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
   });
 
+  it("promises nothing while the gate is checked, and says a failed check couldn't check (#923 review)", async () => {
+    (fetchPromotionGate as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+    renderWithPromote(jest.fn());
+    expect(await screen.findByRole("button", { name: "Checking paper trading…" })).toBeDisabled();
+  });
+
+  it("a failed gate check says Studio couldn't check, with Deploy to look again", async () => {
+    (fetchPromotionGate as jest.Mock).mockRejectedValue(new ApiError("Unauthorized", 401, null));
+    renderWithPromote(jest.fn());
+    expect(await screen.findByTestId("paper-check-failed")).toHaveTextContent("Studio couldn't check whether this run can go to paper just now.");
+  });
+
   it("offers Deploy to paper once the gate passes the run", async () => {
     (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: true });
     const onTabChange = jest.fn();

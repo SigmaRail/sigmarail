@@ -12,7 +12,11 @@ export type DeployVerdict =
   | { kind: "checking"; text: string }
   | { kind: "can_deploy"; text: string }
   | { kind: "at_close"; text: string }
-  | { kind: "gate_failed"; text: string };
+  | { kind: "gate_failed"; text: string }
+  | { kind: "check_failed"; text: string };
+
+/** The check itself failed (no login, no access, the server down): not a refusal (#923 review). */
+export const CHECK_FAILED = "Studio couldn't check whether this run can go to paper just now. Try again in a minute.";
 
 const CAN_DEPLOY = "This strategy trades at the open. You can run it on a paper account.";
 const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
@@ -62,6 +66,9 @@ export function deployVerdict({
   if (run.schedule?.decide === "at_close") return { kind: "at_close", text: AT_CLOSE };
   if (gateLoading) return { kind: "checking", text: "Checking whether this run can approve a deployment…" };
   const code = gateCode(gate, gateError);
+  if (!gate && gateError && !(code && (NOT_APPROVED[code] || GATE_REASONS[code] || code === "live_schedule_not_built"))) {
+    return { kind: "check_failed", text: CHECK_FAILED };
+  }
   if (code === "live_schedule_not_built") return { kind: "at_close", text: AT_CLOSE };
   if (code !== null && NOT_APPROVED[code]) return { kind: "gate_failed", text: servedMessage(gate, gateError) || NOT_APPROVED[code] };
   if (code !== null) {

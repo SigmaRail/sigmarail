@@ -287,11 +287,23 @@ function PaperButton({
       </Button>
     );
   }
+  // While the gate is checked, nothing is promised (#923 review).
   if (verdict.kind === "checking") {
     return (
-      <Button type="button" variant="outline" size="sm" onClick={onOpen}>
-        Open in Deploy
+      <Button type="button" variant="outline" size="sm" disabled>
+        Checking paper trading…
       </Button>
+    );
+  }
+  // The check itself failed: say so, and Deploy is still a way to look again.
+  if (verdict.kind === "check_failed") {
+    return (
+      <span data-testid="paper-check-failed" className="flex max-w-xs flex-col items-end gap-0.5 text-right">
+        <Button type="button" variant="outline" size="sm" onClick={onOpen}>
+          Open in Deploy
+        </Button>
+        <span className="text-[11px] text-ink-muted">{verdict.text}</span>
+      </span>
     );
   }
   return (
