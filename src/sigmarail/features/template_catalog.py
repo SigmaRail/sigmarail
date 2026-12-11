@@ -38,9 +38,9 @@ _ALIASES: dict[str, str] = {
     "squeeze": "volatility_squeeze_breakout",
     "pocket_pivot": "pocket_pivot_high_rs",
     "dividends": "dividend_growth_compounders",
-    "komar": "julian_komar_best_winners",
-    "julian_komar": "julian_komar_best_winners",
-    "komar_growth": "julian_komar_growth_leaders",
+    # julian_komar is the preset's own id (screen_preset_ir), so it is never an alias (#991).
+    "komar": "julian_komar",
+    "julian_komar_best_winners": "julian_komar",
 }
 
 
@@ -101,19 +101,12 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         why="Aligns JSON template with MCP screen_stocks canslim (bull market + classification).",
         how="screen_eps_quarterly/yearly + revenue quarterly, RS≥80, is_bull_market=1, not AVOID.",
     ),
-    "julian_komar_best_winners": _meta(
+    "julian_komar": _meta(
         "Julian Komar Best Winners",
         tags=["komar", "momentum", "growth", "asymmetric"],
         description="Julian Komar's high-momentum leader screener: ≥70% above 52w low, ADR% ≥ 4.5%, price > 50 SMA, 3M/6M performance > 0, high dollar volume.",
         why="Small hunting ground of exceptional growth and momentum stocks with asymmetric upside.",
         how="close >= 1, atr_14_pct >= 4.5, price_70pct_above_52w_low = 1, perf_3m > 0, perf_6m > 0, close > sma50d, sma10d >= sma20d, dollar_volume >= 10M, sorted by perf_3m desc.",
-    ),
-    "julian_komar_growth_leaders": _meta(
-        "Julian Komar Growth Leaders",
-        tags=["komar", "growth", "earnings", "momentum"],
-        description="Julian Komar momentum setup combined with 20%+ YoY revenue growth and 50%+ YoY EPS growth.",
-        why="High-conviction fundamental growth filter on top of the technical momentum base.",
-        how="Julian Komar technical criteria PLUS arq_revenue_growth_yoy >= 0.20 AND arq_eps_growth_yoy >= 0.50.",
     ),
     "weinstein_stage_2_breakout": _meta(
         "Stan Weinstein Stage 2 Advancing Breakouts",
