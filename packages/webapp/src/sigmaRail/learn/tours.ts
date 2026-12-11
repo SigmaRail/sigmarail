@@ -55,7 +55,13 @@ export function exampleWalkTour(routes: ExampleWalkRoutes): LearnTour {
   if (routes.runForm) steps.push({ route: routes.runForm, target: "backtest-form", topic: "glossary:run_backtest" });
   if (routes.results && routes.trades) {
     steps.push(
-      { route: routes.results, target: "model:run.costs", topic: "model:run.costs" },
+      {
+        route: routes.results,
+        target: "model:run.costs",
+        topic: "model:run.costs",
+        // The tour doesn't wait for the learner's own run: it shows one made earlier (#918).
+        note: "This is the example's run of these settings, made earlier.",
+      },
       { route: routes.results, target: "glossary:total_return", topic: "glossary:total_return" },
       { route: routes.results, target: "glossary:max_drawdown", topic: "glossary:max_drawdown" },
       { route: routes.trades, target: "trade:RBRK", topic: "glossary:trade" },

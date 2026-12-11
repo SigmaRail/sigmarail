@@ -263,6 +263,11 @@ export function LearnSidecar() {
           <p className="text-[12px] font-semibold" aria-live="polite">
             Tour · step {activeTour.step + 1} of {activeTour.tour.steps.length}
           </p>
+          {activeTour.tour.steps[activeTour.step]?.note ? (
+            <p data-testid="learn-tour-note" className="text-[12px] text-ink">
+              {activeTour.tour.steps[activeTour.step]!.note}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className={navButton} onClick={learn.prevStep} disabled={activeTour.step === 0}>
               Back

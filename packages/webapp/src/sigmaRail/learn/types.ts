@@ -54,6 +54,8 @@ export type LearnTourStep = {
   topic: string;
   /** The route the target is on; the tour navigates there first when it differs. */
   route?: string;
+  /** One line about where the step lands, shown with the tour's step count (#918). */
+  note?: string;
 };
 
 export type LearnTour = { id: string; steps: LearnTourStep[] };

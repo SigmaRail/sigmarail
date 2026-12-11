@@ -519,6 +519,8 @@ describe("Tours", () => {
     expect(steps[2]).toEqual({ route: "s/settings", target: "settings:when-it-trades", topic: "glossary:decision" });
     expect(steps.filter((s) => s.topic === "glossary:decision")).toHaveLength(1);
     expect(steps.slice(21, 25).map((s) => s.target)).toEqual(["strategy:save", "strategy:run-backtest", "backtest-form", "model:run.costs"]);
+    // The results land on a run made earlier, and the step says so (#918).
+    expect(steps[24]!.note).toBe("This is the example's run of these settings, made earlier.");
     expect(steps[23]).toEqual({ route: "form", target: "backtest-form", topic: "glossary:run_backtest" });
   });
 
