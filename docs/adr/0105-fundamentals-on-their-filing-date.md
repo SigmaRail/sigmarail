@@ -1,6 +1,6 @@
 # 0105. Fundamentals count from the session after they were filed, in the version that was filed
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-11, #997), by the Lead (ADR 0065 rule 8), with the owner's yes on #983 for the filing-date change
 - **Date:** 2026-12-11
 - **Context doc:** [data-sources.md](../architecture/data-sources.md), SF1 and Point in time; [contracts.md](../architecture/contracts.md), Screener and catalog fields, and ClickHouse tables and transforms. Applies 0003, 0015 and 0096 (the data date), 0021 (source field names), 0068 rule 4 (declared lineage) and 0071 rule 5 (point in time, column by column). Issue #983.
 - **Need:** the owner's request, 2026-12-11: "Fix fundamentals first", recorded by the Lead on [#983](https://github.com/SigmaRail/sigmarail/issues/983#issuecomment-7635476985). A quarter is used from the end of its calendar quarter, a median 44 days before it was filed (#983: AAPL's FY24 Q4 revenue shows from 2024-09-30, filed 2024-11-01). So every fundamentals column fails 0071 rule 5 and stays out of the version 3 `row` catalog (#482, M3). That request is also the yes ADR 0066 rule 5 asks for: this record redefines when existing fields count from.
@@ -81,6 +81,7 @@ A backtest that reads a quarter's numbers a month early buys on earnings nobody 
   - the TICKERS columns `ticker_classification_daily` reads.
 
   A second record settles them, with the audit's findings (#995) and #996. Until it is built, the point-in-time `screener_fundamentals_daily` columns join the catalog and the `screener_ratings` columns stay out, each with its failing input on #482. #983 stays open until both are built.
+- **The column move waits for the owner.** Moving the 90 columns to `daily_fundamentals_restated` (rule 5) is reported to the owner, and its build step waits for the owner's word. The filing-date steps (rules 1 to 4) don't wait. Until the move is built, the fundamentals count from their filing date but still fail 0071 rule 5, because `daily_fundamentals` still reads restated inputs.
 - **Done when:**
   - AAPL's FY24 Q4 ARQ row first shows on the session after 2024-11-01;
   - LCNB's 2026-09-30 quarter shows `arq_datekey` 2026-11-04 and `arq_filings` 1 from the session after 2026-11-04, then 2026-11-19 and 2 from the session after 2026-11-19;
