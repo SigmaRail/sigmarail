@@ -87,8 +87,9 @@ def test_a_node_version_3_lacks_is_refused_with_its_place():
         {"type": "between", "left": col("close"), "low": lit(1), "high": lit(2)},
     ]}
     out = screen_to_v3_query({**HIGH_RS, "where": where})
-    assert out == {"usable": False, "code": "no_v3_form", "field": None, "place": "filter 2",
-                   "reason": "the condition “between” has no version 3 form (filter 2)"}
+    assert out == {"usable": False, "code": "no_v3_form", "field": "close", "place": "filter 2",
+                   "reason": "Its filter “Close, split-adjusted” uses the condition “between”, which a strategy "
+                             "can't express."}
 
 
 def test_an_unknown_field_names_the_field_and_its_place():
@@ -131,7 +132,7 @@ def test_refuses_an_empty_any_group_which_screens_refuses_too():
     where = {"type": "all", "items": [{"type": "gte", "left": col("close"), "right": lit(5)}, {"type": "any", "items": []}]}
     out = screen_to_v3_query({**HIGH_RS, "where": where})
     assert out["code"] == "empty_any"
-    assert out["reason"].startswith("it has an empty “any” group, which Screens can't run either")
+    assert out["reason"] == "It has an empty “any” group, which Screens can't run either."
 
 
 def test_a_bad_node_inside_a_group_is_refused_not_dropped():
@@ -143,7 +144,8 @@ def test_a_bad_node_inside_a_group_is_refused_not_dropped():
 
 def test_refuses_parts_that_change_membership_but_have_no_version_3_place():
     out = screen_to_v3_query({**HIGH_RS, "post_where": {"type": "gt", "left": col("close"), "right": lit(1)}})
-    assert out["reason"] == "it uses a filter applied after ranking (post_where)"
+    assert out["reason"] == ("It uses a filter applied after ranking, which a strategy's Universe "
+                             "can't express.")
     assert not screen_to_v3_query({**HIGH_RS, "computed": {"ratio": {}}})["usable"]
     assert screen_to_v3_query({**HIGH_RS, "post_where": None, "computed": {}})["usable"]
 
@@ -152,7 +154,7 @@ def test_refuses_another_source_and_a_non_integer_limit():
     assert screen_to_v3_query({**HIGH_RS, "from": "fundamentals"})["code"] == "other_source"
     out = screen_to_v3_query({**HIGH_RS, "limit_per_day": 2.5})
     assert (out["code"], out["place"]) == ("bad_limit", "the limit")
-    assert out["reason"] == "its limit “2.5” is not a whole number of stocks (the limit)"
+    assert out["reason"] == "Its limit “2.5” is not a whole number of stocks."
 
 
 def test_sibling_fields_convert():
@@ -180,7 +182,8 @@ def test_no_screen_is_not_usable():
 
 def test_the_screeners_own_spine_is_not_a_custom_one():
     assert screen_to_v3_query({**HIGH_RS, "spine": "screener_price_tech_daily"})["usable"]
-    assert screen_to_v3_query({**HIGH_RS, "spine": "daily_fundamentals"})["reason"] == "it uses a custom row spine"
+    assert screen_to_v3_query({**HIGH_RS, "spine": "daily_fundamentals"})["reason"] == (
+        "It uses a base table other than the daily screener's, which a strategy's Universe can't express.")
     assert screen_to_v3_query({**HIGH_RS, "where": None, "where_sql": "close > 5"})["code"] == "unsupported_part"
 
 
@@ -220,7 +223,7 @@ def test_the_insider_cluster_flag_is_not_point_in_time():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "eq", "left": col("insider_cluster_buy_flag"), "right": lit(1)}})
     assert (out["code"], out["field"]) == ("not_point_in_time", "insider_cluster_buy_flag")
     assert out["reason"] == ("Its filter “Insider cluster buying” isn't known to use only what was public by "
-                             "that day's close, so a backtest would see the future.")
+                             "that day's close, so a backtest could see the future.")
 
 
 def test_refuses_a_sort_direction_that_is_neither_asc_nor_desc():
@@ -242,3 +245,30 @@ def test_a_refused_field_reads_for_a_person_with_the_name_and_place_beside_it():
     assert (out["field"], out["place"]) == ("overall_score", "second sort key")
     for text in ("overall_score", "#", "SF1", "(", "version 3"):
         assert text not in out["reason"]
+
+
+def test_every_refusal_is_a_sentence_for_a_person():
+    """#624 design check: no column name, position in brackets, table name or “version 3”."""
+    cases = [
+        {"where": {"type": "between", "left": col("close"), "right": lit(1)}},
+        {"where": {"type": "gt", "left": {**col("close"), "offset": 5}, "right": lit(1)}},
+        {"where": {"type": "gt", "left": {"type": "formula", "op": "%", "args": [col("close"), lit(2)]}, "right": lit(1)}},
+        {"where": {"type": "gt", "left": col("closeadj"), "right": col("close")}},
+        {"where": {"type": "gt", "left": col("sector"), "right": lit(1)}},
+        {"where": {"type": "any", "items": []}},
+        {"where": {"type": "not", "item": {"type": "all", "items": []}}},
+        {"where": {"type": "gt", "left": col("overall_score"), "right": lit(1)}},
+        {"where": {"type": "gt", "left": col("growth_rate_pct"), "right": lit(1)}},
+        {"order_by": [{"field": "rs_rating", "direction": "sideways"}]},
+        {"order_by": [{"direction": "asc"}]},
+        {"limit_per_day": 2.5}, {"version": 7}, {"from": "weekly"}, {"post_where": {"type": "gt"}},
+        {"spine": "daily_fundamentals"},
+    ]
+    for case in cases:
+        out = screen_to_v3_query({**HIGH_RS, **case})
+        reason = out["reason"]
+        assert not out["usable"] and reason[0].isupper() and reason.endswith(".") and not reason.endswith(".."), reason
+        for text in ("version 3", "(filter", "sort key)", "_", "#", "SF1", "row."):
+            assert text not in reason, reason
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("closeadj"), "right": col("close")}})
+    assert out["reason"].startswith("Its filter “Close, adjusted for splits and dividends” mixes prices on different")

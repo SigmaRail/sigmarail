@@ -70,7 +70,8 @@ def _json_object(value, name):
 
 STRATEGY_TEMPLATE_UNUSABLE = {
     "usable": False, "code": "legacy_strategy_preset",
-    "reason": "a schema 2 strategy preset, which a version 3 strategy can't use", "field": None, "place": None,
+    "reason": "It is a strategy preset in the older format, which today's strategies can't use.",
+    "field": None, "place": None,
 }
 
 
