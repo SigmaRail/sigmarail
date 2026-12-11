@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { astToWhere } from "../../lib/screenAst";
 import type { SavedScreen, UniverseQueryV1 } from "../../types";
 import { fetchTemplate } from "../../api/screens";
+import { fetchScreenToV3Query } from "../../api/screenToV3";
 import { ScreensView } from "./ScreensView";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -25,6 +26,12 @@ jest.mock("../../api/screens", () => ({
   createSavedScreen: jest.fn(),
   updateSavedScreen: jest.fn(),
 }));
+jest.mock("../../api/screenToV3", () => ({ fetchScreenToV3Query: jest.fn() }));
+const QUERY = { type: "query", version: 3, from: "screener", fields: {}, where: null, order_by: [], limit: null };
+beforeEach(() => {
+  jest.mocked(fetchScreenToV3Query).mockReset();
+  jest.mocked(fetchScreenToV3Query).mockResolvedValue({ usable: true, query: QUERY } as never);
+});
 jest.mock("./FieldPickerProvider", () => ({ useFieldPicker: () => ({ openPicker: jest.fn() }) }));
 jest.mock("./MembershipOverTime", () => ({ MembershipOverTime: () => null }));
 jest.mock("./ScreenerMembershipHistory", () => ({ ScreenerMembershipHistory: () => null }));
@@ -64,6 +71,8 @@ async function useInStrategy() {
   const user = userEvent.setup();
   // Next to the screen's name, not only inside a menu (#417).
   await user.click(screen.getByRole("button", { name: "Use in strategy" }));
+  // Screens asks the Spec first; the answer arrives a moment later (#624).
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Checking…" })).toBeNull());
 }
 
 describe("Use in strategy sends the loaded screen (#515)", () => {
@@ -160,6 +169,46 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
       const [spec] = send.mock.calls[0]!;
       expect((spec as UniverseQueryV1).order_by).toEqual([{ field: "overall_score", direction: "desc" }]);
       expect((spec as UniverseQueryV1).limit_per_day).toBe(25);
+    });
+  });
+
+  describe("Screens asks the Spec before going to Strategies (#624)", () => {
+    it("sends a usable screen with its version 3 query", async () => {
+      const send = renderScreens(LIQUIDITY);
+      await useInStrategy();
+      expect(fetchScreenToV3Query).toHaveBeenCalledWith(LIQUIDITY.spec);
+      expect(send).toHaveBeenCalledWith(LIQUIDITY.spec, "Liquidity", QUERY);
+      expect(screen.queryByTestId("use-in-strategy-refusal")).toBeNull();
+    });
+
+    it("refuses on Screens with the served reason, and goes nowhere", async () => {
+      jest.mocked(fetchScreenToV3Query).mockResolvedValue({
+        usable: false,
+        code: "not_point_in_time",
+        reason: "its filter “Quarterly EPS growth” uses earnings figures from before they were published (filter 1)",
+        field: "screen_eps_quarterly",
+        place: "filter 1",
+      });
+      const send = renderScreens(LIQUIDITY);
+      await useInStrategy();
+      expect(send).not.toHaveBeenCalled();
+      expect(screen.getByTestId("use-in-strategy-refusal").textContent).toBe(
+        "The screen “Liquidity” can't be used in a strategy yet. Its filter “Quarterly EPS growth” uses earnings figures from before they were published (filter 1).Dismiss",
+      );
+      // The screen is still in front of the person.
+      expect(screen.getByRole("link", { name: "NTSK" })).toBeTruthy();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByTestId("use-in-strategy-refusal")).toBeNull();
+    });
+
+    it("says it could not check when the request fails, and goes nowhere", async () => {
+      jest.mocked(fetchScreenToV3Query).mockRejectedValue(new Error("Server error (502)"));
+      const send = renderScreens(LIQUIDITY);
+      await useInStrategy();
+      expect(send).not.toHaveBeenCalled();
+      expect(screen.getByTestId("use-in-strategy-refusal").textContent).toMatch(
+        /^Could not check whether the screen “Liquidity” can be used in a strategy\. Server error \(502\)\./,
+      );
     });
   });
 });

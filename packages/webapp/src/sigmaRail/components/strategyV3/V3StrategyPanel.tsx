@@ -22,7 +22,6 @@ import {
   saveBacktestSpec,
   submitBacktest,
 } from "../../api/backtests";
-import { fetchScreenToV3Query } from "../../api/screenToV3";
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
@@ -705,37 +704,16 @@ export function V3StrategyPanel({
   }, []);
 
   // Screens → Use in strategy (issue #429): the screen becomes the Universe query of a new draft
-  // named after it. The Spec converts it on the server (ADR 0071 rule 7, #624); a screen with no
-  // version 3 form says why, in the Spec's words. An unsaved draft in the way is never replaced
-  // silently.
+  // named after it. Screens sends it already converted by the Spec (ADR 0071 rule 7, #624); a
+  // screen with no version 3 form is refused there and never arrives. An unsaved draft in the way
+  // is never replaced silently.
   const [pendingScreen, setPendingScreen] = useState<PendingScreen | null>(null);
-  const [screenError, setScreenError] = useState<string | null>(null);
   const takenHandoff = useRef<number | null>(null);
   useEffect(() => {
     if (!screenHandoff || takenHandoff.current === screenHandoff.id) return;
     takenHandoff.current = screenHandoff.id;
-    const { id, name, spec } = screenHandoff;
-    const refuse = (message: string) => {
-      setPendingScreen(null);
-      setScreenError(message);
-      onScreenHandoffDone?.();
-    };
-    fetchScreenToV3Query(spec)
-      .then((answer) => {
-        if (takenHandoff.current !== id) return; // a later send replaced this one
-        if (answer.usable) {
-          setScreenError(null);
-          setPendingScreen({ name, query: answer.query, mode: "auto" });
-        } else {
-          refuse(`The screen “${name}” can't be used as a version 3 Universe query: ${answer.reason}.`);
-        }
-      })
-      .catch((err: unknown) => {
-        if (takenHandoff.current !== id) return;
-        const why = err instanceof Error && err.message ? err.message : "the request failed";
-        refuse(`Could not check whether the screen “${name}” can be a version 3 Universe query: ${why}.`);
-      });
-  }, [screenHandoff, onScreenHandoffDone]);
+    setPendingScreen({ name: screenHandoff.name, query: screenHandoff.query, mode: "auto" });
+  }, [screenHandoff]);
 
   const navigatedForScreen = useRef(false);
   useEffect(() => {
@@ -1059,20 +1037,6 @@ export function V3StrategyPanel({
             retrying={Boolean(loadingId)}
             onRetry={() => setLoadAttempt((n) => n + 1)}
           />
-        ) : null}
-        {screenError ? (
-          <div
-            role="alert"
-            data-testid="screen-handoff-error"
-            className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger"
-          >
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              {screenError} The screen is unchanged in Screens; nothing was opened here.
-            </span>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setScreenError(null)}>
-              Dismiss
-            </Button>
-          </div>
         ) : null}
         {choosingScreen && pendingScreen && showBody ? (
           <div

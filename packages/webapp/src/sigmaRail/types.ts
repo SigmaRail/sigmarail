@@ -337,7 +337,8 @@ export type BacktestReportMetrics = {
 export type ScreenHandoff = {
   /** Distinguishes two sends of the same screen. */
   id: number;
-  spec: UniverseQueryV1;
+  /** The screen as a version 3 Universe query: the Spec's conversion, asked for by Screens (#624). */
+  query: import("./components/strategyV3/v3Document").V3Query;
   name: string;
 };
 

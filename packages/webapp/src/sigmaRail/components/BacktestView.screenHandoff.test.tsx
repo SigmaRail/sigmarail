@@ -22,7 +22,7 @@ jest.mock("./strategyV3/V3StrategyPanel", () => ({
   },
 }));
 
-const HANDOFF: ScreenHandoff = { id: 1, name: "CANSLIM", spec: { from: "daily_screener" } as never };
+const HANDOFF: ScreenHandoff = { id: 1, name: "High Relative Strength", query: { type: "query", version: 3 } as never };
 
 function Address() {
   const location = useLocation();

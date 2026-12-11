@@ -1189,14 +1189,14 @@ function SigmaRailAppContent() {
             setScreenEdited(true);
           }}
           onAsOfChange={setAsOf}
-          onSendToStrategy={(sp, name) => {
+          onSendToStrategy={(sp, name, query) => {
             setBacktestPrefill({
               universeSource: "inline",
               inlineSpec: sp,
               title: name || "Custom Screen",
               dirty: true,
             });
-            setScreenHandoff({ id: Date.now(), spec: sp, name: name || "Screen" });
+            setScreenHandoff({ id: Date.now(), query, name: name || "Screen" });
             handleTabChange("compose");
           }}
         />
