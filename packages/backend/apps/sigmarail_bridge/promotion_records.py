@@ -110,7 +110,7 @@ def checks(record: PromotionRecord | None) -> list[dict[str, Any]]:
     A run made before its version's standing sign-off keeps ``risk_sign_off_missing``, and its
     sentence and next step say so (rule 4).
     """
-    from .deployments import NEXT_WORDS, PASSED_WORDS, RUN_BEFORE_SIGN_OFF, refusal_message
+    from .deployments import NEXT_WORDS, NOT_CHECKED, PASSED_WORDS, RUN_BEFORE_SIGN_OFF, refusal_message
 
     served = []
     for area, failed in _failures(record).items():
@@ -119,6 +119,8 @@ def checks(record: PromotionRecord | None) -> list[dict[str, Any]]:
             continue
         code = failed[0]
         message, next_step = refusal_message(code), NEXT_WORDS[code]
+        if record is None and area != "risk":
+            message = NOT_CHECKED
         if area == "risk" and record is not None and record.version_signed_off:
             # A sign-off now stands on the version, so a new backtest of it is the next step.
             next_step = RUN_BEFORE_SIGN_OFF[1]

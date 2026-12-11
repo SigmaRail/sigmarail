@@ -12,7 +12,7 @@ from dataclasses import replace
 import pytest
 
 from apps.sigmarail_bridge import promotion_records
-from apps.sigmarail_bridge.deployments import NEXT_WORDS, PASSED_WORDS, REFUSAL_WORDS, RUN_BEFORE_SIGN_OFF
+from apps.sigmarail_bridge.deployments import NEXT_WORDS, NOT_CHECKED, PASSED_WORDS, REFUSAL_WORDS, RUN_BEFORE_SIGN_OFF
 from apps.sigmarail_bridge.promotion_gate import PROMOTION_CODES
 from apps.sigmarail_bridge.promotion_records import AREAS, PromotionRecord
 
@@ -60,6 +60,8 @@ def test_a_record_that_cant_be_read_fails_every_area_closed():
     checks = promotion_records.checks(None)
     assert [check["code"] for check in checks] == ["not_promoted"] * 3
     assert all(check["passed"] is False and check["next"] for check in checks)
+    # The refusal's sentence is said once, on the first area; the others say they weren't checked.
+    assert [check["message"] for check in checks] == [REFUSAL_WORDS["not_promoted"], NOT_CHECKED, NOT_CHECKED]
     assert promotion_records.refusal(None)[0] == "not_promoted"
 
 
@@ -87,7 +89,7 @@ def test_every_promotion_code_has_words_and_a_next_step():
     assert PROMOTION_CODES <= set(REFUSAL_WORDS), sorted(PROMOTION_CODES - set(REFUSAL_WORDS))
     assert PROMOTION_CODES <= set(NEXT_WORDS), sorted(PROMOTION_CODES - set(NEXT_WORDS))
     assert set(PASSED_WORDS) == set(AREAS)
-    for words in [*NEXT_WORDS.values(), *PASSED_WORDS.values(), *RUN_BEFORE_SIGN_OFF]:
+    for words in [*NEXT_WORDS.values(), *PASSED_WORDS.values(), *RUN_BEFORE_SIGN_OFF, NOT_CHECKED]:
         assert words and "_" not in words and "Id" not in words, words
 
 

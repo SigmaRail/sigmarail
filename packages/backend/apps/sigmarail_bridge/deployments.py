@@ -101,6 +101,10 @@ NEXT_WORDS = {
     "costs_not_stated": "Run a new backtest of this version; every new run states its trading costs.",
 }
 
+#: The validator and costs areas' sentence when the approval records can't be read: the risk
+#: area, first, carries the refusal's own sentence, so it isn't said three times.
+NOT_CHECKED = "Not checked, because this run's approval records couldn't be read."
+
 #: Each approval area's sentence when it passes (ADR 0103 rule 3).
 PASSED_WORDS = {
     "risk": "Risk signed off on this version, and this run was made under that sign-off.",
