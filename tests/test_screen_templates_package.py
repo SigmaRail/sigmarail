@@ -66,9 +66,15 @@ def test_the_one_template_without_a_definition_stays_listed_as_it_was_served():
         assert record["id"] == "julian_komar_growth_leaders" and record["body"] == {}
 
 
-def test_julian_komar_is_its_own_preset_and_its_names_reach_it():
+def test_julian_komar_is_its_own_preset_and_its_older_names_serve_the_same_screen():
     from sigmarail.features import template_catalog as tc
 
-    for name in ("julian_komar", "komar", "julian_komar_best_winners"):
-        record = tc.get_template(name)
-        assert record["id"] == "julian_komar" and record["body"]["where"], name
+    komar = tc.get_template("julian_komar")
+    assert komar["id"] == "julian_komar" and komar["body"]["where"]
+    assert tc.get_template("komar")["id"] == "julian_komar"
+    # Served as its own list row before #991 and still is; it carries the same filters.
+    best = tc.get_template("julian_komar_best_winners")
+    assert best["id"] == "julian_komar_best_winners" and best["body"] == komar["body"]
+    listed = {r["id"] for r in tc.list_templates(kind="screener")}
+    assert {"julian_komar", "julian_komar_best_winners", "julian_komar_growth_leaders"} <= listed
+    assert len(listed) == 43, "the rows served before #991"
