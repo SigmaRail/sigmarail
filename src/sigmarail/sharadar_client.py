@@ -11,9 +11,10 @@ import logging
 import re
 import time
 import zipfile
+from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, TypeVar
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 
 import pandas as pd
 import requests
@@ -23,6 +24,19 @@ from sigmarail.config import SharadarConfig, get_sharadar_config, normalize_shar
 logger = logging.getLogger(__name__)
 
 DEFAULT_PAGE_LIMIT = 10_000
+
+#: A download never pages with ``skip`` (#915): the table API returns the rows of one date in no
+#: fixed order, so consecutive skip pages repeat some rows and drop as many, and deep skips are
+#: refused (HTTP 400). Each request must come back in one page; an answer of a full page is
+#: thrown away and the request split into smaller pieces. This caps the requests one download
+#: may make, so a vendor-wide restatement fails loudly (load it with ``--years``) instead of
+#: running for hours.
+MAX_REQUESTS_PER_DOWNLOAD = 2_000
+#: The lower bound of a trade-date split the request did not bound itself. No Sharadar table
+#: starts earlier, and an explicit bound keeps the vendor's one-year default ``from`` away.
+SPLIT_DATE_FLOOR = date(1900, 1, 1)
+#: Tables without a trade ``date`` column: a full piece of one is not split by trade date.
+NO_TRADE_DATE_TABLES = frozenset({"TICKERS"})
 
 #: Transient vendor failures retried with bounded backoff (#542): server errors, rate limiting,
 #: and connection or read failures. Any other status (a 4xx such as a bad key) fails at once.
@@ -172,6 +186,122 @@ def _json_object(response: requests.Response) -> Dict[str, Any]:
     return payload
 
 
+def _today() -> date:
+    return date.today()
+
+
+def _day(value: Any) -> date:
+    return date.fromisoformat(str(value)[:10])
+
+
+def _range_fields(params: Dict[str, Any]) -> List[str]:
+    """Fields filtered by ``.gte``/``.lte`` only, in the order the request names them."""
+    fields: List[str] = []
+    for key in params:
+        field, _, op = key.rpartition(".")
+        if op in ("gte", "lte") and field and field not in fields:
+            fields.append(field)
+    other_ops = {key.rpartition(".")[0] for key in params if key.rpartition(".")[2] in ("gt", "lt")}
+    return [f for f in fields if f not in other_ops and f not in params]
+
+
+def _with_range(params: Dict[str, Any], field: str, lo: Optional[date], hi: Optional[date]) -> Dict[str, Any]:
+    piece = {k: v for k, v in params.items() if k not in (f"{field}.gte", f"{field}.lte")}
+    if lo is not None:
+        piece[f"{field}.gte"] = lo.isoformat()
+    if hi is not None:
+        piece[f"{field}.lte"] = hi.isoformat()
+    return piece
+
+
+def _halve_range(params: Dict[str, Any], field: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """Two disjoint pieces covering ``field``'s date range, or None for a single day.
+
+    An open side stays open, so a vendor clock ahead of this host's that stamps tomorrow loses
+    nothing; the split point is taken between the bound given, or the floor, and today.
+    """
+    try:
+        lo = _day(params[f"{field}.gte"]) if f"{field}.gte" in params else None
+        hi = _day(params[f"{field}.lte"]) if f"{field}.lte" in params else None
+    except ValueError:  # not a date range
+        return None
+    first = lo if lo is not None else SPLIT_DATE_FLOOR
+    if hi is not None:
+        last = hi
+    else:  # split at today; today itself may still split from the open days after it
+        today = _today()
+        last = today if first < today else today + timedelta(days=1)
+    if first >= last:
+        return None
+    mid = first + timedelta(days=(last - first).days // 2)
+    return _with_range(params, field, lo, mid), _with_range(params, field, mid + timedelta(days=1), hi)
+
+
+def _split(table: str, params: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """Smaller pieces whose answers together are ``params``' answer, or None if it cannot split.
+
+    In order: halve a date range the request already has (the nightly's ``lastupdated``, or
+    ``date``); halve a comma-separated ticker list; then halve the trade date, which the request
+    did not filter yet.
+    """
+    for field in _range_fields(params):
+        halves = _halve_range(params, field)
+        if halves is not None:
+            return list(halves)
+    tickers = [t for t in str(params.get("ticker") or "").split(",") if t]
+    if len(tickers) > 1:
+        half = len(tickers) // 2
+        return [{**params, "ticker": ",".join(tickers[:half])},
+                {**params, "ticker": ",".join(tickers[half:])}]
+    if table not in NO_TRADE_DATE_TABLES and not any(k == "date" or k.startswith("date.") for k in params):
+        halves = _halve_range(_with_range(params, "date", SPLIT_DATE_FLOOR, None), "date")
+        if halves is not None:
+            return list(halves)
+    return None
+
+
+def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any]) -> List[pd.DataFrame]:
+    """Fetch ``query``'s rows with requests that each come back in one page (#915).
+
+    A full page may be cut short, so it is thrown away and the request split (``_split``); a
+    full page that cannot be split, or more than ``MAX_REQUESTS_PER_DOWNLOAD`` requests, fails.
+    The pieces are disjoint, so no row is fetched twice.
+    """
+    limit = int(query["limit"])
+    frames: List[pd.DataFrame] = []
+    pending = [query]
+    made = splits = rows_total = 0
+    while pending:
+        piece = pending.pop()
+        what = _describe(table, piece)
+        if made >= MAX_REQUESTS_PER_DOWNLOAD:
+            raise SharadarDownloadError(
+                f"Sharadar download {_describe(table, query)} needs more than {MAX_REQUESTS_PER_DOWNLOAD} "
+                "one-page requests; load this range with --years instead")
+        if made:
+            time.sleep(0.05)
+        made += 1
+        payload = _get(url, piece, timeout=120, what=what, parse=_json_object)
+        rows = payload.get("data") or []
+        if len(rows) < limit:
+            if rows:
+                frames.append(pd.DataFrame(rows))
+                rows_total += len(rows)
+            continue
+        parts = _split(table, piece)
+        if parts is None:
+            logger.error("Sharadar request %s fills a page of %s rows and cannot be split further", what, limit)
+            raise SharadarDownloadError(
+                f"Sharadar request {what} fills a page of {limit} rows and cannot be split further; "
+                "it is not paged with skip (#915)")
+        splits += 1
+        logger.debug("Sharadar request %s filled a page of %s rows; split in %s", what, limit, len(parts))
+        pending.extend(reversed(parts))
+    logger.info("Downloaded %s rows of %s in %s one-page request(s) (%s split(s))",
+                rows_total, table, made, splits)
+    return frames
+
+
 def download_table_with_pagination(
     code: str,
     output_path: Path,
@@ -182,7 +312,7 @@ def download_table_with_pagination(
     page_limit: int = DEFAULT_PAGE_LIMIT,
 ) -> int:
     """
-    Download a Sharadar table via REST JSON + skip/limit pagination, or bulk zip.
+    Download a Sharadar table via REST JSON, each request in one page (#915), or bulk zip.
 
     When ``params`` contains ``years`` (5|10|full), follow the 302 zip redirect
     instead of paging (llms.txt: do not page a full table with limit/skip).
@@ -226,32 +356,15 @@ def _download_table(
         )
 
     query: Dict[str, Any] = dict(params)
+    if "skip" in query or "offset" in query:
+        raise ValueError(
+            f"{table}: skip/offset paging is not allowed; the API's row order is not stable "
+            "across pages (#915). Narrow the request instead.")
     query["api_key"] = api_key
     query["format"] = query.get("format") or "json"
     query["limit"] = int(query.get("limit") or page_limit)
 
-    all_frames: List[pd.DataFrame] = []
-    skip = int(query.pop("skip", 0) or 0)
-    page_num = 1
-
-    while True:
-        page_params = dict(query)
-        page_params["skip"] = skip
-        logger.info("Fetching page %s for %s (skip=%s)...", page_num, table, skip)
-        payload = _get(url, page_params, timeout=120, what=_describe(table, page_params),
-                       parse=_json_object)
-        rows = payload.get("data") or []
-        if not rows:
-            logger.info("No more data for %s. Download complete.", table)
-            break
-        all_frames.append(pd.DataFrame(rows))
-        if len(rows) < int(page_params["limit"]):
-            logger.info("Last page reached for %s.", table)
-            break
-        skip += len(rows)
-        page_num += 1
-        time.sleep(0.05)
-
+    all_frames = _download_in_one_page_pieces(url, table, query)
     if not all_frames:
         logger.warning("No data was downloaded for %s with the given parameters.", table)
         output_path.parent.mkdir(parents=True, exist_ok=True)

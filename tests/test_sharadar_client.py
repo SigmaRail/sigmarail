@@ -1,6 +1,5 @@
 """Unit tests for Sharadar retail client helpers."""
 
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -62,11 +61,7 @@ def test_download_pagination_writes_retail_rows_unchanged(mock_get, tmp_path):
             },
         ],
     }
-    page2 = MagicMock()
-    page2.raise_for_status = MagicMock()
-    page2.status_code = 200
-    page2.json.return_value = {"count": 0, "data": []}
-    mock_get.side_effect = [page1, page2]
+    mock_get.side_effect = [page1]
 
     out = tmp_path / "SHARADAR_SEP.csv"
     n = download_table_with_pagination(
@@ -75,9 +70,11 @@ def test_download_pagination_writes_retail_rows_unchanged(mock_get, tmp_path):
         api_key="test-key",
         params={"lastupdated.gte": "2026-08-01"},
         base_url="https://api.sharadar.com/v1.0",
-        page_limit=2,
+        page_limit=10,
     )
     assert n == 2
+    assert mock_get.call_count == 1
+    assert "skip" not in mock_get.call_args_list[0].kwargs["params"]
     df = pd.read_csv(out)
     assert len(df) == 2
     assert df.iloc[0]["ticker"] == "AAPL"
@@ -103,11 +100,7 @@ def test_download_tickers_preserves_source_table_identity(mock_get, tmp_path):
             }
         ],
     }
-    page2 = MagicMock()
-    page2.raise_for_status = MagicMock()
-    page2.status_code = 200
-    page2.json.return_value = {"count": 0, "data": []}
-    mock_get.side_effect = [page1, page2]
+    mock_get.side_effect = [page1]
 
     out = tmp_path / "SHARADAR_TICKERS.csv"
     n = download_table_with_pagination(
@@ -155,7 +148,7 @@ def no_wait(monkeypatch):
     return slept
 
 
-def _download(tmp_path, page_limit=1):
+def _download(tmp_path, page_limit=10):
     return download_table_with_pagination(
         "SEP", tmp_path / "SEP.csv", api_key="secret-key", params={"lastupdated.gte": "2026-12-04"},
         base_url="https://api.sharadar.com/v1.0", page_limit=page_limit,
@@ -163,20 +156,18 @@ def _download(tmp_path, page_limit=1):
 
 
 @patch("sigmarail.sharadar_client.requests.get")
-def test_a_503_then_success_retries_the_same_page(mock_get, tmp_path, no_wait):
-    # Page 1 is fine; page 2 (skip=1) fails twice with 503, then succeeds; page 3 is empty.
-    mock_get.side_effect = [_Response(200, [ROW]), _Response(503), _Response(503),
-                            _Response(200, [ROW]), _Response(200, [])]
+def test_a_503_then_success_retries_the_same_request(mock_get, tmp_path, no_wait):
+    mock_get.side_effect = [_Response(503), _Response(503), _Response(200, [ROW, ROW])]
     assert _download(tmp_path) == 2
-    skips = [call.kwargs["params"]["skip"] for call in mock_get.call_args_list]
-    assert skips == [0, 1, 1, 1, 2]
+    sent = [call.kwargs["params"] for call in mock_get.call_args_list]
+    assert len(sent) == 3 and all(p == sent[0] for p in sent) and "skip" not in sent[0]
     assert no_wait == [2.0, 4.0]
 
 
 @patch("sigmarail.sharadar_client.requests.get")
 def test_a_connection_error_is_retried(mock_get, tmp_path, no_wait):
     mock_get.side_effect = [requests.ConnectionError("reset"), requests.Timeout("slow"),
-                            _Response(200, [ROW], ), _Response(200, [])]
+                            _Response(200, [ROW])]
     assert _download(tmp_path) == 1
     assert no_wait == [2.0, 4.0]
 
@@ -213,7 +204,8 @@ def test_a_client_error_is_not_retried(mock_get, tmp_path, no_wait):
 
 @patch("sigmarail.sharadar_client.requests.get")
 def test_the_bulk_zip_download_retries_too(mock_get, tmp_path, no_wait):
-    import io, zipfile
+    import io
+    import zipfile
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("SEP.csv", "ticker,date,close\nAAPL,2026-12-04,1.0\n")
@@ -241,7 +233,7 @@ def _limited(retry_after: str) -> _Response:
 
 @patch("sigmarail.sharadar_client.requests.get")
 def test_a_429_waits_as_long_as_retry_after_asks(mock_get, tmp_path, no_wait):
-    mock_get.side_effect = [_limited("45"), _Response(200, [ROW]), _Response(200, [])]
+    mock_get.side_effect = [_limited("45"), _Response(200, [ROW])]
     assert _download(tmp_path) == 1
     assert no_wait == [45.0]
 
@@ -254,7 +246,7 @@ def test_a_429_retry_after_is_capped_and_a_date_is_read(mock_get, tmp_path, no_w
     later = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=61), usegmt=True)
     naive = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=40)).replace("+0000", "-0000")
     mock_get.side_effect = [_limited("900"), _limited(later), _limited("soon"), _limited(naive),
-                            _Response(200, [ROW]), _Response(200, [])]
+                            _Response(200, [ROW])]
     assert _download(tmp_path) == 1
     assert no_wait[0] == sharadar_client.RETRY_AFTER_MAX_SECONDS == 120.0
     assert 55.0 <= no_wait[1] <= 61.0
@@ -265,14 +257,14 @@ def test_a_429_retry_after_is_capped_and_a_date_is_read(mock_get, tmp_path, no_w
 @patch("sigmarail.sharadar_client.requests.get")
 def test_a_content_decoding_error_is_retried(mock_get, tmp_path, no_wait):
     mock_get.side_effect = [requests.exceptions.ContentDecodingError("bad gzip"),
-                            _Response(200, [ROW]), _Response(200, [])]
+                            _Response(200, [ROW])]
     assert _download(tmp_path) == 1
     assert no_wait == [2.0]
 
 
 @patch("sigmarail.sharadar_client.requests.get")
 def test_a_200_with_an_unreadable_body_is_retried_then_fails_without_the_key(mock_get, tmp_path, no_wait):
-    mock_get.side_effect = [_BadJson(200), _Response(200, [ROW]), _Response(200, [])]
+    mock_get.side_effect = [_BadJson(200), _Response(200, [ROW])]
     assert _download(tmp_path) == 1
     assert no_wait == [2.0]
 
