@@ -41,6 +41,22 @@ from typing import Any, Protocol
 
 from sigmarail_lab.live import engine, project
 from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, load_keys
+from sigmarail_lab.live.statuses import (
+    CLOCK_ALERT,
+    CLOCK_SKEW,
+    ENDED,
+    FAILED,
+    LIQUIDATED,
+    LIQUIDATION_FAILED,
+    PARTIALLY_LIQUIDATED,
+    RUNNING,
+    SALE_DONE,
+    SALE_NOT_DONE,
+    START_FAILED,
+    STARTING,
+    STOPPED,
+    WAITING_SLOT,
+)
 
 logger = logging.getLogger("sigmarail.paper_runner")
 
@@ -56,25 +72,14 @@ CAPTURE_EVERY = timedelta(minutes=10)
 #: within, a long weekend with a holiday included.
 SESSION_BEFORE_START_DAYS = 10
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
-#: The runner's status once a stop and sell is done: the broker sold everything (#896).
-LIQUIDATED = "liquidated"
-#: A stop and sell the broker carried out only in part: some positions' closes were refused
-#: (#917 item 1). It ends the request; a person's new stop and sell tries again.
-PARTIALLY_LIQUIDATED = "partially_liquidated"
-#: A stop and sell the runner stopped trying (#942 point 1): nothing was sold, because the
-#: account's keys or the broker failed it :data:`MAX_SALE_TRIES` times. It ends the
-#: request, and the account stays held; a person's new stop and sell tries again.
-LIQUIDATION_FAILED = "liquidation_failed"
 #: The waits after a stop and sell's failed tries before the next (#954): a pass runs every
 #: minute, and a broker outage of a few minutes mustn't end a sale.
 SALE_RETRY_WAITS = (timedelta(minutes=5), timedelta(minutes=15))
 #: A stop and sell's tries before it gives up (``liquidation_failed``, #942): one, then one after each wait.
 MAX_SALE_TRIES = len(SALE_RETRY_WAITS) + 1
-#: Runner statuses after which a start or a plain stop needs nothing more. The backend resets
-#: an ended deployment's status to "" on a person's start (#896).
-ENDED = ("stopped", "failed", LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED)
-#: A stop and sell's ends: a new stop and sell, recorded by a person, lists it again.
-SALE_ENDED = (LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED)
+#: A stop and sell's ends: a new stop and sell, recorded by a person, lists it again. The
+#: statuses and their sets are :mod:`sigmarail_lab.live.statuses` (ADR 0103 rule 1).
+SALE_ENDED = SALE_DONE | SALE_NOT_DONE
 
 
 def listed(requested_action: str, runner_status: str) -> bool:
@@ -199,9 +204,9 @@ class PaperRunner:
         state = self.docker.state(name)
         if state == "running":
             if not self._clock_ok(deployment, daily=True):
-                self._report(deployment, "clock_alert", name)
+                self._report(deployment, CLOCK_ALERT, name)
             else:
-                self._report(deployment, "running", name)
+                self._report(deployment, RUNNING, name)
             self._capture(deployment)
             return
         if state is not None:
@@ -210,10 +215,10 @@ class PaperRunner:
             if self._gave_up(deployment, name, "stopped"):
                 return
         if len(self.docker.running_live() - {name}) >= MAX_LIVE:
-            self._report(deployment, "waiting_slot")
+            self._report(deployment, WAITING_SLOT)
             return
         if not self._clock_ok(deployment, daily=False):
-            self._report(deployment, "clock_skew")  # refused; tried again next pass
+            self._report(deployment, CLOCK_SKEW)  # refused; tried again next pass
             return
         self._start(deployment, name)
 
@@ -230,11 +235,11 @@ class PaperRunner:
                               deployment_id=deployment.deployment_id)
         except (BrokerKeysError, project.DeploymentSetupError) as exc:
             # Only what can't change on a retry; a bad broker reply is tried again next pass.
-            # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
+            # It can't start as recorded; it ends, and its slot frees (ENDED).
             self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
-            self._report(deployment, "failed", name)
+            self._report(deployment, FAILED, name)
             return
-        self._report(deployment, "starting", name)
+        self._report(deployment, STARTING, name)
         # The session before the first decision, if it's loaded. A failed capture doesn't hold
         # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
@@ -249,9 +254,9 @@ class PaperRunner:
                 if self._gave_up(deployment, name, "failed to start"):
                     return
             # A container that exited is kept, counted and removed when the next pass finds it.
-            self._report(deployment, "start_failed", name)
+            self._report(deployment, START_FAILED, name)
             return
-        self._report(deployment, "running", name)
+        self._report(deployment, RUNNING, name)
 
     def _launch(self, deployment: Deployment, folder: project.DeploymentFolder, keys: Any) -> engine.EngineLaunch:
         """The engine's config, written afresh from the secret at every start, and the container."""
@@ -322,7 +327,7 @@ class PaperRunner:
         if count <= MAX_RESTARTS:
             return False
         self._alert(deployment, "gave_up", f"{what} {count} times today; giving up")
-        self._report(deployment, "failed", name)
+        self._report(deployment, FAILED, name)
         return True
 
     def _stop(self, deployment: Deployment) -> None:
@@ -357,7 +362,7 @@ class PaperRunner:
                         "stop and sell: the broker's open orders canceled and every position closed")
             self._report(deployment, LIQUIDATED, name)
             return
-        self._report(deployment, "stopped", name)
+        self._report(deployment, STOPPED, name)
 
     def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception) -> None:
         """A stop and sell nothing was sold by, its ``count``-th failure: tried again after the
@@ -370,7 +375,7 @@ class PaperRunner:
             self.sale_failures[deployment.deployment_id] = (count, self.now() + wait)
             self._alert(deployment, "liquidate_failed",
                         f"stop and sell failed; tried again in {wait.total_seconds() / 60:g} minutes: {exc}")
-            self._report(deployment, "stopped", name)
+            self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)
         fix = ("Add the account's keys to the runner's keys file, then ask for another stop and sell."
