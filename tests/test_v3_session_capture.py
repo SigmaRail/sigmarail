@@ -315,6 +315,48 @@ def test_a_missing_market_row_while_marked_loaded_writes_nothing(tmp_path):
     assert len(index_lines(tmp_path)) == 2
 
 
+def stage_document() -> dict:
+    """The liquidity strategy with a sibling field (weekly stage) as its last sort key."""
+    doc = liquidity_document()
+    doc["universe"]["query"].setdefault("order_by", []).append(
+        {"expr": {"type": "ref", "ns": "row", "field": "price_vs_sma30w"}, "direction": "desc"})
+    return doc
+
+
+STAGE = "screener_stage_weekly_daily"
+
+
+def test_a_capture_waits_for_every_sibling_table_its_query_reads(tmp_path):
+    """#987: the siblings populate after the spine; a capture in between would read them as unknown."""
+    from sigmarail.v3_session_capture import NotLoaded, marker_tables
+
+    assert marker_tables(stage_document()) == [SCREENER, STAGE]
+    assert marker_tables(liquidity_document(), ["inst_shrholders"]) == ["screener_ownership_daily", SCREENER]
+    client = _Warehouse(FAKE_ROWS, pieces={(SCREENER, "2032-03-01"): 7})
+    with pytest.raises(NotLoaded) as wait:
+        produce(tmp_path, client, "2032-03-01", document=stage_document(), costs=())
+    assert STAGE in str(wait.value)
+    assert not (tmp_path / "capture" / "2032-03-01.json").exists(), "nothing is written before the sibling loads"
+
+    client.pieces[(STAGE, "2032-03-01")] = 8
+    result = produce(tmp_path, client, "2032-03-01", document=stage_document(), costs=())
+    assert result.status == "written"
+    assert json.loads(result.path.read_bytes())["loaded"] == {SCREENER: "7", STAGE: "8"}
+
+
+def test_a_sibling_table_loaded_again_is_reported_as_a_correction(tmp_path):
+    from sigmarail.v3_session_capture import find_corrections
+
+    client = _Warehouse(FAKE_ROWS, pieces={(SCREENER, "2032-03-01"): 7, (STAGE, "2032-03-01"): 8})
+    produce(tmp_path, client, "2032-03-01", document=stage_document(), costs=())
+    assert find_corrections(tmp_path, client) == []
+    client.pieces[(STAGE, "2032-03-01")] = 9
+    again = produce(tmp_path, client, "2032-03-01", document=stage_document(), costs=())
+    assert again.status == "corrected"
+    assert [(c.table, c.recorded, c.current) for c in again.corrections] == [(STAGE, "8", "9")]
+    assert [c.table for c in find_corrections(tmp_path, client)] == [STAGE]
+
+
 def test_the_marker_reads_date_pieces_of_build_state():
     from sigmarail.v3_session_capture import loaded_marker
 

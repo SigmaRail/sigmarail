@@ -2,7 +2,7 @@
 
 Two kinds:
 
-- ``screener`` — ``universe_query_v1`` JSON (examples/universe_query_v1/templates)
+- ``screener`` — ``universe_query_v1`` JSON (package data in sigmarail/templates/screens)
   plus MCP ``screen_stocks`` presets that have no dedicated JSON file.
 - ``strategy`` — ``PipelineDocument`` from ``strategy.presets`` with catalog
   metadata (tags, why/how, status, embedded screener id).
@@ -38,8 +38,8 @@ _ALIASES: dict[str, str] = {
     "squeeze": "volatility_squeeze_breakout",
     "pocket_pivot": "pocket_pivot_high_rs",
     "dividends": "dividend_growth_compounders",
-    "komar": "julian_komar_best_winners",
-    "julian_komar": "julian_komar_best_winners",
+    # julian_komar is the preset's own id (screen_preset_ir), so it is never an alias (#991).
+    "komar": "julian_komar",
     "komar_growth": "julian_komar_growth_leaders",
 }
 
@@ -101,6 +101,14 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         why="Aligns JSON template with MCP screen_stocks canslim (bull market + classification).",
         how="screen_eps_quarterly/yearly + revenue quarterly, RS≥80, is_bull_market=1, not AVOID.",
     ),
+    "julian_komar": _meta(
+        "Julian Komar Best Winners",
+        tags=["komar", "momentum", "growth", "asymmetric"],
+        description="Julian Komar's high-momentum leader screener: ≥70% above 52w low, ADR% ≥ 4.5%, price > 50 SMA, 3M/6M performance > 0, high dollar volume.",
+        why="Small hunting ground of exceptional growth and momentum stocks with asymmetric upside.",
+        how="close >= 1, atr_14_pct >= 4.5, price_70pct_above_52w_low = 1, perf_3m > 0, perf_6m > 0, close > sma50d, sma10d >= sma20d, dollar_volume >= 10M, sorted by perf_3m desc.",
+    ),
+    # The same screen as julian_komar, listed under the id it was always served by (#991).
     "julian_komar_best_winners": _meta(
         "Julian Komar Best Winners",
         tags=["komar", "momentum", "growth", "asymmetric"],
@@ -108,6 +116,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         why="Small hunting ground of exceptional growth and momentum stocks with asymmetric upside.",
         how="close >= 1, atr_14_pct >= 4.5, price_70pct_above_52w_low = 1, perf_3m > 0, perf_6m > 0, close > sma50d, sma10d >= sma20d, dollar_volume >= 10M, sorted by perf_3m desc.",
     ),
+    # Listed with no body, as it always was: it has no definition yet (#991; the owner decides).
     "julian_komar_growth_leaders": _meta(
         "Julian Komar Growth Leaders",
         tags=["komar", "growth", "earnings", "momentum"],
@@ -363,12 +372,17 @@ def _screener_meta_for(tid: str) -> dict[str, Any]:
         tags=["unlabeled", "deprecated"],
         description=f"JSON template {tid} (not in the active catalog).",
         why="Unlabeled or redundant; Phase 2 hard-delete unless promoted.",
-        how="See the JSON file in examples/universe_query_v1/templates.",
+        how="See the JSON file in sigmarail/templates/screens.",
         status=_DEPRECATED,
     )
 
 
+# A listed id whose body is another id's: the same screen under an older served name (#991).
+_SAME_BODY: dict[str, str] = {"julian_komar_best_winners": "julian_komar"}
+
+
 def _screener_body(tid: str) -> dict[str, Any]:
+    tid = _SAME_BODY.get(tid, tid)
     json_ids = set(list_template_ids())
     if tid in json_ids:
         return load_template_json(tid)

@@ -9,7 +9,8 @@
   are written, so a run that stops partway leaves the damaged range outside the span and the
   next refresh rebuilds it:
 
-  - :meth:`ScreenStore.invalidate_from` runs in populate before the screener rewrites rows
+  - :meth:`ScreenStore.invalidate_from` runs in populate before the screener, or a sibling
+    table a mask reads (ADR 0071 rule 2), rewrites rows
     from a date (ADR 0051 rule 6): every span ends the session before it.
   - :meth:`ScreenStore.rebuild` recomputes one mask over a date range, one calendar year at a
     time (membership, then the rollups, which read 30 days back and so stay independent per
@@ -41,6 +42,7 @@ from sigmarail_spec.lang.screen_mask import canonical_mask, mask_query, screen_h
 
 from sigmarail import ch_deletes
 from sigmarail.lang.query_range_sql import query_range_to_sql, range_supported
+from sigmarail.lang.query_sql import sibling_reads
 
 logger = logging.getLogger(__name__)
 
@@ -285,20 +287,22 @@ class ScreenStore:
         self._write(out)
         return out
 
-    def invalidate_from(self, day: date) -> List[str]:
-        """Rows from ``day`` on are about to change: every span ends before it (ADR 0051 rule 6).
+    def invalidate_from(self, day: date, table: str = SCREENER) -> List[str]:
+        """Rows of ``table`` from ``day`` on are about to change: spans end before it (ADR 0051 rule 6).
 
         Called before the screener rewrites them, so a populate that stops after the screener
-        and before :meth:`refresh` still leaves the next refresh to rebuild from ``day``.
-        Returns the masks whose span shrank.
+        and before :meth:`refresh` still leaves the next refresh to rebuild from ``day``. A
+        rewrite of the spine shrinks every mask; a rewrite of a sibling table shrinks the masks
+        that read it (ADR 0071 rule 2). Returns the masks whose span shrank.
         """
         shrunk = []
         for r in self.registered():
-            if r.last_session is not None and r.last_session >= day:
+            if r.last_session is not None and r.last_session >= day and (
+                    table == SCREENER or table in sibling_reads(parse_query(mask_query(r.mask)))):
                 self._span(r, r.first_session, day - timedelta(days=1))
                 shrunk.append(r.screen_hash)
         if shrunk:
-            logger.info("Stored screens invalidated from %s: %d mask(s)", day, len(shrunk))
+            logger.info("Stored screens invalidated from %s by %s: %d mask(s)", day, table, len(shrunk))
         return shrunk
 
     def register(

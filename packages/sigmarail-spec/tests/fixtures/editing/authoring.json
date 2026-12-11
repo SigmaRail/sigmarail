@@ -3213,6 +3213,536 @@
     },
     {
       "ns": "row",
+      "name": "accumulation_distribution_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From accumulation_distribution_rating",
+      "title": "Accumulation/distribution rating (score 1-99)",
+      "unit": "ratio",
+      "meaning": "From accumulation_distribution_rating"
+    },
+    {
+      "ns": "row",
+      "name": "obv_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR obv_score",
+      "title": "On-balance volume trend score (points, -10 to 10)",
+      "unit": "ratio",
+      "meaning": "ADR obv_score"
+    },
+    {
+      "ns": "row",
+      "name": "pocket_pivot_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR pocket_pivot_score",
+      "title": "Pocket pivot score (points, 0 or 30)",
+      "unit": "ratio",
+      "meaning": "ADR pocket_pivot_score"
+    },
+    {
+      "ns": "row",
+      "name": "setup_quality_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From technical_ratings",
+      "title": "Setup quality rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "From technical_ratings"
+    },
+    {
+      "ns": "row",
+      "name": "technical_composite",
+      "type": "number",
+      "basis": "none",
+      "description": "From technical_ratings",
+      "title": "Technical composite, average of technical and setup ratings (score 0-100)",
+      "unit": "ratio",
+      "meaning": "From technical_ratings"
+    },
+    {
+      "ns": "row",
+      "name": "technical_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From technical_ratings",
+      "title": "Technical rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "From technical_ratings"
+    },
+    {
+      "ns": "row",
+      "name": "volume_ratio_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR volume_ratio_score",
+      "title": "Up/down volume ratio score, 50 days (points)",
+      "unit": "ratio",
+      "meaning": "ADR volume_ratio_score"
+    },
+    {
+      "ns": "row",
+      "name": "volume_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR volume_score",
+      "title": "Up-day versus down-day volume score (points, up to 40)",
+      "unit": "ratio",
+      "meaning": "ADR volume_score"
+    },
+    {
+      "ns": "row",
+      "name": "insider_days_since_open_buy",
+      "type": "number",
+      "basis": "none",
+      "description": "Days since last buy; 65535 if none",
+      "title": "Days since the last insider open-market buy, 65535 when none (days)",
+      "unit": "calendar_days",
+      "meaning": "Days since last buy; 65535 if none"
+    },
+    {
+      "ns": "row",
+      "name": "insider_last_filingdate",
+      "type": "string",
+      "basis": "none",
+      "description": "Latest Form 4 filingdate in window",
+      "title": "Latest insider filing (date)",
+      "unit": "date",
+      "meaning": "Latest Form 4 filingdate in window"
+    },
+    {
+      "ns": "row",
+      "name": "insider_net_buy_value_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "Net insider buy value 90d",
+      "title": "Insider open-market buying minus selling, last 90 days (USD)",
+      "unit": "dollars",
+      "meaning": "Net insider buy value 90d"
+    },
+    {
+      "ns": "row",
+      "name": "insider_officer_buys_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "Officer buys 90d",
+      "title": "Officer open-market buys of $100k or more, last 90 days (count)",
+      "unit": "count",
+      "meaning": "Officer buys 90d"
+    },
+    {
+      "ns": "row",
+      "name": "insider_officer_sells_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "Officer sells 90d",
+      "title": "Officer open-market sells of $100k or more, last 90 days (count)",
+      "unit": "count",
+      "meaning": "Officer sells 90d"
+    },
+    {
+      "ns": "row",
+      "name": "insider_open_buys_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "Open-market insider buys 90d",
+      "title": "Insider open-market buys of $100k or more, last 90 days (count)",
+      "unit": "count",
+      "meaning": "Open-market insider buys 90d"
+    },
+    {
+      "ns": "row",
+      "name": "insider_open_sells_90d",
+      "type": "number",
+      "basis": "none",
+      "description": "Open-market insider sells 90d",
+      "title": "Insider open-market sells of $100k or more, last 90 days (count)",
+      "unit": "count",
+      "meaning": "Open-market insider sells 90d"
+    },
+    {
+      "ns": "row",
+      "name": "insider_sentiment_90d",
+      "type": "string",
+      "basis": "none",
+      "description": "Insider sentiment 90d",
+      "title": "Insider sentiment, last 90 days (category)",
+      "unit": "text",
+      "meaning": "Insider sentiment 90d"
+    },
+    {
+      "ns": "row",
+      "name": "inst_calendardate",
+      "type": "string",
+      "basis": "none",
+      "description": "13F holdings as-of quarter end",
+      "title": "Institutional holdings quarter end (date)",
+      "unit": "date",
+      "meaning": "13F holdings as-of quarter end"
+    },
+    {
+      "ns": "row",
+      "name": "inst_calendardate_complete",
+      "type": "bool",
+      "basis": "none",
+      "description": "1 when 13F quarter passes quality gate",
+      "title": "Institutional holdings quarter passes the quality check (yes/no)",
+      "unit": "bool",
+      "meaning": "1 when 13F quarter passes quality gate"
+    },
+    {
+      "ns": "row",
+      "name": "inst_data_lag_days",
+      "type": "number",
+      "basis": "none",
+      "description": "Session date minus inst_public_asof_date",
+      "title": "Days since the institutional holdings became public (days)",
+      "unit": "calendar_days",
+      "meaning": "Session date minus inst_public_asof_date"
+    },
+    {
+      "ns": "row",
+      "name": "inst_holdings_lag_days",
+      "type": "number",
+      "basis": "none",
+      "description": "Session date minus inst_calendardate",
+      "title": "Days since the institutional holdings quarter end (days)",
+      "unit": "calendar_days",
+      "meaning": "Session date minus inst_calendardate"
+    },
+    {
+      "ns": "row",
+      "name": "inst_public_asof_date",
+      "type": "string",
+      "basis": "none",
+      "description": "First public session for 13F quarter",
+      "title": "Institutional holdings first public session (date)",
+      "unit": "date",
+      "meaning": "First public session for 13F quarter"
+    },
+    {
+      "ns": "row",
+      "name": "inst_shrholders",
+      "type": "number",
+      "basis": "none",
+      "description": "Institutional holder count",
+      "title": "Institutional holders (count)",
+      "unit": "count",
+      "meaning": "Institutional holder count"
+    },
+    {
+      "ns": "row",
+      "name": "inst_shrholders_qoq_delta",
+      "type": "number",
+      "basis": "none",
+      "description": "QoQ change in holders",
+      "title": "Institutional holders, change from the prior quarter (count)",
+      "unit": "count",
+      "meaning": "QoQ change in holders"
+    },
+    {
+      "ns": "row",
+      "name": "inst_shrholders_qoq_pct",
+      "type": "number",
+      "basis": "none",
+      "description": "QoQ pct change in holders",
+      "title": "Institutional holders, change from the prior quarter (percent)",
+      "unit": "percent",
+      "meaning": "QoQ pct change in holders"
+    },
+    {
+      "ns": "row",
+      "name": "inst_sponsor_trend",
+      "type": "string",
+      "basis": "none",
+      "description": "Sponsorship trend",
+      "title": "Institutional sponsorship trend (category)",
+      "unit": "text",
+      "meaning": "Sponsorship trend"
+    },
+    {
+      "ns": "row",
+      "name": "allocation_fraction",
+      "type": "number",
+      "basis": "none",
+      "description": "Stage allocation fraction",
+      "title": "Allocation implied by the stage (fraction)",
+      "unit": "fraction",
+      "meaning": "Legacy allocation fraction projected from stage_analysis for existing consumers. This compatibility surface does not change allocation behavior. See the SigmaRail core compatibility contract."
+    },
+    {
+      "ns": "row",
+      "name": "breakout_strength",
+      "type": "number",
+      "basis": "none",
+      "description": "Breakout strength",
+      "title": "Up-day volume breakout strength (0 to 3)",
+      "unit": "ratio",
+      "meaning": "Breakout strength"
+    },
+    {
+      "ns": "row",
+      "name": "days_in_stage",
+      "type": "number",
+      "basis": "none",
+      "description": "Days in current stage",
+      "title": "Sessions in the current stage (sessions)",
+      "unit": "sessions",
+      "meaning": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration."
+    },
+    {
+      "ns": "row",
+      "name": "days_in_substage",
+      "type": "number",
+      "basis": "none",
+      "description": "Days in current substage",
+      "title": "Sessions in the current substage (sessions)",
+      "unit": "sessions",
+      "meaning": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration."
+    },
+    {
+      "ns": "row",
+      "name": "ma_alignment_score",
+      "type": "number",
+      "basis": "none",
+      "description": "MA alignment score",
+      "title": "Moving average alignment (score 0-100)",
+      "unit": "ratio",
+      "meaning": "MA alignment score"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma10w",
+      "type": "number",
+      "basis": "none",
+      "description": "Price vs 10w SMA",
+      "title": "Close distance from the 10-week moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "Price vs 10w SMA"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma30w",
+      "type": "number",
+      "basis": "none",
+      "description": "Price vs 30w SMA",
+      "title": "Close distance from the 30-week moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "Price vs 30w SMA"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma50d",
+      "type": "number",
+      "basis": "none",
+      "description": "Price vs 50d SMA",
+      "title": "Close distance from the 50-day moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "Price vs 50d SMA"
+    },
+    {
+      "ns": "row",
+      "name": "price_vs_sma50w",
+      "type": "number",
+      "basis": "none",
+      "description": "Price vs 50w SMA",
+      "title": "Close distance from the 50-week moving average (fraction)",
+      "unit": "fraction",
+      "meaning": "Price vs 50w SMA"
+    },
+    {
+      "ns": "row",
+      "name": "relative_strength_vs_sector",
+      "type": "number",
+      "basis": "none",
+      "description": "RS vs sector (stage_analysis)",
+      "title": "3-month performance rank within sector (percentile 0-100)",
+      "unit": "percentile",
+      "meaning": "RS vs sector (stage_analysis)"
+    },
+    {
+      "ns": "row",
+      "name": "relative_strength_vs_spy",
+      "type": "number",
+      "basis": "none",
+      "description": "RS vs SPY (stage_analysis)",
+      "title": "Relative strength against the market (0-100)",
+      "unit": "percentile",
+      "meaning": "RS vs SPY (stage_analysis)"
+    },
+    {
+      "ns": "row",
+      "name": "risk_level",
+      "type": "string",
+      "basis": "none",
+      "description": "Risk level",
+      "title": "Risk level from average true range (category)",
+      "unit": "text",
+      "meaning": "Risk level"
+    },
+    {
+      "ns": "row",
+      "name": "sma10w_slope",
+      "type": "number",
+      "basis": "none",
+      "description": "10w SMA slope from stage_analysis",
+      "title": "10-week moving average change over 1 week (fraction)",
+      "unit": "fraction",
+      "meaning": "10w SMA slope from stage_analysis"
+    },
+    {
+      "ns": "row",
+      "name": "sma30w_slope",
+      "type": "number",
+      "basis": "none",
+      "description": "30w SMA slope from stage_analysis",
+      "title": "30-week moving average change over 1 week (fraction)",
+      "unit": "fraction",
+      "meaning": "30w SMA slope from stage_analysis"
+    },
+    {
+      "ns": "row",
+      "name": "sma50w_slope",
+      "type": "number",
+      "basis": "none",
+      "description": "50w SMA slope from stage_analysis",
+      "title": "50-week moving average change over 1 week (fraction)",
+      "unit": "fraction",
+      "meaning": "50w SMA slope from stage_analysis"
+    },
+    {
+      "ns": "row",
+      "name": "stage_primary",
+      "type": "string",
+      "basis": "none",
+      "description": "Deprecated broad-stage compatibility projection from stage_analysis.stage_code.",
+      "title": "Broad stage (stage 1-4)",
+      "unit": "text",
+      "meaning": "Legacy broad-stage value projected from stage_analysis for existing daily-keyed allocation/screen consumers. This compatibility field is not the canonical detailed daily or completed-week stage output; weekly stage_code and stage_duration remain on weekly_metrics_derived at weekly grain. See the SigmaRail core compatibility contract."
+    },
+    {
+      "ns": "row",
+      "name": "stage_quality",
+      "type": "number",
+      "basis": "none",
+      "description": "Stage quality 0-100",
+      "title": "Stage quality (score 0-100)",
+      "unit": "ratio",
+      "meaning": "Stage quality 0-100"
+    },
+    {
+      "ns": "row",
+      "name": "stage_transition",
+      "type": "string",
+      "basis": "none",
+      "description": "Stage transition label",
+      "title": "Stage transition, new or continuing (category)",
+      "unit": "text",
+      "meaning": "Stage transition label"
+    },
+    {
+      "ns": "row",
+      "name": "trend_consistency",
+      "type": "number",
+      "basis": "none",
+      "description": "Trend consistency",
+      "title": "Trend consistency (0, 0.5 or 1)",
+      "unit": "ratio",
+      "meaning": "Trend consistency"
+    },
+    {
+      "ns": "row",
+      "name": "trend_duration_weeks",
+      "type": "number",
+      "basis": "none",
+      "description": "Weeks in trend",
+      "title": "Weeks in the current trend (weeks)",
+      "unit": "count",
+      "meaning": "Legacy stage_analysis trend-duration field retained for compatibility. It is not the canonical completed-week stage_duration."
+    },
+    {
+      "ns": "row",
+      "name": "trend_regime",
+      "type": "string",
+      "basis": "none",
+      "description": "Trend regime",
+      "title": "Trend regime from the 50-week moving average (category)",
+      "unit": "text",
+      "meaning": "Trend regime"
+    },
+    {
+      "ns": "row",
+      "name": "volatility_regime",
+      "type": "string",
+      "basis": "none",
+      "description": "Volatility regime",
+      "title": "Volatility regime (category)",
+      "unit": "text",
+      "meaning": "Volatility regime"
+    },
+    {
+      "ns": "row",
+      "name": "volume_accumulation",
+      "type": "number",
+      "basis": "none",
+      "description": "Volume accumulation",
+      "title": "Heavy-volume up day or down day (-1, 0 or 1)",
+      "unit": "ratio",
+      "meaning": "Volume accumulation"
+    },
+    {
+      "ns": "row",
+      "name": "volume_breakout_ratio",
+      "type": "number",
+      "basis": "none",
+      "description": "Breakout volume ratio",
+      "title": "Volume to its 20-day average, banded (1, 1.5 or 2)",
+      "unit": "ratio",
+      "meaning": "Breakout volume ratio"
+    },
+    {
+      "ns": "row",
+      "name": "volume_breakout_strength",
+      "type": "number",
+      "basis": "none",
+      "description": "Breakout strength",
+      "title": "Volume surge strength (0 to 3)",
+      "unit": "ratio",
+      "meaning": "Breakout strength"
+    },
+    {
+      "ns": "row",
+      "name": "volume_divergence",
+      "type": "number",
+      "basis": "none",
+      "description": "Volume divergence",
+      "title": "Volume diverging from the day's price move (-1, 0 or 1)",
+      "unit": "ratio",
+      "meaning": "Volume divergence"
+    },
+    {
+      "ns": "row",
+      "name": "volume_sma_ratio",
+      "type": "number",
+      "basis": "none",
+      "description": "Volume vs MA ratio",
+      "title": "Volume to its 20-day average (ratio)",
+      "unit": "ratio",
+      "meaning": "Volume vs MA ratio"
+    },
+    {
+      "ns": "row",
+      "name": "volume_trend",
+      "type": "number",
+      "basis": "none",
+      "description": "Volume trend",
+      "title": "Volume against its 20-day average, from distribution to accumulation (signal -1 to 1)",
+      "unit": "ratio",
+      "meaning": "Volume trend"
+    },
+    {
+      "ns": "row",
       "name": "in_universe",
       "type": "bool",
       "basis": "none",

@@ -177,6 +177,8 @@ interface InlineScreenerPanelProps {
    * not part of the screen, and the ranking has no version 3 field (#515).
    */
   onSendToStrategy?: (spec: UniverseQueryV1, edited: boolean) => void;
+  /** True while Screens asks whether the screen can go into a strategy: the button waits (#624). */
+  sendingToStrategy?: boolean;
   /** Open a result row's ticker in the dedicated chart view, naming the link's origin. */
   onOpenTicker?: (ticker: string, from: ChartOrigin | null) => void;
   /** The loaded saved screen; ticker links name it as their origin while it is unedited (#473). */
@@ -220,6 +222,7 @@ export function InlineScreenerPanel({
   onAsOfChange,
   onSaveTemplate,
   onSendToStrategy,
+  sendingToStrategy = false,
   onOpenTicker,
   originScreen = null,
   templateSpec = null,
@@ -780,7 +783,7 @@ export function InlineScreenerPanel({
               variant="outline"
               size="sm"
               className="h-7 px-2 text-xs"
-              disabled={loading}
+              disabled={loading || sendingToStrategy}
               // An unedited saved screen or template goes as it is stored, not in the panel's
               // filled-in form (#515, #534).
               onClick={() =>
@@ -791,7 +794,7 @@ export function InlineScreenerPanel({
                     : onSendToStrategy(authoredOnly(querySpec), true)
               }
             >
-              Use in strategy
+              {sendingToStrategy ? "Checking…" : "Use in strategy"}
             </Button>
           )}
         </div>

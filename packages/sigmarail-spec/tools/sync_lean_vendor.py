@@ -35,6 +35,8 @@ def expected_files(destination: Path) -> dict[str, bytes]:
         for path in sorted((src / package).glob("*.py")):
             content[f"{package}/{path.name}"] = path.read_bytes()
     content["data/fields.json"] = (src / "data/fields.json").read_bytes()
+    # The screener catalog admits sibling columns by their declared lineage (ADR 0071 rule 5).
+    content["data/transforms.json"] = (src / "data/transforms.json").read_bytes()
     content["__init__.py"] = (
         '"""LEAN-local vendor copy of the canonical SigmaRail contract/runtime."""\n\n'
         "from .expr import *  # noqa: F403\n"

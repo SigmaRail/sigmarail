@@ -68,6 +68,24 @@ def _json_object(value, name):
     return value
 
 
+STRATEGY_TEMPLATE_UNUSABLE = {
+    "usable": False, "code": "legacy_strategy_preset",
+    "reason": "It is a strategy preset in the older format, which today's strategies can't use.",
+    "field": None, "place": None,
+}
+
+
+def _usable_in_strategy(row):
+    """A template row's "usable in a strategy" answer, computed each time (ADR 0071 rule 7)."""
+    if row.get("kind") != "screener":
+        return STRATEGY_TEMPLATE_UNUSABLE
+    from sigmarail.features.template_catalog import get_template
+    from sigmarail_spec.screen_to_v3 import screen_to_v3_query
+
+    # The listing has no bodies; get_template loads one, or {} when the screen can't be loaded.
+    return screen_to_v3_query(get_template(row["id"]).get("body"))
+
+
 class SigmaRailStockSnapshot(graphene.ObjectType):
     ticker = graphene.String(required=True)
     as_of_date = graphene.String()
@@ -150,6 +168,20 @@ class Query(graphene.ObjectType):
             "funnel of its Universe where on asOf from one live screener scan (ADR 0054 rule 3). For each line of "
             "a top-level all, in order: the rows left after it, the rows it alone removes, whether it is redundant, "
             "and its true, false and unknown counts; plus rows scanned, rows matched and members after the limit."
+        ),
+    )
+    sigmarail_query_preview = GenericScalar(
+        query=GenericScalar(required=True),
+        as_of=graphene.String(required=True),
+        params=GenericScalar(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Run a version 3 Universe query (type query, version 3) for the session asOf, as a run does. "
+            "Returns rows (exactly the query's fields, members after its limit), count (the rows returned), total "
+            "(the rows that pass where, before the limit, so counts compare across sessions without paging) and "
+            "sql_hash. params gives the query's param values. An invalid query returns code invalid_universe_query "
+            "with diagnostics, each a code, path and message. Read-only. The schema 1 and 2 forms stay on "
+            "sigmarailScreenPreview's spec, read-only (ADR 0025)."
         ),
     )
     sigmarail_screen_sector_range = GenericScalar(
@@ -243,7 +275,20 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy "
-            "templates are legacy schema 2 presets that cannot be saved or run."
+            "templates are legacy schema 2 presets that cannot be saved or run. Each row's usable_in_strategy is "
+            "computed when asked (ADR 0071 rule 7): for a screener template, {usable: true, query} with the "
+            "version 3 Universe query, or {usable: false, code, reason, field, place} naming the field and its "
+            "place (filter 2, second sort key, the limit); a strategy template is never usable."
+        ),
+    )
+    sigmarail_screen_to_v3_query = GenericScalar(
+        spec=GenericScalar(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "A Screens screen or built-in template (universe_query_v1, version 1 or 2) as a version 3 "
+            "Universe query, the answer Use in strategy "
+            "reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} "
+            "naming the field and its place (filter 2, second sort key, the limit). Read-only."
         ),
     )
     sigmarail_template = GenericScalar(
@@ -811,6 +856,19 @@ class Query(graphene.ObjectType):
             client.close()
 
     @staticmethod
+    def resolve_sigmarail_query_preview(root, info, query, as_of, tenant_id, params=None):
+        _authorize_tenant(info, tenant_id)
+        try:
+            as_of_date = date.fromisoformat(str(as_of))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("asOf must be an ISO date (YYYY-MM-DD).") from exc
+        from .query_preview import query_preview
+
+        return query_preview(
+            _json_object(query, "query"), as_of_date, _json_object(params, "params") if params is not None else None,
+        )
+
+    @staticmethod
     def resolve_sigmarail_screen_sector_range(root, info, spec, start_date, end_date, tenant_id):
         _authorize_tenant(info, tenant_id)
         spec_data = _json_object(spec, "spec")
@@ -1040,7 +1098,17 @@ class Query(graphene.ObjectType):
             raise ValidationError("kind must be screener or strategy.")
         if status not in (None, "active", "deprecated", "draft"):
             raise ValidationError("status must be active, deprecated, or draft.")
-        return {"templates": [summary_row(row) for row in list_templates(kind=kind, status=status)]}
+        return {"templates": [
+            {**summary_row(row), "usable_in_strategy": _usable_in_strategy(row)}
+            for row in list_templates(kind=kind, status=status)
+        ]}
+
+    @staticmethod
+    def resolve_sigmarail_screen_to_v3_query(root, info, spec, tenant_id):
+        _authorize_tenant(info, tenant_id)
+        from sigmarail_spec.screen_to_v3 import screen_to_v3_query
+
+        return screen_to_v3_query(_json_object(spec, "spec"))
 
     @staticmethod
     def resolve_sigmarail_template(root, info, template_id, tenant_id):

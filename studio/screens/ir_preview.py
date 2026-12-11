@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from screens.exchange import enrich_rows_with_exchange
+from sigmarail.features.screen_templates import templates_dir
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+# The template JSON is SigmaRail's package data (#991); Studio reads it from there.
+TEMPLATES_DIR = templates_dir()
 
 # Shown first; the rest of the catalog is every unique L7 column from system.columns.
 _PRIORITY_FIELDS: tuple[str, ...] = (
