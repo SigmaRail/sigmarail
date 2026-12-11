@@ -12,21 +12,22 @@ export type EvidenceVersion = {
   rejection_overridden: boolean;
 };
 
-export type EvidenceWithdrawal = { withdrawal_id: string; reason: string; label: string; recorded_at: string };
+export type EvidenceWithdrawal = { withdrawal_id: string; reason: string; label: string; recorded_by?: string | null; recorded_at: string };
 
 export type EvidenceSignOff = {
   sign_off_id: string;
   content_hash: string;
   withdrawn: boolean;
-  /** Who recorded it, in the recorder's own words (ADR 0036 rule 1). */
+  /** The recorder's own label (ADR 0036 rule 1), and the member's name or email. */
   label?: string;
+  recorded_by?: string | null;
   limits?: Record<string, number>;
   rationale?: string;
   recorded_at?: string;
   withdrawal?: EvidenceWithdrawal | null;
 };
 
-export type EvidenceOverride = { override_id: string; rejection_id: string; reason: string; recorded_at: string };
+export type EvidenceOverride = { override_id: string; rejection_id: string; reason: string; recorded_by?: string | null; recorded_at: string };
 
 export type EvidenceDecision = {
   decision_id: string;
@@ -34,6 +35,7 @@ export type EvidenceDecision = {
   decision: string;
   reasons: string[];
   label?: string;
+  recorded_by?: string | null;
   rationale?: string;
   run_ids?: string[];
   recorded_at?: string;

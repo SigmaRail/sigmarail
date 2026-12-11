@@ -3155,7 +3155,7 @@ export type Query = {
   sigmarailStrategyDecompilePortfolio?: Maybe<Scalars['GenericScalar']['output']>;
   /** Legacy schema 2, not for version 3 strategies: a slot-level diff between two schema 2 pipeline or compiled strategy specs. */
   sigmarailStrategyDiff?: Maybe<Scalars['GenericScalar']['output']>;
-  /** A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest first. versions lists, per content hash, the sign-off that stands (none withdrawn), the latest Validator decision, which stands, and whether an owner override covers a standing rejection. contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its version when it was admitted; backtest job, run and report reads give each run's evidence. */
+  /** A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest first. versions lists, per content hash, the sign-off that stands (none withdrawn), the Validator decision that stands (a rejection no owner override names, else the latest decision) and whether an owner override covers a rejection. Each record, withdrawal and override gives recorded_at and recorded_by (the member's name, else their email) beside its declared label. contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its version when it was admitted; backtest job, run and report reads give each run's evidence. */
   sigmarailStrategyEvidence?: Maybe<Scalars['GenericScalar']['output']>;
   /** Legacy schema 2, not for version 3 strategies: the schema 2 semantic factors and their field mappings. Version 3 fields are in sigmarailStrategyAuthoring. */
   sigmarailStrategyFactors?: Maybe<Scalars['GenericScalar']['output']>;

@@ -89,9 +89,9 @@ describe("paper deployments client (#883)", () => {
     const heard = { ...asked, heartbeat_at: "2026-12-10T14:59:30Z" };
     expect(runnerWords(asked, now).text).toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
-      .toMatch(/some positions weren't sold\. Sell can be asked for again$/);
+      .toMatch(/some positions weren't sold\. Sell can be asked for again\.$/);
     expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed" }, now))
-      .toMatchObject({ tone: "warn", text: expect.stringMatching(/nothing was sold\. The account still holds its positions.*then stop and sell again$/) });
+      .toMatchObject({ tone: "warn", text: expect.stringMatching(/nothing was sold\. The account still holds its positions.*then stop and sell again\.$/) });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -113,7 +113,7 @@ describe("paper deployments client (#883)", () => {
     expect(canSell({ ...d, requested_action: "stop", runner_status: "liquidated" })).toBe(false);
     expect(canRestart({ ...d, runner_status: "liquidated" })).toBe(true);
     expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
-      .toMatch(/asks again each minute.*The broker's answer: stop and sell: rejected: account restricted$/);
+      .toMatch(/tries again after a wait.*The broker's answer: stop and sell: rejected: account restricted$/);
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
     // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
     const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });

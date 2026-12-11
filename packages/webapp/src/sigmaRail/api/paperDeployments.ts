@@ -395,12 +395,12 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   }
   if (status === "partially_liquidated" && answered) {
     const at = clockTime(deployment.heartbeat_at);
-    return { tone: "warn", text: `Stopped${at ? ` at ${at}` : ""}; some positions weren't sold. Sell can be asked for again` };
+    return { tone: "warn", text: `Stopped${at ? ` at ${at}` : ""}; some positions weren't sold. Sell can be asked for again.` };
   }
   if (status === "liquidation_failed" && answered) {
     return {
       tone: "warn",
-      text: "Stopped; the sale couldn't run and nothing was sold. The account still holds its positions: fix what its alert says (often the account's keys), then stop and sell again",
+      text: "Stopped; the sale couldn't run and nothing was sold. The account still holds its positions: fix what its alert says (often the account's keys), then stop and sell again.",
     };
   }
   if (asked && asked !== "start") {
@@ -553,7 +553,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "liquidate_failed":
       return {
         what: "The broker refused the sale",
-        did: `The runner asks again each minute; the deployment shows Stopped until the sale goes through.${message ? ` The broker's answer: ${message}` : ""}`,
+        did: `The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.${message ? ` The broker's answer: ${message}` : ""}`,
         act: true,
       };
     case "gave_up":

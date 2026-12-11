@@ -13,7 +13,7 @@ import { runTimeLabel } from "../lib/runListWords";
 import { useIsWorkspaceOwner } from "../lib/workspaceOwner";
 
 const OVERRIDE_ASK =
-  "Override the Validator's rejection of this version? Paper can then start on it although the Validator rejected it. The override is recorded with your reason and stays on the record.";
+  "Override the Validator's rejection of this version? Paper can then start on it, once Risk's sign-off on it stands, although the Validator rejected it. The override is recorded with your reason and stays on the record.";
 
 type Entry =
   | { kind: "sign_off"; at: string; record: EvidenceSignOff }
@@ -51,8 +51,12 @@ function when(at: string | undefined): string {
   return runTimeLabel(at) ?? "time not recorded";
 }
 
-function by(label: string | undefined): string {
-  return label?.trim() ? label.trim() : "not named";
+/** Who recorded it: the member (name, else email), with the label they gave, as the backend serves both. */
+function by(record: { label?: string; recorded_by?: string | null }): string {
+  const member = record.recorded_by?.trim();
+  const label = record.label?.trim();
+  if (member && label && label !== member) return `${member} (${label})`;
+  return member || label || "not named";
 }
 
 function SignOffItem({ record }: { record: EvidenceSignOff }) {
@@ -61,7 +65,7 @@ function SignOffItem({ record }: { record: EvidenceSignOff }) {
     <li data-testid="record-sign-off" className="space-y-0.5 border-b border-line py-2 last:border-b-0">
       <p className="text-ink">
         <span className="font-medium">Risk signed off</span>{" "}
-        <span className="text-ink-muted">· {when(record.recorded_at)} · by {by(record.label)}</span>
+        <span className="text-ink-muted">· {when(record.recorded_at)} · by {by(record)}</span>
         {record.withdrawn ? <span className="ml-1 font-medium text-warn">· withdrawn</span> : null}
       </p>
       {limits.length ? (
@@ -71,7 +75,7 @@ function SignOffItem({ record }: { record: EvidenceSignOff }) {
       {record.withdrawal ? (
         <p data-testid="record-withdrawal" className="text-ink">
           <span className="font-medium">Withdrawn</span>{" "}
-          <span className="text-ink-muted">· {when(record.withdrawal.recorded_at)} · by {by(record.withdrawal.label)}:</span>{" "}
+          <span className="text-ink-muted">· {when(record.withdrawal.recorded_at)} · by {by(record.withdrawal)}:</span>{" "}
           {record.withdrawal.reason}
         </p>
       ) : null}
@@ -84,12 +88,14 @@ function DecisionItem({
   stands,
   irId,
   contentHash,
+  onRecorded,
 }: {
   record: EvidenceDecision;
   /** The rejection that stands on the version, with no override: the owner may override it. */
   stands: boolean;
   irId: string;
   contentHash: string;
+  onRecorded: () => void;
 }) {
   const rejected = record.decision === "reject";
   const runs = record.run_ids?.length ?? 0;
@@ -98,7 +104,7 @@ function DecisionItem({
       <p className="text-ink">
         <span className="font-medium">{rejected ? "Validator rejected" : "Validator accepted"}</span>{" "}
         <span className="text-ink-muted">
-          · {when(record.recorded_at)} · by {by(record.label)}
+          · {when(record.recorded_at)} · by {by(record)}
           {runs ? ` · ${runs} run${runs === 1 ? "" : "s"} examined` : ""}
         </span>
         {stands ? <span className="ml-1 font-medium text-danger">· stands</span> : null}
@@ -114,16 +120,20 @@ function DecisionItem({
       {(record.overrides ?? []).map((override) => (
         <p key={override.override_id} data-testid="record-override" className="text-ink">
           <span className="font-medium">Owner overrode it</span>{" "}
-          <span className="text-ink-muted">· {when(override.recorded_at)}:</span> {override.reason}
+          <span className="text-ink-muted">
+            · {when(override.recorded_at)}
+            {override.recorded_by ? ` · by ${override.recorded_by}` : ""}:
+          </span>{" "}
+          {override.reason}
         </p>
       ))}
-      {stands ? <OverrideControl rejectionId={record.decision_id} irId={irId} contentHash={contentHash} /> : null}
+      {stands ? <OverrideControl rejectionId={record.decision_id} irId={irId} onRecorded={onRecorded} /> : null}
     </li>
   );
 }
 
 /** The owner's override of one standing rejection: a written reason, then a confirm (ADR 0037 rule 4, #934). */
-function OverrideControl({ rejectionId, irId, contentHash }: { rejectionId: string; irId: string; contentHash: string }) {
+function OverrideControl({ rejectionId, irId, onRecorded }: { rejectionId: string; irId: string; onRecorded: () => void }) {
   const owner = useIsWorkspaceOwner();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<"closed" | "writing" | "confirming">("closed");
@@ -133,6 +143,7 @@ function OverrideControl({ rejectionId, irId, contentHash }: { rejectionId: stri
     onSuccess: () => {
       setStep("closed");
       setReason("");
+      onRecorded();
       void queryClient.invalidateQueries({ queryKey: ["strategy-evidence", irId] });
       void queryClient.invalidateQueries({ queryKey: ["promotion-gate"] });
     },
@@ -141,13 +152,6 @@ function OverrideControl({ rejectionId, irId, contentHash }: { rejectionId: stri
 
   if (!owner) {
     return <p data-testid="override-owner-only" className="text-ink-muted">This rejection blocks paper. Only the workspace's owner can override it.</p>;
-  }
-  if (mutation.isSuccess) {
-    return (
-      <p role="status" data-testid="override-recorded" className="text-accent">
-        Override recorded. Paper's check now lets this version through, if Risk's sign-off on it stands.
-      </p>
-    );
   }
   if (step === "closed") {
     return (
@@ -209,6 +213,8 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
     staleTime: 60_000,
   });
   const [open, setOpen] = useState<boolean | null>(null);
+  // After an override the rejection no longer stands: keep the list open on the owner's entry (#934 review).
+  const [recorded, setRecorded] = useState(false);
   const evidence = query.data;
   const version = evidence?.versions.find((v) => v.content_hash === contentHash);
   const standingRejection = version?.standing_decision === "reject" && !version.rejection_overridden ? version.standing_decision_id : null;
@@ -235,6 +241,11 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
           </Button>
         ) : null}
       </div>
+      {recorded ? (
+        <p role="status" data-testid="override-recorded" className="mt-1 text-accent">
+          Override recorded. Paper's check now lets this version through, if Risk's sign-off on it stands.
+        </p>
+      ) : null}
       {expanded && entries.length ? (
         <ul data-testid="version-record-list" className="mt-1">
           {entries.map((entry) =>
@@ -247,6 +258,10 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
                 stands={entry.record.decision_id === standingRejection}
                 irId={irId}
                 contentHash={contentHash}
+                onRecorded={() => {
+                  setOpen(true);
+                  setRecorded(true);
+                }}
               />
             ),
           )}

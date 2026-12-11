@@ -11,7 +11,7 @@ const records: evidenceApi.StrategyEvidence = {
   versions: [{ content_hash: "hash0001xyz", standing_sign_off_id: null, standing_decision: "reject", standing_decision_id: "d2", rejection_overridden: false }],
   sign_offs: [
     {
-      sign_off_id: "s1", content_hash: "hash0001xyz", withdrawn: true, label: "Risk desk", limits: { max_drawdown_pct: 20 },
+      sign_off_id: "s1", content_hash: "hash0001xyz", withdrawn: true, label: "Risk desk", recorded_by: "Pat Lee", limits: { max_drawdown_pct: 20 },
       rationale: "Limits fit the account.", recorded_at: "2026-12-10T09:00:00Z",
       withdrawal: { withdrawal_id: "w1", reason: "Drawdown limit too loose.", label: "Risk desk", recorded_at: "2026-12-11T09:00:00Z" },
     },
@@ -44,7 +44,7 @@ describe("a version's sign-offs and decisions (#934)", () => {
     expect(items.map((li) => li.dataset.testid)).toEqual(["record-decision", "record-sign-off", "record-decision"]);
     expect(items[0]).toHaveTextContent(/Validator rejected.*by Validator.*1 run examined.*stands/);
     expect(items[0]).toHaveTextContent("Costs not stated");
-    expect(items[1]).toHaveTextContent(/Risk signed off.*by Risk desk.*withdrawn/);
+    expect(items[1]).toHaveTextContent(/Risk signed off.*by Pat Lee \(Risk desk\).*withdrawn/);
     expect(items[1]).toHaveTextContent("Limits: max_drawdown_pct 20");
     expect(within(items[1]!).getByTestId("record-withdrawal")).toHaveTextContent(/Withdrawn.*by Risk desk.*Drawdown limit too loose\./);
     expect(within(items[2]!).getByTestId("record-override")).toHaveTextContent(/Owner overrode it.*Checked by hand\./);
@@ -61,11 +61,22 @@ describe("a version's sign-offs and decisions (#934)", () => {
     expect(override).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Why you're overriding it/), { target: { value: "Costs are stated in the run's settings." } });
     fireEvent.click(override);
-    expect(screen.getByTestId("override-confirm")).toHaveTextContent(/^Override the Validator's rejection of this version\?/);
+    expect(screen.getByTestId("override-confirm")).toHaveTextContent(/^Override the Validator's rejection of this version\? Paper can then start on it, once Risk's sign-off on it stands/);
     expect(evidenceApi.overrideValidatorRejection).not.toHaveBeenCalled();
+    // Once the refetch shows the override, the list stays open on the owner's entry (#934 review).
+    jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue({
+      ...records,
+      versions: [{ ...records.versions[0]!, rejection_overridden: true }],
+      decisions: records.decisions.map((d) =>
+        d.decision_id === "d2" ? { ...d, overrides: [{ override_id: "o2", rejection_id: "d2", reason: "Costs are stated in the run's settings.", recorded_at: "2026-12-11T12:00:00Z" }] } : d,
+      ),
+    });
     fireEvent.click(screen.getByRole("button", { name: "Yes, override it" }));
     await waitFor(() => expect(evidenceApi.overrideValidatorRejection).toHaveBeenCalledWith("d2", "Costs are stated in the run's settings."));
     expect(await screen.findByTestId("override-recorded")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByTestId("record-override")).toHaveLength(2));
+    expect(screen.getByTestId("version-record-list")).toBeTruthy();
+    expect(screen.getByTestId("override-recorded")).toBeTruthy();
   });
 
   it("says a refused override and keeps the reason", async () => {
