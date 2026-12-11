@@ -179,7 +179,7 @@ export function StageBar({
     <nav aria-label="Strategy stages" data-testid="stage-bar" className="space-y-1 text-[11px]">
       {/* One row; below 768px it scrolls, with a fade at the edge (#929 review 2). */}
       {/* relative: the chips' sr-only words stay inside the clip, so a phone page doesn't widen (#929 review). */}
-      <ol className="relative flex items-center gap-1 overflow-x-auto [mask-image:linear-gradient(to_right,black_85%,transparent)] md:overflow-visible md:[mask-image:none]">
+      <ol className="relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_85%,transparent)] md:overflow-visible md:[mask-image:none]">
         {stages.map((stage, i) => (
           <li key={stage.id} className="flex shrink-0 items-center gap-1">
             {i > 0 ? <span aria-hidden className="text-ink-faint">›</span> : null}
