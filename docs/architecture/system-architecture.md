@@ -1,13 +1,13 @@
 # SigmaRail system architecture
 
 - **Status:** Accepted, 2026-11-30, #92 ([ADR 0029](../adr/0029-application-boundaries.md))
-- **Describes:** `main` at `3312aff`, 2026-11-30, and the target it moves to
+- **Describes:** `main` at `3312aff`, 2026-11-30, and the target it moves to; §1 and §3's paper path updated to `main` at `6dbc785`, 2026-12-10 (#932)
 
 This document covers the application: which components exist, what each owns, and how a request moves through them. Strategy semantics are in [strategy-expression-architecture.md](strategy-expression-architecture.md); saving and editing are in [strategy-editing.md](strategy-editing.md).
 
 ## 1. What runs
 
-One host runs the Compose stack in `deploy/compose.primary.yml`, built from the primary checkout. ClickHouse runs natively on the host, and containers reach it at `host.docker.internal`.
+One host runs the Compose stack in `deploy/compose.primary.yml`, built from the primary checkout. ClickHouse runs on a separate machine, and containers reach it at the address `SIGMARAIL_CLICKHOUSE_ADDR` gives (the compose file's header lists the routes).
 
 | Service | Built from | Role |
 |---|---|---|
@@ -16,10 +16,12 @@ One host runs the Compose stack in `deploy/compose.primary.yml`, built from the 
 | `redis` | Redis 7 | Backend cache and channels |
 | `mcp-server` | `packages/mcp-server` (Apollo MCP) | MCP tools, one GraphQL operation file each |
 | `mcp-gateway` | `packages/mcp-gateway` | Public `/sigmarail/mcp` endpoint with OAuth through the Tailscale identity provider ([0019](../adr/0019-retire-vera-mcp.md)) |
-| `frontend` | `packages/webapp` | AppTension web app; SigmaRail screens in `src/sigmaRail` |
 | `backtest-worker` | `packages/backtest-worker` | Claims run jobs, builds run packages, starts LEAN containers |
+| `paper-runner` | the `backtest-worker` image (Compose profile `paper`) | Starts, supervises and stops paper deployments, one LEAN live container each, and runs their nightly capture ([0100](../adr/0100-paper-deployment-hosting.md), [0099](../adr/0099-live-session-inputs.md)) |
 | `data-updater` | `deploy/data-updater.Dockerfile` | Scheduled Sharadar load, transforms and populate into ClickHouse |
-| LEAN | `ghcr.io/sigmarail/lean/lean-clickhouse:<sha12>` | Started per run by the worker; reads prices from ClickHouse |
+| LEAN | `ghcr.io/sigmarail/lean/lean-clickhouse:<sha12>` | Started per run by the worker, and per paper deployment by `paper-runner` (`sigmarail-live-<id8>`, labelled `org.sigmarail.purpose=live`); reads prices from ClickHouse |
+
+Studio (`packages/webapp`, SigmaRail screens in `src/sigmaRail`) isn't a Compose service: it is the work folder's Vite dev server on port 4300 against the staging backend ([0085](../adr/0085-standing-team-and-live-review.md)).
 
 ClickHouse holds market data, derived metrics, and run results and artifacts (`strategy_runs`, `strategy_run_artifacts`). Postgres holds what people and agents author.
 
@@ -50,7 +52,14 @@ The rule that keeps people and agents in step ([0026](../adr/0026-shared-strateg
 3. The worker stages a LEAN project with the package and starts the LEAN container. The algorithm verifies the package hashes, reads members from the capture and prices from ClickHouse, and writes results.
 4. The worker stores results and artifacts in ClickHouse; the backend serves them to MCP and the UI.
 
-**Paper and live.** Same algorithm and package format; the data source, clock and broker differ ([strategy-expression-architecture.md §4.11](strategy-expression-architecture.md)). Hosting is decided in its own record at milestone M3.
+**Paper.** Same algorithm and package format; the data source, clock and broker differ ([strategy-expression-architecture.md §4.11](strategy-expression-architecture.md)).
+
+1. A person requests a start in Studio (Deploy). The promotion gate checks the approval run, and the request is recorded on the deployment in Postgres ([0100](../adr/0100-paper-deployment-hosting.md) rules 1 and 6).
+2. `paper-runner` acts on the request and starts the deployment's LEAN live container against the Alpaca paper account, with the keys only in the engine's config (0100 rules 2 and 5).
+3. After each daily load, the runner writes the date's capture file for each deployment, and the algorithm decides from it alone ([0099](../adr/0099-live-session-inputs.md)).
+4. The algorithm writes its session record after every decision and fill. The Monitor reads the runner's status and `runFacts` reads the sessions ([0061](../adr/0061-run-facts-and-tab-readers.md)).
+
+Live trading with real money isn't built and has no record yet. How backtest, paper and live line up session by session is [0101](../adr/0101-decision-timeline.md).
 
 Because LEAN reads only its package and price data, a run package file is enough to test the algorithm (`scripts/lean-smoke-local.sh`), without the backend.
 
