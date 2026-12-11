@@ -1,11 +1,15 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import type { V3Expr } from "./v3Document";
+import type { V3Expr, V3Param } from "./v3Document";
 
 /** Expression descriptions keyed by the editor's path (Spec `describe_expressions`). */
 export type V3ExprDescriptions = Record<string, string>;
 
 export type V3ExprView = {
   descriptions: V3ExprDescriptions;
+  /** Served field titles keyed `ns.field` (ADR 0082), for the stand-in before a description arrives. */
+  fieldTitles: Record<string, string>;
+  /** The document's parameters, so a sentence shows each one's value beside its name (#671). */
+  params: Record<string, V3Param>;
   isOpen: (path: string) => boolean;
   setOpen: (path: string, open: boolean) => void;
 };
@@ -16,7 +20,20 @@ const ExprViewContext = createContext<V3ExprView | null>(null);
  * Read first, edit on demand (issue #152): expressions start collapsed to one line, and the
  * editor remembers which ones the author opened while the strategy stays open.
  */
-export function V3ExprViewProvider({ descriptions, children }: { descriptions: V3ExprDescriptions; children: ReactNode }) {
+const NO_TITLES: Record<string, string> = {};
+const NO_PARAMS: Record<string, V3Param> = {};
+
+export function V3ExprViewProvider({
+  descriptions,
+  fieldTitles = NO_TITLES,
+  params = NO_PARAMS,
+  children,
+}: {
+  descriptions: V3ExprDescriptions;
+  fieldTitles?: Record<string, string>;
+  params?: Record<string, V3Param>;
+  children: ReactNode;
+}) {
   const [open, setOpenPaths] = useState<ReadonlySet<string>>(() => new Set());
   const setOpen = useCallback((path: string, next: boolean) => {
     setOpenPaths((current) => {
@@ -28,8 +45,8 @@ export function V3ExprViewProvider({ descriptions, children }: { descriptions: V
     });
   }, []);
   const value = useMemo<V3ExprView>(
-    () => ({ descriptions, isOpen: (path) => open.has(path), setOpen }),
-    [descriptions, open, setOpen],
+    () => ({ descriptions, fieldTitles, params, isOpen: (path) => open.has(path), setOpen }),
+    [descriptions, fieldTitles, params, open, setOpen],
   );
   return <ExprViewContext.Provider value={value}>{children}</ExprViewContext.Provider>;
 }
@@ -39,9 +56,42 @@ export function useExprView(): V3ExprView | null {
   return useContext(ExprViewContext);
 }
 
-/** A short stand-in until the Spec's description arrives, or while the expression doesn't parse. */
-export function fallbackDescription(value: V3Expr): string {
-  if (value.type === "ref") return typeof value.field === "string" && value.field ? String(value.field) : "field…";
+/**
+ * A short stand-in until the Spec's description arrives, or while the expression doesn't parse.
+ * A field reads by its served title, as the description will (#671); names otherwise.
+ */
+export function fallbackDescription(value: V3Expr, fieldTitles: Record<string, string> = NO_TITLES): string {
+  if (value.type === "ref") {
+    if (typeof value.field !== "string" || !value.field) return "field…";
+    if (value.ns === "param") return `parameter ${value.field}`;
+    if (value.ns === "def") return `definition ${value.field}`;
+    return fieldTitles[`${String(value.ns)}.${value.field}`] || value.field;
+  }
   if (value.type === "lit") return value.value === undefined || value.value === "" ? "value…" : String(value.value);
   return `${value.type} …`;
+}
+
+/**
+ * A description as a sentence (#671): each "parameter <name>" keeps its name as written and shows
+ * the value it has in this strategy beside it, underlined, e.g. "parameter top_n (5)".
+ */
+export function DescribedText({ text, params }: { text: string; params?: Record<string, V3Param> }) {
+  const view = useExprView();
+  const values = params ?? view?.params ?? NO_PARAMS;
+  const parts = text.split(/(\bparameter [A-Za-z_][A-Za-z0-9_]*)/);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) => {
+        const match = /^parameter ([A-Za-z_][A-Za-z0-9_]*)$/.exec(part);
+        const param = match ? values[match[1]!] : undefined;
+        if (!match || !param) return part;
+        return (
+          <span key={i} data-testid="param-inline" className="underline decoration-dotted underline-offset-2" title={`${part} = ${String(param.value)}`}>
+            {part} ({String(param.value)})
+          </span>
+        );
+      })}
+    </>
+  );
 }

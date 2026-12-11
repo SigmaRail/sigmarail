@@ -106,12 +106,18 @@ export function V3StrategyEditor({
     [expressionDescriptions, where, query, authoring],
   );
 
+  const fieldTitles = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const field of authoring.fields) if (field.title) out[`${field.ns}.${field.name}`] = field.title;
+    return out;
+  }, [authoring.fields]);
+
   // One title row per slot page; the teaching lives in the Learn sidecar (#810).
   const header = (slot: V3SlotKey) => <V3SlotTitle slot={slot} authoring={authoring} />;
 
   return (
     <UniverseFunnelProvider doc={doc}>
-    <V3ExprViewProvider descriptions={descriptions}>
+    <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} params={doc.params}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
           part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}

@@ -4,7 +4,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
-import { useExprView } from "./V3ExprView";
+import { DescribedText, useExprView } from "./V3ExprView";
 import { actionValue, exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
@@ -158,7 +158,7 @@ export function V3RuleListEditor({
 
             {description ? (
               <p className="text-[11px] text-ink-muted" data-testid="rule-description">
-                {description}
+                <DescribedText text={description} />
               </p>
             ) : null}
             {changedElsewhere ? <p className="text-[10px] font-semibold text-accent">Changed by another author</p> : null}
