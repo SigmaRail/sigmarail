@@ -10,9 +10,12 @@ rule 4), shipped in ``data/transforms.json``:
   columns. Above the first step a transform counts every column it reads. A transform's reads of
   its own earlier rows add nothing new.
 - A column passes when every source column reached is on :data:`POINT_IN_TIME`. A transform that
-  declares ``lookahead_sessions`` above 0, or ``all``, must be on the list too. A list entry for a
-  transform stops the walk there: it says how that transform reads its inputs so that nothing
-  after the close is seen.
+  declares anything but ``lookahead_sessions`` 0 must be on the list too, the delivery view
+  included. A list entry for a transform stops the walk there: it says how that transform reads
+  its inputs so that nothing after the close is seen.
+- A transform may be listed column by column (``transform.column``, with ``*`` wildcards). Such
+  an entry counts only at the first step, where the column is known. A column of that transform
+  with no entry fails there: some of its columns are known by the close and that one is not.
 
 :data:`POINT_IN_TIME` is the list ``docs/architecture/data-sources.md`` shows; a test keeps the two
 equal. SF1 is not on it until #983 keys it on the filing date.
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any, Mapping
@@ -30,10 +34,18 @@ POINT_IN_TIME: dict[str, str] = {
     "sep.*": "SEP session rows: a session's prices and volume, known at its close; `closeadj` on ADR 0015's basis.",
     "sfp.*": "SFP session rows, as SEP's, for funds.",
     "tickers.ticker": "TICKERS' `ticker` key. Its labels are point in time by ADR 0047, not by this list.",
-    "ownership_signals_daily": (
+    "ownership_signals_daily.inst_*": (
         "Institutional holdings (SF3A) count from 45 days after the quarter ends, the 13F deadline. That is "
-        "an approximation: a late or amended 13F also shows from day 45. Insider trades (SF2) count from "
-        "their filing date, on or before the session."
+        "an approximation: a late or amended 13F also shows from day 45."
+    ),
+    "ownership_signals_daily.insider_*_90d": (
+        "Insider trades (SF2) filed in the 90 days up to the session, counted by filing date."
+    ),
+    "ownership_signals_daily.insider_days_since_open_buy": (
+        "The latest insider open-market buy filed on or before the session."
+    ),
+    "ownership_signals_daily.insider_last_filingdate": (
+        "The latest insider filing date on or before the session."
     ),
     "stage_analysis": (
         "Weekly bars (`weekly_metrics`, which declares `lookahead_sessions` 5, and `weekly_metrics_derived`) "
@@ -43,7 +55,8 @@ POINT_IN_TIME: dict[str, str] = {
     ),
 }
 """What is known by a session's close, and under what rule. Keys are ``table.column``,
-``table.*`` for every column of a provider table, or a transform's target table."""
+``table.*`` for every column of a provider table, a transform's target table, or
+``transform.column`` (``*`` wildcards) for some of a transform's columns."""
 
 
 @dataclass(frozen=True)
@@ -57,6 +70,10 @@ class ColumnVerdict:
     """Source columns and listed transforms the walk reached, sorted."""
     failed_on: str | None
     """The first source column or transform that is not on the list, or ``None``."""
+    through: tuple[str, ...] = ()
+    """The first step: the view's sources this column was walked through."""
+    failed_source: str | None = None
+    """The provider table, or the per-column transform, that ``failed_on`` belongs to."""
 
 
 @lru_cache(maxsize=1)
@@ -67,11 +84,17 @@ def shipped_transforms() -> dict[str, dict[str, Any]]:
 
 
 def _looks_ahead(value: Any) -> bool:
-    return value == "all" or (isinstance(value, int) and not isinstance(value, bool) and value > 0)
+    """Anything but a declared whole number 0: a missing, null or text value is not 0."""
+    return not (isinstance(value, int) and not isinstance(value, bool) and value == 0)
 
 
 def _on_list(key: str, listed: Mapping[str, str]) -> bool:
-    return key in listed or f"{key.split('.', 1)[0]}.*" in listed
+    """``table.column`` matches its own entry or a wildcard one (``sep.*``, ``t.insider_*_90d``)."""
+    return key in listed or any("*" in entry and fnmatchcase(key, entry) for entry in listed)
+
+
+def _listed_by_column(target: str, listed: Mapping[str, str]) -> bool:
+    return any(entry.startswith(f"{target}.") for entry in listed)
 
 
 class _Walk:
@@ -80,27 +103,49 @@ class _Walk:
         self.seen: set[str] = set()
         self.reached: set[str] = set()
         self.failures: list[str] = []
+        self.failed_source: str | None = None
+
+    def fail(self, what: str, source: str) -> None:
+        if not self.failures:
+            self.failed_source = source
+        self.failures.append(what)
 
     def leaf(self, source: str, columns: list[str] | None) -> None:
         for column in columns or ["*"]:
             key = f"{source}.{column}"
             self.reached.add(key)
             if not _on_list(key, self.listed):
-                self.failures.append(key)
+                self.fail(key, source)
 
-    def transform(self, target: str) -> None:
+    def looks_ahead(self, target: str) -> bool:
+        """Record the failure if ``target`` declares anything but ``lookahead_sessions`` 0."""
+        t = self.transforms[target]
+        lookahead = t.get("lookahead_sessions")
+        if not _looks_ahead(lookahead):
+            return False
+        providers = sorted(s for s in t.get("inputs") or [] if s not in self.transforms)
+        reads = f", which reads {' and '.join(providers)}" if providers else ""
+        self.reached.add(target)
+        self.fail(f"{target} (lookahead_sessions {lookahead}){reads}", providers[0] if providers else target)
+        return True
+
+    def transform(self, target: str, column: str | None = None) -> None:
+        """Walk ``target``. ``column`` is set only at the first step, where the column is known."""
+        if column is not None and target not in self.listed and _listed_by_column(target, self.listed):
+            key = f"{target}.{column}"
+            self.reached.add(key)
+            if not _on_list(key, self.listed):
+                self.fail(key, target)
+            return
         if target in self.seen:
             return
         self.seen.add(target)
         if target in self.listed:
             self.reached.add(target)
             return
-        t = self.transforms[target]
-        lookahead = t.get("lookahead_sessions", 0)
-        if _looks_ahead(lookahead):
-            self.reached.add(target)
-            self.failures.append(f"{target} (lookahead_sessions {lookahead})")
+        if self.looks_ahead(target):
             return
+        t = self.transforms[target]
         reads = t.get("reads") or {}
         for source in sorted(t.get("inputs") or []):
             if source == target:
@@ -120,19 +165,23 @@ def column_verdict(
     listed = POINT_IN_TIME if listed is None else listed
     view = transforms.get(table)
     walk = _Walk(transforms, listed)
+    step: list[str] = []
     if view is None:
-        walk.failures.append(f"{table} (no delivery view)")
-    else:
+        walk.fail(f"{table} (no delivery view)", table)
+    elif table in listed or not walk.looks_ahead(table):
         reads = view.get("reads") or {}
         named = sorted(s for s, cols in reads.items() if s != table and column in cols)
         step = named if len(named) == 1 else sorted(s for s in view.get("inputs") or [] if s != table)
         for source in step:
             if source in transforms:
-                walk.transform(source)
+                walk.transform(source, column if len(named) == 1 else None)
             else:
                 walk.leaf(source, [column] if named else reads.get(source))
     failed_on = walk.failures[0] if walk.failures else None
-    return ColumnVerdict(table, column, failed_on is None, tuple(sorted(walk.reached)), failed_on)
+    return ColumnVerdict(
+        table, column, failed_on is None, tuple(sorted(walk.reached)), failed_on,
+        tuple(step), walk.failed_source if failed_on else None,
+    )
 
 
 __all__ = ["POINT_IN_TIME", "ColumnVerdict", "column_verdict", "shipped_transforms"]

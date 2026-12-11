@@ -3293,16 +3293,6 @@
     },
     {
       "ns": "row",
-      "name": "insider_cluster_buy_flag",
-      "type": "bool",
-      "basis": "none",
-      "description": "Cluster buy flag",
-      "title": "Insider cluster buying (yes/no)",
-      "unit": "bool",
-      "meaning": "Cluster buy flag"
-    },
-    {
-      "ns": "row",
       "name": "insider_days_since_open_buy",
       "type": "number",
       "basis": "none",

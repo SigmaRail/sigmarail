@@ -201,7 +201,8 @@ def test_a_held_out_column_says_why_not_that_it_is_missing():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col("high_growth_momentum_rating"), "right": lit(80)}})
     assert (out["code"], out["field"], out["place"]) == ("not_point_in_time", "high_growth_momentum_rating", "filter 1")
     assert out["reason"] == ("“high_growth_momentum_rating” isn't usable in a strategy yet: "
-                             "it reads SF1 quarters before they were filed (#983) (filter 1)")
+                             "it comes from `screener_ratings`, which reads SF1 quarters before they were filed (#983) "
+                             "(filter 1)")
 
 
 def test_a_forecast_column_says_rule_6():
@@ -213,3 +214,21 @@ def test_a_forecast_column_says_rule_6():
 def test_a_name_nobody_has_is_still_unknown():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("no_such_column"), "right": lit(1)}})
     assert out["code"] == "unknown_field"
+
+
+def test_the_insider_cluster_flag_is_not_point_in_time():
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "eq", "left": col("insider_cluster_buy_flag"), "right": lit(1)}})
+    assert (out["code"], out["field"]) == ("not_point_in_time", "insider_cluster_buy_flag")
+    assert "`ownership_signals_daily.insider_cluster_buy_flag` is not known by the session's close" in out["reason"]
+
+
+def test_refuses_a_sort_direction_that_is_neither_asc_nor_desc():
+    out = screen_to_v3_query({**HIGH_RS, "order_by": [{"field": "rs_rating", "direction": "sideways"}]})
+    assert (out["code"], out["place"]) == ("bad_direction", "first sort key")
+    assert screen_to_v3_query({**HIGH_RS, "order_by": [{"field": "rs_rating", "direction": "ASC"}]})["usable"]
+
+
+def test_refuses_a_version_that_is_not_1_or_2():
+    assert screen_to_v3_query({**HIGH_RS, "version": 3})["code"] == "unknown_version"
+    assert screen_to_v3_query({**HIGH_RS, "version": 2})["usable"]
+    assert screen_to_v3_query({k: v for k, v in HIGH_RS.items() if k != "version"})["usable"]

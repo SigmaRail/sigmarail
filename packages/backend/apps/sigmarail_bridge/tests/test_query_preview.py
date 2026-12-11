@@ -36,9 +36,11 @@ class _Client:
     def __init__(self, rows, total):
         self.rows, self.total, self.calls, self.closed = rows, total, [], False
 
-    def query(self, sql, parameters=None):
+    def query(self, sql, parameters=None, settings=None):
         self.calls.append((sql, dict(parameters or {})))
         if sql.startswith("SELECT count() FROM ("):
+            # The count's own statement sets join_use_nulls (ADR 0071 rule 2).
+            assert settings == {"join_use_nulls": 1}
             return _Result(["count()"], [(self.total,)])
         return _Result(["ticker", "above"], self.rows)
 

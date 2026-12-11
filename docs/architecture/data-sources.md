@@ -59,14 +59,22 @@ A ticker-date with no SF1 value (a fund, a filer without that dimension, or a fi
 
 ## Point in time
 
-What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-screener-source-reads-sibling-tables.md) rule 5, #622). A screener sibling column joins the version 3 `row` catalog only if every source column its lineage reaches is listed here, and every transform on the way that looks ahead (`lookahead_sessions` above 0, or `all`) is listed too. A transform's entry stops the walk there. The Spec holds the same list (`sigmarail_spec.lang.point_in_time.POINT_IN_TIME`), and a package test keeps the two equal. SF1 is not listed until [#983](https://github.com/SigmaRail/sigmarail/issues/983) keys it on the filing date, so the `screener_ratings` and `screener_fundamentals_daily` columns stay out.
+What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-screener-source-reads-sibling-tables.md) rule 5, #622). A screener sibling column joins the version 3 `row` catalog only if every source column its lineage reaches is listed here, and every transform on the way that declares anything but `lookahead_sessions` 0 is listed too. A transform's entry stops the walk there. A transform can be listed column by column (`transform.column`, `*` as a wildcard); then a column of it with no entry stays out. The Spec holds the same list (`sigmarail_spec.lang.point_in_time.POINT_IN_TIME`), and a package test keeps the two equal.
+
+Not listed, so kept out:
+
+- SF1, until [#983](https://github.com/SigmaRail/sigmarail/issues/983) keys it on the filing date. The `screener_ratings` and `screener_fundamentals_daily` columns stay out.
+- `ownership_signals_daily.insider_cluster_buy_flag`. Its 7-day cluster counts filings up to 6 days after the anchor filing, so it can be 1 on a session because of filings made later.
 
 | Entry | Known by the session's close because |
 |---|---|
 | `sep.*` | SEP session rows: a session's prices and volume, known at its close; `closeadj` on ADR 0015's basis. |
 | `sfp.*` | SFP session rows, as SEP's, for funds. |
 | `tickers.ticker` | TICKERS' `ticker` key. Its labels are point in time by ADR 0047, not by this list. |
-| `ownership_signals_daily` | Institutional holdings (SF3A) count from 45 days after the quarter ends, the 13F deadline. That is an approximation: a late or amended 13F also shows from day 45. Insider trades (SF2) count from their filing date, on or before the session. |
+| `ownership_signals_daily.inst_*` | Institutional holdings (SF3A) count from 45 days after the quarter ends, the 13F deadline. That is an approximation: a late or amended 13F also shows from day 45. |
+| `ownership_signals_daily.insider_*_90d` | Insider trades (SF2) filed in the 90 days up to the session, counted by filing date. |
+| `ownership_signals_daily.insider_days_since_open_buy` | The latest insider open-market buy filed on or before the session. |
+| `ownership_signals_daily.insider_last_filingdate` | The latest insider filing date on or before the session. |
 | `stage_analysis` | Weekly bars (`weekly_metrics`, which declares `lookahead_sessions` 5, and `weekly_metrics_derived`) are keyed by the week's Monday but hold the completed week; `stage_analysis` reads them only from that week's Friday. Its other inputs are daily rows on or before the session, with point-in-time sector labels (#168). |
 
 ## Five-minute bars

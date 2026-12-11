@@ -181,7 +181,11 @@ class _Converter:
         place = _sort_place(index)
         self.places[f"order_by[{index}]"] = place
         raw = item if isinstance(item, dict) else {}
-        direction = "asc" if str(raw.get("direction") or "desc").lower() == "asc" else "desc"
+        # UniverseQueryV1 lower-cases the direction and defaults it to descending.
+        direction = str(raw.get("direction") or "desc").lower()
+        if direction not in ("asc", "desc"):
+            raise _Refused("bad_direction", f"its sort direction “{raw.get('direction')}” is neither asc nor desc",
+                           place=place)
         field = raw.get("field")
         if isinstance(field, str) and field:
             self.used.append((field, place))
@@ -235,17 +239,18 @@ def _place_of(path: str, places: dict[str, str]) -> str | None:
     return None
 
 
-SF1_TRANSFORMS = frozenset({"arq", "ary", "art", "mrq", "mry", "mrt"})
-"""The transforms keyed on SF1's ``calendardate`` (#983)."""
-
-
 def _unavailable(name: str) -> tuple[str, str] | None:
     """Why a screener column that exists is not in the catalog: rule 5's verdict, or rule 6."""
     verdict = screener_held_out().get(name)
     if verdict is not None:
-        source = (verdict.failed_on or "").split(" ")[0].split(".")[0]
-        why = ("it reads SF1 quarters before they were filed (#983)" if source in SF1_TRANSFORMS
-               else f"its source {verdict.failed_on} is not known to be point in time (ADR 0071 rule 5)")
+        source = " and ".join(f"`{t}`" for t in verdict.through) or f"`{verdict.table}`"
+        if verdict.failed_source == "sf1":
+            why = f"it comes from {source}, which reads SF1 quarters before they were filed (#983)"
+        elif verdict.failed_source in verdict.through:
+            why = f"`{verdict.failed_on}` is not known by the session's close (ADR 0071 rule 5)"
+        else:
+            why = (f"it comes from {source}, which reads {verdict.failed_on}, not known to be point in time "
+                   "(ADR 0071 rule 5)")
         return "not_point_in_time", f"“{name}” isn't usable in a strategy yet: {why}"
     if name in screener_not_joined():
         return "not_joined", (f"“{name}” isn't usable in a strategy yet: it comes from the forecast models, "
@@ -263,6 +268,9 @@ def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[s
     catalog = catalog or FieldCatalog(screener_catalog())
     if not isinstance(spec, dict) or not spec:
         return _refusal("no_query", "the screen has no query")
+    version = spec.get("version", 2)
+    if isinstance(version, bool) or version not in (1, 2):
+        return _refusal("unknown_version", f"its version “{version}” is not a screen version (1 or 2)")
     source = spec.get("from")
     if source and str(source) not in SCREENER_SOURCES:
         return _refusal("other_source", f"it reads “{source}”; version 3 queries read the screener")

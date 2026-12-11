@@ -70,7 +70,7 @@ def test_a_name_on_the_spine_wins_over_a_sibling():
     ("stage_primary", "string"),          # Nullable(Enum8): its labels as text
     ("risk_level", "string"),             # Enum8
     ("inst_public_asof_date", "string"),  # Nullable(Date): ISO text
-    ("insider_cluster_buy_flag", "bool"),
+    ("inst_calendardate_complete", "bool"),
     ("days_in_stage", "number"),
     ("price_vs_sma30w", "number"),
 ])

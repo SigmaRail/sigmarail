@@ -46,7 +46,10 @@ def query_preview(
         result = execute_universe_query(query, as_of, params, client=client)
         # A query with no limit compiles without LIMIT, so its count is already the total.
         unlimited = {**values, "row_limit": _NO_LIMIT} if checked.limit is not None else values
-        total = int(client.query(f"SELECT count() FROM ({sql})", parameters=unlimited).result_rows[0][0])
+        # The outer statement sets join_use_nulls itself (ADR 0071 rule 2), as the lowering does.
+        total = int(client.query(
+            f"SELECT count() FROM ({sql})", parameters=unlimited, settings={"join_use_nulls": 1},
+        ).result_rows[0][0])
         return {
             "as_of": as_of.isoformat(),
             "rows": result["rows"],
