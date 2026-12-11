@@ -909,7 +909,7 @@ def test_a_start_recorded_while_the_sale_runs_is_kept_and_the_sale_recorded(setu
 
 
 def test_a_partial_sale_is_its_own_status_naming_what_is_still_held(setup):
-    # #917 item 1: Alpaca closed AAA and refused BBB. The request ends as liquidate_partial, not
+    # #917 item 1: Alpaca closed AAA and refused BBB. The request ends as partially_liquidated, not
     # liquidated, with an alert naming BBB; the runner doesn't sell again until a new request.
     docker, broker = FakeDocker(), FakeBroker()
     runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
@@ -920,12 +920,12 @@ def test_a_partial_sale_is_its_own_status_naming_what_is_still_held(setup):
     broker.liquidate = lambda: sold_again.append(True)
     runner.tick()
 
-    assert runner.store.reports == [("liquidate_partial", NAME)] and sold_again == []
+    assert runner.store.reports == [("partially_liquidated", NAME)] and sold_again == []
     assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [(
-        "liquidate_partial",
+        "partially_liquidated",
         ("stop and sell: the broker's open orders canceled and AAA closed; still held: BBB "
          "(insufficient qty available for order). Ask for another stop and sell to try again."))]
-    assert not listed("stop_and_liquidate", "liquidate_partial")
+    assert not listed("stop_and_liquidate", "partially_liquidated")
 
 
 def test_a_sale_the_broker_refuses_is_tried_again_at_the_next_pass(setup):
