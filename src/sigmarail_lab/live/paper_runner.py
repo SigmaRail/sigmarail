@@ -52,7 +52,6 @@ from sigmarail_lab.live.statuses import (
     RUNNING,
     SALE_DONE,
     SALE_NOT_DONE,
-    SALE_RETRY_WAITING,
     START_FAILED,
     STARTING,
     STOPPED,
@@ -346,8 +345,8 @@ class PaperRunner:
             failed, next_try = self.sale_failures.get(deployment.deployment_id, (0, None))
             if next_try is not None and self.now() < next_try:
                 # Waiting after a failed try (#954); reported at each pass, so the record's
-                # heartbeat stays fresh through the wait and Monitor shows it (#958 point 1).
-                self._report(deployment, SALE_RETRY_WAITING, name)
+                # heartbeat stays fresh through the wait (#958 point 1).
+                self._report(deployment, STOPPED, name)
                 return
             try:
                 sold = self.broker_for(deployment.account_profile_id).liquidate()
@@ -379,7 +378,7 @@ class PaperRunner:
             self.sale_failures[deployment.deployment_id] = (count, self.now() + wait)
             self._alert(deployment, "liquidate_failed",
                         f"stop and sell failed; tried again in {wait.total_seconds() / 60:g} minutes: {exc}")
-            self._report(deployment, SALE_RETRY_WAITING, name)
+            self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)
         fix = ("Add the account's keys to the runner's keys file, then ask for another stop and sell."

@@ -961,7 +961,7 @@ def test_a_sale_the_broker_refuses_is_tried_again_after_a_wait(setup):
     runner, clock = _sale_runner(setup, lambda profile: broker)
 
     assert _walk(runner, clock, 10, tried) == [0, 5]
-    assert runner.store.reports == [("sale_retry_waiting", NAME)] * 5 + [("liquidated", NAME)]  # each pass of the wait
+    assert runner.store.reports == [("stopped", NAME)] * 5 + [("liquidated", NAME)]  # a report per pass of the wait
     alerts = _runner_alerts(setup)
     assert [a["kind"] for a in alerts] == ["liquidate_failed", "liquidated"]
     assert alerts[0]["message"] == ("stop and sell failed; tried again in 5 minutes: HTTP 500 for key [redacted]")
@@ -969,8 +969,7 @@ def test_a_sale_the_broker_refuses_is_tried_again_after_a_wait(setup):
 
 def test_a_sale_waiting_to_be_tried_again_reports_at_every_pass(setup):
     # #958 point 1: the wait after a failed try reports each pass, so the record's heartbeat
-    # stays fresh through the 5- and 15-minute waits and Monitor can say a retry waits; the sale
-    # isn't tried early, and the runner still lists it.
+    # stays fresh through the 5- and 15-minute waits; the sale isn't tried early.
     tried, broker = [], FakeBroker()
 
     def refused():
@@ -981,8 +980,7 @@ def test_a_sale_waiting_to_be_tried_again_reports_at_every_pass(setup):
     runner, clock = _sale_runner(setup, lambda profile: broker)
 
     assert _walk(runner, clock, 20, tried) == [0, 5]
-    assert runner.store.reports == [("sale_retry_waiting", NAME)] * 20  # one per pass, the waits included
-    assert listed("stop_and_liquidate", "sale_retry_waiting") and not listed("stop", "sale_retry_waiting")
+    assert runner.store.reports == [("stopped", NAME)] * 20  # one per pass, the waits included
 
 
 def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the_fix(setup):
@@ -998,7 +996,7 @@ def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the
     runner, clock = _sale_runner(setup, no_keys)
 
     assert _walk(runner, clock, 40, tried) == [0, 5, 20]
-    assert runner.store.reports == [("sale_retry_waiting", NAME)] * 20 + [("liquidation_failed", NAME)]  # each pass
+    assert runner.store.reports == [("stopped", NAME)] * 20 + [("liquidation_failed", NAME)]  # each pass of the waits
     alerts = _runner_alerts(setup)
     assert [a["message"] for a in alerts[:-1]] == [
         "stop and sell failed; tried again in 5 minutes: the keys file has no keys for paper account 'alpaca-paper-1'",
@@ -1033,7 +1031,7 @@ def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new
     row.runner_status = ""  # the backend's _record of a person's new stop and sell
     tried.clear()
     assert _walk(runner, clock, 6, tried) == [40, 45]  # at once, then after the first wait
-    assert runner.store.reports[-2:] == [("sale_retry_waiting", NAME)] * 2  # not given up
+    assert runner.store.reports[-2:] == [("stopped", NAME), ("stopped", NAME)]  # not given up
     del broker.liquidate  # the broker answers again
     _walk(runner, clock, 15, tried)
     assert broker.liquidated is True and runner.store.reports[-1] == ("liquidated", NAME)
