@@ -162,7 +162,7 @@ type Choice = "stop" | "stop_and_liquidate" | "start";
 
 const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
   stop: {
-    ask: "Stop this deployment? Its positions and open orders stay at the broker as they are; nothing is sold.",
+    ask: "Stop this deployment? Its positions and open orders stay at the broker as they are; nothing is sold. The paper account stays with this deployment until it sells everything.",
     confirm: "Yes, stop it",
   },
   stop_and_liquidate: {
@@ -425,7 +425,7 @@ function DeploymentMonitor({
                   : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
               : running
                 ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
-                : "It no longer runs. Its positions and orders stay at the broker until you sell them."}
+                : "It no longer runs. Its positions and orders stay at the broker, and its paper account stays with it, until you sell them."}
           </p>
           {asking ? (
             <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>

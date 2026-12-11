@@ -311,7 +311,7 @@ const REFUSALS: Record<string, string> = {
   account_not_found: "That paper account isn't active on this server. A person must add the account's key file; Studio never asks for keys.",
   account_missing: "There is no paper account on this server. A person must add the account's key file; Studio never asks for keys.",
   account_in_use:
-    "Another paper deployment is still using this account: it's running, or it still has positions to sell. Stop it or finish its sale first, or choose another account.",
+    "Another paper deployment still holds this paper account: it is running, or it hasn't sold everything there. One deployment uses an account until it has sold everything.",
   account_mismatch: "This deployment already trades another account. Deploy the strategy again to use this one.",
   missing_fields: "Choose a finished backtest and a paper account first.",
   not_found: "The strategy, run or deployment wasn't found in this workspace.",
