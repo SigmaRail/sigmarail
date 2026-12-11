@@ -669,7 +669,9 @@ function orderValue(keys: V3OrderKey[], descriptions: V3ExprDescriptions, path: 
   const words = keys.map((key, i) => {
     const what = descriptions[`${path}[${i}].expr`];
     if (!what) return null;
-    return what === "ticker" ? `ticker ${key.direction === "asc" ? "A–Z" : "Z–A"}` : `${what} ${key.direction === "asc" ? "ascending" : "descending"}`;
+    // The ticker reads A–Z by its expression, not its description, which is now the field's title (#671).
+    const ticker = key.expr?.type === "ref" && key.expr.ns === "row" && key.expr.field === "ticker";
+    return ticker ? `ticker ${key.direction === "asc" ? "A–Z" : "Z–A"}` : `${what} ${key.direction === "asc" ? "ascending" : "descending"}`;
   });
   return words.length && words.every(Boolean) ? words.join(", then ") : undefined;
 }

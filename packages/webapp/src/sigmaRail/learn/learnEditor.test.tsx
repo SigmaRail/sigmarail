@@ -73,7 +73,7 @@ describe("Learn targets on the strategy editor (#684)", () => {
     const checks = [...on.container.querySelectorAll('[data-learn="glossary:test"]')]
       .filter((e) => e.getAttribute("data-learn-id")!.startsWith("risk.rules[id=r0]"))
       .map((e) => e.getAttribute("data-learn-value"));
-    expect(checks).toEqual(["position stop is known", "position last_price is below position stop"]);
+    expect(checks).toEqual(["Current stop is known", "Last close is below Current stop"]);
   });
 
   it("on a saved strategy, with only what the Studio serves, slot tabs, fields and actions are targets with text", () => {
@@ -108,7 +108,7 @@ describe("Learn targets on the strategy editor (#684)", () => {
 
   it("gives the candidate order its value in words", () => {
     const { container } = renderRisk(true, WITH_GLOSSARY, "portfolio");
-    expect(container.querySelector('[data-learn="model:allocation.order_by"]')?.getAttribute("data-learn-value")).toBe("rs_rating descending, then ticker A–Z");
+    expect(container.querySelector('[data-learn="model:allocation.order_by"]')?.getAttribute("data-learn-value")).toBe("Relative strength rating (percentile 0-100) descending, then ticker A–Z");
   });
 
   it("has a target for every step of the example walk that is on the strategy editor (#715 C2)", () => {
