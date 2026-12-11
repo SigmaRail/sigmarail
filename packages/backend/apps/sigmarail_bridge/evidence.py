@@ -171,6 +171,10 @@ def withdraw_sign_off(tenant, user, *, sign_off_id, reason, label) -> dict[str, 
                   .filter(tenant=tenant, id=_uuid(sign_off_id), withdraws__isnull=True).first())
         if target is None:
             return _refused("not_found", "No Risk sign-off with that signOffId in this workspace.")
+        from .deployments import _accessible_strategy
+
+        if _accessible_strategy(tenant, user, target.ir_id) is None:  # as record_sign_off checks (#917)
+            return _refused("not_found", "No Risk sign-off with that signOffId in this workspace.")
         if RiskSignOff.objects.filter(withdraws=target).exists():
             return _refused("already_withdrawn", "This sign-off was already withdrawn.")
         RiskSignOff.objects.create(tenant=tenant, user=user, ir_id=target.ir_id, content_hash=target.content_hash,

@@ -39,9 +39,12 @@ def load(run: WorkspaceBacktestReference) -> PromotionRecord | None:
     from . import evidence
 
     decision = evidence.standing_decision(run.tenant, run.ir_id, run.strategy_content_hash)
+    # A sign-off counts only for the version it names: the run's own irId and content hash (#917).
+    own = bool(run.sign_off_id) and RiskSignOff.objects.filter(
+        id=run.sign_off_id, tenant=run.tenant, ir_id=run.ir_id, content_hash=run.strategy_content_hash).exists()
     return PromotionRecord(
         evidence_status=run.evidence_status,
-        sign_off_id=str(run.sign_off_id) if run.sign_off_id else None,
+        sign_off_id=str(run.sign_off_id) if own else None,
         sign_off_withdrawn=bool(run.sign_off_id) and RiskSignOff.objects.filter(withdraws_id=run.sign_off_id).exists(),
         standing_decision=decision.decision if decision else None,
         rejection_overridden=bool(decision) and ValidatorOverride.objects.filter(rejection=decision).exists(),

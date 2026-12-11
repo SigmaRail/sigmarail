@@ -25,6 +25,7 @@ from apps.sigmarail_bridge.models import (
     WorkspaceBacktestReference,
     WorkspaceBrokerAccountReference,
     WorkspaceDeploymentReference,
+    WorkspaceStrategyReference,
 )
 
 from .test_promotion_gate import FakeClickHouse, _run_row
@@ -267,3 +268,30 @@ def test_the_mcp_records_sign_offs_and_decisions_but_cant_override_or_promote():
     deployment_calls = [p.read_text() for p in (MCP / "operations").glob("*.graphql")
                         if "sigmarailRequestDeployment(" in p.read_text()]
     assert deployment_calls and all('action: "stop"' in text for text in deployment_calls)  # no start
+
+
+# --- #917 review, minors 3 and 5 --------------------------------------------------------------
+
+def test_withdrawing_a_sign_off_needs_access_to_its_strategy(setup, user_factory, tenant_membership_factory):
+    """Review minor 3: withdrawing is checked as recording is."""
+    sign_off_id = _sign_off(setup)["sign_off"]["sign_off_id"]
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=False, is_template=False)
+    other = user_factory()
+    tenant_membership_factory(user=other, tenant=setup.tenant, role=TenantUserRole.MEMBER)
+
+    refused = evidence.withdraw_sign_off(setup.tenant, other, sign_off_id=sign_off_id, reason="r", label="risk")
+
+    assert refused["code"] == "not_found"
+    assert not RiskSignOff.objects.filter(withdraws_id=sign_off_id).exists()
+
+
+@pytest.mark.parametrize("field, value", [("ir_id", "another"), ("content_hash", "f" * 64)])
+def test_a_sign_off_on_another_version_never_approves_a_run(setup, field, value):
+    """Review minor 5: the run's sign-off must name the run's own ir_id and content hash."""
+    signed = _sign_off(setup)["sign_off"]["sign_off_id"]
+    run = _admit(setup, "approval")
+    RiskSignOff.objects.filter(id=signed).update(**{field: value})  # a corrupt or crossed link
+
+    refused = promotion_records.refusal(promotion_records.load(run))
+
+    assert refused and refused[0] == "risk_sign_off_missing"
