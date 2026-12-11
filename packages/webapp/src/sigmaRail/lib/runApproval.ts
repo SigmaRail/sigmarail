@@ -51,7 +51,8 @@ export function nextFromLines(lines: ApprovalLine[] | null): string | null {
   if (reasons.has("validator_missing")) steps.push("the Validator accepts this version");
   if (reasons.has("costs_missing")) steps.push("the run's trading costs are stated");
   // A new run is needed whenever the run itself can't count: Risk's line or its costs (ADR 0036 rule 3).
-  const rerun = ["risk_withdrawn", "risk_missing", "run_before_sign_off", "costs_missing"].some((r) => reasons.has(r as never));
+  const needsRun: ApprovalLine["reason"][] = ["risk_withdrawn", "risk_missing", "run_before_sign_off", "costs_missing"];
+  const rerun = needsRun.some((r) => reasons.has(r));
   if (steps.length === 0) return rerun ? "Run a new backtest of this version." : null;
   const joined = steps.length > 1 ? `${steps.slice(0, -1).join(", ")} and ${steps[steps.length - 1]}` : steps[0]!;
   const sentence = `${joined[0]!.toUpperCase()}${joined.slice(1)}`;
