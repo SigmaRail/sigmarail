@@ -546,6 +546,33 @@
       "term": "Order"
     },
     {
+      "definition": "Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. Risk's sign-off and the Validator's decision each name one saved version, so a change you save is a new version they haven't seen yet.",
+      "fields": [],
+      "id": "save_strategy",
+      "records": [
+        "0036",
+        "0037"
+      ],
+      "see_also": [
+        "run_backtest",
+        "backtest"
+      ],
+      "term": "Saving a strategy"
+    },
+    {
+      "definition": "Save the strategy, then press Run backtest. In the form, choose the dates to test, the cash to start with, and a benchmark to compare with (SPY is the S&P 500). Then enter the trading costs:\n- a commission per share;\n- a minimum commission per order;\n- slippage, the price you lose on each fill, in basis points (5 bps is 0.05%).\n\nEvery cost is required: enter 0 to leave one out. Press Queue backtest. The run waits its turn, then runs; you'll find it and its results under Backtests.",
+      "fields": [],
+      "id": "run_backtest",
+      "records": [
+        "0007"
+      ],
+      "see_also": [
+        "backtest",
+        "save_strategy"
+      ],
+      "term": "Running a backtest"
+    },
+    {
       "definition": "A backtest replays the past one trading day at a time. Each day the strategy makes one decision, using only data up to that day's decision time, never a later day. Its orders fill against the stored daily prices by fixed rules, and the costs you entered are taken from every fill. It shows what these rules would have done. It's a model of trading, not a record of it.",
       "fields": [],
       "id": "backtest",
@@ -556,6 +583,7 @@
         "0096"
       ],
       "see_also": [
+        "run_backtest",
         "decision",
         "when_it_trades",
         "daily_bar_fill",
@@ -600,7 +628,7 @@
       "term": "Order side"
     },
     {
-      "definition": "Once each trading day, the strategy looks at the market and decides what to buy, sell or change: one run of the five slots. Under Trade at the open it decides before the market opens, from yesterday's close, and its orders fill at today's open. Under Trade at the close it decides at today's close and trades at that close. You choose which in Settings, under When it trades. In detail: under Trade at the open it decides 30 minutes before the session's open, on data through the previous close; a market order fills at that open, and a limit or stop order works through that session and expires unfilled at its close. Under Trade at the close it decides at the session's close, on data through that close; a market order at the close fills at that close, and a limit or stop order works through the next session. Each data date gets at most one decision.",
+      "definition": "Once each trading day, the strategy looks at the market and decides what to buy, sell or change: one run of the five slots. Under Trade at the open it decides before the market opens, from yesterday's close, and its orders fill at today's open. Under Trade at the close it decides at today's close and trades at that close. You choose which in Settings, under When it trades.\n\nIn detail: under Trade at the open it decides 30 minutes before the session's open, on data through the previous close; a market order fills at that open, and a limit or stop order works through that session and expires unfilled at its close. Under Trade at the close it decides at the session's close, on data through that close; a market order at the close fills at that close, and a limit or stop order works through the next session. Each data date gets at most one decision.",
       "fields": [],
       "id": "decision",
       "records": [
