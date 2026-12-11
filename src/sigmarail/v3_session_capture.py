@@ -24,7 +24,9 @@ it is corruption, not a crash, and is refused (:class:`CaptureIndexError`).
 **The daily-load marker** (rule 1, as amended). The producer starts for D only when
 ``build_state`` (ADR 0068) holds a date piece for D of every table that the date's queries read:
 ``screener_price_tech_daily`` (the Universe and held-rows queries, the classification counts and
-the cost rows) and, for a strategy that reads the market, ``regime_signals_canonical``. The
+the cost rows), each sibling table the Universe query joins (ADR 0071 rule 2; the siblings
+populate after the spine, so the spine's piece alone would let a capture read their fields as
+unknown) and, for a strategy that reads the market, ``regime_signals_canonical``. The
 populate driver writes a table's date piece after it has written and fingerprinted that date's
 rows, and deletes a per-ticker table's date pieces before it rewrites them, so a missing piece
 means the date isn't loaded or is being rebuilt. The marker is read before and after the
@@ -53,9 +55,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from sigmarail_spec.document import MARKET_TABLE, reads_market
-from sigmarail_spec.lang.screener import SCREENER_TABLE
+from sigmarail_spec.document import MARKET_TABLE, load_document, reads_market
+from sigmarail_spec.lang import parse_query
+from sigmarail_spec.lang.query import dump_query
+from sigmarail_spec.lang.screener import SCREENER_TABLE, screener_field_tables
 
+from sigmarail.lang.query_sql import sibling_reads
 from sigmarail.v3_capture import capture_date
 
 logger = logging.getLogger(__name__)
@@ -112,10 +117,17 @@ class ProduceResult:
 # --- the marker ------------------------------------------------------------------------------
 
 
-def marker_tables(document: Mapping[str, Any]) -> list[str]:
-    """The tables a date's capture reads: the screener, and the market table when the strategy
-    reads the market (ADR 0033). Cost rows and classification counts read the screener."""
-    return sorted({SCREENER_TABLE} | ({MARKET_TABLE} if reads_market(dict(document)) else set()))
+def marker_tables(document: Mapping[str, Any], cost_fields: Iterable[str] = ()) -> list[str]:
+    """The tables a date's capture reads.
+
+    The screener's spine (the Universe and held-rows queries, cost rows and classification
+    counts); each sibling table the Universe query joins, or that owns one of ``cost_fields``
+    (ADR 0071 rule 2); and the market table when the strategy reads the market (ADR 0033).
+    """
+    query = parse_query(dump_query(load_document(dict(document)).universe.query))
+    owner = screener_field_tables()
+    siblings = set(sibling_reads(query)) | {owner.get(f, SCREENER_TABLE) for f in cost_fields}
+    return sorted({SCREENER_TABLE} | siblings | ({MARKET_TABLE} if reads_market(dict(document)) else set()))
 
 
 def loaded_marker(client: Any, tables: Iterable[str], data_date: date | str) -> dict[str, str]:
@@ -275,7 +287,7 @@ def produce_session_capture(
     project = Path(project)
     folder = project / CAPTURE_DIR
     folder.mkdir(parents=True, exist_ok=True)
-    tables = marker_tables(document)
+    tables = marker_tables(document, cost_fields)
 
     marker = loaded_marker(client, tables, day)
     if set(marker) != set(tables):
