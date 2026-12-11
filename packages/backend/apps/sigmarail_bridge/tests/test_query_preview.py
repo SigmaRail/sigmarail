@@ -79,6 +79,26 @@ def test_an_invalid_query_returns_its_diagnostics_without_a_read(user, tenant):
     assert client.calls == []
 
 
+def test_a_limited_query_whose_statement_lacks_row_limit_raises(user, tenant):
+    compiled = ("SELECT ticker FROM screener_price_tech_daily LIMIT 2", {"as_of": "2026-12-04"})
+    real = __import__("sigmarail.universe_v3", fromlist=["compile_universe_query"]).compile_universe_query
+
+    def without_row_limit(query, as_of, params=None):
+        checked, _, _ = real(query, as_of, params)
+        return (checked, *compiled)
+
+    with patch("sigmarail.universe_v3.compile_universe_query", side_effect=without_row_limit), \
+            pytest.raises(RuntimeError, match="no row_limit parameter"):
+        _preview(user, tenant, _Client([], total=0), query=QUERY, params={"floor": 10})
+
+
+def test_a_query_without_a_limit_counts_its_own_statement(user, tenant):
+    client = _Client([("AAA", 1)], total=1)
+    out = _preview(user, tenant, client, query={**QUERY, "limit": None}, params={"floor": 10})
+    (members_sql, members_args), (_, count_args) = client.calls
+    assert "row_limit" not in members_args and count_args == members_args and out["total"] == 1
+
+
 def test_the_field_is_in_the_schema():
     document = parse(
         'query { sigmarailQueryPreview(query: {}, asOf: "2026-12-04", params: {}, tenantId: "t") }'

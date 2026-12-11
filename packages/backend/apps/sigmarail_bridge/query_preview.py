@@ -34,14 +34,18 @@ def query_preview(
 
     params = dict(params or {})
     try:
-        _, sql, values = compile_universe_query(query, as_of, params)
+        checked, sql, values = compile_universe_query(query, as_of, params)
     except UniverseQueryError as exc:
         return _invalid(str(exc), exc.diagnostics)
+    if checked.limit is not None and "row_limit" not in values:
+        # Without it the count would run limited and total would silently equal count.
+        raise RuntimeError("compiled universe query has no row_limit parameter")
     owned = client is None
     client = client or _screen_query_client()
     try:
         result = execute_universe_query(query, as_of, params, client=client)
-        unlimited = {**values, "row_limit": _NO_LIMIT} if "row_limit" in values else values
+        # A query with no limit compiles without LIMIT, so its count is already the total.
+        unlimited = {**values, "row_limit": _NO_LIMIT} if checked.limit is not None else values
         total = int(client.query(f"SELECT count() FROM ({sql})", parameters=unlimited).result_rows[0][0])
         return {
             "as_of": as_of.isoformat(),
