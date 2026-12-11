@@ -249,6 +249,15 @@ def test_paper_needs_an_accept_and_a_rejection_stands_until_an_override_names_it
     assert _gate(run) is None
 
 
+def test_a_rejection_after_an_accept_is_refused(setup):
+    _sign_off(setup)
+    run = _admit(setup, "approval")
+    _decide(setup, "accept", ["approval"])
+    assert _gate(run) is None
+    _decide(setup, "reject", ["approval"], ["Found a look-ahead."])
+    assert _gate(run) == "validator_rejected"
+
+
 def test_an_owner_override_counts_without_an_accept(setup):
     _sign_off(setup)
     run = _admit(setup, "approval")

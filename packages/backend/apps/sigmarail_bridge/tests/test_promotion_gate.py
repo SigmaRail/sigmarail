@@ -30,7 +30,8 @@ from .v3_examples import at_the_open, example
 pytestmark = pytest.mark.django_db
 
 LEADERS = "liquid-rs-leaders"
-#: A run that passes ADR 0037 rule 3: Risk-signed evidence, no standing rejection, costs stated.
+#: A run that passes ADR 0037 rule 3 (amended 2026-12-11): Risk-signed evidence, no standing rejection,
+#: the Validator's accept (or the owner's override of its rejection) on the version, costs stated.
 PROMOTED = PromotionRecord(evidence_status="evidence", sign_off_id="sign-off-1", sign_off_withdrawn=False,
                            rejection_stands=False, validator_accepted=True, costs_stated=True)
 GATE = "/api/live/promotion-gate?ir_id=leaders&approval_backtest_run_id=approval"
