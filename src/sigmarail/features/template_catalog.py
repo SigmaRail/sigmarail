@@ -2,7 +2,7 @@
 
 Two kinds:
 
-- ``screener`` — ``universe_query_v1`` JSON (examples/universe_query_v1/templates)
+- ``screener`` — ``universe_query_v1`` JSON (package data in sigmarail/templates/screens)
   plus MCP ``screen_stocks`` presets that have no dedicated JSON file.
 - ``strategy`` — ``PipelineDocument`` from ``strategy.presets`` with catalog
   metadata (tags, why/how, status, embedded screener id).
@@ -363,7 +363,7 @@ def _screener_meta_for(tid: str) -> dict[str, Any]:
         tags=["unlabeled", "deprecated"],
         description=f"JSON template {tid} (not in the active catalog).",
         why="Unlabeled or redundant; Phase 2 hard-delete unless promoted.",
-        how="See the JSON file in examples/universe_query_v1/templates.",
+        how="See the JSON file in sigmarail/templates/screens.",
         status=_DEPRECATED,
     )
 

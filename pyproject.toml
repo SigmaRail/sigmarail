@@ -67,6 +67,7 @@ sigmarail = [
   "sql/extensions/*/*.json",
   "sql/operations/*.sql",
   "spec/*.json",
+  "templates/screens/*.json",
 ]
 
 [tool.pytest.ini_options]

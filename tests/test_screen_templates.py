@@ -9,7 +9,7 @@ import pytest
 
 from sigmarail.universe import UniverseRequestError, compile_universe_spec
 
-TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "studio" / "screens" / "templates"
+TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "templates" / "screens"
 TEMPLATE_PATHS = sorted(TEMPLATES_DIR.glob("*.json"))
 
 # These name fields outside the core datasets (#386). The mark is strict, so the
