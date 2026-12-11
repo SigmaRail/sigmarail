@@ -319,9 +319,29 @@ export function releasesAccount(deployment: PaperDeployment): boolean {
   );
 }
 
-/** A stopped or ended deployment that a start would be admitted for: it takes a slot like a new one. */
+/** Whether the runner has reported since the latest request: an older report is about an earlier one. */
+export function runnerAnswered(deployment: PaperDeployment): boolean {
+  const heard = parseTime(deployment.heartbeat_at);
+  const requested = parseTime(deployment.requested_at);
+  return Boolean(deployment.runner_status) && heard !== null && (!requested || heard.getTime() >= requested.getTime());
+}
+
+/**
+ * Whether the runner has ended the deployment, read without a copy of its statuses (ADR 0103 rule
+ * 2): a start no longer holding its slot was ended by the runner, and the runner answers a stop or
+ * a stop and sell only once it has stopped the engine. A stop it hasn't carried out yet isn't ended.
+ */
+export function runnerEnded(deployment: PaperDeployment): boolean {
+  if (deployment.holds_slot) return false;
+  return deployment.requested_action === "start" || runnerAnswered(deployment);
+}
+
+/**
+ * An ended deployment that a start would be admitted for: it takes a slot like a new one. Not while
+ * a stop is still being carried out (PR #970 review 1).
+ */
 export function canRestart(deployment: PaperDeployment): boolean {
-  return !deployment.holds_slot && deployment.can_start;
+  return runnerEnded(deployment) && deployment.can_start;
 }
 
 /**
@@ -396,8 +416,7 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   const status = deployment.runner_status;
   const heard = parseTime(deployment.heartbeat_at);
   const requested = parseTime(deployment.requested_at);
-  // A report from before the latest request is about the earlier request.
-  const answered = Boolean(status) && Boolean(heard) && (!requested || heard!.getTime() >= requested.getTime());
+  const answered = runnerAnswered(deployment);
   if (status === "liquidated" && answered) {
     const at = clockTime(deployment.heartbeat_at);
     return { tone: "off", text: at ? `Stopped and sold everything at ${at}` : "Stopped and sold everything" };

@@ -131,7 +131,10 @@ describe("paper deployments client (#883)", () => {
   });
 
   it("reads releasing the account and starting again from the served states (ADR 0103 rule 2)", () => {
-    const ended = { ...base, requested_action: "stop" as const, runner_status: "stopped", holds_slot: false };
+    const ended = {
+      ...base, requested_action: "stop" as const, runner_status: "stopped", holds_slot: false,
+      requested_at: "2026-12-10T14:50:00Z", heartbeat_at: "2026-12-10T14:51:00Z",
+    };
     expect(releasesAccount({ ...ended, open_positions: 0 })).toBe(true);
     expect(releasesAccount({ ...ended, open_positions: 2 })).toBe(false);
     expect(releasesAccount({ ...ended, open_positions: null })).toBe(false);
@@ -143,6 +146,12 @@ describe("paper deployments client (#883)", () => {
     expect(canRestart(ended)).toBe(true);
     expect(canRestart({ ...ended, can_start: false })).toBe(false);
     expect(canRestart(base)).toBe(false);
+    // A stop the runner hasn't carried out yet: its last report is from before the request (PR #970 review 1).
+    const stopping = { ...ended, runner_status: "running", heartbeat_at: "2026-12-10T14:49:00Z" };
+    expect(canRestart(stopping)).toBe(false);
+    expect(canRestart({ ...stopping, requested_action: "stop_and_liquidate" as const })).toBe(false);
+    // A start the runner ended (failed, or a sale's result) no longer holds its slot.
+    expect(canRestart({ ...base, runner_status: "failed", holds_slot: false })).toBe(true);
   });
 
   it("says each sale's ending in its own words", () => {

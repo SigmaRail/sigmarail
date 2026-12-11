@@ -303,12 +303,13 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     await waitFor(() => expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: failed.deployment_id }));
   });
 
-  it("after a plain stop, keeps selling on offer, and offers no start the server would refuse", async () => {
-    const stopping = deployment({ requested_action: "stop", requested_at: ago(1), runner_status: "running", heartbeat_at: ago(0), holds_slot: false });
+  it("while a stop is being carried out, keeps selling on offer but offers no Start again (PR #970 review 1)", async () => {
+    // The runner last reported running, before the stop was asked for.
+    const stopping = deployment({ requested_action: "stop", requested_at: ago(1), runner_status: "running", heartbeat_at: ago(2), holds_slot: false });
     renderPanel({ deployments: [stopping] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).getByRole("button", { name: "Sell its positions" })).toBeTruthy();
-    expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
+    expect(within(controls).queryByRole("button", { name: "Start again" })).toBeNull();
   });
 
   it("offers no Start again when the server says a start would be refused (can_start)", async () => {
