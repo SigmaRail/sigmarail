@@ -94,7 +94,7 @@ def test_a_node_version_3_lacks_is_refused_with_its_place():
 def test_an_unknown_field_names_the_field_and_its_place():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("legacy_score"), "right": lit(1)}})
     assert (out["code"], out["field"], out["place"]) == ("unknown_field", "legacy_score", "filter 1")
-    assert out["reason"] == "version 3 has no field named “legacy_score” (filter 1)"
+    assert out["reason"] == "Its filter uses “legacy_score”, a field a strategy can't read."
     order = [{"field": "rs_rating", "direction": "desc"}, {"field": "overall_score", "direction": "desc"}]
     out = screen_to_v3_query({**HIGH_RS, "order_by": order})
     assert (out["field"], out["place"]) == ("overall_score", "second sort key")
@@ -200,15 +200,15 @@ def test_every_packaged_template_converts_or_names_a_field_and_place(path):
 def test_a_held_out_column_says_why_not_that_it_is_missing():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col("high_growth_momentum_rating"), "right": lit(80)}})
     assert (out["code"], out["field"], out["place"]) == ("not_point_in_time", "high_growth_momentum_rating", "filter 1")
-    assert out["reason"] == ("“high_growth_momentum_rating” isn't usable in a strategy yet: "
-                             "it comes from `screener_ratings`, which reads SF1 quarters before they were filed (#983) "
-                             "(filter 1)")
+    assert out["reason"] == ("Its filter “High-growth momentum rating” uses company financial figures from "
+                             "before the day they were published, so a backtest would see the future.")
 
 
 def test_a_forecast_column_says_rule_6():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("growth_rate_pct"), "right": lit(10)}})
     assert (out["code"], out["field"]) == ("not_joined", "growth_rate_pct")
-    assert "forecast models" in out["reason"] and "rule 6" in out["reason"]
+    assert out["reason"] == ("Its filter “Estimated annual fundamental growth rate percentage” comes from a "
+                             "forecast model, and a strategy can't yet say which model to use.")
 
 
 def test_a_name_nobody_has_is_still_unknown():
@@ -219,7 +219,8 @@ def test_a_name_nobody_has_is_still_unknown():
 def test_the_insider_cluster_flag_is_not_point_in_time():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "eq", "left": col("insider_cluster_buy_flag"), "right": lit(1)}})
     assert (out["code"], out["field"]) == ("not_point_in_time", "insider_cluster_buy_flag")
-    assert "`ownership_signals_daily.insider_cluster_buy_flag` is not known by the session's close" in out["reason"]
+    assert out["reason"] == ("Its filter “Insider cluster buying” isn't known to use only what was public by "
+                             "that day's close, so a backtest would see the future.")
 
 
 def test_refuses_a_sort_direction_that_is_neither_asc_nor_desc():
@@ -232,3 +233,12 @@ def test_refuses_a_version_that_is_not_1_or_2():
     assert screen_to_v3_query({**HIGH_RS, "version": 3})["code"] == "unknown_version"
     assert screen_to_v3_query({**HIGH_RS, "version": 2})["usable"]
     assert screen_to_v3_query({k: v for k, v in HIGH_RS.items() if k != "version"})["usable"]
+
+
+def test_a_refused_field_reads_for_a_person_with_the_name_and_place_beside_it():
+    """#624 design check: the sentence has no column name, issue number or position."""
+    out = screen_to_v3_query({**HIGH_RS, "order_by": [{"field": "rs_rating"}, {"field": "overall_score"}]})
+    assert out["reason"].startswith("Its sort “Overall quality score” uses company financial figures")
+    assert (out["field"], out["place"]) == ("overall_score", "second sort key")
+    for text in ("overall_score", "#", "SF1", "(", "version 3"):
+        assert text not in out["reason"]

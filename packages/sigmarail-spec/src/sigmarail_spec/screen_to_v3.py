@@ -36,6 +36,7 @@ from .lang import (
     screener_held_out,
     screener_not_joined,
 )
+from .lang.screener import _fields_doc, screener_text
 
 SCREENER_SOURCES = frozenset({"screener", "daily_screener"})
 _ARITH = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
@@ -239,22 +240,44 @@ def _place_of(path: str, places: dict[str, str]) -> str | None:
     return None
 
 
-def _unavailable(name: str) -> tuple[str, str] | None:
-    """Why a screener column that exists is not in the catalog: rule 5's verdict, or rule 6."""
+def _strip_unit(text: str) -> str:
+    return re.sub(r"\s*\([^()]*\)\s*$", "", text).strip()
+
+
+def _title(name: str) -> str:
+    """The field's served title without its unit; for a table with no titles, its column comment;
+    else its name."""
+    title = (screener_text().get(name) or ("",))[0]
+    if title:
+        return _strip_unit(title)
+    table = screener_not_joined().get(name)
+    for f in _fields_doc():
+        if table and f.get("table") == table and str(f.get("column")) == name:
+            return _strip_unit(str(f.get("description") or "")) or name
+    return name
+
+
+def _part(place: str | None) -> str:
+    return "sort" if place and "sort key" in place else "filter"
+
+
+def _unavailable(name: str, place: str | None) -> tuple[str, str] | None:
+    """Why a screener column that exists is not in the catalog: rule 5's verdict, or rule 6.
+
+    Written for a person: the field's title, and what would go wrong. The column name and the
+    place are served beside the sentence as ``field`` and ``place``.
+    """
+    its = f"Its {_part(place)} “{_title(name)}”"
     verdict = screener_held_out().get(name)
     if verdict is not None:
-        source = " and ".join(f"`{t}`" for t in verdict.through) or f"`{verdict.table}`"
         if verdict.failed_source == "sf1":
-            why = f"it comes from {source}, which reads SF1 quarters before they were filed (#983)"
-        elif verdict.failed_source in verdict.through:
-            why = f"`{verdict.failed_on}` is not known by the session's close (ADR 0071 rule 5)"
+            # SF1 rows are keyed on the quarter's end, weeks before the filing (#983).
+            why = "uses company financial figures from before the day they were published"
         else:
-            why = (f"it comes from {source}, which reads {verdict.failed_on}, not known to be point in time "
-                   "(ADR 0071 rule 5)")
-        return "not_point_in_time", f"“{name}” isn't usable in a strategy yet: {why}"
+            why = "isn't known to use only what was public by that day's close"
+        return "not_point_in_time", f"{its} {why}, so a backtest would see the future."
     if name in screener_not_joined():
-        return "not_joined", (f"“{name}” isn't usable in a strategy yet: it comes from the forecast models, "
-                              "and no record yet says how a query picks the model (ADR 0071 rule 6)")
+        return "not_joined", f"{its} comes from a forecast model, and a strategy can't yet say which model to use."
     return None
 
 
@@ -298,10 +321,10 @@ def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[s
 
     for name, place in conv.used:
         if catalog.get("row", name) is None:
-            known = _unavailable(name) if screener else None
-            if known is not None:
-                return _refusal(*known, name, place)
-            return _refusal("unknown_field", f"version 3 has no field named “{name}”", name, place)
+            known = _unavailable(name, place) if screener else None
+            code, sentence = known or (
+                "unknown_field", f"Its {_part(place)} uses “{name}”, a field a strategy can't read.")
+            return {"usable": False, "code": code, "reason": sentence, "field": name, "place": place}
 
     fields: dict[str, Any] = {"ticker": _ref("ticker")}
     for name in spec.get("select") or []:
