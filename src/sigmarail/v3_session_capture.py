@@ -15,6 +15,12 @@ written under a temporary name, synced, then hard-linked, which fails if the nam
 its index line is appended after it. A stop between the two leaves a file without a line, which
 the harness skips (rule 3); the next run for that date appends the line for the file as it is.
 
+A crash while the line is appended can leave a torn last line, one without its newline (#932). It
+was never a record: :func:`read_index` skips it with a warning, and the next append cuts it off
+first, so that date's file is again a file without a line and the next run finishes it. Every
+complete line ends with a newline and is kept. A line that doesn't parse with complete lines after
+it is corruption, not a crash, and is refused (:class:`CaptureIndexError`).
+
 **The daily-load marker** (rule 1, as amended). The producer starts for D only when
 ``build_state`` (ADR 0068) holds a date piece for D of every table that the date's queries read:
 ``screener_price_tech_daily`` (the Universe and held-rows queries, the classification counts and
@@ -39,6 +45,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -50,6 +57,8 @@ from sigmarail_spec.document import MARKET_TABLE, reads_market
 from sigmarail_spec.lang.screener import SCREENER_TABLE
 
 from sigmarail.v3_capture import capture_date
+
+logger = logging.getLogger(__name__)
 
 #: The deployment's capture folder, relative to its project.
 CAPTURE_DIR = "capture"
@@ -146,16 +155,30 @@ def capture_path(project: Path, data_date: str) -> Path:
     return Path(project) / CAPTURE_DIR / f"{data_date}.json"
 
 
+def _index_path(project: Path) -> Path:
+    return Path(project) / CAPTURE_DIR / INDEX_NAME
+
+
 def read_index(project: Path) -> list[dict[str, str]]:
-    """The index lines in order; ``[]`` when there is no index yet."""
-    path = Path(project) / CAPTURE_DIR / INDEX_NAME
+    """The index lines in order; ``[]`` when there is no index yet.
+
+    A last line without its newline is a torn append (#932), not a record: it is skipped with
+    a warning, and the next append cuts it off. A complete line that isn't ``{date, sha256}`` is
+    corruption and raises :class:`CaptureIndexError`.
+    """
+    path = _index_path(project)
     if not path.exists():
         return []
+    *complete, torn = path.read_bytes().split(b"\n")
+    if torn.strip():
+        logger.warning("%s: skipped a torn last line (a crash mid-append; the next append cuts it): %r",
+                       path, torn.decode("utf-8", errors="replace"))
     lines = []
-    for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not text.strip():
-            continue
+    for number, raw in enumerate(complete, start=1):
         try:
+            text = raw.decode("utf-8")
+            if not text.strip():
+                continue
             line = json.loads(text)
             lines.append({"date": str(line["date"]), "sha256": str(line["sha256"])})
         except (ValueError, KeyError, TypeError) as exc:
@@ -205,13 +228,27 @@ def _write_once(path: Path, data: bytes) -> None:
 
 
 def _append_index(project: Path, data_date: str, sha256: str) -> None:
+    """Append the date's line and fsync it. A torn last line (a crash mid-append, #932) is cut
+    off first, so the new line starts a line of its own; complete lines are never touched. One
+    writer per deployment."""
+    path = _index_path(project)
     line = json.dumps({"date": data_date, "sha256": sha256}, sort_keys=True, separators=(",", ":")) + "\n"
-    fd = os.open(Path(project) / CAPTURE_DIR / INDEX_NAME, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-    try:
-        os.write(fd, line.encode("utf-8"))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    with path.open("a+b") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        if size:
+            handle.seek(size - 1)
+            if handle.read(1) != b"\n":
+                handle.seek(0)
+                content = handle.read()
+                kept = content.rfind(b"\n") + 1
+                logger.warning("%s: cut a torn last line before appending %s: %r", path, data_date,
+                               content[kept:].decode("utf-8", errors="replace"))
+                handle.truncate(kept)
+        handle.write(line.encode("utf-8"))  # O_APPEND: at the end, after any cut
+        handle.flush()
+        os.fsync(handle.fileno())
+    if not size:
+        _fsync_dir(path.parent)  # a new index's name is on disk too
 
 
 # --- the producer ----------------------------------------------------------------------------
