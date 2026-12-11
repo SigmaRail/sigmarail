@@ -61,18 +61,35 @@ def test_a_request_without_an_operation_name_is_named_from_its_query(monkeypatch
     assert f"op={name} status=200" in caplog.text
 
 
-def test_an_aborted_uvicorn_worker_dumps_its_stacks(monkeypatch):
-    """#484: uvicorn resets SIGABRT, so gunicorn's worker_abort never ran; faulthandler does."""
+def test_an_aborted_uvicorn_worker_dumps_its_stacks():
+    """#484: uvicorn resets SIGABRT, so gunicorn's worker_abort never ran; faulthandler does.
+    Called for real: a hook that raises kills every worker at boot."""
     import faulthandler
-    import signal
 
     from config import gunicorn
 
-    calls = []
-    monkeypatch.setattr(faulthandler, "register", lambda *args, **kwargs: calls.append((args, kwargs)))
-    gunicorn.post_worker_init(object())
-    assert calls and calls[0][0][0] == signal.SIGABRT
-    assert calls[0][1]["all_threads"] and calls[0][1]["chain"]
+    was_enabled = faulthandler.is_enabled()
+    try:
+        gunicorn.post_worker_init(object())
+        assert faulthandler.is_enabled()
+    finally:
+        if not was_enabled:
+            faulthandler.disable()
+
+
+def test_an_aborted_worker_writes_its_stacks_and_dies(tmp_path):
+    """The hook in a real child process: SIGABRT writes every thread's stack, then ends it."""
+    import signal
+    import subprocess
+    import sys
+
+    script = ("import os, signal, sys; sys.path.insert(0, os.getcwd()); "
+              "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings'); "
+              "from config.gunicorn import post_worker_init; post_worker_init(None); "
+              "os.kill(os.getpid(), signal.SIGABRT)")
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)  # noqa: S603 - a fixed script
+    assert done.returncode == -signal.SIGABRT
+    assert "Fatal Python error: Aborted" in done.stderr and "most recent call first" in done.stderr
 
 
 def test_the_asgi_app_stamps_each_http_request_on_arrival():

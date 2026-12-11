@@ -87,15 +87,14 @@ def post_worker_init(worker):
     """Dump every thread's stack when the arbiter aborts this worker for its timeout (#484).
 
     ``UvicornWorker.init_signals`` resets SIGABRT to its default, so gunicorn's ``worker_abort``
-    below never runs for it and a WORKER TIMEOUT logged nothing. ``faulthandler`` writes the
-    stacks from C, even while a thread holds the GIL or the event loop is blocked, then lets the
-    default action end the worker as before (``chain``).
+    below never runs for it and a WORKER TIMEOUT logged nothing. ``faulthandler.enable`` covers
+    SIGABRT (``register`` refuses it): it writes every thread's stack from C, even while a thread
+    holds the GIL or the event loop is blocked, then the default action ends the worker as before.
     """
     import faulthandler
-    import signal
     import sys
 
-    faulthandler.register(signal.SIGABRT, file=sys.stderr, all_threads=True, chain=True)
+    faulthandler.enable(file=sys.stderr, all_threads=True)
 
 
 def worker_abort(worker):
