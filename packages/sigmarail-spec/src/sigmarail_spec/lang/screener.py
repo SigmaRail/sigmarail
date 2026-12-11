@@ -1,10 +1,11 @@
 """Field catalog of the ``screener`` query source: the spine and its sibling tables (ADR 0071).
 
-The spine is ``screener_price_tech_daily``. Sibling tables keyed by ``(ticker, date)`` add
-their fields once each passes the point-in-time check of ADR 0071 rule 5; a name on the spine
-wins over a sibling's (rule 3). Columns and ClickHouse types come from the generated catalog
-(``data/fields.json``). The price basis of each priced column (ADR 0015) is declared here explicitly, from the
-transform SQL rather than from column comments, so a comparison across bases is rejected.
+The spine is ``screener_price_tech_daily``. Sibling tables keyed by ``(ticker, date)`` add their
+columns one by one, each when its lineage passes ADR 0071 rule 5's point-in-time check
+(:mod:`.point_in_time`); a name on the spine wins over a sibling's (rule 3). Columns and ClickHouse
+types come from the generated catalog (``data/fields.json``). The price basis of each priced column
+(ADR 0015) is declared here explicitly, from the transform SQL rather than from column comments, so
+a comparison across bases is rejected.
 Membership measures follow ADR 0020: ``closeunadj`` is raw, ``marketcap`` and
 ``adv20_dollar`` carry no price basis.
 """
@@ -16,31 +17,19 @@ import re
 from functools import lru_cache
 from importlib.resources import files
 
+from .point_in_time import ColumnVerdict, column_verdict
 from .schema import FieldCatalog, FieldSpec
 from .values import Basis, ResultType
 
 SCREENER_TABLE = "screener_price_tech_daily"
 """The spine table. Every ``screener`` query reads it."""
 
-SCREENER_SIBLING_TABLES: tuple[str, ...] = ("screener_ownership_daily", "screener_stage_weekly_daily")
-"""Sibling tables whose fields are in the catalog, in lookup order (ADR 0071 rules 1 and 5).
-
-Each passed the point-in-time check: a row for a date is known by that session's close.
-``screener_ownership_daily`` uses an institutional quarter only 45 days after it ends and an
-insider trade only from its filing date; ``screener_stage_weekly_daily`` sees a weekly bar only
-from the week's Friday and the market regime from the prior week."""
-
-SCREENER_HELD_OUT: dict[str, str] = {
-    "screener_ratings_daily": (
-        "Fails the point-in-time check: its fundamental ratings read daily_fundamentals, which uses "
-        "an SF1 quarter from the quarter's calendar date, before the filing."
-    ),
-    "screener_fundamentals_daily": (
-        "Fails the point-in-time check: every SF1 field is used from the quarter's calendar date, "
-        "before the filing."
-    ),
-}
-"""Sibling tables kept out of the catalog, with the stated difference (ADR 0071 rule 5)."""
+SCREENER_SIBLING_TABLES: tuple[str, ...] = (
+    "screener_ratings_daily", "screener_fundamentals_daily", "screener_ownership_daily", "screener_stage_weekly_daily",
+)
+"""Sibling tables keyed by ``(ticker, date)``, in lookup order (ADR 0071 rule 1). Their columns join
+the catalog one by one, each when its lineage passes the point-in-time check (rule 5,
+:mod:`sigmarail_spec.lang.point_in_time`)."""
 
 SCREENER_BASIS: dict[str, Basis] = {
     # As traded (Sharadar SEP/SFP closeunadj via daily_prices).
@@ -159,21 +148,53 @@ def screener_columns() -> tuple[tuple[str, str, str], ...]:
     return _table_columns(SCREENER_TABLE)
 
 
-@lru_cache(maxsize=1)
-def screener_sibling_columns() -> tuple[tuple[str, str, str, str], ...]:
-    """``(table, column, clickhouse_type, description)`` of each admitted sibling column.
 
-    A name already on the spine, or on an earlier sibling, is left out: the first table wins.
+
+@lru_cache(maxsize=1)
+def _sibling_candidates() -> tuple[tuple[str, FieldSpec, ColumnVerdict], ...]:
+    """``(table, spec, verdict)`` of each queryable sibling column: the one place admission is decided.
+
+    A name on the spine, or on an earlier sibling, is left out (rule 3); storage columns are too.
     """
     seen = {c for c, _, _ in screener_columns()}
-    out: list[tuple[str, str, str, str]] = []
+    out: list[tuple[str, FieldSpec, ColumnVerdict]] = []
     for table in SCREENER_SIBLING_TABLES:
         for column, ch_type, description in _table_columns(table):
             if column in seen:
                 continue
             seen.add(column)
-            out.append((table, column, ch_type, description))
+            spec = _sibling_spec(column, ch_type, description)
+            if spec is not None:
+                out.append((table, spec, column_verdict(table, column)))
     return tuple(out)
+
+
+@lru_cache(maxsize=1)
+def _admitted() -> tuple[tuple[str, FieldSpec], ...]:
+    """``(table, spec)`` of every ``screener`` field: the spine's, then each sibling column that passes."""
+    spine = [(SCREENER_TABLE, spec) for spec in _catalog_specs(screener_columns())]
+    return (*spine, *((table, spec) for table, spec, verdict in _sibling_candidates() if verdict.passes))
+
+
+@lru_cache(maxsize=1)
+def screener_sibling_columns() -> tuple[tuple[str, str, str, str], ...]:
+    """``(table, column, clickhouse_type, description)`` of each admitted sibling column."""
+    admitted = {(table, spec.name) for table, spec in _admitted() if table != SCREENER_TABLE}
+    return tuple(
+        (table, column, ch_type, description)
+        for table in SCREENER_SIBLING_TABLES
+        for column, ch_type, description in _table_columns(table)
+        if (table, column) in admitted
+    )
+
+
+@lru_cache(maxsize=1)
+def screener_held_out() -> dict[str, ColumnVerdict]:
+    """``field -> verdict`` of each sibling column the point-in-time check keeps out (rule 5).
+
+    The stated difference listed on #482: the column, its table and the source it failed on.
+    """
+    return {spec.name: verdict for _, spec, verdict in _sibling_candidates() if not verdict.passes}
 
 
 @lru_cache(maxsize=1)
@@ -183,11 +204,23 @@ def screener_field_tables() -> dict[str, str]:
     The lowering joins a sibling table, left on ``(ticker, date)``, only when a query reads
     one of its fields.
     """
-    tables = {spec.name: SCREENER_TABLE for spec in _catalog_specs(screener_columns())}
-    for table, column, ch_type, description in screener_sibling_columns():
-        if _sibling_spec(column, ch_type, description) is not None:
-            tables[column] = table
-    return tables
+    return {spec.name: table for table, spec in _admitted()}
+
+
+@lru_cache(maxsize=1)
+def screener_text_columns() -> dict[str, str]:
+    """``field -> "enum" | "date"`` for the admitted sibling columns that read as text (rule 3).
+
+    An ``Enum8`` column is text with its labels; a ``Date`` column is ISO-8601 text, as ``date`` is.
+    """
+    kinds = {}
+    for table, column, ch_type, _ in screener_sibling_columns():
+        inner = _bare(ch_type)
+        if inner == "Date":
+            kinds[column] = "date"
+        elif inner.startswith("Enum8("):
+            kinds[column] = "enum"
+    return kinds
 
 
 @lru_cache(maxsize=1)
@@ -250,12 +283,7 @@ def _spec(column: str, ch_type: str, description: str) -> FieldSpec | None:
 @lru_cache(maxsize=1)
 def screener_catalog() -> FieldCatalog:
     """Fields of the ``screener`` source, in the ``row`` namespace: the spine, then its siblings."""
-    specs = _catalog_specs(screener_columns())
-    for table, column, ch_type, description in screener_sibling_columns():
-        spec = _sibling_spec(column, ch_type, description)
-        if spec is not None:
-            specs.append(spec)
-    return FieldCatalog(specs)
+    return FieldCatalog(spec for _, spec in _admitted())
 
 
 __all__ = [
@@ -263,7 +291,6 @@ __all__ = [
     "SCREENER_BASIS",
     "SCREENER_EXCLUDED",
     "SCREENER_FLAGS",
-    "SCREENER_HELD_OUT",
     "SCREENER_SCALE_FREE",
     "SCREENER_SIBLING_TABLES",
     "SCREENER_STRINGS_AS_TEXT",
@@ -272,6 +299,8 @@ __all__ = [
     "screener_catalog",
     "screener_columns",
     "screener_field_tables",
+    "screener_held_out",
     "screener_sibling_columns",
     "screener_text",
+    "screener_text_columns",
 ]

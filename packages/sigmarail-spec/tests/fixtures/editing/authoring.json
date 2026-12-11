@@ -3213,6 +3213,86 @@
     },
     {
       "ns": "row",
+      "name": "accumulation_distribution_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From accumulation_distribution_rating",
+      "title": "Accumulation/distribution rating (score 1-99)",
+      "unit": "ratio",
+      "meaning": "From accumulation_distribution_rating"
+    },
+    {
+      "ns": "row",
+      "name": "obv_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR obv_score",
+      "title": "On-balance volume trend score (points, -10 to 10)",
+      "unit": "ratio",
+      "meaning": "ADR obv_score"
+    },
+    {
+      "ns": "row",
+      "name": "pocket_pivot_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR pocket_pivot_score",
+      "title": "Pocket pivot score (points, 0 or 30)",
+      "unit": "ratio",
+      "meaning": "ADR pocket_pivot_score"
+    },
+    {
+      "ns": "row",
+      "name": "setup_quality_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From technical_ratings",
+      "title": "Setup quality rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "From technical_ratings"
+    },
+    {
+      "ns": "row",
+      "name": "technical_composite",
+      "type": "number",
+      "basis": "none",
+      "description": "From technical_ratings",
+      "title": "Technical composite, average of technical and setup ratings (score 0-100)",
+      "unit": "ratio",
+      "meaning": "From technical_ratings"
+    },
+    {
+      "ns": "row",
+      "name": "technical_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From technical_ratings",
+      "title": "Technical rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "From technical_ratings"
+    },
+    {
+      "ns": "row",
+      "name": "volume_ratio_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR volume_ratio_score",
+      "title": "Up/down volume ratio score, 50 days (points)",
+      "unit": "ratio",
+      "meaning": "ADR volume_ratio_score"
+    },
+    {
+      "ns": "row",
+      "name": "volume_score",
+      "type": "number",
+      "basis": "none",
+      "description": "ADR volume_score",
+      "title": "Up-day versus down-day volume score (points, up to 40)",
+      "unit": "ratio",
+      "meaning": "ADR volume_score"
+    },
+    {
+      "ns": "row",
       "name": "insider_cluster_buy_flag",
       "type": "bool",
       "basis": "none",

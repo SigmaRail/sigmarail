@@ -73,7 +73,15 @@ from .schema import (
     FieldSpec,
     Typed,
 )
-from .screener import SCREENER_BASIS, SCREENER_TABLE, screener_catalog
+from .point_in_time import POINT_IN_TIME, ColumnVerdict, column_verdict
+from .screener import (
+    SCREENER_BASIS,
+    SCREENER_TABLE,
+    screener_catalog,
+    screener_field_tables,
+    screener_held_out,
+    screener_text_columns,
+)
 from .values import UNKNOWN, Backend, Basis, ResultType, Value, is_unknown
 
 _ADAPTER: TypeAdapter[Expr] = TypeAdapter(Expr)
@@ -112,6 +120,9 @@ def evaluate(expr: Node, values: dict[tuple[str, str], Any]) -> Value:
 
 __all__ = [
     "ALL_BACKENDS",
+    "POINT_IN_TIME",
+    "ColumnVerdict",
+    "column_verdict",
     "AS_RAW_RATIO",
     "HISTORY_TYPES",
     "MAX_HISTORY_SESSIONS",
@@ -180,4 +191,7 @@ __all__ = [
     "parse_expr",
     "parse_query",
     "screener_catalog",
+    "screener_field_tables",
+    "screener_held_out",
+    "screener_text_columns",
 ]

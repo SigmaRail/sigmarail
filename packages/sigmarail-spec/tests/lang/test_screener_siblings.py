@@ -5,12 +5,13 @@ from __future__ import annotations
 import pytest
 from sigmarail_spec.lang import FieldCatalog, check_query, parse_query, screener_catalog
 from sigmarail_spec.lang.screener import (
-    SCREENER_HELD_OUT,
     SCREENER_SIBLING_TABLES,
     SCREENER_TABLE,
     screener_columns,
     screener_field_tables,
+    screener_held_out,
     screener_sibling_columns,
+    screener_text_columns,
 )
 
 
@@ -53,7 +54,7 @@ def test_every_field_names_its_table_and_siblings_name_an_admitted_one():
     assert tables["closeunadj"] == SCREENER_TABLE
     assert tables["stage_primary"] == "screener_stage_weekly_daily"
     assert tables["inst_shrholders"] == "screener_ownership_daily"
-    assert set(tables.values()) == {SCREENER_TABLE, *SCREENER_SIBLING_TABLES}
+    assert set(tables.values()) <= {SCREENER_TABLE, *SCREENER_SIBLING_TABLES}
 
 
 def test_a_name_on_the_spine_wins_over_a_sibling():
@@ -83,10 +84,27 @@ def test_storage_columns_of_siblings_are_not_queryable():
         assert screener_catalog().get("row", name) is None
 
 
-def test_held_out_tables_stay_out_with_a_stated_reason():
-    assert set(SCREENER_HELD_OUT) == {"screener_ratings_daily", "screener_fundamentals_daily"}
-    assert not set(SCREENER_HELD_OUT) & set(SCREENER_SIBLING_TABLES)
-    assert all("point-in-time" in reason for reason in SCREENER_HELD_OUT.values())
-    for name in ("technical_rating", "setup_quality_rating", "high_growth_momentum_rating", "arq_revenue"):
+def test_the_ratings_done_when_technical_and_setup_quality_ratings_validate():
+    """#622: the clean ratings columns validate in a v3 Universe query; the SF1-derived one is held out."""
+    where = {"type": "all", "items": [
+        {"type": "gte", "left": ref("technical_rating"), "right": lit(80)},
+        {"type": "gte", "left": ref("setup_quality_rating"), "right": lit(70)},
+    ]}
+    assert codes(universe(where, {"tr": ref("technical_rating")})) == []
+    assert screener_field_tables()["technical_rating"] == "screener_ratings_daily"
+
+
+def test_columns_that_fail_the_point_in_time_check_stay_out_with_their_verdict():
+    held = screener_held_out()
+    for name in ("high_growth_momentum_rating", "overall_score", "arq_revenue", "mrt_roe"):
         assert screener_catalog().get("row", name) is None, name
+        assert held[name].failed_on is not None and not held[name].passes
         assert "unknown_field" in codes(universe({"type": "gt", "left": ref(name), "right": lit(0)}))
+    assert not set(held) & set(screener_field_tables())
+
+
+def test_text_columns_are_the_admitted_enum_and_date_columns():
+    kinds = screener_text_columns()
+    assert kinds["stage_primary"] == "enum" and kinds["inst_public_asof_date"] == "date"
+    assert set(kinds) <= set(screener_field_tables())
+    assert all(screener_catalog().get("row", name).type == "string" for name in kinds)

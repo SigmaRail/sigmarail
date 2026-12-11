@@ -91,9 +91,9 @@ def test_an_unknown_field_names_the_field_and_its_place():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("legacy_score"), "right": lit(1)}})
     assert (out["code"], out["field"], out["place"]) == ("unknown_field", "legacy_score", "filter 1")
     assert out["reason"] == "version 3 has no field named “legacy_score” (filter 1)"
-    order = [{"field": "rs_rating", "direction": "desc"}, {"field": "technical_rating", "direction": "desc"}]
+    order = [{"field": "rs_rating", "direction": "desc"}, {"field": "overall_score", "direction": "desc"}]
     out = screen_to_v3_query({**HIGH_RS, "order_by": order})
-    assert (out["field"], out["place"]) == ("technical_rating", "second sort key")
+    assert (out["field"], out["place"]) == ("overall_score", "second sort key")
 
 
 def test_a_check_failure_after_conversion_names_its_place():

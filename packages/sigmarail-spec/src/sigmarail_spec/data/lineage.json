@@ -9403,7 +9403,8 @@
         "sep",
         "sfp",
         "tickers"
-      ]
+      ],
+      "transform_id": "sigmarail.transform.market_trend_template"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -11871,7 +11872,8 @@
         "sf3a",
         "sfp",
         "tickers"
-      ]
+      ],
+      "transform_id": "sigmarail.transform.ownership_signals_daily"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -23467,7 +23469,8 @@
         "sep",
         "sfp",
         "tickers"
-      ]
+      ],
+      "transform_id": "sigmarail.transform.stage_analysis"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -23797,7 +23800,8 @@
         "sfp",
         "sp500",
         "tickers"
-      ]
+      ],
+      "transform_id": "sigmarail.transform.symbol_technical_features_daily"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",

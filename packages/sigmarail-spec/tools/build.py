@@ -293,12 +293,21 @@ def _load_entities(workspace: Path) -> dict[str, dict[str, Any]]:
     return result
 
 
+def _declared_reads(reads: Any) -> dict[str, list[str]]:
+    """``{source: [column, ...]}`` from a view's ``reads``; a ``{"columns": [...]}`` entry is its columns."""
+    out: dict[str, list[str]] = {}
+    for source, value in (reads or {}).items():
+        columns = value.get("columns", []) if isinstance(value, dict) else value
+        out[str(source)] = sorted({str(c) for c in columns or []})
+    return dict(sorted(out.items()))
+
+
 def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
     schema_root = workspace / "src/sigmarail/sql/schema"
     tables = {table["name"]: table for table in lineage.get("tables", [])}
     records: list[dict[str, Any]] = []
     view_head = re.compile(
-        r"(?is)CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?P<name>`?xform_[A-Za-z0-9_]+`?)\s*\((?P<columns>.*?)\)\s*COMMENT\s+'(?P<comment>(?:''|[^'])*)'\s*AS\b"
+        r"(?is)CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?P<name>`?xform_[A-Za-z0-9_]+`?)\s*(?:\((?P<columns>.*?)\)\s*)?COMMENT\s+'(?P<comment>(?:''|[^'])*)'\s*AS\b"
     )
     for path in sorted(schema_root.glob("*.sql")):
         sql = path.read_text(encoding="utf-8")
@@ -309,7 +318,9 @@ def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
             table = tables.get(target)
             if table is None:
                 raise ValueError(f"xform view {view} targets missing schema object {target}")
-            columns = [re.sub(r"--[^\n]*", "", item).strip().strip("`") for item in match.group("columns").split(",")]
+            # A view written without a column list still declares its sources and reads.
+            declared = match.group("columns") or ""
+            columns = [re.sub(r"--[^\n]*", "", item).strip().strip("`") for item in declared.split(",")]
             columns = [item for item in columns if item]
             records.append(
                 {
@@ -320,6 +331,9 @@ def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
                     "inputs": sorted(set(meta.get("sources") or [])),
                     "outputs": columns,
                     "chunk_size": meta.get("chunk_size"),
+                    # ADR 0068 rule 4 declarations, which ADR 0071 rule 5 walks column by column.
+                    "reads": _declared_reads(meta.get("reads")),
+                    "lookahead_sessions": meta.get("lookahead_sessions", 0),
                     "sql_file": path.relative_to(workspace).as_posix(),
                     "sql_sha256": hashlib.sha256(sql.encode("utf-8")).hexdigest(),
                     "lineage_roots": table.get("sharadar_roots", []),
