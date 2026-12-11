@@ -1,6 +1,6 @@
 # 0104. One GraphQL field and MCP tool preview a version 3 Universe query at one session
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-11, #990), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-11
 - **Context doc:** [contracts.md](../architecture/contracts.md), GraphQL operations and SigmaRail MCP tools, and Universe queries. Applies 0029 (each MCP tool is a GraphQL operation), 0025 (version 3 only) and principle 8 (Studio and MCP read one answer). Builds on 0051 rule 1 (a screen and a Universe query are one mask), 0071 (the `screener` source) and 0054 rule 3 (the Universe funnel). Issue #973.
 - **Need:** #33 M3, the all-slots MVP (#267). Its Universe is a version 3 query: the trend template over the screener and its sibling tables (0071). An agent writing it can't see the query's members through the product. `PreviewSigmaRailScreen` takes a schema 1 or 2 `spec`, or a whole version 3 strategy `document`. For a document it returns 0054 rule 3's funnel: counts for each line of the `where`, `matched` and the members count. It returns no rows, no `sql_hash`, and nothing for a bare query. The only way to see a version 3 query's rows is `sigmarail.universe_v3`, run outside the product (#973). Without a preview, a Universe that passes 3 stocks or 3,000 is found only by running a backtest.
