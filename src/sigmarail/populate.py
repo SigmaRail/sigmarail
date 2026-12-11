@@ -46,6 +46,8 @@ from sigmarail.transform_sql import (
     transform_catalog,
     view_name_for,
 )
+from sigmarail_spec.lang.screener import SCREENER_SIBLING_TABLES, SCREENER_TABLE
+
 from sigmarail import ch_deletes
 from sigmarail import fingerprints
 from sigmarail import lineage
@@ -69,8 +71,8 @@ from sigmarail.refresh_scope import (
 
 logger = logging.getLogger(__name__)
 
-# Stored screens are masks over this table (ADR 0051).
-SCREEN_SOURCE = "screener_price_tech_daily"
+# Stored screens are masks over the spine (ADR 0051) and the sibling tables a query reads (ADR 0071).
+SCREEN_SOURCES = frozenset({SCREENER_TABLE, *SCREENER_SIBLING_TABLES})
 
 
 def _read_tickers(values: Optional[List[str]]) -> Optional[List[str]]:
@@ -1952,18 +1954,19 @@ class DataPopulator:
         print(f"✅ Completed: {label}", flush=True)
 
     def _note_screener_rewrite(self, target: Optional[str], start: Optional[str]) -> None:
-        """Before the screener rewrites rows from ``start``, stored screens stop trusting them.
+        """Before the screener or a sibling table rewrites rows from ``start``, stored screens stop trusting them.
 
         The date is written to the screen registry at once (each mask's valid span ends the
-        session before it), not kept in memory, so a populate that fails after the screener and
+        session before it), not kept in memory, so a populate that fails after the rewrite and
         before :meth:`_refresh_screens` still leaves the next refresh to rebuild from it
-        (ADR 0051 rule 6). A failure here stops the run before the screener writes anything.
+        (ADR 0051 rule 6). A sibling table's rewrite counts for the masks that read it
+        (ADR 0071 rule 2). A failure here stops the run before the table is written.
         """
-        if target != SCREEN_SOURCE or not start:
+        if target not in SCREEN_SOURCES or not start:
             return
         store = self._screen_store()
         if store is not None:
-            store.invalidate_from(_to_date(start))
+            store.invalidate_from(_to_date(start), target)
 
     def _screen_store(self):
         """The stored-screen tables, or None until all of them exist (before their first deploy)."""

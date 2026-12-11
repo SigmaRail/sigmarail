@@ -11,6 +11,8 @@ returns for that ``as_of``.
   ``position``. A window function can't sit inside another's ``ORDER BY``, so the keys are
   columns of the inner statement. Unknown keys sort last, as in the per-date statement.
 * ``limit`` keeps the rows whose ``position`` is at most the limit, on each date.
+* A sibling table the query reads is joined to the inner statement on ``(ticker, date)``
+  over the range, as the per-date statement joins it on its session (ADR 0071 rule 2).
 
 Queries with history nodes (ADR 0039) are not lowered yet: their per-date warm-up window
 (``history_from``) differs on every date, and the range form of that rule is the next
@@ -25,7 +27,10 @@ from typing import Any
 from sigmarail_spec.lang import HISTORY_TYPES, Query
 from sqlglot import exp
 
-from .query_sql import SOURCE_TABLES, TABLE_ALIAS, _basis_resolver, _is_ticker, _placeholder, _roots, _walk, resolve_limit
+from .query_sql import (
+    SOURCE_TABLES, TABLE_ALIAS, _basis_resolver, _is_ticker, _placeholder, _roots, _walk, join_siblings, resolve_limit,
+    sibling_column, sibling_reads,
+)
 from .sql import SqlLoweringError, SqlParams, lower
 
 KEY_COLUMN = "_key_{}"
@@ -59,7 +64,7 @@ def query_range_to_sql(
 
     def column(ref) -> exp.Expression:
         if ref.ns == "row":
-            return exp.column(ref.field, table=TABLE_ALIAS)
+            return sibling_column(ref.field)
         if ref.ns == "param":
             if ref.field not in params:
                 raise SqlLoweringError(f"parameter {ref.field!r} was not supplied")
@@ -88,6 +93,9 @@ def query_range_to_sql(
         exp.alias_(exp.column("ticker", table=TABLE_ALIAS), "ticker", quoted=True),
         *(exp.alias_(key, KEY_COLUMN.format(i), quoted=True) for i, (key, _) in enumerate(keys)),
     ]).from_(source).where(where)
+    membership = [*([query.where] if query.where is not None else []), *(k.expr for k in query.order_by)]
+    inner = join_siblings(inner, sibling_reads(query, membership), lambda d: exp.Between(
+        this=d, low=_placeholder("range_start", "Date"), high=_placeholder("range_end", "Date")))
 
     order = exp.Order(expressions=[
         exp.Ordered(this=exp.column(KEY_COLUMN.format(i), quoted=True), desc=desc, nulls_first=False)
