@@ -136,10 +136,10 @@ services:
       SIGMARAIL_TRADING_LAB_SOURCE: /workspace/trading_lab
       SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       # The LEAN engine image, pinned by digest to the image CI's lean-smoke tests
-      # (SigmaRail/Lean 5c0e550: raw daily_prices bars with Sharadar factor and map
-      # files, #67). Without it the runner falls back to the mutable lean-local:latest.
+      # (SigmaRail/Lean 2c62dc72e6d9, with the Alpaca brokerage, #883). Without it the
+      # runner falls back to the mutable lean-local:latest.
       # Change it together with LEAN_IMAGE in .github/workflows/ci.yml.
-      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d}
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:cab838848d61031d2e7ade53b681dc8ee1d1cf3bc25ca7193a5763e33e22f7e6}
       # Backtest containers join this Compose network and call Django directly;
       # the host-published API port is intentionally loopback-only.
       SIGMARAIL_API_URL: http://backend:80
@@ -235,7 +235,7 @@ services:
       REDIS_CONNECTION: redis://redis:6379
       SIGMARAIL_REPO_ROOT: /workspace
       SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
-      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d}
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:cab838848d61031d2e7ade53b681dc8ee1d1cf3bc25ca7193a5763e33e22f7e6}
       SIGMARAIL_PAPER_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
       SIGMARAIL_PAPER_BROKER_KEYS: /run/secrets/paper_broker_keys
       # ADR 0100 (amended in #898): the runner starts the engine itself, with backtests' engine
