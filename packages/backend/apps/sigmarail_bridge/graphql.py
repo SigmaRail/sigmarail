@@ -37,7 +37,7 @@ def _runner_fields(row, user, reads=None) -> dict:
     fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
             ("requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at",
-             "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
+             "ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
 
 
 def _authorize_tenant(info, tenant_id):
@@ -419,8 +419,9 @@ class Query(graphene.ObjectType):
         description=(
             "List live and paper deployments owned by the active tenant, with strategy version, "
             "approval run, environment, lifecycle state, and timestamps. "
-            "holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, from the "
-            "functions that admit requests (ADR 0103): holds a slot; holds its paper account, until the runner "
+            "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
+            "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
+            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
             "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
             "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
             "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "
@@ -445,8 +446,9 @@ class Query(graphene.ObjectType):
             "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
             "session's record), open_positions, "
             "next_session and clock_skew_seconds (host minus broker), each null when not yet reported. "
-            "holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, from the "
-            "functions that admit requests (ADR 0103): holds a slot; holds its paper account, until the runner "
+            "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
+            "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
+            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
             "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
             "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
             "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "

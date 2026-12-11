@@ -171,11 +171,14 @@ def deployment_fields(row: WorkspaceDeploymentReference, user, reads: Reads | No
 
 
 def deployment_states(row: WorkspaceDeploymentReference, user, reads: Reads | None = None) -> dict[str, bool]:
-    """``holds_slot``, ``holds_account``, ``sale_pending``, ``can_start`` and ``can_sell``
-    (ADR 0103 rule 2). ``can_start`` and ``can_sell`` say whether that request would pass the
-    checks that read no warehouse, for ``user``; the promotion gate's verdict is served apart."""
+    """``ended``, ``holds_slot``, ``holds_account``, ``sale_pending``, ``can_start`` and
+    ``can_sell`` (ADR 0103 rule 2, amended). ``ended``: the runner reported a status in the
+    runtime's ``ENDED`` set, so no engine runs for the deployment. ``can_start`` and ``can_sell``
+    say whether that request would pass the checks that read no warehouse, for ``user``; the
+    promotion gate's verdict is served apart."""
     reads = reads or Reads(row.tenant, user)
     return {
+        "ended": row.runner_status in ENDED,
         "holds_slot": holds_slot(row),
         "holds_account": holds_account(row),
         "sale_pending": sale_pending(row),
