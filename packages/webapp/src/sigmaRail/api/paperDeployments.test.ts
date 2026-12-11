@@ -215,7 +215,7 @@ describe("paper deployments client (#883)", () => {
 });
 
 describe("a version check that fails after a start (#942 point 2)", () => {
-  it("shows the gate's served sentence, then that it keeps running; Studio's words only when none is served", () => {
+  it("says what changed in Studio's words per code, that it keeps running and a new start will be refused; the served sentence only for an unknown code", () => {
     const { failingVersionCheck, versionCheckWords } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
     const d = { deployment_id: "d", ir_id: "s", approval_run_id: "r", status: null, requested_action: "start", requested_at: null,
       runner_status: "running", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null } as import("./paperDeployments").PaperDeployment;
@@ -225,11 +225,24 @@ describe("a version check that fails after a start (#942 point 2)", () => {
     expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "Not approved for paper: something new." } })?.message)
       .toBe("Not approved for paper: something new.");
     expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "" } })).toBeNull();
-    expect(versionCheckWords({ code: "validator_accept_missing", message: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy." })).toBe(
-      "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. It keeps running until you stop it.",
+    const tail = " It keeps running until you stop it. A new start will be refused until this is resolved.";
+    const served = "Not approved for paper: Risk withdrew its sign-off on this run's limits.";
+    expect(versionCheckWords({ code: "risk_sign_off_withdrawn", message: served })).toBe(
+      `Since this deployment started, Risk withdrew its sign-off on this version.${tail}`,
     );
-    expect(versionCheckWords({ code: "risk_sign_off_withdrawn", message: "" })).toBe(
-      "Since this deployment started, Risk withdrew its sign-off on this version. A new start will be refused until this is resolved. It keeps running until you stop it.",
-    );
+    expect(versionCheckWords({ code: "validator_rejected", message: "x" })).toBe(`Since this deployment started, the Validator rejected this version.${tail}`);
+    // It may predate the accept rule, so no "since it started".
+    const accept = versionCheckWords({ code: "validator_accept_missing", message: "x" });
+    expect(accept).toBe(`This version doesn't have the Validator's accept, which paper now needs.${tail}`);
+    expect(accept).not.toMatch(/since/i);
+    // A code Studio has no words for: the gate's served sentence, with the same ending.
+    expect(versionCheckWords({ code: "new_code" as never, message: "Not approved for paper: something new." })).toBe(`Not approved for paper: something new.${tail}`);
+
+    // The stage bar's Next line per code (Architect, #942): a new sign-off doesn't clear a withdrawal.
+    const { versionCheckNext } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
+    expect(versionCheckNext({ code: "risk_sign_off_withdrawn", message: "x" })).toMatch(/^Stop it on Deploy\. .*a new backtest made after that\.$/);
+    expect(versionCheckNext({ code: "validator_rejected", message: "x" })).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
+    expect(versionCheckNext({ code: "validator_accept_missing", message: "x" })).toBe("Stop it on Deploy, or the Validator accepts this version. It keeps running until then.");
+    expect(versionCheckNext({ code: "new_code" as never, message: "Served." })).toBe(`Served.${tail}`);
   });
 });

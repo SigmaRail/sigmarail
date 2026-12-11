@@ -8,7 +8,7 @@ import {
   fetchPaperDeployments,
   holdsSlot,
   versionCheckChip,
-  versionCheckWords,
+  versionCheckNext,
   type VersionCheck,
 } from "../api/paperDeployments";
 import { AT_CLOSE, type DeployVerdict } from "../lib/deployVerdict";
@@ -95,7 +95,7 @@ export function stagesFor({
                       ? "Approved"
                       : "Not approved",
       reachedBy: "A person starts a deployment of an approved run. Anyone, agents too, can stop it.",
-      gate: paperRunning > 0 && paperLapse ? versionCheckWords(paperLapse) : "Live trading isn't built yet.",
+      gate: paperRunning > 0 && paperLapse ? versionCheckNext(paperLapse) : "Live trading isn't built yet.",
       status: paperEver > 0 ? "reached" : approved ? "open" : "closed",
     },
     {

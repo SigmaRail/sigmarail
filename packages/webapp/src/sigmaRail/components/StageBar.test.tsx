@@ -32,7 +32,7 @@ describe("a strategy's stages (#929)", () => {
     const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: { code: "risk_sign_off_withdrawn", message: "Not approved for paper: Risk withdrew its sign-off on this run's limits." } }));
     expect(s.paper).toMatchObject({ state: "Running, sign-off withdrawn", status: "reached" });
     expect(s.paper!.gate).toBe(
-      "Not approved for paper: Risk withdrew its sign-off on this run's limits. It keeps running until you stop it.",
+      "Stop it on Deploy. To trade this version on paper again, Risk signs off again and you deploy a new backtest made after that.",
     );
   });
 

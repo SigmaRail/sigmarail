@@ -47,15 +47,34 @@ export const VERSION_CHECK_CHIP: Record<string, string> = {
 
 export type VersionCheck = { code: VersionCheckCode; message: string };
 
+const STILL_RUNS = "It keeps running until you stop it. A new start will be refused until this is resolved.";
+
 /**
- * A running deployment whose version now fails the gate: the gate's own sentence, as served, then
- * what that means for the deployment (Architect, #942). The served sentence is used as is, since
- * validator_accept_missing can be on a deployment started before the accept rule; Studio's own
- * words are only the fallback when none is served.
+ * A running deployment whose version now fails the gate (#942, decided): Studio's own sentence for
+ * the code, which says what changed, that it keeps running and that a new start will be refused.
+ * validator_accept_missing doesn't say "since it started": the deployment may predate the accept
+ * rule. A code Studio has no words for shows the gate's served sentence instead.
  */
 export function versionCheckWords(check: VersionCheck): string {
-  const said = check.message?.trim() || `${WHAT_CHANGED[check.code]} A new start will be refused until this is resolved.`;
-  return `${said} It keeps running until you stop it.`;
+  const own = (WHAT_CHANGED as Record<string, string>)[check.code];
+  return `${own ?? check.message.trim()} ${STILL_RUNS}`;
+}
+
+/**
+ * What gets past a failing check, for the stage bar's Next line (Architect, #942). A withdrawn
+ * sign-off isn't cleared by a new one: the approval run's sign-off is fixed at admission (ADR 0036),
+ * so only a new backtest made after it can go to paper. An override or an accept does clear its code.
+ */
+const NEXT_FOR_CHECK: Record<VersionCheckCode, string> = {
+  risk_sign_off_withdrawn:
+    "Stop it on Deploy. To trade this version on paper again, Risk signs off again and you deploy a new backtest made after that.",
+  validator_rejected: "Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.",
+  validator_accept_missing: "Stop it on Deploy, or the Validator accepts this version. It keeps running until then.",
+};
+
+/** The Next line for a failing check; a code Studio has no words for says the row's sentence. */
+export function versionCheckNext(check: VersionCheck): string {
+  return (NEXT_FOR_CHECK as Record<string, string>)[check.code] ?? versionCheckWords(check);
 }
 
 /**
