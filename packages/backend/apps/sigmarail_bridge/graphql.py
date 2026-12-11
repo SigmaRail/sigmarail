@@ -284,7 +284,8 @@ class Query(graphene.ObjectType):
         spec=GenericScalar(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "A Screens screen (universe_query_v1) as a version 3 Universe query, the answer Use in strategy "
+            "A Screens screen or built-in template (universe_query_v1, version 1 or 2) as a version 3 "
+            "Universe query, the answer Use in strategy "
             "reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} "
             "naming the field and its place (filter 2, second sort key, the limit). Read-only."
         ),

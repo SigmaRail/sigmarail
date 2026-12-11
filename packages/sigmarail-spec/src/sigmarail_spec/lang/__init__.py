@@ -80,6 +80,7 @@ from .screener import (
     screener_catalog,
     screener_field_tables,
     screener_held_out,
+    screener_not_joined,
     screener_text_columns,
 )
 from .values import UNKNOWN, Backend, Basis, ResultType, Value, is_unknown
@@ -193,5 +194,6 @@ __all__ = [
     "screener_catalog",
     "screener_field_tables",
     "screener_held_out",
+    "screener_not_joined",
     "screener_text_columns",
 ]

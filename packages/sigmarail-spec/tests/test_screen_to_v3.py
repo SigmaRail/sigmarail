@@ -193,5 +193,23 @@ def test_every_packaged_template_converts_or_names_a_field_and_place(path):
     """#624: a built-in template is never refused for its format; a refusal names where it is."""
     out = screen_to_v3_query(json.loads(path.read_text(encoding="utf-8")))
     if not out["usable"]:
-        assert out["code"] not in {"unsupported_part", "no_query", "other_source"}, out
+        assert out["code"] in {"not_point_in_time", "not_joined"}, out
         assert out["place"] and out["field"], out
+
+
+def test_a_held_out_column_says_why_not_that_it_is_missing():
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col("high_growth_momentum_rating"), "right": lit(80)}})
+    assert (out["code"], out["field"], out["place"]) == ("not_point_in_time", "high_growth_momentum_rating", "filter 1")
+    assert out["reason"] == ("“high_growth_momentum_rating” isn't usable in a strategy yet: "
+                             "it reads SF1 quarters before they were filed (#983) (filter 1)")
+
+
+def test_a_forecast_column_says_rule_6():
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("growth_rate_pct"), "right": lit(10)}})
+    assert (out["code"], out["field"]) == ("not_joined", "growth_rate_pct")
+    assert "forecast models" in out["reason"] and "rule 6" in out["reason"]
+
+
+def test_a_name_nobody_has_is_still_unknown():
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("no_such_column"), "right": lit(1)}})
+    assert out["code"] == "unknown_field"

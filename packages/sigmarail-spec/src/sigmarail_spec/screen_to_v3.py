@@ -27,7 +27,15 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .lang import SCREENER_TABLE, FieldCatalog, check_query, parse_query, screener_catalog
+from .lang import (
+    SCREENER_TABLE,
+    FieldCatalog,
+    check_query,
+    parse_query,
+    screener_catalog,
+    screener_held_out,
+    screener_not_joined,
+)
 
 SCREENER_SOURCES = frozenset({"screener", "daily_screener"})
 _ARITH = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
@@ -227,12 +235,31 @@ def _place_of(path: str, places: dict[str, str]) -> str | None:
     return None
 
 
+SF1_TRANSFORMS = frozenset({"arq", "ary", "art", "mrq", "mry", "mrt"})
+"""The transforms keyed on SF1's ``calendardate`` (#983)."""
+
+
+def _unavailable(name: str) -> tuple[str, str] | None:
+    """Why a screener column that exists is not in the catalog: rule 5's verdict, or rule 6."""
+    verdict = screener_held_out().get(name)
+    if verdict is not None:
+        source = (verdict.failed_on or "").split(" ")[0].split(".")[0]
+        why = ("it reads SF1 quarters before they were filed (#983)" if source in SF1_TRANSFORMS
+               else f"its source {verdict.failed_on} is not known to be point in time (ADR 0071 rule 5)")
+        return "not_point_in_time", f"“{name}” isn't usable in a strategy yet: {why}"
+    if name in screener_not_joined():
+        return "not_joined", (f"“{name}” isn't usable in a strategy yet: it comes from the forecast models, "
+                              "and no record yet says how a query picks the model (ADR 0071 rule 6)")
+    return None
+
+
 def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[str, Any]:
     """``{"usable": True, "query": {...}}``, or ``{"usable": False, code, reason, field, place}``.
 
     ``catalog`` defaults to the screener catalog. A field a screen only shows (``select``) and
     the catalog lacks is left out of the query's fields: shown columns don't decide membership.
     """
+    screener = catalog is None
     catalog = catalog or FieldCatalog(screener_catalog())
     if not isinstance(spec, dict) or not spec:
         return _refusal("no_query", "the screen has no query")
@@ -263,6 +290,9 @@ def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[s
 
     for name, place in conv.used:
         if catalog.get("row", name) is None:
+            known = _unavailable(name) if screener else None
+            if known is not None:
+                return _refusal(*known, name, place)
             return _refusal("unknown_field", f"version 3 has no field named “{name}”", name, place)
 
     fields: dict[str, Any] = {"ticker": _ref("ticker")}

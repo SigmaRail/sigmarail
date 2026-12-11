@@ -31,6 +31,12 @@ SCREENER_SIBLING_TABLES: tuple[str, ...] = (
 the catalog one by one, each when its lineage passes the point-in-time check (rule 5,
 :mod:`sigmarail_spec.lang.point_in_time`)."""
 
+SCREENER_NOT_JOINED: tuple[str, ...] = ("screener_forecast_models_daily",)
+"""Tables the screener source does not join (ADR 0071 rule 6). The forecast models' key includes
+``model_type``, so joining it would pick a model for the author."""
+
+_NOT_JOINED_KEYS = frozenset({"ticker", "date", "model_type", "created_at", "build_id"})
+
 SCREENER_BASIS: dict[str, Basis] = {
     # As traded (Sharadar SEP/SFP closeunadj via daily_prices).
     "closeunadj": "raw",
@@ -198,6 +204,20 @@ def screener_held_out() -> dict[str, ColumnVerdict]:
 
 
 @lru_cache(maxsize=1)
+def screener_not_joined() -> dict[str, str]:
+    """``field -> table`` of each column of a table the source does not join (rule 6), and that
+    no joined table supplies under the same name."""
+    held = screener_held_out()
+    joined = set(screener_field_tables())
+    return {
+        column: table
+        for table in SCREENER_NOT_JOINED
+        for column, _, _ in _table_columns(table)
+        if column not in _NOT_JOINED_KEYS and column not in joined and column not in held
+    }
+
+
+@lru_cache(maxsize=1)
 def screener_field_tables() -> dict[str, str]:
     """``field -> table`` for every field of the ``screener`` source (ADR 0071 rule 2).
 
@@ -291,6 +311,7 @@ __all__ = [
     "SCREENER_BASIS",
     "SCREENER_EXCLUDED",
     "SCREENER_FLAGS",
+    "SCREENER_NOT_JOINED",
     "SCREENER_SCALE_FREE",
     "SCREENER_SIBLING_TABLES",
     "SCREENER_STRINGS_AS_TEXT",
@@ -300,6 +321,7 @@ __all__ = [
     "screener_columns",
     "screener_field_tables",
     "screener_held_out",
+    "screener_not_joined",
     "screener_sibling_columns",
     "screener_text",
     "screener_text_columns",
