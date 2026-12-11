@@ -90,6 +90,8 @@ describe("paper deployments client (#883)", () => {
     expect(runnerWords(asked, now).text).toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
       .toMatch(/some positions weren't sold\. Sell can be asked for again$/);
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed" }, now))
+      .toMatchObject({ tone: "warn", text: expect.stringMatching(/nothing was sold\. The account still holds its positions.*then stop and sell again$/) });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -154,6 +156,16 @@ describe("paper deployments client (#883)", () => {
       message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
     expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
     expect(words.act).toBe(true);
+    // A sale that couldn't run ends liquidation_failed: nothing sold, another can be asked for (#942 point 1).
+    const failed = { ...running, requested_action: "stop_and_liquidate" as const, runner_status: "liquidation_failed" };
+    expect(canSell(failed, [account])).toBe(true);
+    expect(salePending(failed)).toBe(false);
+    expect(hasEnded(failed)).toBe(true);
+    const failWords = alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null,
+      message: "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account." });
+    expect(failWords.what).toBe("The stop and sell couldn't run, so nothing was sold");
+    expect(failWords.did).toMatch(/still holds its positions.*The runner said: stop and sell: nothing was sold/);
+    expect(failWords.act).toBe(true);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "stopped" })).toBe(true);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "liquidated" })).toBe(false);
     expect(salePending({ ...d, requested_action: "stop", runner_status: "stopped" })).toBe(false);

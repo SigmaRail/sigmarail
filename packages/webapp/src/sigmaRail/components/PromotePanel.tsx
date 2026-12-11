@@ -123,6 +123,16 @@ export function DeploymentRow({
 }) {
   const heard = ageWords(deployment.heartbeat_at);
   const lapse = useApprovalLapses([deployment])[deployment.deployment_id];
+  // A sale that gave up: its alert says why and what fixes it, so the row shows it (#942 point 1).
+  const saleFailed = deployment.runner_status === "liquidation_failed";
+  const detailQuery = useQuery({
+    queryKey: ["paper-deployment", deployment.deployment_id],
+    queryFn: () => fetchPaperDeployment(deployment.deployment_id),
+    enabled: saleFailed,
+  });
+  const failure = saleFailed
+    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === "liquidation_failed")?.message
+    : null;
   return (
     <Button
       type="button"
@@ -140,6 +150,11 @@ export function DeploymentRow({
         <RunnerBadge deployment={deployment} />
       </div>
       {lapse ? <ApprovalLapsed why={lapse} compact /> : null}
+      {failure ? (
+        <p data-testid="sale-failed-alert" className="mt-1 whitespace-normal text-[10px] text-ink">
+          The runner said: {failure}
+        </p>
+      ) : null}
     </Button>
   );
 }

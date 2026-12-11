@@ -19,9 +19,13 @@ export const MAX_RUNNING = 2;
 /** Runner statuses that mean the container has ended and won't be restarted. */
 /**
  * Ended: the runner no longer runs it. "liquidated" is a finished stop and sell (#896);
- * "partially_liquidated" one the broker refused for some positions (#917 item 1).
+ * "partially_liquidated" one the broker refused for some positions (#917 item 1);
+ * "liquidation_failed" one that couldn't run at all, so the runner gave up (#942 point 1).
  */
-const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated", "partially_liquidated"]);
+const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"]);
+
+/** A stop and sell that ended without selling everything: another may be asked for (#917, #942). */
+const SALE_RETRYABLE = new Set(["partially_liquidated", "liquidation_failed"]);
 
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 
@@ -257,7 +261,7 @@ export function canSell(deployment: PaperDeployment, accounts?: LiveAccountProfi
   // server can't be sold from (#917 review). Without the list, only the named account is checked.
   if (accounts && !hasActivePaperAccount(deployment, accounts)) return false;
   // A sale the broker refused in part can be asked for again; any other asked-for sale is in hand.
-  if (deployment.requested_action === "stop_and_liquidate" && deployment.runner_status !== "partially_liquidated") return false;
+  if (deployment.requested_action === "stop_and_liquidate" && !SALE_RETRYABLE.has(deployment.runner_status ?? "")) return false;
   // Only a full sale frees the account (backend 54264317), so even an empty stopped deployment is
   // offered one: there it releases the account (releasesAccount).
   return deployment.runner_status !== "liquidated";
@@ -289,7 +293,7 @@ export function salePending(deployment: PaperDeployment): boolean {
   return (
     deployment.requested_action === "stop_and_liquidate" &&
     deployment.runner_status !== "liquidated" &&
-    deployment.runner_status !== "partially_liquidated"
+    !SALE_RETRYABLE.has(deployment.runner_status ?? "")
   );
 }
 
@@ -392,6 +396,12 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   if (status === "partially_liquidated" && answered) {
     const at = clockTime(deployment.heartbeat_at);
     return { tone: "warn", text: `Stopped${at ? ` at ${at}` : ""}; some positions weren't sold. Sell can be asked for again` };
+  }
+  if (status === "liquidation_failed" && answered) {
+    return {
+      tone: "warn",
+      text: "Stopped; the sale couldn't run and nothing was sold. The account still holds its positions: fix what its alert says (often the account's keys), then stop and sell again",
+    };
   }
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
@@ -534,6 +544,12 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: true,
       };
     }
+    case "liquidation_failed":
+      return {
+        what: "The stop and sell couldn't run, so nothing was sold",
+        did: `The runner stopped trying. The paper account still holds its positions and open orders, and stays with this deployment until it sells everything.${message ? ` The runner said: ${message}` : ""}`,
+        act: true,
+      };
     case "liquidate_failed":
       return {
         what: "The broker refused the sale",
