@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { fetchBacktestRuns } from "../api/backtests";
 import { fetchPaperDeployments, holdsSlot } from "../api/paperDeployments";
+import { keepsRunning, useApprovalLapses } from "../lib/approvalLapse";
 import { AT_CLOSE, type DeployVerdict } from "../lib/deployVerdict";
 import { usePaperReadiness, type PaperReadiness } from "../lib/paperReadiness";
 import type { BacktestRunSummary } from "../types";
@@ -34,12 +35,15 @@ export function stagesFor({
   readiness,
   paperRunning,
   paperEver,
+  paperLapse = null,
 }: {
   saved: boolean;
   runs: BacktestRunSummary[] | undefined;
   readiness: PaperReadiness;
   paperRunning: number;
   paperEver: number;
+  /** Why a running deployment's approval was withdrawn after it started (#942), or null. */
+  paperLapse?: string | null;
 }): Stage[] {
   const done = (runs ?? []).filter((run) => run.status === "done");
   const finished = done.length;
@@ -69,7 +73,7 @@ export function stagesFor({
       title: "Paper",
       state:
         paperRunning > 0
-          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}`
+          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? ", approval withdrawn" : ""}`
           : paperEver > 0
             ? "Stopped"
             : finished === 0
@@ -84,7 +88,7 @@ export function stagesFor({
                       ? "Approved"
                       : "Not approved",
       reachedBy: "A person starts a deployment of an approved run. Anyone, agents too, can stop it.",
-      gate: "Live trading isn't built yet.",
+      gate: paperRunning > 0 && paperLapse ? keepsRunning(paperLapse) : "Live trading isn't built yet.",
       status: paperEver > 0 ? "reached" : approved ? "open" : "closed",
     },
     {
@@ -159,12 +163,14 @@ export function StageBar({
   });
   const readiness = usePaperReadiness(id ? runsQuery.data : []);
   const mine = (deploymentsQuery.data ?? []).filter((d) => d.ir_id?.trim() === id);
+  const lapses = Object.values(useApprovalLapses(mine));
   const stages = stagesFor({
     saved: saved && Boolean(id),
     runs: id ? runsQuery.data : [],
     readiness,
     paperRunning: mine.filter(holdsSlot).length,
     paperEver: mine.length,
+    paperLapse: lapses[0] ?? null,
   });
   // The run page's own run is a finished backtest, whatever the strategy's run list says yet.
   const backtestsStage = stages[1]!;

@@ -33,6 +33,7 @@ import {
 import { fetchBacktestJob, fetchBacktestRuns } from "../api/backtests";
 import { fetchStrategyEvidence } from "../api/evidence";
 import { approvalLines } from "../lib/approvalChecklist";
+import { keepsRunning, useApprovalLapses } from "../lib/approvalLapse";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 import { StageBar } from "./StageBar";
@@ -121,6 +122,7 @@ export function DeploymentRow({
   onSelect: () => void;
 }) {
   const heard = ageWords(deployment.heartbeat_at);
+  const lapse = useApprovalLapses([deployment])[deployment.deployment_id];
   return (
     <Button
       type="button"
@@ -137,7 +139,20 @@ export function DeploymentRow({
       <div className="mt-1 whitespace-normal text-[10px]">
         <RunnerBadge deployment={deployment} />
       </div>
+      {lapse ? <ApprovalLapsed why={lapse} compact /> : null}
     </Button>
+  );
+}
+
+/** A running deployment whose approval was withdrawn after it started (#942 point 2). */
+function ApprovalLapsed({ why, compact = false }: { why: string; compact?: boolean }) {
+  return (
+    <p
+      data-testid="approval-lapsed"
+      className={compact ? "mt-1 whitespace-normal text-[10px] font-medium text-warn" : "rounded border border-warn bg-surface-sunk px-2 py-1.5 text-ink"}
+    >
+      {keepsRunning(why)}
+    </p>
   );
 }
 
@@ -321,6 +336,7 @@ function DeploymentMonitor({
     refetchInterval: (query) => (query.state.data && holdsSlot(query.state.data) ? MONITOR_EVERY_MS : false),
   });
   const deployment = detailQuery.data ?? summary;
+  const lapse = useApprovalLapses(deployment ? [deployment] : [])[deploymentId];
 
   const stopMutation = useMutation({
     mutationFn: (action: DeploymentAction) =>
@@ -363,6 +379,7 @@ function DeploymentMonitor({
         </div>
       </div>
 
+      {lapse ? <ApprovalLapsed why={lapse} /> : null}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
         <dt className="text-ink-muted">Status</dt>
         <dd><RunnerBadge deployment={deployment} /></dd>

@@ -27,6 +27,12 @@ describe("a strategy's stages (#929)", () => {
     expect(s.live).toMatchObject({ state: "Not built", status: "closed" });
   });
 
+  it("says a running deployment's approval was withdrawn, and that it keeps running (#942)", () => {
+    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: "Risk withdrew its sign-off" }));
+    expect(s.paper).toMatchObject({ state: "Running, approval withdrawn", status: "reached" });
+    expect(s.paper!.gate).toBe("Its approval was withdrawn (Risk withdrew its sign-off); it keeps running until you stop it.");
+  });
+
   it("opens Paper once a run is approved, and marks it reached while a deployment runs", () => {
     expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0 })).paper)
       .toMatchObject({ state: "Approved", status: "open" });

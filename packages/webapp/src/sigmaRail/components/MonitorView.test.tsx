@@ -4,10 +4,12 @@ import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
 import { ApiError } from "../api/httpErrors";
+import * as evidenceApi from "../api/evidence";
 import { MonitorView } from "./MonitorView";
 
 jest.mock("../api/live");
 jest.mock("../api/backtests");
+jest.mock("../api/evidence");
 jest.mock("../api/paperDeployments", () => ({
   ...jest.requireActual("../api/paperDeployments"),
   fetchPaperDeployments: jest.fn(),
@@ -87,5 +89,20 @@ describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
     renderMonitor([running], jest.fn(), open);
     fireEvent.click(await screen.findByRole("button", { name: /RS leaders/ }));
     expect(open).toHaveBeenCalledWith("dep-1");
+  });
+});
+
+describe("Monitor: approval withdrawn after a start (#942 point 2)", () => {
+  it("says the running deployment's approval was withdrawn and that it keeps running", async () => {
+    jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue({
+      versions: [{ content_hash: "abcdef0123456789", standing_sign_off_id: "s1", standing_decision: "reject", standing_decision_id: "d1", rejection_overridden: false }],
+      sign_offs: [],
+      decisions: [{ decision_id: "d1", content_hash: "abcdef0123456789", decision: "reject", reasons: ["x"], recorded_at: new Date().toISOString() }],
+    });
+    renderMonitor([running]);
+    expect(await screen.findByTestId("approval-lapsed")).toHaveTextContent(
+      "Its approval was withdrawn (the Validator rejected this version); it keeps running until you stop it.",
+    );
+    expect(evidenceApi.fetchStrategyEvidence).toHaveBeenCalledWith("s1", "abcdef0123456789");
   });
 });

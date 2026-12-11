@@ -1,0 +1,81 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as evidenceApi from "../api/evidence";
+import * as owner from "../lib/workspaceOwner";
+import { VersionRecords } from "./VersionRecords";
+
+jest.mock("../api/evidence");
+jest.mock("../lib/workspaceOwner");
+
+const records: evidenceApi.StrategyEvidence = {
+  versions: [{ content_hash: "hash0001xyz", standing_sign_off_id: null, standing_decision: "reject", standing_decision_id: "d2", rejection_overridden: false }],
+  sign_offs: [
+    {
+      sign_off_id: "s1", content_hash: "hash0001xyz", withdrawn: true, label: "Risk desk", limits: { max_drawdown_pct: 20 },
+      rationale: "Limits fit the account.", recorded_at: "2026-12-10T09:00:00Z",
+      withdrawal: { withdrawal_id: "w1", reason: "Drawdown limit too loose.", label: "Risk desk", recorded_at: "2026-12-11T09:00:00Z" },
+    },
+  ],
+  decisions: [
+    { decision_id: "d1", content_hash: "hash0001xyz", decision: "reject", reasons: ["Old reason"], label: "Validator", recorded_at: "2026-12-09T09:00:00Z",
+      overrides: [{ override_id: "o1", rejection_id: "d1", reason: "Checked by hand.", recorded_at: "2026-12-09T12:00:00Z" }] },
+    { decision_id: "d2", content_hash: "hash0001xyz", decision: "reject", reasons: ["Costs not stated", "One run only"], label: "Validator",
+      run_ids: ["r1"], recorded_at: "2026-12-10T15:00:00Z", overrides: [] },
+  ],
+};
+
+function renderRecords(isOwner: boolean) {
+  jest.mocked(owner.useIsWorkspaceOwner).mockReturnValue(isOwner);
+  jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue(records);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <VersionRecords irId="s1" contentHash="hash0001xyz" />
+    </QueryClientProvider>,
+  );
+}
+
+describe("a version's sign-offs and decisions (#934)", () => {
+  it("lists sign-offs, withdrawals, decisions with reasons and overrides, newest first, with who recorded each", async () => {
+    renderRecords(false);
+    // A standing rejection opens the list.
+    const list = await screen.findByTestId("version-record-list");
+    expect(screen.getByTestId("version-standing")).toHaveTextContent("Risk's sign-off was withdrawn; the Validator rejected it.");
+    const items = within(list).getAllByRole("listitem").filter((li) => li.dataset.testid?.startsWith("record-"));
+    expect(items.map((li) => li.dataset.testid)).toEqual(["record-decision", "record-sign-off", "record-decision"]);
+    expect(items[0]).toHaveTextContent(/Validator rejected.*by Validator.*1 run examined.*stands/);
+    expect(items[0]).toHaveTextContent("Costs not stated");
+    expect(items[1]).toHaveTextContent(/Risk signed off.*by Risk desk.*withdrawn/);
+    expect(items[1]).toHaveTextContent("Limits: max_drawdown_pct 20");
+    expect(within(items[1]!).getByTestId("record-withdrawal")).toHaveTextContent(/Withdrawn.*by Risk desk.*Drawdown limit too loose\./);
+    expect(within(items[2]!).getByTestId("record-override")).toHaveTextContent(/Owner overrode it.*Checked by hand\./);
+    expect(screen.getByTestId("override-owner-only")).toHaveTextContent("Only the workspace's owner can override it.");
+    expect(screen.queryByRole("button", { name: "Override this rejection" })).toBeNull();
+  });
+
+  it("lets the owner override the standing rejection with a written reason, after a confirm", async () => {
+    jest.mocked(evidenceApi.overrideValidatorRejection).mockResolvedValue({ override_id: "o2", rejection_id: "d2", reason: "r", recorded_at: "x" });
+    renderRecords(true);
+    // Only the standing rejection offers it; the overridden one doesn't.
+    fireEvent.click(await screen.findByRole("button", { name: "Override this rejection" }));
+    const override = screen.getByRole("button", { name: "Override" });
+    expect(override).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Why you're overriding it/), { target: { value: "Costs are stated in the run's settings." } });
+    fireEvent.click(override);
+    expect(screen.getByTestId("override-confirm")).toHaveTextContent(/^Override the Validator's rejection of this version\?/);
+    expect(evidenceApi.overrideValidatorRejection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, override it" }));
+    await waitFor(() => expect(evidenceApi.overrideValidatorRejection).toHaveBeenCalledWith("d2", "Costs are stated in the run's settings."));
+    expect(await screen.findByTestId("override-recorded")).toBeTruthy();
+  });
+
+  it("says a refused override and keeps the reason", async () => {
+    jest.mocked(evidenceApi.overrideValidatorRejection).mockRejectedValue(new Error("Only the workspace's owner may override a Validator rejection."));
+    renderRecords(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Override this rejection" }));
+    fireEvent.change(screen.getByLabelText(/Why you're overriding it/), { target: { value: "Reason" } });
+    fireEvent.click(screen.getByRole("button", { name: "Override" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, override it" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The override wasn't recorded: Only the workspace's owner may override");
+    expect(screen.getByLabelText(/Why you're overriding it/)).toHaveValue("Reason");
+  });
+});
