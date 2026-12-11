@@ -49,6 +49,9 @@ MAX_CLOCK_SKEW_SECONDS = 2.0
 MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
 CAPTURE_EVERY = timedelta(minutes=10)
+#: Calendar days before a deployment's start that the session before its first decision lies
+#: within, a long weekend with a holiday included.
+SESSION_BEFORE_START_DAYS = 10
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
 #: The runner's status once a stop and sell is done: the broker sold everything (#896).
 LIQUIDATED = "liquidated"
@@ -123,12 +126,21 @@ class Settings:
 
 
 @dataclass
+class Produced:
+    """What a pass of the capture job did: the data dates it wrote, in order, and the alerts it
+    found, each ``(kind, message)``."""
+
+    written: list[str] = field(default_factory=list)
+    alerts: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass
 class PaperRunner:
     store: Store
     docker: Docker
     settings: Settings
     broker_for: Callable[[str], AlpacaPaper]
-    produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], list[str]]
+    produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], Produced]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
@@ -136,6 +148,9 @@ class PaperRunner:
     clock_checked: dict[str, date] = field(default_factory=dict)
     captured_at: dict[str, datetime] = field(default_factory=dict)
     corrections_checked: dict[str, date] = field(default_factory=dict)
+    #: The capture job's alerts already raised for each deployment: a gap stays until someone
+    #: acts, and is raised once per runner process, not at every pass.
+    capture_alerted: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
     swept: bool = False
 
     # ----- one pass ------------------------------------------------------------------------
@@ -348,14 +363,19 @@ class PaperRunner:
         # start or a heartbeat.
         try:
             held = self.broker_for(deployment.account_profile_id).held_tickers()
-            written = self.produce(folder, package, held)
+            produced = self.produce(folder, package, held)
         except Exception as exc:  # tried again at the next pass
             logger.debug("paper deployment %s: the capture job's error", deployment.deployment_id, exc_info=True)
             self._alert(deployment, "capture_failed", f"the capture job failed; tried again: {exc}")
             return
         self.captured_at[deployment.deployment_id] = now
-        if written:
-            logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(written))
+        if produced.written:
+            logger.info("paper deployment %s: captured %s", deployment.deployment_id, ", ".join(produced.written))
+        alerted = self.capture_alerted.setdefault(deployment.deployment_id, set())
+        for kind, message in produced.alerts:
+            if (kind, message) not in alerted:
+                alerted.add((kind, message))
+                self._alert(deployment, kind, message)
         if self.corrections is not None and self.corrections_checked.get(deployment.deployment_id) != now.date():
             # ADR 0099 rule 2 (amended): a table loaded again after a file was written is an
             # alert; the file stays, and a correction needs a new deployment.
@@ -434,10 +454,17 @@ def _append_line(path: Path, line: Mapping[str, Any]) -> None:
 
 
 def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str], *,
-                client_factory: Callable[[], Any], sessions: Callable[[Any, str], Iterable[str]] | None = None,
-                producer: Callable[..., Any] | None = None) -> list[str]:
+                client_factory: Callable[[], Any], sessions: Callable[[Any, str, str], Iterable[str]] | None = None,
+                producer: Callable[..., Any] | None = None) -> Produced:
     """Write every loaded session's file the deployment doesn't have yet, in date order, from
-    the session before its first decision. Stops at the first date that isn't loaded."""
+    the session before its first decision (ADR 0099 rule 1). Stops at the first date that isn't
+    loaded.
+
+    The sessions are listed from the deployment's start, not a fixed number back, so an outage
+    of any length is caught up (#932). Files go in date order, so a session missing before the
+    last indexed date can't be written: it is a ``capture_gap`` alert. A torn last line of the
+    index (a crash mid-append, which the producer cuts at its next append and only logs) is a
+    ``capture_repaired`` alert."""
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
 
     from sigmarail.v3_session_capture import (
@@ -448,24 +475,37 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
 
     produce = producer or produce_session_capture
     start = str(package["run_spec"]["start"])
+    produced = Produced()
+    torn = _torn_index_line(folder.project)
+    if torn is not None:
+        produced.alerts.append(("capture_repaired", (
+            f"capture/index.jsonl ended in a torn line, a crash mid-append: {torn!r}. It isn't a record, and "
+            "the capture job cuts it at its next append.")))
     have = {line["date"] for line in read_index(folder.project)}
     costs = parse_run_costs(package["run_spec"]["costs"])
     cost_fields = list(costs.row_fields()) if isinstance(costs, ExpressionCosts) else []
     client = client_factory()
     try:
-        listed = sorted(set((sessions or _sessions)(client, date.today().isoformat())))
+        # From before the start, so the session before the first decision is listed too.
+        since = (date.fromisoformat(start) - timedelta(days=SESSION_BEFORE_START_DAYS)).isoformat()
+        listed = sorted(set((sessions or _sessions)(client, date.today().isoformat(), since)))
         before = [s for s in listed if s < start]
-        due = [s for s in listed if s >= (before[-1] if before else start) and s not in have]
-        written = []
-        for day in due:
+        expected = [s for s in listed if s >= (before[-1] if before else start)]
+        last = max(have, default="")
+        missing = [s for s in expected if s < last and s not in have]
+        if missing:
+            produced.alerts.append(("capture_gap", (
+                f"no capture file for {', '.join(missing)}: the capture index skips past it, and files are written "
+                "in date order, so it can't be written now. Those sessions' members are missing from the record.")))
+        for day in [s for s in expected if s > last]:
             try:
                 produce(folder.project, package["strategy"], package["params"], data_date=day, held=held,
                         client=client, cost_fields=cost_fields)
             except NotLoaded as exc:
                 logger.info("paper capture %s waits: %s", day, exc)
                 break
-            written.append(day)
-        return written
+            produced.written.append(day)
+        return produced
     finally:
         close = getattr(client, "close", None)
         if close is not None:
@@ -485,10 +525,26 @@ def check_corrections(folder: project.DeploymentFolder, *, client_factory: Calla
             close()
 
 
-def _sessions(client: Any, through: str) -> list[str]:
+def _sessions(client: Any, through: str, since: str) -> list[str]:
+    """The screener's sessions from ``since`` through ``through``: no more than one a calendar day."""
     from sigmarail.universe import universe_session_dates
 
-    return universe_session_dates(through=through, limit=10, client=client)
+    days = (date.fromisoformat(through) - date.fromisoformat(since)).days + 1
+    listed = universe_session_dates(through=through, limit=max(days, 1), client=client)
+    return [s for s in listed if s >= since]
+
+
+def _torn_index_line(project_dir: Path) -> str | None:
+    """The capture index's last line when a crash left it without its newline, else None."""
+    from sigmarail.v3_session_capture import CAPTURE_DIR, INDEX_NAME
+
+    path = Path(project_dir) / CAPTURE_DIR / INDEX_NAME
+    if not path.exists():
+        return None
+    data = path.read_bytes()
+    if not data or data.endswith(b"\n"):
+        return None
+    return data[data.rfind(b"\n") + 1:].decode("utf-8", errors="replace")
 
 
 class DockerSdk:

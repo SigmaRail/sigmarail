@@ -15,6 +15,7 @@ from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, Keys, load_k
 from sigmarail_lab.live.paper_runner import (
     Deployment,
     PaperRunner,
+    Produced,
     Settings,
     listed,
     produce_due,
@@ -131,7 +132,8 @@ def _runner(settings, deployment, docker, broker, *, on_launch="running", correc
     captured = []
     runner = PaperRunner(store=FakeStore([deployment]), docker=docker, settings=settings,
                          broker_for=lambda profile: broker,
-                         produce=lambda folder, package, held: captured.append(sorted(held)) or [], now=lambda: NOW,
+                         produce=lambda folder, package, held: captured.append(sorted(held)) or Produced(),
+                         now=lambda: NOW,
                          corrections=corrections)
     return runner, docker.launches, captured
 
@@ -496,11 +498,115 @@ def test_the_capture_job_writes_loaded_sessions_in_order_from_the_one_before_the
             raise NotLoaded(data_date, ["screener_price_tech_daily"])
         calls.append((data_date, sorted(held), cost_fields))
 
-    written = produce_due(folder, package, {"AAA"}, client_factory=lambda: SimpleNamespace(),
-                          sessions=lambda client, through: ["2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08"],
-                          producer=producer)
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: SimpleNamespace(),
+                           sessions=lambda client, through, since: ["2026-12-11", "2026-12-10", "2026-12-09",
+                                                                    "2026-12-08"],
+                           producer=producer)
 
-    assert written == ["2026-12-10"] and calls == [("2026-12-10", ["AAA"], [])]
+    assert produced.written == ["2026-12-10"] and calls == [("2026-12-10", ["AAA"], [])]
+
+
+class _Screener:
+    """ClickHouse for ``universe_session_dates``: the sessions on or before ``through``, newest
+    first, as many as the query's LIMIT allows."""
+
+    def __init__(self, days):
+        self.days = sorted(days)
+
+    def query(self, sql, parameters):
+        import re
+
+        limit = int(re.search(r"LIMIT (\d+)", sql).group(1))
+        rows = [d for d in reversed(self.days) if d <= parameters["through"]][:limit]
+        return SimpleNamespace(result_rows=[(date.fromisoformat(d),) for d in rows])
+
+
+# Sessions from just before the first decision (2026-12-10) to 2026-12-29: 13 after 2026-12-09.
+SESSIONS = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16",
+            "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28",
+            "2026-12-29"]
+
+
+def _capture_folder(setup, index_text):
+    package = project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                                    today=date(2026, 12, 9))  # first decision 2026-12-10
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    project.stage(folder, repo_root=setup.repo_root, package=package, deployment_id=DEPLOYMENT)
+    (folder.project / "capture" / "index.jsonl").write_text(index_text)
+    return folder, package
+
+
+def _on(monkeypatch, day):
+    from sigmarail_lab.live import paper_runner
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return day
+
+    monkeypatch.setattr(paper_runner, "date", Today)
+
+
+def test_an_outage_of_more_than_ten_sessions_writes_every_missed_session_in_order(setup, monkeypatch):
+    # ADR 0099 rule 1: every data date the deployment reads gets its file; files go in date order.
+    folder, package = _capture_folder(setup, '{"date":"2026-12-09","sha256":"sha256:x"}\n')
+    _on(monkeypatch, date(2026, 12, 29))
+    calls = []
+
+    def producer(project_dir, document, params, *, data_date, held, client, cost_fields):
+        calls.append(data_date)
+
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: _Screener(SESSIONS), producer=producer)
+
+    assert calls == SESSIONS[2:] and produced.written == SESSIONS[2:]
+    assert produced.alerts == []
+
+
+def test_a_gap_in_the_capture_index_is_an_alert_and_not_written_out_of_order(setup, monkeypatch):
+    # Files go in date order, so a session missing before the last indexed one can't be filled: an alert.
+    folder, package = _capture_folder(setup, '{"date":"2026-12-09","sha256":"sha256:x"}\n'
+                                             '{"date":"2026-12-11","sha256":"sha256:y"}\n')
+    _on(monkeypatch, date(2026, 12, 14))
+    calls = []
+
+    def producer(project_dir, document, params, *, data_date, held, client, cost_fields):
+        calls.append(data_date)
+
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: _Screener(SESSIONS), producer=producer)
+
+    assert calls == ["2026-12-14"] and produced.written == ["2026-12-14"]
+    ((kind, message),) = produced.alerts
+    assert kind == "capture_gap" and "2026-12-10" in message
+
+
+def test_a_torn_last_line_of_the_capture_index_is_an_alert(setup, monkeypatch):
+    # #932: the producer cuts it at its next append and only logs that; the deployment's alerts say so too.
+    folder, package = _capture_folder(setup, '{"date":"2026-12-09","sha256":"sha256:x"}\n{"date":"2026-12-1')
+    _on(monkeypatch, date(2026, 12, 10))
+
+    produced = produce_due(folder, package, {"AAA"}, client_factory=lambda: _Screener(SESSIONS),
+                           producer=lambda *args, **kwargs: None)
+
+    ((kind, message),) = produced.alerts
+    assert kind == "capture_repaired" and '{"date":"2026-12-1' in message
+
+
+def test_the_runner_raises_the_capture_jobs_alerts_once_each(setup):
+    docker = FakeDocker({NAME: "running"})
+    runner, _, _ = _runner(setup, _deployment(status="running"), docker, FakeBroker())
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  package=project.build_package(_pyramid_doc(max_entries=1, max_exposure=0.95), {}, APPROVAL,
+                                                cash=25000.0, account_type="cash", today=NOW.date()),
+                  deployment_id=DEPLOYMENT)
+    runner.produce = lambda folder, package, held: Produced([], [("capture_gap", "2026-12-10 has no file")])
+    clock = [NOW]
+    runner.now = lambda: clock[0]
+    runner.tick()
+    clock[0] = NOW + timedelta(hours=1)  # past the capture interval: the job runs again
+    runner.tick()
+
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup) if a["kind"] == "capture_gap"] == [
+        ("capture_gap", "2026-12-10 has no file")]
 
 
 # ----- pieces ----------------------------------------------------------------------------------
