@@ -35,12 +35,30 @@ MAX_REQUESTS_PER_DOWNLOAD = 2_000
 #: The lower bound of a trade-date split the request did not bound itself. No Sharadar table
 #: starts earlier, and an explicit bound keeps the vendor's one-year default ``from`` away.
 SPLIT_DATE_FLOOR = date(1900, 1, 1)
-#: Each table's trade-date column, for splitting a full piece by trade date. Only tables whose
-#: downloads show the column (the 2026-12 backups) are listed; TICKERS has none, and SF3, SF3A
-#: and SF3B serve no rows to this subscription, so theirs is not known (#921). A table not
-#: listed goes straight to the ticker-range split.
+#: Each table's trade-date column, for splitting a full piece by trade date. TICKERS has none,
+#: so it goes straight to the ticker-range split. SF3, SF3A and SF3B name their quarter-end
+#: ``date`` (probed 2026-12-11, #926).
 TRADE_DATE_FIELD = {table: "date" for table in (
-    "SEP", "SFP", "DAILY", "METRICS", "SF1", "SF2", "EVENTS", "ACTIONS", "SP500")}
+    "SEP", "SFP", "DAILY", "METRICS", "SF1", "SF2", "EVENTS", "ACTIONS", "SP500",
+    "SF3", "SF3A", "SF3B")}
+#: Each table's first stored trade date (production, 2026-12-11). A trade-date split picks its
+#: split points from here instead of ``SPLIT_DATE_FLOOR`` (#926). It only places the cut: the
+#: oldest piece still reaches down to the floor, so a row older than this is still fetched.
+TABLE_FIRST_DATE = {
+    "SEP": date(1997, 12, 31), "SFP": date(1997, 12, 31), "DAILY": date(1998, 12, 1),
+    "METRICS": date(1997, 12, 31), "SF1": date(1990, 6, 6), "SF2": date(2008, 1, 2),
+    "EVENTS": date(1993, 11, 8), "ACTIONS": date(1997, 12, 31), "SP500": date(1970, 4, 23),
+    "SF3": date(2013, 6, 30), "SF3A": date(2013, 6, 30), "SF3B": date(2013, 6, 30),
+}
+#: The vendor's update stamp. Rows stamped on a day are mostly that day's trades and the few
+#: days before it, so a stamped piece's first trade-date cut is this many days before the
+#: stamp: the recent piece holds the busy days, the older one the few restatements (#926).
+STAMP_FIELD = "lastupdated"
+RECENT_TRADE_DAYS = 7
+#: Tables with no ``ticker`` column. The API ignores a filter on a column it does not have
+#: (probed 2026-12-11: ``ticker.lt`` on SF3B returns every row), so a ticker-range split of
+#: one of these would only repeat the same full page; a full piece of one fails at once.
+NO_TICKER_COLUMN = frozenset({"SF3B"})
 
 #: Where the stored ticker list comes from, for ticker-range split points (#921).
 TickerSource = Callable[[], Sequence[str]]
@@ -221,11 +239,15 @@ def _with_range(params: Dict[str, Any], field: str, lo: Optional[date], hi: Opti
     return piece
 
 
-def _halve_range(params: Dict[str, Any], field: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+def _halve_range(params: Dict[str, Any], field: str,
+                 first_date: Optional[date] = None) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """Two disjoint pieces covering ``field``'s date range, or None for a single day.
 
     An open side stays open, so a vendor clock ahead of this host's that stamps tomorrow loses
-    nothing; the split point is taken between the bound given, or the floor, and today.
+    nothing; the split point is taken between the bound given, or the floor, and today. Given
+    the table's ``first_date``, a range reaching below it is cut between that date and the top
+    instead (#926): the lower piece keeps its own bound, so nothing older is lost, and the cuts
+    fall where the rows are rather than across the empty decades since 1900.
     """
     try:
         lo = _day(params[f"{field}.gte"]) if f"{field}.gte" in params else None
@@ -240,8 +262,25 @@ def _halve_range(params: Dict[str, Any], field: str) -> Optional[Tuple[Dict[str,
         last = today if first < today else today + timedelta(days=1)
     if first >= last:
         return None
-    mid = first + timedelta(days=(last - first).days // 2)
+    start = first_date if first_date is not None and first < first_date < last else first
+    mid = start + timedelta(days=(last - start).days // 2)
     return _with_range(params, field, lo, mid), _with_range(params, field, mid + timedelta(days=1), hi)
+
+
+def _stamped_cut(params: Dict[str, Any], first_date: Optional[date]) -> Optional[date]:
+    """The first trade-date cut of a piece stamped from day ``L``: ``L - RECENT_TRADE_DAYS``.
+
+    None when the piece has no stamp lower bound, or the cut would fall at or before the
+    table's first date (or the floor), where it would split nothing off.
+    """
+    try:
+        stamped = _day(params[f"{STAMP_FIELD}.gte"]) if f"{STAMP_FIELD}.gte" in params else None
+    except ValueError:
+        return None
+    if stamped is None:
+        return None
+    cut = stamped - timedelta(days=RECENT_TRADE_DAYS)
+    return cut if cut > (first_date or SPLIT_DATE_FLOOR) else None
 
 
 def _split_ticker_range(params: Dict[str, Any], tickers: Sequence[str]) -> Optional[List[Dict[str, Any]]]:
@@ -263,11 +302,15 @@ def _split(table: str, params: Dict[str, Any],
     """Smaller pieces whose answers together are ``params``' answer, or None if it cannot split.
 
     In order: halve a date range the request already has (the nightly's ``lastupdated``, or
-    ``date``); halve a comma-separated ticker list; halve the table's trade date, which the
-    request did not filter yet; then, given the stored ticker list, split into ticker ranges.
+    ``date``); halve a comma-separated ticker list; split the table's trade date, which the
+    request did not filter yet, first at a few days before its stamp and then from the table's
+    first date (#926); then, given the stored ticker list, split into ticker ranges, unless the
+    table has no ticker column.
     """
+    trade_date = TRADE_DATE_FIELD.get(table)
+    first_date = TABLE_FIRST_DATE.get(table)
     for field in _range_fields(params):
-        halves = _halve_range(params, field)
+        halves = _halve_range(params, field, first_date if field == trade_date else None)
         if halves is not None:
             return list(halves)
     tickers_named = [t for t in str(params.get("ticker") or "").split(",") if t]
@@ -275,12 +318,15 @@ def _split(table: str, params: Dict[str, Any],
         half = len(tickers_named) // 2
         return [{**params, "ticker": ",".join(tickers_named[:half])},
                 {**params, "ticker": ",".join(tickers_named[half:])}]
-    trade_date = TRADE_DATE_FIELD.get(table)
     if trade_date and not any(k == trade_date or k.startswith(f"{trade_date}.") for k in params):
-        halves = _halve_range(_with_range(params, trade_date, SPLIT_DATE_FLOOR, None), trade_date)
+        cut = _stamped_cut(params, first_date)
+        if cut is not None:
+            return [_with_range(params, trade_date, SPLIT_DATE_FLOOR, cut - timedelta(days=1)),
+                    _with_range(params, trade_date, cut, None)]
+        halves = _halve_range(_with_range(params, trade_date, SPLIT_DATE_FLOOR, None), trade_date, first_date)
         if halves is not None:
             return list(halves)
-    if tickers is not None and "ticker" not in params:
+    if tickers is not None and "ticker" not in params and table not in NO_TICKER_COLUMN:
         return _split_ticker_range(params, tickers())
     return None
 

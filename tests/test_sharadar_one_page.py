@@ -204,15 +204,15 @@ def test_a_download_that_fits_in_one_page_makes_one_request(monkeypatch, tmp_pat
 
 # --- review follow-ups (#921) ---------------------------------------------------------------------
 
-def test_a_table_without_a_known_trade_date_is_never_split_by_date(monkeypatch, tmp_path):
-    # SF3 and its kin serve no rows to this subscription, so their trade-date column is not
-    # known; a full piece of one is not split by a ``date`` filter it may not have.
+def test_a_table_without_a_trade_date_is_never_split_by_date(monkeypatch, tmp_path):
+    # TICKERS has no trade date; a full piece of one stamped day is not split by a ``date``
+    # filter it does not have.
     day = TODAY.isoformat()
-    rows = [{"ticker": t, "calendardate": day, "date": day} for t in _tickers(12)]
+    rows = [{"ticker": t, "lastupdated": day, "date": day} for t in _tickers(12)]
     vendor = FakeVendor(rows)
     with pytest.raises(SharadarDownloadError, match="fills a page"):
-        _download(vendor, monkeypatch, tmp_path, table="SF3A",
-                  params={"calendardate.gte": day, "calendardate.lte": day})
+        _download(vendor, monkeypatch, tmp_path, table="TICKERS",
+                  params={"lastupdated.gte": day, "lastupdated.lte": day})
     assert not any(k == "date" or k.startswith("date.") for p in vendor.requests for k in p)
 
 
@@ -247,3 +247,79 @@ def test_without_a_ticker_list_a_full_single_trade_date_still_fails_loudly(monke
     with pytest.raises(SharadarDownloadError, match="fills a page"):
         _download(vendor, monkeypatch, tmp_path, table="METRICS",
                   params={"lastupdated.gte": day, "lastupdated.lte": day})
+
+
+# --- #926: split from the table's first date and the stamp; SF3 and its kin ---------------------
+
+def test_a_stamped_day_is_cut_a_few_days_before_its_stamp_first(monkeypatch, tmp_path):
+    # SEP stamped today: 4 recent trade days of 6 tickers, and two restated bars from 1999.
+    recent = [TODAY - timedelta(days=i) for i in range(4)]
+    rows = _prices(recent, _tickers(6), lastupdated=TODAY)
+    rows += _prices([date(1999, 3, 1)], ["OLD1", "OLD2"], lastupdated=TODAY)
+    vendor = FakeVendor(rows)
+    day = TODAY.isoformat()
+    n, out = _download(vendor, monkeypatch, tmp_path,
+                       params={"lastupdated.gte": day, "lastupdated.lte": day})
+
+    assert n == 26
+    assert _keys(pd.read_csv(out)) == sorted((r["ticker"], r["date"]) for r in rows)
+    cut = (TODAY - timedelta(days=sharadar_client.RECENT_TRADE_DAYS)).isoformat()
+    old, new = vendor.requests[1], vendor.requests[2]
+    assert old["date.gte"] == "1900-01-01" and old["date.lte"] < cut <= new["date.gte"]
+    # The restatements come back in one request; only the recent days are split further.
+    assert vendor.answers[1] == 2
+
+    # Bisecting from 1900, as before #926, takes several times as many requests.
+    monkeypatch.setattr(sharadar_client, "TABLE_FIRST_DATE", {})
+    monkeypatch.setattr(sharadar_client, "RECENT_TRADE_DAYS", 60_000)  # cut before 1900: none
+    from_1900 = FakeVendor(rows)
+    assert _download(from_1900, monkeypatch, tmp_path,
+                     params={"lastupdated.gte": day, "lastupdated.lte": day})[0] == 26
+    assert len(vendor.requests) * 2 < len(from_1900.requests)
+
+
+def test_a_trade_date_split_cuts_from_the_table_first_date_and_keeps_older_rows(monkeypatch, tmp_path):
+    # ACTIONS asked for everything: no stamp, so the trade-date halving starts at the table's
+    # first date. A row older than that date is still fetched, by the lowest piece.
+    first = sharadar_client.TABLE_FIRST_DATE["ACTIONS"]
+    days = [first + timedelta(days=400 * i) for i in range(6)]
+    rows = _prices(days, _tickers(3)) + _prices([date(1960, 1, 4)], ["ANCIENT"])
+    vendor = FakeVendor(rows)
+    n, out = _download(vendor, monkeypatch, tmp_path, table="ACTIONS")
+
+    assert n == 19
+    assert _keys(pd.read_csv(out)) == sorted((r["ticker"], r["date"]) for r in rows)
+    first_cut = vendor.requests[1]
+    assert first_cut["date.gte"] == "1900-01-01"
+    assert first_cut["date.lte"] >= first.isoformat()
+
+
+def test_a_full_quarter_of_sf3_is_split_into_ticker_ranges_with_no_skip(monkeypatch, tmp_path):
+    # The nightly re-reads SF3's newest quarter (date.gte=<quarter-end>): one date, many rows.
+    quarter = date(2026, 9, 30)
+    tickers = _tickers(30)
+    rows = [{"ticker": t, "investorid": f"INV{i}", "securitytype": "SHR", "date": quarter.isoformat(),
+             "value": 1.0, "units": 1.0} for t in tickers for i in range(3)]
+    vendor = FakeVendor(rows)
+    n, out = _download(vendor, monkeypatch, tmp_path, table="SF3",
+                       params={"date.gte": quarter.isoformat()}, split_tickers=lambda: tickers)
+
+    assert n == 90
+    frame = pd.read_csv(out)
+    assert sorted(zip(frame["ticker"], frame["investorid"])) == sorted(
+        (r["ticker"], r["investorid"]) for r in rows)
+    assert all("skip" not in p for p in vendor.requests)
+    assert any("ticker.lt" in p or "ticker.gte" in p for p in vendor.requests)
+
+
+def test_a_full_quarter_of_a_table_without_tickers_fails_at_once(monkeypatch, tmp_path):
+    # SF3B has no ticker column and the API ignores a ticker filter, so a ticker-range split
+    # would only fetch the same full page again: it fails loudly instead, never truncated.
+    quarter = date(2026, 9, 30).isoformat()
+    rows = [{"investorid": f"INV{i:03d}", "date": quarter, "shrholdings": 1} for i in range(12)]
+    vendor = FakeVendor(rows)
+    with pytest.raises(SharadarDownloadError, match="fills a page"):
+        _download(vendor, monkeypatch, tmp_path, table="SF3B",
+                  params={"date.gte": quarter, "date.lte": quarter}, split_tickers=lambda: _tickers(8))
+    assert len(vendor.requests) == 1
+    assert not any(k.startswith("ticker") for p in vendor.requests for k in p)
