@@ -24,7 +24,6 @@ const RECORDS: StrategyEvidence = {
       rationale: "Limits fit a 25,000 dollar paper account at the open.", recorded_at: "2026-12-10T09:12:00Z",
       withdrawal: { withdrawal_id: "w1", reason: "The drawdown limit is too loose for the run's volatility.", label: "Risk desk", recorded_at: "2026-12-11T08:40:00Z" },
     },
-    { sign_off_id: "s0", content_hash: HASH, withdrawn: false, label: "Risk desk", limits: { max_drawdown_pct: 25 }, rationale: "First pass.", recorded_at: "2026-12-08T14:00:00Z" },
   ],
   decisions: [
     {
@@ -42,7 +41,7 @@ const RECORDS: StrategyEvidence = {
 
 const ACCEPTED: StrategyEvidence = {
   versions: [{ content_hash: HASH, standing_sign_off_id: "s0", standing_decision: "accept", standing_decision_id: "d3", rejection_overridden: false }],
-  sign_offs: [RECORDS.sign_offs[1]!],
+  sign_offs: [{ sign_off_id: "s0", content_hash: HASH, withdrawn: false, label: "Risk desk", limits: { max_drawdown_pct: 15 }, rationale: "Limits fit the account.", recorded_at: "2026-12-11T08:00:00Z" }],
   decisions: [{ decision_id: "d3", content_hash: HASH, decision: "accept", reasons: [], label: "Validator", run_ids: ["4e0c5bef"], recorded_at: "2026-12-11T09:00:00Z", overrides: [] }],
 };
 
