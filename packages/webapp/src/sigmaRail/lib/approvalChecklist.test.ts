@@ -44,3 +44,17 @@ describe("what a run still needs for paper (#904)", () => {
     expect(approvalLines({ evidence: { status: "evidence", sign_off_id: "s1" }, records, contentHash: H, gateCode: null }).every((l) => l.met)).toBe(true);
   });
 });
+
+describe("the Next line from the checklist (#949 point 1)", () => {
+  const { nextFromLines } = jest.requireActual("./runApproval") as typeof import("./runApproval");
+  const line = (id: "risk" | "validator" | "costs", met: boolean, text: string) => ({ id, met, text });
+  it("names every missing step once", () => {
+    expect(nextFromLines([line("risk", false, "Risk hasn't signed off"), line("validator", false, "The Validator hasn't accepted")]))
+      .toBe("Risk signs off this version's limits and the Validator accepts this version; then run it again.");
+    expect(nextFromLines([line("risk", true, "ok"), line("validator", false, "The Validator rejected this version: x")]))
+      .toBe("The owner overrides the Validator's rejection.");
+    expect(nextFromLines([line("risk", false, "This run started before Risk signed off this version"), line("validator", true, "ok")]))
+      .toBe("Run a new backtest of this version.");
+    expect(nextFromLines([line("risk", true, "ok"), line("validator", true, "ok"), line("costs", true, "ok")])).toBeNull();
+  });
+});

@@ -120,7 +120,7 @@ const VERDICT_STATE: Record<DeployVerdict["kind"], string> = {
   checking: "Checking…",
   check_failed: "Couldn't check",
   at_close: "Not at the close",
-  gate_failed: "Not available yet",
+  gate_failed: "Not approved",
 };
 
 /** The stage that holds the strategy back: the last one it reached. Its gate is what comes next. */

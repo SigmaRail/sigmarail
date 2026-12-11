@@ -30,13 +30,12 @@ import {
   type PaperDeployment,
   type RunnerState,
 } from "../api/paperDeployments";
-import { fetchBacktestJob, fetchBacktestRuns } from "../api/backtests";
-import { fetchStrategyEvidence } from "../api/evidence";
-import { approvalLines } from "../lib/approvalChecklist";
+import { fetchBacktestRuns } from "../api/backtests";
 import { lapseWords, useApprovalLapses, type LapseCode } from "../lib/approvalLapse";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
-import { StageBar } from "./StageBar";
+import { NEXT_FOR_CODE, StageBar } from "./StageBar";
+import { approvalApplies, nextFromLines, useRunApproval } from "../lib/runApproval";
 import { deployVerdict, gateCode } from "../lib/deployVerdict";
 import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
@@ -684,26 +683,8 @@ export function PromotePanel({
   // What the run still needs, each part on its own line (#904); the gate names only the first.
   // Only for an approval refusal or a pass: a technical refusal is about the run, not its sign-offs.
   const refusalCode = gateQuery.isLoading ? undefined : gateCode(gateQuery.data, gateQuery.error);
-  const showApproval =
-    Boolean(selectedRunId && irId) &&
-    (refusalCode === null || (refusalCode !== undefined && refusalCode !== "not_promoted" && Boolean(NOT_APPROVED_WORDS[refusalCode])));
-  const jobQuery = useQuery({
-    queryKey: ["backtest-job", selectedRunId],
-    queryFn: () => fetchBacktestJob(selectedRunId!),
-    enabled: showApproval,
-    staleTime: 60_000,
-  });
-  const contentHash = String(jobQuery.data?.strategy_content_hash ?? "");
-  const evidenceQuery = useQuery({
-    queryKey: ["strategy-evidence", irId, contentHash],
-    queryFn: () => fetchStrategyEvidence(irId, contentHash),
-    enabled: showApproval && Boolean(contentHash),
-    staleTime: 60_000,
-  });
-  const approval =
-    showApproval && jobQuery.data && evidenceQuery.data
-      ? approvalLines({ evidence: jobQuery.data.evidence, records: evidenceQuery.data, contentHash, gateCode: refusalCode ?? null })
-      : null;
+  const showApproval = Boolean(selectedRunId && irId) && approvalApplies(refusalCode);
+  const { lines: approval, jobQuery, evidenceQuery } = useRunApproval(selectedRunId, irId, refusalCode);
 
   // --- WebMCP action bindings (agent control of the deploy panel). Starting a paper
   // deployment is a person's step in Studio only (ADR 0100), so agents can only select a run.
@@ -800,7 +781,12 @@ export function PromotePanel({
               </p>
               {selectedRun.ir_id ? (
                 <div className="mt-2">
-                  <StageBar irId={selectedRun.ir_id} current="paper" />
+                  {/* The same chip and Next line as the run's own page (#949 point 1). */}
+                  <StageBar
+                    irId={selectedRun.ir_id}
+                    current="paper"
+                    paper={verdict ? { verdict, next: nextFromLines(approval) ?? (refusalCode ? NEXT_FOR_CODE[refusalCode] : undefined) } : undefined}
+                  />
                 </div>
               ) : null}
               <div className="mt-1">

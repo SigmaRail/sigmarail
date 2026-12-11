@@ -30,6 +30,7 @@ import type {
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
 import { NEXT_FOR_CODE, StageBar } from "./StageBar";
+import { nextFromLines, useRunApproval } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -276,6 +277,7 @@ function RunStageBar({
     staleTime: 60_000,
     enabled: Boolean(onOpen),
   });
+  const approval = useRunApproval(onOpen ? runId : null, irId.trim(), gateQuery.isLoading ? undefined : gateCode(gateQuery.data, gateQuery.error));
   if (!onOpen) return <StageBar irId={irId} current="backtests" />;
   const verdict = deployVerdict({
     run: { ...(run ?? { run_id: runId }), schedule: schedule ?? run?.schedule } as BacktestRunSummary,
@@ -296,7 +298,8 @@ function RunStageBar({
       </Button>
     ) : null;
   const code = verdict.kind === "gate_failed" ? gateCode(gateQuery.data, gateQuery.error) : null;
-  const next = code ? NEXT_FOR_CODE[code] : undefined;
+  // Every missing step, as Deploy says it (#949 point 1); the gate's first refusal until they're read.
+  const next = nextFromLines(approval.lines) ?? (code ? NEXT_FOR_CODE[code] : undefined);
   return <StageBar irId={irId} current="backtests" paper={{ verdict, action, next }} />;
 }
 
