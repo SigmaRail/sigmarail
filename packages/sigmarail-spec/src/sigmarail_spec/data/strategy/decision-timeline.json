@@ -34,7 +34,7 @@
           "kind": "inputs",
           "step": "data",
           "summary": "A backtest decides on D's final close; paper has to decide at 15:47, so it decides on prices up to 15:45. The measurement shows how far apart those usually are.",
-          "text": "The backtest decides on D's stored close as its stand-in for the 15:45 ET price. Paper reads the stand_in_source at 15:45 ET."
+          "text": "The backtest decides on D's stored close as its stand-in for the 15:45 ET price. Paper reads the deployment's live price feed (today Alpaca's IEX feed) at 15:45 ET."
         },
         {
           "cites": [
@@ -46,7 +46,7 @@
           "id": "live_source_none_refused",
           "kind": "inputs",
           "step": "data",
-          "text": "A document that reads a field whose live_source is none, outside a lag, is refused at deploy. A backtest reads every field."
+          "text": "A document that reads a field with no live value at 15:45 ET, such as the VIX close or the day's own volume, is refused at deploy, unless it reads only earlier days' values of it (lag). A backtest reads every field."
         },
         {
           "cites": [
@@ -59,7 +59,7 @@
           "kind": "inputs",
           "step": "data",
           "summary": "A stock you hold keeps its data after it leaves the universe, so your rules can still judge it. A backtest prepares that data ahead for every stock in the universe on any day of the run. Paper prepares it only for stocks that were in the universe by D, or that it holds or has an order in. The decision reads the same rows either way.",
-          "text": "A backtest's others are every ticker that is a member on any date of the run, future dates included. Paper's others as of D are every ticker that was a member in any session of the deployment through D, plus every ticker it holds or has an open order in."
+          "text": "Besides the day's universe, a backtest prepares rows for every ticker that is in the universe on any date of the run, future dates included. Paper prepares them as of D for every ticker that was in the universe in any session of the deployment through D, plus every ticker it holds or has an open order in."
         },
         {
           "cites": [
@@ -72,7 +72,7 @@
           "kind": "skipped_sessions",
           "step": "decision",
           "summary": "Paper skips a day whose nightly data file is late, missing or damaged, and alerts you; orders already at the broker keep working.",
-          "text": "Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
+          "text": "Paper skips a session whose nightly data file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
         },
         {
           "cites": [
@@ -96,7 +96,7 @@
           "id": "early_close_skipped",
           "kind": "skipped_sessions",
           "step": "decision",
-          "text": "Paper skips an early-close session with an alert until Alpaca's early-close cls cutoff is confirmed on paper; resting orders and stops keep working. A backtest never skips it."
+          "text": "Paper skips an early-close session with an alert until Alpaca's cutoff for closing-auction orders on early-close days is confirmed on paper; resting orders and stops keep working. A backtest never skips it."
         },
         {
           "cites": [
@@ -115,6 +115,12 @@
           ],
           "id": "sale_waits_for_stop_change",
           "kind": "sales_and_stops",
+          "outcome_words": {
+            "cancel_unconfirmed": "The broker didn't confirm the stop change by the deadline, so the sale isn't sent.",
+            "split_to_none": "A reverse split rounded the sale down to no shares, so nothing is sent.",
+            "stop_filled_first": "The stop sold the shares before its change was confirmed, so the sale isn't sent.",
+            "stop_restored_triggered": "A stop put back after the market had already passed its price is refused, so the position is sold at market."
+          },
           "outcomes": [
             "stop_filled_first",
             "cancel_unconfirmed",
@@ -124,7 +130,7 @@
           "reconcile": true,
           "step": "stops",
           "summary": "On paper, a sale of a position with a resting stop waits until the broker confirms the stop is cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A backtest has nothing to wait for.",
-          "text": "Paper holds every sale until the broker confirms its stop change, requested at the decision, and sends it by 15:48:30 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the reconcile restores a stop the market has passed, stop_restored_triggered. A rejected market-on-close sale has its stop placed again at once. After the close the reconcile gives shares a sale didn't sell their stop again before the next open. A backtest has no broker confirmation to wait for."
+          "text": "Paper holds every sale until the broker confirms its stop change, requested at the decision, and sends it by 15:48:30 ET. A held sale ends one of four ways: the stop sold first; the change wasn't confirmed by the deadline; a reverse split rounded the sale to no shares; or a stop put back after the market passed its price sells at market. A rejected market-on-close sale has its stop placed again at once. After the close, paper checks the broker's orders and gives shares a sale didn't sell their stop again before the next open. A backtest has no broker confirmation to wait for."
         },
         {
           "cites": [
@@ -243,7 +249,7 @@
               "live_source_none_refused",
               "others_through_d"
             ],
-            "text": "History through D−1 from the nightly capture, plus a stand-in row for D from the stand_in_source, reading trades up to 15:45 ET.",
+            "text": "History through D−1 from the nightly data file, plus a stand-in row for D from the deployment's live price feed (today Alpaca's IEX feed), reading trades up to 15:45 ET.",
             "time": "cut at 15:45 ET"
           },
           "title": "The data the decision reads"
@@ -424,7 +430,7 @@
                 "differences": [
                   "close_fills_simulated"
                 ],
-                "text": "A market-on-close order (Alpaca time_in_force cls), sent by 15:48:30 ET. It fills in the closing auction; Alpaca paper simulates that fill.",
+                "text": "A market-on-close order, Alpaca's closing-auction order, sent by 15:48:30 ET. It fills in the closing auction; Alpaca paper simulates that fill.",
                 "time": "D's close"
               }
             },
@@ -570,7 +576,7 @@
                 "rule": "6"
               }
             ],
-            "text": "A resting stop is judged on D's bar before the decision: one that D's low reached has sold, and the decision sees the position as sold. An attached stop for an entry filled at D's close rests from D+1. A stop set only by set_stop rests no order: it is checked at the decision, by the author's Risk rule."
+            "text": "A resting stop is judged on D's bar before the decision: one that D's low reached has sold, and the decision sees the position as sold. An attached stop for an entry filled at D's close rests from D+1. A stop the Risk rules set on a position with no attached stop rests no order: it is checked at the decision, by the author's Risk rule."
           },
           "id": "stops",
           "live": {
@@ -599,7 +605,7 @@
             "differences": [
               "sale_waits_for_stop_change"
             ],
-            "text": "An attached stop rests at the broker, sized to the shares not already being sold, and the reconcile restores it every minute. An entry filled at the close gets its stop once the fill is reported, working from D+1. A stop set only by set_stop rests no broker order: it is checked at the decision, as in the backtest."
+            "text": "An attached stop rests at the broker, sized to the shares not already being sold, and the paper puts it back within a minute if it goes missing. An entry filled at the close gets its stop once the fill is reported, working from D+1. A stop the Risk rules set on a position with no attached stop rests no broker order: it is checked at the decision, as in the backtest."
           },
           "title": "Where stops are checked"
         }
@@ -641,7 +647,7 @@
           "kind": "inputs",
           "step": "data",
           "summary": "A stock you hold keeps its data after it leaves the universe, so your rules can still judge it. A backtest prepares that data ahead for every stock in the universe on any day of the run. Paper prepares it only for stocks that were in the universe by D, or that it holds or has an order in. The decision reads the same rows either way.",
-          "text": "A backtest's others are every ticker that is a member on any date of the run, future dates included. Paper's others as of D are every ticker that was a member in any session of the deployment through D, plus every ticker it holds or has an open order in."
+          "text": "Besides the day's universe, a backtest prepares rows for every ticker that is in the universe on any date of the run, future dates included. Paper prepares them as of D for every ticker that was in the universe in any session of the deployment through D, plus every ticker it holds or has an open order in."
         },
         {
           "cites": [
@@ -654,7 +660,7 @@
           "kind": "skipped_sessions",
           "step": "decision",
           "summary": "Paper skips a day whose nightly data file is late, missing or damaged, and alerts you; orders already at the broker keep working.",
-          "text": "Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
+          "text": "Paper skips a session whose nightly data file is late, missing or doesn't match its hash, with an alert; resting orders and stops keep working. A backtest never skips for this reason."
         },
         {
           "cites": [
@@ -669,6 +675,12 @@
           ],
           "id": "sale_waits_for_stop_change",
           "kind": "sales_and_stops",
+          "outcome_words": {
+            "cancel_unconfirmed": "The broker didn't confirm the stop change by the deadline, so the sale isn't sent.",
+            "split_to_none": "A reverse split rounded the sale down to no shares, so nothing is sent.",
+            "stop_filled_first": "The stop sold the shares before its change was confirmed, so the sale isn't sent.",
+            "stop_restored_triggered": "A stop put back after the market had already passed its price is refused, so the position is sold at market."
+          },
           "outcomes": [
             "stop_filled_first",
             "cancel_unconfirmed",
@@ -678,7 +690,7 @@
           "reconcile": true,
           "step": "stops",
           "summary": "On paper, a sale of a position with a resting stop waits until the broker confirms the stop is cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A backtest has nothing to wait for.",
-          "text": "Paper holds every sale until the broker confirms its stop change, and sends a closing sale by 09:25 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the reconcile restores a stop the market has passed, stop_restored_triggered. The reconcile runs every minute and restores each attached stop. A resting stop doesn't trigger before the open, so stop_filled_first can't happen in the morning. A backtest has no broker confirmation to wait for."
+          "text": "Paper holds every sale until the broker confirms its stop change, and sends a closing sale by 09:25 ET. A held sale ends one of four ways: the stop sold first; the change wasn't confirmed by the deadline; a reverse split rounded the sale to no shares; or a stop put back after the market passed its price sells at market. Every minute, paper checks the broker's orders and puts back any attached stop that is missing or the wrong size. A resting stop doesn't trigger before the open, so the stop can't sell first in the morning. A backtest has no broker confirmation to wait for."
         }
       ],
       "paper": {
@@ -719,7 +731,7 @@
                 "rule": "1"
               }
             ],
-            "text": "Data through D−1's completed session, from the run's capture.",
+            "text": "Data through D−1's completed session, from the run's stored inputs.",
             "time": "through D−1's close"
           },
           "id": "data",
@@ -741,7 +753,7 @@
             "differences": [
               "others_through_d"
             ],
-            "text": "D−1's capture file, written by the producer after the daily load and hashed, holding the backtest's queries for that one date.",
+            "text": "D−1's nightly data file, written after the daily load and hashed, holding the backtest's queries for that one date.",
             "time": "through D−1's close"
           },
           "title": "The data the decision reads"
@@ -779,7 +791,7 @@
             "differences": [
               "capture_missing"
             ],
-            "text": "At 09:00 ET, on D−1's capture file: the slots run in order.",
+            "text": "At 09:00 ET, on D−1's nightly data file: the slots run in order.",
             "time": "09:00 ET"
           },
           "slots": [
@@ -986,7 +998,7 @@
                 "rule": "6"
               }
             ],
-            "text": "An attached stop (attach_stop) rests from its entry's fill and is judged on each daily bar, as set_stop moves it. A stop set only by set_stop rests no order: it is checked at the decision, by the author's Risk rule."
+            "text": "A stop attached to the entry order rests from the entry's fill and is judged on each daily bar, as the Risk rules move it. A stop the Risk rules set on a position with no attached stop rests no order: it is checked at the decision, by the author's Risk rule."
           },
           "id": "stops",
           "live": {
@@ -1010,7 +1022,7 @@
             "differences": [
               "sale_waits_for_stop_change"
             ],
-            "text": "An attached stop rests at the broker, sized to the shares not already being sold, and the reconcile restores it every minute. A stop set only by set_stop rests no broker order: it is checked at the decision, as in the backtest."
+            "text": "An attached stop rests at the broker, sized to the shares not already being sold, and the paper puts it back within a minute if it goes missing. A stop the Risk rules set on a position with no attached stop rests no broker order: it is checked at the decision, as in the backtest."
           },
           "title": "Where stops are checked"
         }

@@ -21,6 +21,7 @@ entry names the differences that apply to it by id.
 
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any
 
@@ -36,6 +37,15 @@ DIFFERENCE_KINDS = ("inputs", "skipped_sessions", "sales_and_stops", "fills")
 
 #: The outcomes of a sale held for its stop change, live (ADR 0028 rule 6 as amended 2026-12-10).
 SALE_OUTCOMES = ("stop_filled_first", "cancel_unconfirmed", "split_to_none", "stop_restored_triggered")
+
+#: Each outcome in plain words, served beside its code: the trace records the code (#946).
+OUTCOME_WORDS = {
+    "stop_filled_first": "The stop sold the shares before its change was confirmed, so the sale isn't sent.",
+    "cancel_unconfirmed": "The broker didn't confirm the stop change by the deadline, so the sale isn't sent.",
+    "split_to_none": "A reverse split rounded the sale down to no shares, so nothing is sent.",
+    "stop_restored_triggered": ("A stop put back after the market had already passed its price is refused, so the "
+                                "position is sold at market."),
+}
 
 #: The steps of a session, in order (ADR 0101 rule 1).
 STEP_IDS = ("data", "decision", "orders_sent", "fills", "stops")
@@ -109,19 +119,23 @@ def _step(step_id: str, title: str, backtest: dict[str, Any], paper: dict[str, A
 
 # -- differences (ADR 0101 rule 3) -------------------------------------------------------------
 
+_SALE_SUMMARY = ("On paper, a sale of a position with a resting stop waits until the broker confirms the stop is "
+                 "cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A "
+                 "backtest has nothing to wait for.")
+
 _SALES_AND_STOPS_OPEN = {
     "id": "sale_waits_for_stop_change",
     "kind": "sales_and_stops",
     "step": "stops",
     "text": ("Paper holds every sale until the broker confirms its stop change, and sends a closing sale by "
-             "09:25 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none or, after the "
-             "reconcile restores a stop the market has passed, stop_restored_triggered. The reconcile runs every "
-             "minute and restores each attached stop. A resting stop doesn't trigger before the open, so "
-             "stop_filled_first can't happen in the morning. A backtest has no broker confirmation to wait for."),
-    "summary": ("On paper, a sale of a position with a resting stop waits until the broker confirms the stop is "
-                "cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A "
-                "backtest has nothing to wait for."),
+             "09:25 ET. A held sale ends one of four ways: the stop sold first; the change wasn't confirmed by the "
+             "deadline; a reverse split rounded the sale to no shares; or a stop put back after the market passed "
+             "its price sells at market. Every minute, paper checks the broker's orders and puts back any "
+             "attached stop that is missing or the wrong size. A resting stop doesn't trigger before the open, so "
+             "the stop can't sell first in the morning. A backtest has no broker confirmation to wait for."),
+    "summary": _SALE_SUMMARY,
     "outcomes": list(SALE_OUTCOMES),
+    "outcome_words": dict(OUTCOME_WORDS),
     "reconcile": True,
     "cites": [_cite("0028", "6"), _cite("0099", "7")],
 }
@@ -131,15 +145,14 @@ _SALES_AND_STOPS_CLOSE = {
     "kind": "sales_and_stops",
     "step": "stops",
     "text": ("Paper holds every sale until the broker confirms its stop change, requested at the decision, and "
-             "sends it by 15:48:30 ET. A held sale ends as stop_filled_first, cancel_unconfirmed, split_to_none "
-             "or, after the reconcile restores a stop the market has passed, stop_restored_triggered. A rejected "
-             "market-on-close sale has its stop placed again at once. After the close the reconcile gives shares "
-             "a sale didn't sell their stop again before the next open. A backtest has no broker confirmation to "
-             "wait for."),
-    "summary": ("On paper, a sale of a position with a resting stop waits until the broker confirms the stop is "
-                "cancelled, or cut to the shares left, so the stop and the sale can't both sell the same shares. A "
-                "backtest has nothing to wait for."),
+             "sends it by 15:48:30 ET. A held sale ends one of four ways: the stop sold first; the change wasn't "
+             "confirmed by the deadline; a reverse split rounded the sale to no shares; or a stop put back after "
+             "the market passed its price sells at market. A rejected market-on-close sale has its stop placed "
+             "again at once. After the close, paper checks the broker's orders and gives shares a sale didn't sell "
+             "their stop again before the next open. A backtest has no broker confirmation to wait for."),
+    "summary": _SALE_SUMMARY,
     "outcomes": list(SALE_OUTCOMES),
+    "outcome_words": dict(OUTCOME_WORDS),
     "reconcile": True,
     "cites": [_cite("0028", "6"), _cite("0099", "7"), _cite("0098", "5")],
 }
@@ -150,7 +163,7 @@ _SKIPPED_CAPTURE = {
     "step": "decision",
     "summary": ("Paper skips a day whose nightly data file is late, missing or damaged, and alerts you; orders "
                 "already at the broker keep working."),
-    "text": ("Paper skips a session whose capture file is late, missing or doesn't match its hash, with an alert; "
+    "text": ("Paper skips a session whose nightly data file is late, missing or doesn't match its hash, with an alert; "
              "resting orders and stops keep working. A backtest never skips for this reason."),
     "cites": [_cite("0099", "3")],
 }
@@ -163,9 +176,10 @@ _OTHERS = {
                 "backtest prepares that data ahead for every stock in the universe on any day of the run. Paper "
                 "prepares it only for stocks that were in the universe by D, or that it holds or has an order in. "
                 "The decision reads the same rows either way."),
-    "text": ("A backtest's others are every ticker that is a member on any date of the run, future dates included. "
-             "Paper's others as of D are every ticker that was a member in any session of the deployment through D, "
-             "plus every ticker it holds or has an open order in."),
+    "text": ("Besides the day's universe, a backtest prepares rows for every ticker that is in the universe on any "
+             "date of the run, future dates included. Paper prepares them as of D for every ticker that was in the "
+             "universe in any session of the deployment through D, plus every ticker it holds or has an open order "
+             "in."),
     "cites": [_cite("0099", "1")],
 }
 
@@ -183,14 +197,15 @@ DIFFERENCES: dict[str, list[dict[str, Any]]] = {
             "summary": ("A backtest decides on D's final close; paper has to decide at 15:47, so it decides on prices "
                         "up to 15:45. The measurement shows how far apart those usually are."),
             "text": ("The backtest decides on D's stored close as its stand-in for the 15:45 ET price. Paper reads "
-                     "the stand_in_source at 15:45 ET."),
+                     "the deployment's live price feed (today Alpaca's IEX feed) at 15:45 ET."),
             "cites": [_cite("0098", "3")],
         },
         {
             "id": "live_source_none_refused",
             "kind": "inputs",
             "step": "data",
-            "text": ("A document that reads a field whose live_source is none, outside a lag, is refused at deploy. "
+            "text": ("A document that reads a field with no live value at 15:45 ET, such as the VIX close or the day's own "
+                     "volume, is refused at deploy, unless it reads only earlier days' values of it (lag). "
                      "A backtest reads every field."),
             "cites": [_cite("0098", "3")],
         },
@@ -209,7 +224,8 @@ DIFFERENCES: dict[str, list[dict[str, Any]]] = {
             "id": "early_close_skipped",
             "kind": "skipped_sessions",
             "step": "decision",
-            "text": ("Paper skips an early-close session with an alert until Alpaca's early-close cls cutoff is "
+            "text": ("Paper skips an early-close session with an alert until Alpaca's cutoff for closing-auction orders "
+                     "on early-close days is "
                      "confirmed on paper; resting orders and stops keep working. A backtest never skips it."),
             "cites": [_cite("0098", "2")],
         },
@@ -267,7 +283,7 @@ def _order_fills(decide: str) -> list[dict[str, Any]]:
             backtest = _entry("A market-on-close order: fills at D's stored close, with the run's costs and "
                               "slippage on top. Market fills aren't capped.",
                               [_cite("0096", "2"), _cite("0007"), _cite("0087", "1")], time="D's close")
-            paper = _entry("A market-on-close order (Alpaca time_in_force cls), sent by 15:48:30 ET. It fills in "
+            paper = _entry("A market-on-close order, Alpaca's closing-auction order, sent by 15:48:30 ET. It fills in "
                            "the closing auction; Alpaca paper simulates that fill.",
                            [_cite("0098", "1"), _cite("0098", "2"), _cite("0098", "7")], time="D's close",
                            differences=("close_fills_simulated",))
@@ -290,9 +306,9 @@ def _before_open() -> list[dict[str, Any]]:
     return [
         _step(
             "data", "The data the decision reads",
-            _entry("Data through D−1's completed session, from the run's capture.",
+            _entry("Data through D−1's completed session, from the run's stored inputs.",
                    [_cite("0015"), _cite("0096", "1")], time="through D−1's close"),
-            _entry("D−1's capture file, written by the producer after the daily load and hashed, holding the "
+            _entry("D−1's nightly data file, written after the daily load and hashed, holding the "
                    "backtest's queries for that one date.",
                    [_cite("0099", "1"), _cite("0099", "2")], time="through D−1's close",
                    differences=("others_through_d",)),
@@ -301,7 +317,7 @@ def _before_open() -> list[dict[str, Any]]:
             "decision", "The decision",
             _entry(f"{RUNTIME_DECISION_MINUTES} minutes before D's open: the slots run in order.",
                    [_cite("0015"), _cite("0080", "2"), _cite("0096", "1")], time="09:00 ET"),
-            _entry("At 09:00 ET, on D−1's capture file: the slots run in order.",
+            _entry("At 09:00 ET, on D−1's nightly data file: the slots run in order.",
                    [_cite("0099", "7")], time="09:00 ET", differences=("capture_missing",)),
             slots=list(SLOT_ORDER),
         ),
@@ -322,12 +338,13 @@ def _before_open() -> list[dict[str, Any]]:
         ),
         _step(
             "stops", "Where stops are checked",
-            _entry("An attached stop (attach_stop) rests from its entry's fill and is judged on each daily bar, as "
-                   "set_stop moves it. A stop set only by set_stop rests no order: it is checked at the decision, "
+            _entry("A stop attached to the entry order rests from the entry's fill and is judged on each daily bar, as "
+                   "the Risk rules move it. A stop the Risk rules set on a position with no attached stop rests no order: it is checked at the decision, "
                    "by the author's Risk rule.",
                    [_cite("0015"), _cite("0028", "3"), _cite("0028", "4"), _cite("0028", "6")]),
             _entry("An attached stop rests at the broker, sized to the shares not already being sold, and the "
-                   "reconcile restores it every minute. A stop set only by set_stop rests no broker order: it is "
+                   "paper puts it back within a minute if it goes missing. A stop the Risk rules set on a position with no "
+                   "attached stop rests no broker order: it is "
                    "checked at the decision, as in the backtest.",
                    [_cite("0015"), _cite("0028", "3"), _cite("0028", "6")],
                    differences=("sale_waits_for_stop_change",)),
@@ -341,8 +358,8 @@ def _at_close() -> list[dict[str, Any]]:
             "data", "The data the decision reads",
             _entry("Data through D's close. D's stored close is the stand-in for the 15:45 ET price.",
                    [_cite("0096", "1"), _cite("0098", "3")], time="through D's close"),
-            _entry("History through D−1 from the nightly capture, plus a stand-in row for D from the "
-                   "stand_in_source, reading trades up to 15:45 ET.",
+            _entry("History through D−1 from the nightly data file, plus a stand-in row for D from the deployment's "
+                   "live price feed (today Alpaca's IEX feed), reading trades up to 15:45 ET.",
                    [_cite("0099", "2"), _cite("0098", "2"), _cite("0098", "3")], time="cut at 15:45 ET",
                    differences=("stand_in_prices", "live_source_none_refused", "others_through_d")),
             measurement=dict(STAND_IN_MEASUREMENT),
@@ -379,12 +396,13 @@ def _at_close() -> list[dict[str, Any]]:
             "stops", "Where stops are checked",
             _entry("A resting stop is judged on D's bar before the decision: one that D's low reached has sold, and "
                    "the decision sees the position as sold. An attached stop for an entry filled at D's close rests "
-                   "from D+1. A stop set only by set_stop rests no order: it is checked at the decision, by the "
+                   "from D+1. A stop the Risk rules set on a position with no attached stop rests no order: it is checked at the decision, by the "
                    "author's Risk rule.",
                    [_cite("0096", "5"), _cite("0015"), _cite("0028", "3"), _cite("0028", "6")]),
             _entry("An attached stop rests at the broker, sized to the shares not already being sold, and the "
-                   "reconcile restores it every minute. An entry filled at the close gets its stop once the fill is "
-                   "reported, working from D+1. A stop set only by set_stop rests no broker order: it is checked at "
+                   "paper puts it back within a minute if it goes missing. An entry filled at the close gets its stop "
+                   "once the fill is reported, working from D+1. A stop the Risk rules set on a position with no "
+                   "attached stop rests no broker order: it is checked at "
                    "the decision, as in the backtest.",
                    [_cite("0028", "3"), _cite("0028", "6"), _cite("0098", "4"), _cite("0098", "5")],
                    differences=("sale_waits_for_stop_change",)),
@@ -408,9 +426,9 @@ def decision_timeline(decide: str) -> dict[str, Any]:
         "decide": decide,
         "title": DECIDE_VALUES[decide]["title"],
         "session": "D",
-        "definitions": DEFINITIONS,
+        "definitions": copy.deepcopy(DEFINITIONS),
         "stages": ["backtest", "paper", "live"],
-        "paper": PAPER_AVAILABILITY[decide],
+        "paper": copy.deepcopy(PAPER_AVAILABILITY[decide]),
         "steps": steps,
         "differences": differences,
         "records": sorted(cited | {"0101"}),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from importlib.resources import files
 from pathlib import Path
 
@@ -163,3 +164,35 @@ def test_the_teaching_differences_have_a_plain_first_sentence_before_the_detail(
                 assert difference["summary"].strip() and difference["summary"] != difference["text"]
                 assert "_" not in difference["summary"], f"{difference['id']}: engine word in the summary"
     assert seen == wanted
+
+
+def _texts(value, path=""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key not in {"id", "step", "kind", "outcomes", "differences", "cites", "order", "decide", "stages"}:
+                yield from _texts(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _texts(item, f"{path}[{index}]")
+    elif isinstance(value, str):
+        yield path, value
+
+
+@pytest.mark.parametrize("decide", sorted(DECIDE_VALUES))
+def test_the_words_a_person_reads_hold_no_raw_identifiers(decide):
+    """#946: the text says identifiers in words; codes stay in their own keys (outcomes, ids)."""
+    raw = re.compile(r"\b[a-z]+_[a-z_]+\b|\bcls\b|\bcapture\b|\bproducer\b|\breconcile\b")
+    timeline = TIMELINES[decide]
+    for path, text in _texts({k: v for k, v in timeline.items() if k != "differences"}):
+        assert not raw.search(text), f"{decide}{path}: {raw.findall(text)}"
+    for difference in timeline["differences"]:
+        for key in ("text", "summary"):
+            text = difference.get(key, "")
+            assert not raw.search(text), f"{decide} {difference['id']}.{key}: {raw.findall(text)}"
+
+
+def test_every_sale_outcome_is_said_in_words():
+    for timeline in TIMELINES.values():
+        sale = next(d for d in timeline["differences"] if d["id"] == "sale_waits_for_stop_change")
+        assert list(sale["outcome_words"]) == sale["outcomes"]
+        assert all(words.strip() for words in sale["outcome_words"].values())
