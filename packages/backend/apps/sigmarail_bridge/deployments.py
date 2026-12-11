@@ -72,7 +72,7 @@ REFUSAL_WORDS = {
     "run_snapshot_mismatch": ("The strategy this run ran differs from the copy saved with it. Run a new backtest "
                               "and deploy that run."),
     "live_schedule_not_built": "This strategy trades at the close. Paper trading at the close isn't available yet.",
-    "not_promoted": "Not approved for paper: this run's sign-off records couldn't be read. Try again in a minute.",
+    "not_promoted": "Not approved for paper: this run's approval records couldn't be read. Try again in a minute.",
     # A run's evidence is fixed when it starts (ADR 0036 rule 3): a later sign-off needs a new run.
     "risk_sign_off_missing": ("Not approved for paper: this run wasn't made under a Risk sign-off on its version. "
                               "Once Risk signs off, run a new backtest of it."),
@@ -101,24 +101,40 @@ NEXT_WORDS = {
     "costs_not_stated": "Run a new backtest of this version; every new run states its trading costs.",
 }
 
-#: The validator and costs areas' sentence when the approval records can't be read: the risk
-#: area, first, carries the refusal's own sentence, so it isn't said three times.
+#: Each failing approval check's line in the gate's checklist (#963 review): the fact alone. The
+#: line sits under the verdict and beside its next step (``NEXT_WORDS``), so it repeats neither;
+#: ``REFUSAL_WORDS`` stays the sentence of a refusal on its own.
+MISSING_WORDS = {
+    "not_promoted": "This run's approval records couldn't be read.",
+    "risk_sign_off_missing": "This run wasn't made under a Risk sign-off on its version.",
+    "risk_sign_off_withdrawn": "Risk withdrew its sign-off on this run's limits.",
+    "validator_rejected": "The Validator rejected this version of the strategy.",
+    "validator_accept_missing": "The Validator hasn't accepted this version of the strategy yet.",
+    "costs_not_stated": "This run's trading costs haven't been stated.",
+}
+
+#: The validator and costs areas' line when the approval records can't be read: the risk area,
+#: first, says why, so it isn't said three times.
 NOT_CHECKED = "Not checked, because this run's approval records couldn't be read."
 
 #: Each approval area's sentence when it passes (ADR 0103 rule 3).
 PASSED_WORDS = {
     "risk": "Risk signed off on this version, and this run was made under that sign-off.",
-    "validator": "The Validator accepted this version, or the owner overrode its rejection.",
+    "validator": "The Validator accepted this version.",
     "costs": "This run's trading costs are stated.",
 }
 
-#: The risk area's sentence and next step for a run made before its version's standing sign-off.
-#: Its code stays ``risk_sign_off_missing`` (ADR 0103 rule 4, ADR 0036 rule 3): a run's evidence
-#: is fixed when it starts.
-RUN_BEFORE_SIGN_OFF = (
-    "Not approved for paper: this run started before Risk signed off on this version.",
-    "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment.",
-)
+#: The validator area's passed line when the owner's override, not an accept, let the version through.
+OVERRIDE_PASSED = "The owner overrode the Validator's rejection of this version."
+
+#: The words for a run made before its version's standing sign-off: its refusal sentence, its
+#: checklist line and its next step. Its code stays ``risk_sign_off_missing`` (ADR 0103 rule 4,
+#: ADR 0036 rule 3): a run's evidence is fixed when it starts.
+RUN_BEFORE_SIGN_OFF = {
+    "refusal": "Not approved for paper: this run started before Risk signed off on this version.",
+    "missing": "This run started before Risk signed off on this version.",
+    "next": "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment.",
+}
 
 
 def _refused(code: str, detail: str, **extra: Any) -> dict[str, Any]:
@@ -325,7 +341,8 @@ def _start_access_refusal(reads: Reads, ir_id: str, approval_run_id: str, profil
     """A start's checks of what it names: an account, a strategy this user may run, its approval
     run and the account active on this server."""
     if not profile_id:
-        return ("account_missing", "This deployment has no paper broker account yet; pass accountProfileId to start it.")
+        return ("account_missing",
+                "This deployment has no paper broker account yet; pass accountProfileId to start it.")
     if reads.strategy(ir_id) is None:
         return ("not_found", "No version 3 strategy with that irId that you may run in this workspace.")
     if reads.approval_run(ir_id, approval_run_id) is None:

@@ -12,7 +12,9 @@ from dataclasses import replace
 import pytest
 
 from apps.sigmarail_bridge import promotion_records
-from apps.sigmarail_bridge.deployments import NEXT_WORDS, NOT_CHECKED, PASSED_WORDS, REFUSAL_WORDS, RUN_BEFORE_SIGN_OFF
+from apps.sigmarail_bridge.deployments import (
+    MISSING_WORDS, NEXT_WORDS, NOT_CHECKED, OVERRIDE_PASSED, PASSED_WORDS, REFUSAL_WORDS, RUN_BEFORE_SIGN_OFF,
+)
 from apps.sigmarail_bridge.promotion_gate import PROMOTION_CODES
 from apps.sigmarail_bridge.promotion_records import AREAS, PromotionRecord
 
@@ -53,7 +55,7 @@ def test_every_failing_area_is_listed_and_the_first_is_the_refusal(change, codes
     for check in promotion_records.checks(record):
         assert check["passed"] is (check["code"] is None)
         if check["code"]:
-            assert check["message"] == REFUSAL_WORDS[check["code"]] and check["next"] == NEXT_WORDS[check["code"]]
+            assert check["message"] == MISSING_WORDS[check["code"]] and check["next"] == NEXT_WORDS[check["code"]]
 
 
 def test_a_record_that_cant_be_read_fails_every_area_closed():
@@ -61,7 +63,7 @@ def test_a_record_that_cant_be_read_fails_every_area_closed():
     assert [check["code"] for check in checks] == ["not_promoted"] * 3
     assert all(check["passed"] is False and check["next"] for check in checks)
     # The refusal's sentence is said once, on the first area; the others say they weren't checked.
-    assert [check["message"] for check in checks] == [REFUSAL_WORDS["not_promoted"], NOT_CHECKED, NOT_CHECKED]
+    assert [check["message"] for check in checks] == [MISSING_WORDS["not_promoted"], NOT_CHECKED, NOT_CHECKED]
     assert promotion_records.refusal(None)[0] == "not_promoted"
 
 
@@ -70,26 +72,50 @@ def test_a_run_made_before_the_versions_sign_off_keeps_its_code_and_says_which_c
     before = replace(PROMOTED, evidence_status="exploratory", sign_off_id=None, version_signed_off=True)
     risk = promotion_records.checks(before)[0]
     assert risk["code"] == "risk_sign_off_missing"
-    assert (risk["message"], risk["next"]) == RUN_BEFORE_SIGN_OFF
-    assert risk["message"] != REFUSAL_WORDS["risk_sign_off_missing"]
+    assert (risk["message"], risk["next"]) == (RUN_BEFORE_SIGN_OFF["missing"], RUN_BEFORE_SIGN_OFF["next"])
+    assert risk["message"] != MISSING_WORDS["risk_sign_off_missing"]
     assert promotion_records.refusal(before)[0] == "risk_sign_off_missing"
+    assert promotion_records.refusal_sentence(before) == RUN_BEFORE_SIGN_OFF["refusal"]
 
     never = replace(before, version_signed_off=False)
-    assert promotion_records.checks(never)[0]["message"] == REFUSAL_WORDS["risk_sign_off_missing"]
+    assert promotion_records.checks(never)[0]["message"] == MISSING_WORDS["risk_sign_off_missing"]
+    assert promotion_records.refusal_sentence(never) == REFUSAL_WORDS["risk_sign_off_missing"]
 
     # A withdrawn sign-off with a newer one standing: the withdrawal's sentence, a new backtest next.
     resigned = replace(PROMOTED, sign_off_withdrawn=True, version_signed_off=True)
     risk = promotion_records.checks(resigned)[0]
-    assert (risk["code"], risk["message"]) == ("risk_sign_off_withdrawn", REFUSAL_WORDS["risk_sign_off_withdrawn"])
-    assert risk["next"] == RUN_BEFORE_SIGN_OFF[1]
+    assert (risk["code"], risk["message"]) == ("risk_sign_off_withdrawn", MISSING_WORDS["risk_sign_off_withdrawn"])
+    assert risk["next"] == RUN_BEFORE_SIGN_OFF["next"]
+    assert promotion_records.refusal_sentence(resigned) == REFUSAL_WORDS["risk_sign_off_withdrawn"]
+
+
+def test_a_check_line_states_the_fact_alone_and_doesnt_repeat_its_next_step():
+    """#963 review: a failing line sits under the verdict, so it never restates it, and its next
+    step is served beside it, so the line doesn't say it too."""
+    lines = [*MISSING_WORDS.values(), RUN_BEFORE_SIGN_OFF["missing"], NOT_CHECKED]
+    for line in lines:
+        assert not line.lower().startswith("not approved"), line
+    for code, line in MISSING_WORDS.items():
+        assert NEXT_WORDS[code] not in line and "run a new backtest" not in line.lower(), line
+        assert "override" not in line.lower() or code != "validator_rejected", line
+    assert "sign-off records" not in " ".join([*REFUSAL_WORDS.values(), *lines])  # one name: approval records
+
+
+def test_the_validators_passed_line_says_which_happened():
+    accepted = promotion_records.checks(PROMOTED)[1]
+    overridden = promotion_records.checks(replace(PROMOTED, validator_overrode=True))[1]
+    assert accepted["message"] == PASSED_WORDS["validator"] == "The Validator accepted this version."
+    assert overridden["passed"] is True and overridden["message"] == OVERRIDE_PASSED
 
 
 def test_every_promotion_code_has_words_and_a_next_step():
     """ADR 0103 rule 5: a code without a sentence or a next step fails here."""
     assert PROMOTION_CODES <= set(REFUSAL_WORDS), sorted(PROMOTION_CODES - set(REFUSAL_WORDS))
     assert PROMOTION_CODES <= set(NEXT_WORDS), sorted(PROMOTION_CODES - set(NEXT_WORDS))
+    assert PROMOTION_CODES <= set(MISSING_WORDS), sorted(PROMOTION_CODES - set(MISSING_WORDS))
     assert set(PASSED_WORDS) == set(AREAS)
-    for words in [*NEXT_WORDS.values(), *PASSED_WORDS.values(), *RUN_BEFORE_SIGN_OFF, NOT_CHECKED]:
+    for words in [*NEXT_WORDS.values(), *PASSED_WORDS.values(), *MISSING_WORDS.values(),
+                  *RUN_BEFORE_SIGN_OFF.values(), NOT_CHECKED, OVERRIDE_PASSED]:
         assert words and "_" not in words and "Id" not in words, words
 
 

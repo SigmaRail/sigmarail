@@ -40,6 +40,8 @@ class PromotionRecord:
     #: The run's version has a standing Risk sign-off, whether or not the run was made under it. A run
     #: made before it still fails ``risk_sign_off_missing``; only its words differ (ADR 0103 rule 4).
     version_signed_off: bool = False
+    #: The version is accepted through the owner's override of the Validator's rejection, not an accept.
+    validator_overrode: bool = False
 
 
 #: The approval areas, in the order the gate serves them (ADR 0103 rule 3).
@@ -50,7 +52,7 @@ def load(run: WorkspaceBacktestReference) -> PromotionRecord | None:
     """The run's promotion record, read from the 0036 and 0037 stores (#904)."""
     from . import evidence
 
-    rejection_stands, validator_accepted = evidence.validator_verdict(
+    rejection_stands, validator_accepted, validator_overrode = evidence.validator_verdict(
         run.tenant, run.ir_id, run.strategy_content_hash)
     # A sign-off counts only for the version it names: the run's own irId and content hash (#917).
     own = bool(run.sign_off_id) and RiskSignOff.objects.filter(
@@ -63,6 +65,7 @@ def load(run: WorkspaceBacktestReference) -> PromotionRecord | None:
         validator_accepted=validator_accepted,
         costs_stated=_costs_stated(run),
         version_signed_off=evidence.standing_sign_off(run.tenant, run.ir_id, run.strategy_content_hash) is not None,
+        validator_overrode=validator_overrode,
     )
 
 
@@ -83,7 +86,7 @@ def _costs_stated(run: WorkspaceBacktestReference) -> bool:
 def _failures(record: PromotionRecord | None) -> dict[str, tuple[str, str] | None]:
     """Each area's failed check as ``(code, detail)``, or ``None`` when it passes."""
     if record is None:
-        unread = ("not_promoted", "the approval run's sign-off records could not be read")
+        unread = ("not_promoted", "the approval run's approval records could not be read")
         return dict.fromkeys(AREAS, unread)
     risk = validator = costs = None
     if record.evidence_status != "evidence" or not record.sign_off_id:
@@ -107,27 +110,49 @@ def checks(record: PromotionRecord | None) -> list[dict[str, Any]]:
     """Every approval area, in order, as ``{area, passed, code, message, next}`` (ADR 0103 rule 3).
 
     ``code`` and ``next`` are null when the area passes; ``message`` is its sentence either way.
-    A run made before its version's standing sign-off keeps ``risk_sign_off_missing``, and its
-    sentence and next step say so (rule 4).
+    A failing line states only the fact (``MISSING_WORDS``): it sits under the gate's verdict and
+    beside its next step, so it repeats neither (#963 review). A run made before its version's
+    standing sign-off keeps ``risk_sign_off_missing``, and its sentence and next step say so (rule 4).
     """
-    from .deployments import NEXT_WORDS, NOT_CHECKED, PASSED_WORDS, RUN_BEFORE_SIGN_OFF, refusal_message
+    from .deployments import MISSING_WORDS, NEXT_WORDS, NOT_CHECKED, OVERRIDE_PASSED, PASSED_WORDS, RUN_BEFORE_SIGN_OFF
 
     served = []
     for area, failed in _failures(record).items():
         if failed is None:
-            served.append({"area": area, "passed": True, "code": None, "message": PASSED_WORDS[area], "next": None})
+            message = PASSED_WORDS[area]
+            if area == "validator" and record.validator_overrode:
+                message = OVERRIDE_PASSED
+            served.append({"area": area, "passed": True, "code": None, "message": message, "next": None})
             continue
         code = failed[0]
-        message, next_step = refusal_message(code), NEXT_WORDS[code]
+        message, next_step = MISSING_WORDS[code], NEXT_WORDS[code]
         if record is None and area != "risk":
             message = NOT_CHECKED
-        if area == "risk" and record is not None and record.version_signed_off:
+        if _signed_since(record, area):
             # A sign-off now stands on the version, so a new backtest of it is the next step.
-            next_step = RUN_BEFORE_SIGN_OFF[1]
+            next_step = RUN_BEFORE_SIGN_OFF["next"]
             if code == "risk_sign_off_missing":
-                message = RUN_BEFORE_SIGN_OFF[0]
+                message = RUN_BEFORE_SIGN_OFF["missing"]
         served.append({"area": area, "passed": False, "code": code, "message": message, "next": next_step})
     return served
+
+
+def _signed_since(record: PromotionRecord | None, area: str) -> bool:
+    """The risk area fails, but a sign-off now stands on the version (ADR 0103 rule 4)."""
+    return area == "risk" and record is not None and record.version_signed_off
+
+
+def refusal_sentence(record: PromotionRecord | None) -> str | None:
+    """The standalone sentence for :func:`refusal`'s code, which names a run made before its
+    version's sign-off (ADR 0103 rule 4), or ``None`` when the run may be promoted."""
+    from .deployments import RUN_BEFORE_SIGN_OFF, refusal_message
+
+    refused = refusal(record)
+    if refused is None:
+        return None
+    if refused[0] == "risk_sign_off_missing" and _signed_since(record, "risk"):
+        return RUN_BEFORE_SIGN_OFF["refusal"]
+    return refusal_message(refused[0])
 
 
 def refusal(record: PromotionRecord | None) -> tuple[str, str] | None:

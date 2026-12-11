@@ -388,8 +388,9 @@ def test_a_run_made_before_the_versions_sign_off_says_so(client, saved):
         response = _get_gate(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
     body = response.json()
     assert response.status_code == 403 and body["code"] == "risk_sign_off_missing"
-    assert body["message"] == RUN_BEFORE_SIGN_OFF[0]
-    assert (body["checks"][0]["message"], body["checks"][0]["next"]) == RUN_BEFORE_SIGN_OFF
+    assert body["message"] == RUN_BEFORE_SIGN_OFF["refusal"]  # the standalone sentence
+    assert (body["checks"][0]["message"], body["checks"][0]["next"]) == (RUN_BEFORE_SIGN_OFF["missing"],
+                                                                          RUN_BEFORE_SIGN_OFF["next"])
 
 
 def test_load_reads_whether_the_version_has_a_standing_sign_off(saved):
@@ -404,3 +405,19 @@ def test_load_reads_whether_the_version_has_a_standing_sign_off(saved):
     record = promotion_records.load(run)
     assert record.version_signed_off is True and record.sign_off_id is None
     assert promotion_records.refusal(record)[0] == "risk_sign_off_missing"
+
+
+def test_load_reads_whether_the_validator_accepted_or_the_owner_overrode(saved):
+    """#963 review: the Validator's passed line says which happened."""
+    from apps.sigmarail_bridge import promotion_records
+    from apps.sigmarail_bridge.models import ValidatorDecision, ValidatorOverride
+
+    run = WorkspaceBacktestReference.objects.get(run_id="approval")
+    reject = ValidatorDecision.objects.create(tenant=run.tenant, ir_id="leaders", content_hash=saved.first_hash,
+                                              run_ids=["approval"], decision="reject", reasons=["synthetic"],
+                                              label="validator")
+    record = promotion_records.load(run)
+    assert (record.rejection_stands, record.validator_accepted, record.validator_overrode) == (True, False, False)
+    ValidatorOverride.objects.create(tenant=run.tenant, rejection=reject, reason="owner, synthetic")
+    record = promotion_records.load(run)
+    assert (record.rejection_stands, record.validator_accepted, record.validator_overrode) == (False, True, True)

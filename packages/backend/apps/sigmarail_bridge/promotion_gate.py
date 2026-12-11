@@ -118,7 +118,7 @@ def check_v3_promotion_gate(
     checks = promotion_records.checks(record)
     refused = promotion_records.refusal(record)
     if refused is not None:
-        return _denied(*refused, checks=checks)
+        return _denied(*refused, checks=checks, message=promotion_records.refusal_sentence(record))
 
     report = _backtest_report(client, run_id)
     report = report if isinstance(report, dict) else {}
@@ -174,13 +174,12 @@ def promotion_gate_response(strategy: WorkspaceStrategyReference, run: Workspace
 
 
 def gate_message(gate: dict[str, Any]) -> str:
-    """The plain sentence GraphQL gives the same refusal (#896 review, point 4): the first failing
-    approval check's, which names a run made before its version's sign-off (ADR 0103 rule 4), or
-    the code's."""
+    """The plain sentence GraphQL gives the same refusal (#896 review, point 4): the approval
+    checks' own, which names a run made before its version's sign-off (ADR 0103 rule 4), or the
+    code's."""
     from .deployments import refusal_message  # deployments imports this module
 
-    failing = next((check for check in gate.get("checks") or [] if not check["passed"]), None)
-    return failing["message"] if failing else refusal_message(str(gate.get("code")))
+    return gate.get("message") or refusal_message(str(gate.get("code")))
 
 
 def register_deployment_response(
