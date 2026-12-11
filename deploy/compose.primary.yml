@@ -249,6 +249,10 @@ services:
       SIGMARAIL_PAPER_CONFIG_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
       # #883: what Studio's monitor reads, one folder per deployment, nothing else; a host path.
       SIGMARAIL_PAPER_MONITOR_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor
+      # The shared backend.env may carry an older local build identity (#943). Pin the runner
+      # to the deployed checkout revision, as the backtest worker is.
+      SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
     secrets:
       - paper_broker_keys
     volumes:
