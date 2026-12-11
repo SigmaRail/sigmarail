@@ -20,6 +20,7 @@ from sigmarail_spec.lang.screener import (
     SCREENER_SCALE_FREE,
     clickhouse_result_type,
     screener_columns,
+    screener_sibling_columns,
 )
 
 
@@ -180,7 +181,7 @@ def test_every_priced_looking_number_has_an_explicit_basis_decision():
 
 
 def test_basis_map_and_flags_name_real_screener_columns():
-    columns = {c for c, _, _ in screener_columns()}
+    columns = {c for c, _, _ in screener_columns()} | {c for _, c, _, _ in screener_sibling_columns()}
     assert set(SCREENER_BASIS) <= columns
     assert SCREENER_FLAGS <= columns
     assert SCREENER_SCALE_FREE <= columns

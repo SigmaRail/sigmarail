@@ -2788,7 +2788,8 @@
         "definition": "Legacy allocation fraction projected from stage_analysis for existing consumers. This compatibility surface does not change allocation behavior. See the SigmaRail core compatibility contract.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.allocation_fraction",
         "kind": "concept",
-        "title": "Allocation implied by the stage (fraction)"
+        "title": "Allocation implied by the stage (fraction)",
+        "unit": "fraction"
       },
       "name": "allocation_fraction",
       "sql": "screener_stage_weekly_daily.allocation_fraction",
@@ -2809,7 +2810,8 @@
         "definition": "Breakout strength",
         "id": "sigmarail.mart.screener_stage_weekly_daily.breakout_strength",
         "kind": "concept",
-        "title": "Up-day volume breakout strength (0 to 3)"
+        "title": "Up-day volume breakout strength (0 to 3)",
+        "unit": "ratio"
       },
       "name": "breakout_strength",
       "sql": "screener_stage_weekly_daily.breakout_strength",
@@ -2826,7 +2828,8 @@
         "definition": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
         "id": "sigmarail.mart.screener_stage_weekly_daily.build_id",
         "kind": "concept",
-        "title": "Populate run that wrote the row (id)"
+        "title": "Populate run that wrote the row (id)",
+        "unit": "count"
       },
       "name": "build_id",
       "sql": "screener_stage_weekly_daily.build_id",
@@ -2847,7 +2850,8 @@
         "definition": "Trading date",
         "id": "sigmarail.mart.screener_stage_weekly_daily.date",
         "kind": "concept",
-        "title": "Date (date)"
+        "title": "Date (date)",
+        "unit": "date"
       },
       "name": "date",
       "sql": "screener_stage_weekly_daily.date",
@@ -2868,7 +2872,8 @@
         "definition": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.days_in_stage",
         "kind": "concept",
-        "title": "Sessions in the current stage (sessions)"
+        "title": "Sessions in the current stage (sessions)",
+        "unit": "sessions"
       },
       "name": "days_in_stage",
       "sql": "screener_stage_weekly_daily.days_in_stage",
@@ -2889,7 +2894,8 @@
         "definition": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.days_in_substage",
         "kind": "concept",
-        "title": "Sessions in the current substage (sessions)"
+        "title": "Sessions in the current substage (sessions)",
+        "unit": "sessions"
       },
       "name": "days_in_substage",
       "sql": "screener_stage_weekly_daily.days_in_substage",
@@ -2906,7 +2912,8 @@
         "definition": "ReplacingMergeTree version column",
         "id": "sigmarail.mart.screener_stage_weekly_daily.lastupdated",
         "kind": "concept",
-        "title": "Time the row was written (date and time)"
+        "title": "Time the row was written (date and time)",
+        "unit": "date"
       },
       "name": "lastupdated",
       "sql": "screener_stage_weekly_daily.lastupdated",
@@ -2927,7 +2934,8 @@
         "definition": "MA alignment score",
         "id": "sigmarail.mart.screener_stage_weekly_daily.ma_alignment_score",
         "kind": "concept",
-        "title": "Moving average alignment (score 0-100)"
+        "title": "Moving average alignment (score 0-100)",
+        "unit": "ratio"
       },
       "name": "ma_alignment_score",
       "sql": "screener_stage_weekly_daily.ma_alignment_score",
@@ -2948,7 +2956,8 @@
         "definition": "Price vs 10w SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma10w",
         "kind": "concept",
-        "title": "Close distance from the 10-week moving average (fraction)"
+        "title": "Close distance from the 10-week moving average (fraction)",
+        "unit": "fraction"
       },
       "name": "price_vs_sma10w",
       "sql": "screener_stage_weekly_daily.price_vs_sma10w",
@@ -2969,7 +2978,8 @@
         "definition": "Price vs 30w SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma30w",
         "kind": "concept",
-        "title": "Close distance from the 30-week moving average (fraction)"
+        "title": "Close distance from the 30-week moving average (fraction)",
+        "unit": "fraction"
       },
       "name": "price_vs_sma30w",
       "sql": "screener_stage_weekly_daily.price_vs_sma30w",
@@ -2990,7 +3000,8 @@
         "definition": "Price vs 50d SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma50d",
         "kind": "concept",
-        "title": "Close distance from the 50-day moving average (fraction)"
+        "title": "Close distance from the 50-day moving average (fraction)",
+        "unit": "fraction"
       },
       "name": "price_vs_sma50d",
       "sql": "screener_stage_weekly_daily.price_vs_sma50d",
@@ -3011,7 +3022,8 @@
         "definition": "Price vs 50w SMA",
         "id": "sigmarail.mart.screener_stage_weekly_daily.price_vs_sma50w",
         "kind": "concept",
-        "title": "Close distance from the 50-week moving average (fraction)"
+        "title": "Close distance from the 50-week moving average (fraction)",
+        "unit": "fraction"
       },
       "name": "price_vs_sma50w",
       "sql": "screener_stage_weekly_daily.price_vs_sma50w",
@@ -3032,7 +3044,8 @@
         "definition": "RS vs sector (stage_analysis)",
         "id": "sigmarail.mart.screener_stage_weekly_daily.relative_strength_vs_sector",
         "kind": "concept",
-        "title": "3-month performance rank within sector (percentile 0-100)"
+        "title": "3-month performance rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "relative_strength_vs_sector",
       "sql": "screener_stage_weekly_daily.relative_strength_vs_sector",
@@ -3053,7 +3066,8 @@
         "definition": "RS vs SPY (stage_analysis)",
         "id": "sigmarail.mart.screener_stage_weekly_daily.relative_strength_vs_spy",
         "kind": "concept",
-        "title": "Relative strength against the market (0-100)"
+        "title": "Relative strength against the market (0-100)",
+        "unit": "percentile"
       },
       "name": "relative_strength_vs_spy",
       "sql": "screener_stage_weekly_daily.relative_strength_vs_spy",
@@ -3074,7 +3088,8 @@
         "definition": "Risk level",
         "id": "sigmarail.mart.screener_stage_weekly_daily.risk_level",
         "kind": "concept",
-        "title": "Risk level from average true range (category)"
+        "title": "Risk level from average true range (category)",
+        "unit": "text"
       },
       "name": "risk_level",
       "sql": "screener_stage_weekly_daily.risk_level",
@@ -3095,7 +3110,8 @@
         "definition": "10w SMA slope from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma10w_slope",
         "kind": "concept",
-        "title": "10-week moving average change over 1 week (fraction)"
+        "title": "10-week moving average change over 1 week (fraction)",
+        "unit": "fraction"
       },
       "name": "sma10w_slope",
       "sql": "screener_stage_weekly_daily.sma10w_slope",
@@ -3116,7 +3132,8 @@
         "definition": "200d trend from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma200d_trend",
         "kind": "concept",
-        "title": "Close distance from the 200-day moving average (fraction)"
+        "title": "Close distance from the 200-day moving average (fraction)",
+        "unit": "fraction"
       },
       "name": "sma200d_trend",
       "sql": "screener_stage_weekly_daily.sma200d_trend",
@@ -3137,7 +3154,8 @@
         "definition": "30w SMA slope from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma30w_slope",
         "kind": "concept",
-        "title": "30-week moving average change over 1 week (fraction)"
+        "title": "30-week moving average change over 1 week (fraction)",
+        "unit": "fraction"
       },
       "name": "sma30w_slope",
       "sql": "screener_stage_weekly_daily.sma30w_slope",
@@ -3158,7 +3176,8 @@
         "definition": "50d SMA slope ~20d from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma50d_slope_20d",
         "kind": "concept",
-        "title": "50-day moving average change over 20 sessions (fraction)"
+        "title": "50-day moving average change over 20 sessions (fraction)",
+        "unit": "fraction"
       },
       "name": "sma50d_slope_20d",
       "sql": "screener_stage_weekly_daily.sma50d_slope_20d",
@@ -3179,7 +3198,8 @@
         "definition": "50w SMA slope from stage_analysis",
         "id": "sigmarail.mart.screener_stage_weekly_daily.sma50w_slope",
         "kind": "concept",
-        "title": "50-week moving average change over 1 week (fraction)"
+        "title": "50-week moving average change over 1 week (fraction)",
+        "unit": "fraction"
       },
       "name": "sma50w_slope",
       "sql": "screener_stage_weekly_daily.sma50w_slope",
@@ -3200,7 +3220,8 @@
         "definition": "Legacy broad-stage value projected from stage_analysis for existing daily-keyed allocation/screen consumers. This compatibility field is not the canonical detailed daily or completed-week stage output; weekly stage_code and stage_duration remain on weekly_metrics_derived at weekly grain. See the SigmaRail core compatibility contract.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_primary",
         "kind": "concept",
-        "title": "Broad stage (stage 1-4)"
+        "title": "Broad stage (stage 1-4)",
+        "unit": "text"
       },
       "name": "stage_primary",
       "sql": "screener_stage_weekly_daily.stage_primary",
@@ -3221,7 +3242,8 @@
         "definition": "Stage quality 0-100",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_quality",
         "kind": "concept",
-        "title": "Stage quality (score 0-100)"
+        "title": "Stage quality (score 0-100)",
+        "unit": "ratio"
       },
       "name": "stage_quality",
       "sql": "screener_stage_weekly_daily.stage_quality",
@@ -3242,7 +3264,8 @@
         "definition": "Stage transition label",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_transition",
         "kind": "concept",
-        "title": "Stage transition, new or continuing (category)"
+        "title": "Stage transition, new or continuing (category)",
+        "unit": "text"
       },
       "name": "stage_transition",
       "sql": "screener_stage_weekly_daily.stage_transition",
@@ -3263,7 +3286,8 @@
         "definition": "Stock ticker symbol",
         "id": "sigmarail.mart.screener_stage_weekly_daily.ticker",
         "kind": "concept",
-        "title": "Ticker (text)"
+        "title": "Ticker (text)",
+        "unit": "text"
       },
       "name": "ticker",
       "sql": "screener_stage_weekly_daily.ticker",
@@ -3284,7 +3308,8 @@
         "definition": "Trend consistency",
         "id": "sigmarail.mart.screener_stage_weekly_daily.trend_consistency",
         "kind": "concept",
-        "title": "Trend consistency (0, 0.5 or 1)"
+        "title": "Trend consistency (0, 0.5 or 1)",
+        "unit": "ratio"
       },
       "name": "trend_consistency",
       "sql": "screener_stage_weekly_daily.trend_consistency",
@@ -3305,7 +3330,8 @@
         "definition": "Legacy stage_analysis trend-duration field retained for compatibility. It is not the canonical completed-week stage_duration.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.trend_duration_weeks",
         "kind": "concept",
-        "title": "Weeks in the current trend (weeks)"
+        "title": "Weeks in the current trend (weeks)",
+        "unit": "count"
       },
       "name": "trend_duration_weeks",
       "sql": "screener_stage_weekly_daily.trend_duration_weeks",
@@ -3326,7 +3352,8 @@
         "definition": "Trend regime",
         "id": "sigmarail.mart.screener_stage_weekly_daily.trend_regime",
         "kind": "concept",
-        "title": "Trend regime from the 50-week moving average (category)"
+        "title": "Trend regime from the 50-week moving average (category)",
+        "unit": "text"
       },
       "name": "trend_regime",
       "sql": "screener_stage_weekly_daily.trend_regime",
@@ -3347,7 +3374,8 @@
         "definition": "Volatility regime",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volatility_regime",
         "kind": "concept",
-        "title": "Volatility regime (category)"
+        "title": "Volatility regime (category)",
+        "unit": "text"
       },
       "name": "volatility_regime",
       "sql": "screener_stage_weekly_daily.volatility_regime",
@@ -3368,7 +3396,8 @@
         "definition": "Volume accumulation",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_accumulation",
         "kind": "concept",
-        "title": "Heavy-volume up day or down day (-1, 0 or 1)"
+        "title": "Heavy-volume up day or down day (-1, 0 or 1)",
+        "unit": "ratio"
       },
       "name": "volume_accumulation",
       "sql": "screener_stage_weekly_daily.volume_accumulation",
@@ -3389,7 +3418,8 @@
         "definition": "Breakout volume ratio",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_breakout_ratio",
         "kind": "concept",
-        "title": "Volume to its 20-day average, banded (1, 1.5 or 2)"
+        "title": "Volume to its 20-day average, banded (1, 1.5 or 2)",
+        "unit": "ratio"
       },
       "name": "volume_breakout_ratio",
       "sql": "screener_stage_weekly_daily.volume_breakout_ratio",
@@ -3410,7 +3440,8 @@
         "definition": "Breakout strength",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_breakout_strength",
         "kind": "concept",
-        "title": "Volume surge strength (0 to 3)"
+        "title": "Volume surge strength (0 to 3)",
+        "unit": "ratio"
       },
       "name": "volume_breakout_strength",
       "sql": "screener_stage_weekly_daily.volume_breakout_strength",
@@ -3431,7 +3462,8 @@
         "definition": "Volume divergence",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_divergence",
         "kind": "concept",
-        "title": "Volume diverging from the day's price move (-1, 0 or 1)"
+        "title": "Volume diverging from the day's price move (-1, 0 or 1)",
+        "unit": "ratio"
       },
       "name": "volume_divergence",
       "sql": "screener_stage_weekly_daily.volume_divergence",
@@ -3452,7 +3484,8 @@
         "definition": "Volume vs MA ratio",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_sma_ratio",
         "kind": "concept",
-        "title": "Volume to its 20-day average (ratio)"
+        "title": "Volume to its 20-day average (ratio)",
+        "unit": "ratio"
       },
       "name": "volume_sma_ratio",
       "sql": "screener_stage_weekly_daily.volume_sma_ratio",
@@ -3473,7 +3506,8 @@
         "definition": "Volume trend",
         "id": "sigmarail.mart.screener_stage_weekly_daily.volume_trend",
         "kind": "concept",
-        "title": "Volume against its 20-day average, from distribution to accumulation (signal -1 to 1)"
+        "title": "Volume against its 20-day average, from distribution to accumulation (signal -1 to 1)",
+        "unit": "ratio"
       },
       "name": "volume_trend",
       "sql": "screener_stage_weekly_daily.volume_trend",
