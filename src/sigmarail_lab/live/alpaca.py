@@ -49,6 +49,16 @@ def load_keys(profile_id: str, path: str | Path | None = None) -> Keys:
 Fetch = Callable[[urllib.request.Request], Any]
 
 
+@dataclass(frozen=True)
+class Liquidation:
+    """What a liquidation did, position by position (#917 item 1): the symbols whose close
+    Alpaca accepted, and those it refused, each with its reason. Accepted means Alpaca took the
+    closing order; it fills in the market."""
+
+    closed: list[str]
+    held: dict[str, str]
+
+
 def _urlopen(request: urllib.request.Request) -> Any:
     with urllib.request.urlopen(request, timeout=15) as response:
         body = response.read()
@@ -86,9 +96,32 @@ class AlpacaPaper:
         orders = self._call("GET", "/v2/orders?status=open&limit=500") or []
         return {str(p["symbol"]) for p in positions} | {str(o["symbol"]) for o in orders}
 
-    def liquidate(self) -> None:
-        """A ``stop_and_liquidate`` request: cancel the open orders and close every position."""
-        self._call("DELETE", "/v2/positions?cancel_orders=true")
+    def liquidate(self) -> Liquidation:
+        """A ``stop_and_liquidate`` request: cancel the open orders and close every position.
+
+        Alpaca answers 207 Multi-Status, one entry per position, ``{"symbol", "status", "body"}``:
+        a 2xx status is a closing order it accepted; any other is a position still held, with
+        Alpaca's message. An answer of another shape raises ``ValueError``, so the runner tries
+        again at its next pass."""
+        answer = self._call("DELETE", "/v2/positions?cancel_orders=true") or []
+        if not isinstance(answer, list):
+            # A ValueError, as every bad answer is: the runner alerts and tries again.
+            raise ValueError(  # noqa: TRY004
+                f"Alpaca's close-all answer isn't its 207 list of positions: {str(answer)[:200]}")
+        closed, held = [], {}
+        for entry in answer:
+            try:
+                symbol, status = str(entry["symbol"]), int(entry["status"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError(f"an entry of Alpaca's 207 close-all answer has no symbol and status: "
+                                 f"{str(entry)[:200]}") from exc
+            if 200 <= status < 300:
+                closed.append(symbol)
+                continue
+            body = entry.get("body") if isinstance(entry.get("body"), dict) else {}
+            message = str(body.get("message") or "").strip()
+            held[symbol] = f"{message} ({status})" if message else f"HTTP {status}"
+        return Liquidation(closed=sorted(closed), held=dict(sorted(held.items())))
 
 
-__all__ = ["KEYS_FILE_ENV", "AlpacaPaper", "BrokerKeysError", "Keys", "load_keys"]
+__all__ = ["KEYS_FILE_ENV", "AlpacaPaper", "BrokerKeysError", "Keys", "Liquidation", "load_keys"]

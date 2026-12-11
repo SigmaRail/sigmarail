@@ -12,7 +12,13 @@ from types import SimpleNamespace
 import pytest
 
 from sigmarail_lab.live import engine, project
-from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, Keys, load_keys
+from sigmarail_lab.live.alpaca import (
+    AlpacaPaper,
+    BrokerKeysError,
+    Keys,
+    Liquidation,
+    load_keys,
+)
 from sigmarail_lab.live.paper_runner import (
     Deployment,
     PaperRunner,
@@ -98,6 +104,7 @@ class FakeBroker:
 
     def liquidate(self):
         self.liquidated = True
+        return Liquidation(closed=["AAA"], held={})
 
 
 @pytest.fixture
@@ -635,6 +642,41 @@ def test_the_broker_reads_and_keeps_its_keys_out_of_its_repr(tmp_path):
     assert SECRET not in repr(broker) and set(seen) == {SECRET}
 
 
+# Alpaca's answer to DELETE /v2/positions: 207 Multi-Status, one entry per position.
+PARTIAL_207 = [
+    {"symbol": "AAA", "status": 200, "body": {"id": "o-1", "symbol": "AAA", "side": "sell", "qty": "10"}},
+    {"symbol": "BBB", "status": 403, "body": {"code": 40310000, "message": "insufficient qty available for order"}},
+    {"symbol": "CCC", "status": 500, "body": None},
+]
+
+
+def test_a_liquidation_reads_each_positions_status_from_alpacas_207():
+    # #917 item 1: a refused close is a position still held, not a sale.
+    seen = []
+
+    def fetch(request):
+        seen.append((request.get_method(), request.full_url.removeprefix("https://paper-api.alpaca.markets")))
+        return PARTIAL_207
+
+    result = AlpacaPaper(Keys("PKID", SECRET), fetch=fetch).liquidate()
+
+    assert seen == [("DELETE", "/v2/positions?cancel_orders=true")]
+    assert result.closed == ["AAA"]
+    assert result.held == {"BBB": "insufficient qty available for order (403)", "CCC": "HTTP 500"}
+
+
+def test_a_liquidation_with_no_positions_closes_nothing_and_holds_nothing():
+    for answer in (None, []):
+        result = AlpacaPaper(Keys("PKID", SECRET), fetch=lambda request, a=answer: a).liquidate()
+        assert (result.closed, result.held) == ([], {})
+
+
+@pytest.mark.parametrize("answer", [{"code": 1}, ["AAA"], [{"symbol": "AAA"}], [{"symbol": "AAA", "status": "x"}]])
+def test_a_liquidation_answer_alpaca_never_sends_is_an_error(answer):
+    with pytest.raises(ValueError, match="207"):
+        AlpacaPaper(Keys("PKID", SECRET), fetch=lambda request: answer).liquidate()
+
+
 def test_a_keys_file_readable_by_others_is_refused(tmp_path):
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"p": {"key_id": "a", "secret_key": "b"}}))
@@ -851,6 +893,7 @@ def test_a_start_recorded_while_the_sale_runs_is_kept_and_the_sale_recorded(setu
     def sold_as_the_start_lands():
         broker.liquidated = True
         row.requested_action, row.runner_status = "start", ""  # the backend's _record of a start on an ended one
+        return Liquidation(closed=["AAA"], held={})
 
     broker.liquidate = sold_as_the_start_lands
     runner.tick()
@@ -863,6 +906,26 @@ def test_a_start_recorded_while_the_sale_runs_is_kept_and_the_sale_recorded(setu
     assert alerts[1]["message"] == ("a new request arrived while the runner carried out 'stop_and_liquidate', which "
                                     "ended 'liquidated': the sale stands, and the new request is carried out at the "
                                     "next pass")
+
+
+def test_a_partial_sale_is_its_own_status_naming_what_is_still_held(setup):
+    # #917 item 1: Alpaca closed AAA and refused BBB. The request ends as liquidate_partial, not
+    # liquidated, with an alert naming BBB; the runner doesn't sell again until a new request.
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
+    broker.liquidate = lambda: Liquidation(closed=["AAA"], held={"BBB": "insufficient qty available for order"})
+
+    runner.tick()
+    sold_again = []
+    broker.liquidate = lambda: sold_again.append(True)
+    runner.tick()
+
+    assert runner.store.reports == [("liquidate_partial", NAME)] and sold_again == []
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [(
+        "liquidate_partial",
+        ("stop and sell: the broker's open orders canceled and AAA closed; still held: BBB "
+         "(insufficient qty available for order). Ask for another stop and sell to try again."))]
+    assert not listed("stop_and_liquidate", "liquidate_partial")
 
 
 def test_a_sale_the_broker_refuses_is_tried_again_at_the_next_pass(setup):

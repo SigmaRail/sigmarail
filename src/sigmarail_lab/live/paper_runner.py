@@ -13,7 +13,8 @@ canonical record (``WorkspaceDeploymentReference``) and:
   is started again, and its state restores as ADR 0012 says.
 * **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
   exit and log, removes it, closes the positions and orders only when asked, deletes the
-  deployment's engine config (keys included), and reports ``stopped``.
+  deployment's engine config (keys included), and reports ``stopped``; a stop and sell reports
+  ``liquidated``, or ``liquidate_partial`` when the broker refused some positions' closes.
 * **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
   session's capture file in date order, from the session before its first decision.
 
@@ -55,16 +56,19 @@ SESSION_BEFORE_START_DAYS = 10
 STOP_ACTIONS = ("stop", "stop_and_liquidate")
 #: The runner's status once a stop and sell is done: the broker sold everything (#896).
 LIQUIDATED = "liquidated"
+#: A stop and sell the broker carried out only in part: some positions' closes were refused
+#: (#917 item 1). It ends the request; a person's new stop and sell tries again.
+LIQUIDATE_PARTIAL = "liquidate_partial"
 #: Runner statuses after which a start or a plain stop needs nothing more. The backend resets
 #: an ended deployment's status to "" on a person's start (#896).
-ENDED = ("stopped", "failed", LIQUIDATED)
+ENDED = ("stopped", "failed", LIQUIDATED, LIQUIDATE_PARTIAL)
 
 
 def listed(requested_action: str, runner_status: str) -> bool:
     """Whether the runner acts on a deployment: a stop and sell on any deployment until it is
     done, ended ones included; a start or plain stop until the deployment ended (#896)."""
     if requested_action == "stop_and_liquidate":
-        return runner_status != LIQUIDATED
+        return runner_status not in (LIQUIDATED, LIQUIDATE_PARTIAL)
     return requested_action in ("start", "stop") and runner_status not in ENDED
 #: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
@@ -316,10 +320,17 @@ class PaperRunner:
         if deployment.requested_action == "stop_and_liquidate":
             # At the broker, with or without an engine: an ended deployment's positions too (#896).
             try:
-                self.broker_for(deployment.account_profile_id).liquidate()
+                sold = self.broker_for(deployment.account_profile_id).liquidate()
             except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
                 self._alert(deployment, "liquidate_failed", f"stop and sell: the broker refused; tried again: {exc}")
                 self._report(deployment, "stopped", name)
+                return
+            if sold.held:
+                still = ", ".join(f"{symbol} ({reason})" for symbol, reason in sold.held.items())
+                self._alert(deployment, LIQUIDATE_PARTIAL, (
+                    f"stop and sell: the broker's open orders canceled and {', '.join(sold.closed) or 'no position'} "
+                    f"closed; still held: {still}. Ask for another stop and sell to try again."))
+                self._report(deployment, LIQUIDATE_PARTIAL, name)
                 return
             self._alert(deployment, "liquidated",
                         "stop and sell: the broker's open orders canceled and every position closed")
