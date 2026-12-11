@@ -116,7 +116,7 @@
     {
       "id": "action",
       "term": "Action",
-      "definition": "What a rule does when its condition is true, such as insight, target_weight, exit_fraction or order. An action returns an effect that its slot applies; it never changes state itself. Each slot allows only its own actions: Studio won't run a strategy that puts one slot's action in another.",
+      "definition": "What a rule does when its condition is true. It flags a stock (insight), sets how much to hold (target), sells (exit), or sends an order. Each slot has its own actions, so a Portfolio action can't go in Alpha: Studio won't run a strategy that puts one slot's action in another.",
       "records": [
         "0005",
         "0006"
@@ -268,7 +268,7 @@
     {
       "id": "unknown",
       "term": "Unknown",
-      "definition": "A value that can't be known: missing data, a stop not yet set, a division by zero. A test that reads it is neither true nor false. The rule still fires if the whole condition comes out exactly true anyway: under any, one true test is enough; under all, one false test already makes it false. To act on a missing value, test it with is_known (never unknown), or give a fallback with coalesce.",
+      "definition": "A value that isn't there: missing data, a stop not yet set, a division by zero. A test that reads it is neither true nor false. The rule still fires if the whole condition comes out exactly true anyway: under any, one true test is enough; under all, one false test already makes it false. To act on a missing value, test whether it is known, or give a fallback with \"or else\".",
       "records": [
         "0003"
       ],
@@ -277,7 +277,7 @@
         "condition",
         "test"
       ],
-      "example": "Before any stop is set, pos.stop is unknown, so pos.last_price below pos.stop is neither true nor false and r0 doesn't sell. is_known(pos.stop) says whether a stop exists."
+      "example": "Before any stop is set, the position's stop is unknown, so \"last price below stop\" is neither true nor false and r0 doesn't sell. \"Stop is known\" says whether a stop exists."
     },
     {
       "id": "universe_member",
@@ -547,6 +547,24 @@
       ]
     },
     {
+      "id": "backtest",
+      "term": "What a backtest is",
+      "definition": "A backtest replays the past one trading day at a time. Each day the strategy makes one decision, using only data up to that day's decision time, never a later day. Its orders fill against the stored daily prices by fixed rules, and the costs you entered are taken from every fill. It shows what these rules would have done. It's a model of trading, not a record of it.",
+      "records": [
+        "0007",
+        "0015",
+        "0028",
+        "0096"
+      ],
+      "fields": [],
+      "see_also": [
+        "decision",
+        "when_it_trades",
+        "daily_bar_fill",
+        "close_stand_in"
+      ]
+    },
+    {
       "id": "daily_bar_fill",
       "term": "How a daily bar fills an order",
       "definition": "A backtest fills orders against each session's open, high, low and close. A market order fills at the open or, under Trade at the close, at the close. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.",
@@ -585,7 +603,7 @@
     {
       "id": "decision",
       "term": "Decision",
-      "definition": "One run of the five slots. When it happens is the strategy's schedule. Under Trade at the open it decides 30 minutes before the session's open, on data through the previous close; a market order fills at that open, and a limit or stop order works through that session and expires unfilled at its close. Under Trade at the close it decides at the session's close, on data through that close; a market order at the close fills at that close, and a limit or stop order works through the next session. Each data date gets at most one decision.",
+      "definition": "Once each trading day, the strategy looks at the market and decides what to buy, sell or change: one run of the five slots. Under Trade at the open it decides before the market opens, from yesterday's close, and its orders fill at today's open. Under Trade at the close it decides at today's close and trades at that close. You choose which in Settings, under When it trades. In detail: under Trade at the open it decides 30 minutes before the session's open, on data through the previous close; a market order fills at that open, and a limit or stop order works through that session and expires unfilled at its close. Under Trade at the close it decides at the session's close, on data through that close; a market order at the close fills at that close, and a limit or stop order works through the next session. Each data date gets at most one decision.",
       "records": [
         "0015",
         "0042",
@@ -593,6 +611,7 @@
       ],
       "fields": [],
       "see_also": [
+        "when_it_trades",
         "data_date",
         "decision_session"
       ]
@@ -600,31 +619,64 @@
     {
       "id": "data_date",
       "term": "Data date",
-      "definition": "The last completed session a decision reads, the day before the decision session. Every row, market and regime value a rule reads is as of this date.",
+      "definition": "The last completed session a decision reads: yesterday under Trade at the open, today under Trade at the close. Every row, market and regime value a rule reads is as of this date.",
       "records": [
         "0015",
-        "0084"
+        "0084",
+        "0096"
       ],
       "fields": [],
       "see_also": [
         "decision",
         "decision_session"
       ],
-      "example": "A decision made before Tuesday's open reads Monday's close: Monday is the data date, Tuesday the decision session."
+      "example": "Under Trade at the open, a decision made before Tuesday's open reads Monday's close: Monday is the data date, Tuesday the decision session. Under Trade at the close, a decision at Tuesday's close reads Tuesday's close: Tuesday is both."
     },
     {
       "id": "decision_session",
       "term": "Decision session",
-      "definition": "The session a decision is for: a market order fills at its open, and a limit or stop order works through it and expires at its close. A run's records show it beside the data date, so an order chosen on Monday's close and filled Tuesday shows both.",
+      "definition": "The session a decision is for. Under Trade at the open it is the session after the data date: a market order fills at its open, and a limit or stop order works through it and expires at its close. Under Trade at the close it is the data date itself: a market order at the close fills at its close, a market order at the open fills at the next session's open, and a limit or stop order works through the next session and expires at that session's close. A run's records show it beside the data date.",
       "records": [
         "0015",
-        "0084"
+        "0084",
+        "0096"
       ],
       "fields": [],
       "see_also": [
         "decision",
         "data_date"
       ]
+    },
+    {
+      "id": "when_it_trades",
+      "term": "When it trades",
+      "definition": "The Settings choice of when, once each trading day, the strategy decides and trades. Trade at the open: it decides before the market opens, from yesterday's close, and its orders fill at today's open. Trade at the close: it decides at today's close and trades at that close. Backtests run either; paper trading runs Trade at the open only, for now.",
+      "records": [
+        "0096",
+        "0098"
+      ],
+      "fields": [],
+      "see_also": [
+        "decision",
+        "data_date",
+        "close_stand_in"
+      ]
+    },
+    {
+      "id": "close_stand_in",
+      "term": "The 15:45 stand-in",
+      "definition": "Under Trade at the close, a backtest decides on the session's official close and trades at that same close. Live trading can't: the broker takes orders for the closing auction only until 15:50 ET, before the close exists. So live trading at the close, once built, decides at 15:47 ET on prices cut at 15:45, read from the broker's IEX feed, and sends its orders by 15:48:30. The backtest uses the close as its stand-in for that 15:45 price. Measured on full-market data from November 2024 through 2025, the median gap between the two was 0.24%, and a \"close above the prior 20-day high\" rule answered differently on about 16% of the days it was true at either time. So an at-close backtest is slightly optimistic. Paper trading at the close will measure the real gap on IEX.",
+      "records": [
+        "0096",
+        "0098"
+      ],
+      "fields": [],
+      "see_also": [
+        "when_it_trades",
+        "decision",
+        "backtest"
+      ],
+      "example": "A floor on today's 20-day dollar volume needs today's full volume, which live doesn't have at 15:45. Written on the day before, lag(adv20_dollar, 1), it reads a final value in a backtest and live alike."
     },
     {
       "id": "raw_price",
@@ -682,7 +734,7 @@
     {
       "id": "trade",
       "term": "Trade",
-      "definition": "A closed trade, as the trades table and the Trades count show it, is LEAN's: each sale that reduces a position closes one trade for each purchase it sells from, oldest purchase first. A partial sale closes a trade, and the shares left stay open. A trade's profit is before commission (slippage is already in its prices); the run's commission total is shown separately. The by-setup win rates count setup trades instead.",
+      "definition": "One buy and the sale that closes it. If a sale closes part of a position, that part is a trade, and the shares left are still open. When one sale sells shares from several purchases, it closes one trade for each purchase, oldest first; this is how the trades table and the Trades count show them. A trade's profit is before commission (slippage is already in its prices); the run's commission total is shown separately. The by-setup win rates count setup trades instead.",
       "records": [
         "0089"
       ],
@@ -741,7 +793,7 @@
     {
       "id": "max_drawdown",
       "term": "Max drawdown",
-      "definition": "The largest fall of the account's daily equity from a previous high over the whole run, as a share of that high. Stored as a positive fraction (0.083 = an 8.3% fall) and never reset. Not acct.drawdown, which rules read only at decisions and which restarts after an entry pause.",
+      "definition": "The largest fall of the account from a previous high over the whole run, as a share of that high, measured on each day's ending equity. Stored as a positive fraction (0.083 = an 8.3% fall) and never reset. It isn't the drawdown your rules read, which is checked only at decisions and restarts after an entry pause.",
       "records": [
         "0089"
       ],

@@ -429,8 +429,10 @@ DECIDE_VALUES: dict[str, dict[str, str]] = {
             "at that close, with the run's costs and slippage on top. A market order at the open fills at the "
             "next session's open, and a limit, stop or stop_limit day order works through the next session "
             "and is canceled at its close. A stop the day's low reached has already sold before the "
-            "decision. A live deployment is refused until live trading at the close is built; backtests run "
-            "now."),
+            "decision. A backtest decides on the close itself, as its stand-in for the price live trading "
+            "will read: live decides at 15:47 ET on prices cut at 15:45 from the broker's IEX feed, because "
+            "closing orders are due by 15:50 (ADR 0098). A live deployment is refused until live trading at "
+            "the close is built; backtests run now."),
     },
 }
 
