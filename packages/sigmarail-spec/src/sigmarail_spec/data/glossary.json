@@ -560,7 +560,7 @@
       "term": "Saving a strategy"
     },
     {
-      "definition": "Save the strategy, then press Run backtest. In the form, choose the dates to test, the cash to start with, and a benchmark to compare with (SPY is the S&P 500). Then enter the trading costs:\n- a commission per share;\n- a minimum commission per order;\n- slippage, the price you lose on each fill, in basis points (5 bps is 0.05%).\n\nEvery cost is required: enter 0 to leave one out. Press Queue backtest. The run waits its turn, then runs; you'll find it and its results under Backtests.",
+      "definition": "Save the strategy, then press Run backtest. In the form, set the Start Date and End Date to test, the Initial Capital to start with, and a Benchmark to compare with (SPY is the S&P 500). Then enter the trading costs:\n- a commission per share;\n- a minimum commission per order;\n- slippage, the price you lose on each fill, in basis points (5 bps is 0.05%).\n\nEvery cost is required: enter 0 to leave one out. Press Queue backtest. The run waits its turn, then runs; you'll find it and its results under Backtests.",
       "fields": [],
       "id": "run_backtest",
       "records": [
@@ -1066,7 +1066,7 @@
       "term": "What paper trading can't tell you"
     },
     {
-      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the backtest you deploy, has all of these:\n- **Risk** signed off this exact version's limits before the run was made, so the run counts as evidence, and hasn't withdrawn that sign-off. A run made before the sign-off doesn't count: run a new backtest of the version once Risk has signed off;\n- the **Validator** accepted this exact version, or the owner overrode the Validator's rejection of it. A rejection stands even if an accept is recorded after it; only the owner's override lets it through. An edit makes a new version, which needs its own sign-off and accept;\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.",
+      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the backtest you deploy, has all of these:\n- **Risk** signed off this exact version's limits before the run was made, so the run counts as evidence, and hasn't withdrawn that sign-off. A run made before the sign-off doesn't count: run a new backtest of the version once Risk has signed off;\n- the **Validator** accepted this exact version. If the Validator rejected it, only the owner's override lets it through; an accept recorded later doesn't clear a rejection;\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.\n\nAn edit makes a new version, which needs its own Risk sign-off and Validator accept.",
       "fields": [],
       "id": "promotion",
       "records": [
