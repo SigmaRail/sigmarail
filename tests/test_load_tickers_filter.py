@@ -36,7 +36,7 @@ def test_sep_download_passes_ticker_param(
         api_key="test-key", base_url="https://api.sharadar.com/v1.0"
     )
 
-    def _fake_download(code, output_path, api_key, params=None, base_url=None):
+    def _fake_download(code, output_path, api_key, params=None, base_url=None, **_):
         assert params is not None
         assert params["ticker"] == "IESC"
         assert params["lastupdated.gte"] == "2026-08-24"
