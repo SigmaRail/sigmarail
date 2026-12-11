@@ -20,8 +20,10 @@ export type PaperReadiness =
   | { kind: "closed"; text: string }
   | { kind: "unknown"; text: string };
 
-export const NONE_APPROVED =
-  "None of the latest finished runs is approved for paper yet. Choose a run to see what it still needs.";
+/** Said where there's no run list to choose from, as on Monitor (#949 point 2). */
+export const NONE_APPROVED_LEAD = "None of the latest finished runs is approved for paper yet.";
+
+export const NONE_APPROVED = `${NONE_APPROVED_LEAD} Choose a run to see what it still needs.`;
 
 export const READINESS_CHECKING = "Checking whether any run can go to paper…";
 
