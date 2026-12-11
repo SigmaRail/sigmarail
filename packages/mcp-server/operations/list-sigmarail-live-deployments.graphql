@@ -1,4 +1,12 @@
-# List tenant-owned paper/live deployment records and their pinned strategy versions.
+# List tenant-owned paper/live deployment records and their pinned strategy versions. holds_slot, holds_account,
+# sale_pending, can_start and can_sell are the backend's own answers, from the checks that admit requests (ADR
+# 0103): whether it holds one of the deployment slots; whether it holds its paper account (until the runner reports
+# a full sale); whether a stop_and_liquidate is waiting for the runner; and whether a start or a stop_and_liquidate
+# by you would pass the request checks (the promotion gate's verdict is separate). Read them as served; never
+# rebuild them from runner_status. version_check is null, or {code, message} when a new start of this deployment's
+# version would now be refused (risk_sign_off_withdrawn, validator_rejected or validator_accept_missing); the
+# deployment keeps running until stopped. Decide by codes and the fields above; show message as served and never
+# match its text.
 query ListSigmaRailLiveDeployments($tenantId: ID!, $limit: Int, $status: String) {
   sigmarailLiveDeployments(tenantId: $tenantId, limit: $limit, status: $status)
 }
