@@ -1,0 +1,22 @@
+# Record the Validator's accept or reject on one strategy version (ADR 0037), naming the runs of that version it reproduced or examined; a rejection lists its reasons. The latest decision stands. This records only; it never promotes a strategy or places trades, and only the owner can override a rejection, in Studio.
+mutation RecordSigmaRailValidatorDecision(
+  $tenantId: ID!
+  $irId: String!
+  $contentHash: String!
+  $decision: String!
+  $runIds: [String!]!
+  $reasons: [String!]
+  $rationale: String
+  $label: String!
+) {
+  sigmarailRecordValidatorDecision(
+    tenantId: $tenantId
+    irId: $irId
+    contentHash: $contentHash
+    decision: $decision
+    runIds: $runIds
+    reasons: $reasons
+    rationale: $rationale
+    label: $label
+  )
+}

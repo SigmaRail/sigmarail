@@ -193,6 +193,105 @@ class WorkspaceStrategyFrameworkTemplate(WorkspaceOwnedModelMixin, TimestampedMi
         return self.name
 
 
+class AppendOnlyModel(models.Model):
+    """A record that is written once: never edited, never deleted (ADR 0036 rule 2, 0037 rule 1)."""
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("This record is append-only; record a new one instead.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("This record is append-only and is never deleted.")
+
+
+class RiskSignOff(AppendOnlyModel):
+    """Risk's sign-off on one strategy version, or the withdrawal of one (ADR 0036 rules 1-2).
+
+    A version is a strategy's ``ir_id`` and content hash. A withdrawal is a new row that names the
+    sign-off it withdraws (``withdraws``) with its reason in ``rationale`` and no limits.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.CASCADE,
+                               related_name="sigmarail_risk_sign_offs")
+    ir_id = models.CharField(max_length=255)
+    content_hash = models.CharField(max_length=64)
+    #: The role the caller declares (rule 6): always ``risk``.
+    role = models.CharField(max_length=16, default="risk")
+    #: The declared agent or session label (rule 6).
+    label = models.CharField(max_length=200)
+    #: The limits approved, as named values, such as ``{"max_drawdown_pct": 20}``.
+    limits = models.JSONField(default=dict, blank=True)
+    rationale = models.TextField()
+    withdraws = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name="withdrawal")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="sigmarail_risk_sign_offs")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["tenant", "ir_id", "content_hash"], name="sigmarail_signoff_version")]
+
+    def __str__(self):
+        return f"{'withdrawal' if self.withdraws_id else 'sign-off'} {self.ir_id}@{self.content_hash[:12]}"
+
+
+class ValidatorDecision(AppendOnlyModel):
+    """The Validator's ``accept`` or ``reject`` on one strategy version (ADR 0037 rules 1-2).
+
+    The latest decision on a version stands. A rejection lists one or more reasons.
+    """
+
+    DECISIONS = ("accept", "reject")
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.CASCADE,
+                               related_name="sigmarail_validator_decisions")
+    ir_id = models.CharField(max_length=255)
+    content_hash = models.CharField(max_length=64)
+    #: The runs the Validator reproduced or examined.
+    run_ids = models.JSONField(default=list)
+    decision = models.CharField(max_length=8)
+    reasons = models.JSONField(default=list, blank=True)
+    rationale = models.TextField(blank=True, default="")
+    role = models.CharField(max_length=16, default="validator")
+    label = models.CharField(max_length=200)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="sigmarail_validator_decisions")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["tenant", "ir_id", "content_hash"], name="sigmarail_decision_version")]
+
+    def __str__(self):
+        return f"{self.decision} {self.ir_id}@{self.content_hash[:12]}"
+
+
+class ValidatorOverride(AppendOnlyModel):
+    """The owner's override of one Validator rejection, with a reason (ADR 0037 rule 4)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey("multitenancy.Tenant", on_delete=models.CASCADE,
+                               related_name="sigmarail_validator_overrides")
+    rejection = models.ForeignKey(ValidatorDecision, on_delete=models.PROTECT, related_name="overrides")
+    reason = models.TextField()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="sigmarail_validator_overrides")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"override of {self.rejection_id}"
+
+
 class WorkspaceBacktestReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     """Canonical PostgreSQL control record for a backtest job/run.
 
@@ -217,6 +316,11 @@ class WorkspaceBacktestReference(WorkspaceOwnedModelMixin, TimestampedMixin):
         null=True,
         related_name="created_sigmarail_backtests",
     )
+    #: ADR 0036 rule 3: ``evidence`` with the Risk sign-off that stood on this version when the
+    #: run was admitted, or ``exploratory``. Fixed at admission; never changed afterwards.
+    evidence_status = models.CharField(max_length=16, default="exploratory")
+    sign_off = models.ForeignKey(RiskSignOff, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name="evidence_runs")
 
     class Meta:
         ordering = ["-created_at"]

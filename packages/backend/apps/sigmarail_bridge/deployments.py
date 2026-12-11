@@ -67,8 +67,7 @@ REFUSAL_WORDS = {
     "run_snapshot_mismatch": ("The strategy this run ran differs from the copy saved with it. Run a new backtest "
                               "and deploy that run."),
     "live_schedule_not_built": "This strategy trades at the close. Paper trading at the close isn't available yet.",
-    "not_promoted": ("Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no "
-                     "run can be approved."),
+    "not_promoted": "Not approved for paper: this run's sign-off records couldn't be read. Try again in a minute.",
     "risk_sign_off_missing": "Not approved for paper yet: Risk hasn't signed off this run's limits.",
     "risk_sign_off_withdrawn": "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
     "validator_rejected": "Not approved for paper: the Validator rejected this version of the strategy.",

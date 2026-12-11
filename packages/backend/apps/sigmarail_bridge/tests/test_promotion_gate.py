@@ -288,22 +288,23 @@ def test_a_strategy_that_trades_at_the_close_is_refused_live(client, saved):
 
 # --- fail closed: ADR 0037 rule 3, ADR 0036, ADR 0065 rule 8 (#883) ---------------------------
 
-def test_a_finished_run_at_the_open_is_refused_while_sign_offs_arent_stored(client, saved):
-    """The #816 control run: done, at the open, hashes matching. Without the 0036/0037 stores
-    the gate must refuse it, on GET and on deploy alike, and register nothing."""
+def test_a_finished_run_at_the_open_with_no_sign_off_is_refused(client, saved):
+    """The #816 control run: done, at the open, hashes matching, but admitted with no Risk
+    sign-off (#904 reads the real stores). The gate refuses it, on GET and on deploy alike, and
+    registers nothing."""
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
 
     response = _get_gate(client, fake)
     assert response.status_code == 403 and response.json()["ok"] is False
-    assert response.json()["code"] == "not_promoted"
+    assert response.json()["code"] == "risk_sign_off_missing"
 
     from apps.sigmarail_bridge.deployments import REFUSAL_WORDS
 
-    assert response.json()["message"] == REFUSAL_WORDS["not_promoted"]  # GraphQL's sentence (#896 point 4)
+    assert response.json()["message"] == REFUSAL_WORDS["risk_sign_off_missing"]  # GraphQL's sentence
 
     deployed = _deploy(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
-    assert deployed.status_code == 403 and deployed.json()["code"] == "not_promoted"
-    assert deployed.json()["message"] == REFUSAL_WORDS["not_promoted"]
+    assert deployed.status_code == 403 and deployed.json()["code"] == "risk_sign_off_missing"
+    assert deployed.json()["message"] == REFUSAL_WORDS["risk_sign_off_missing"]
     assert not WorkspaceDeploymentReference.objects.exists()
 
 

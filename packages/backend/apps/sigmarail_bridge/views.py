@@ -35,7 +35,7 @@ from .models import (
     WorkspaceStrategyReference,
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
-from . import promotion_gate, stored_screens, strategy_store
+from . import evidence, promotion_gate, stored_screens, strategy_store
 from .backtest_runs import run_phase, run_schedule, run_sessions
 
 logger = logging.getLogger(__name__)
@@ -678,6 +678,7 @@ class DomainAPIRouteView(APIView):
                     "schedule": run_schedule(job.strategy_snapshot),
                     "phase": run_phase(job.status, progress),
                     "sessions": run_sessions(progress),
+                    "evidence": evidence.run_evidence(job),
                 })
             return Response({"jobs": records, "count": len(records)})
 
@@ -707,6 +708,7 @@ class DomainAPIRouteView(APIView):
                 "schedule": run_schedule(job.strategy_snapshot),
                 "phase": run_phase(job.status, progress),
                 "sessions": run_sessions(progress),
+                "evidence": evidence.run_evidence(job),
             })
 
         if request.method == "GET" and (head_match := re.fullmatch(r"backtests/specs/([^/]+)/head", path)):
@@ -1152,6 +1154,8 @@ class DomainAPIRouteView(APIView):
                         run_id=job_id,
                         strategy_content_hash=strategy_hash,
                         strategy_snapshot=strategy.spec,
+                        # ADR 0036 rule 3: evidence only with a sign-off standing now; fixed for good.
+                        **evidence.admission_evidence(workspace, ir_id, strategy_hash),
                         configuration={
                             key: value for key, value in request_payload.items()
                             if key not in {"extra_env", "job_id", "ir_id"}
@@ -1436,6 +1440,7 @@ class DomainAPIRouteView(APIView):
                             "synced": True,
                         },
                     )
+                    # An optimization candidate is exploratory (ADR 0036 rule 4): the field's default.
                     job_reference, _ = WorkspaceBacktestReference.objects.get_or_create(
                         job_id=job_id,
                         defaults={

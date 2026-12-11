@@ -1,0 +1,4 @@
+# Withdraw a Risk sign-off with a reason (ADR 0036 rule 2). The withdrawal is a new record; runs admitted under the sign-off can no longer approve a paper deployment.
+mutation WithdrawSigmaRailRiskSignOff($tenantId: ID!, $signOffId: String!, $reason: String!, $label: String!) {
+  sigmarailWithdrawRiskSignOff(tenantId: $tenantId, signOffId: $signOffId, reason: $reason, label: $label)
+}

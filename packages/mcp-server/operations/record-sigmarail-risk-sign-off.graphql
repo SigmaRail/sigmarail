@@ -1,0 +1,18 @@
+# Record Risk's sign-off on one strategy version (ADR 0036): the approved limits as named numbers, a rationale and your declared label. Sign off before running: a run counts as evidence only if a sign-off stood on its version when it was admitted. This records only; it never promotes a strategy or places trades.
+mutation RecordSigmaRailRiskSignOff(
+  $tenantId: ID!
+  $irId: String!
+  $contentHash: String!
+  $limits: GenericScalar!
+  $rationale: String!
+  $label: String!
+) {
+  sigmarailRecordRiskSignOff(
+    tenantId: $tenantId
+    irId: $irId
+    contentHash: $contentHash
+    limits: $limits
+    rationale: $rationale
+    label: $label
+  )
+}

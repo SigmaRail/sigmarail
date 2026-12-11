@@ -1,4 +1,4 @@
-"""What the version 3 promotion gate reads about an approval run's sign-offs (#883).
+"""What the version 3 promotion gate reads about an approval run's sign-offs (#883, #904).
 
 ADR 0037 rule 3, with ADR 0036 and ADR 0065 rule 8. A paper start needs, on the approval run:
 
@@ -6,20 +6,18 @@ ADR 0037 rule 3, with ADR 0036 and ADR 0065 rule 8. A paper start needs, on the 
 2. that sign-off has no later withdrawal (0036 rule 2);
 3. no Validator rejection stands on its ``strategy_content_hash``, unless an owner override names
    it; the latest decision on the hash stands (0037 rules 2 and 4). An ``accept`` is not required;
-4. its stated costs are on record (0065 rule 8).
+4. its stated costs are on record (0065 rule 8): the costs the run was admitted with, which every
+   run must state (ADR 0007), still read as run costs.
 
-Each failed check is one refusal code (0037 rule 5). The stores these come from (0036's sign-off
-table and the evidence field on the run, 0037's decision and override tables, the stated costs)
-are not built yet: #904 builds them and fills in :func:`load`. Until then :func:`load` returns
-``None`` and the gate refuses every start as ``not_promoted``. The gate fails closed: nothing
-here may pass a run whose record can't be read.
+Each failed check is one refusal code (0037 rule 5). :func:`load` reads the stores ``evidence``
+writes. The gate fails closed: nothing here may pass a run whose record can't be read.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .models import WorkspaceBacktestReference
+from .models import RiskSignOff, ValidatorOverride, WorkspaceBacktestReference
 
 
 @dataclass(frozen=True)
@@ -37,16 +35,38 @@ class PromotionRecord:
 
 
 def load(run: WorkspaceBacktestReference) -> PromotionRecord | None:
-    """The run's promotion record; ``None`` while the stores don't exist (#904)."""
-    return None
+    """The run's promotion record, read from the 0036 and 0037 stores (#904)."""
+    from . import evidence
+
+    decision = evidence.standing_decision(run.tenant, run.ir_id, run.strategy_content_hash)
+    return PromotionRecord(
+        evidence_status=run.evidence_status,
+        sign_off_id=str(run.sign_off_id) if run.sign_off_id else None,
+        sign_off_withdrawn=bool(run.sign_off_id) and RiskSignOff.objects.filter(withdraws_id=run.sign_off_id).exists(),
+        standing_decision=decision.decision if decision else None,
+        rejection_overridden=bool(decision) and ValidatorOverride.objects.filter(rejection=decision).exists(),
+        costs_stated=_costs_stated(run),
+    )
+
+
+def _costs_stated(run: WorkspaceBacktestReference) -> bool:
+    """The run's admitted costs read as run costs (ADR 0007: every run states them, no defaults)."""
+    from sigmarail_spec.run_costs import RunCostsError, parse_run_costs
+
+    costs = (run.configuration or {}).get("cost_assumptions")
+    if not costs:
+        return False
+    try:
+        parse_run_costs(costs)
+    except RunCostsError:
+        return False
+    return True
 
 
 def refusal(record: PromotionRecord | None) -> tuple[str, str] | None:
     """The first failed check's ``(code, detail)``, or ``None`` when the run may be promoted."""
     if record is None:
-        return ("not_promoted",
-                "the Risk sign-off and Validator decision records (ADR 0036, 0037) are not stored yet "
-                "(#904), so no run can be promoted to paper")
+        return ("not_promoted", "the approval run's sign-off records could not be read")
     if record.evidence_status != "evidence" or not record.sign_off_id:
         return ("risk_sign_off_missing",
                 f"the approval run's evidence status is {record.evidence_status or 'not recorded'}, "

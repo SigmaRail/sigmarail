@@ -136,7 +136,7 @@ def test_a_repeated_start_rechecks_the_gate(setup):
     assert _ask(setup, action="start", deployment_id=deployment_id)["code"] == "run_snapshot_mismatch"
 
 
-def test_a_start_is_refused_while_sign_offs_arent_stored(setup):
+def test_a_start_is_refused_when_the_sign_off_records_cant_be_read(setup):
     """Fail closed (ADR 0037 rule 3): the mutation refuses exactly as the GET gate does."""
     with patch("apps.sigmarail_bridge.promotion_records.load", return_value=None):
         result = _start_new(setup)
