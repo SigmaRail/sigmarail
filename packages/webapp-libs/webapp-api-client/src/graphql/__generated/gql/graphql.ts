@@ -3139,7 +3139,7 @@ export type Query = {
   sigmarailScreenSchema?: Maybe<Scalars['GenericScalar']['output']>;
   /** Summarize point-in-time universe membership by sector over a bounded date range. */
   sigmarailScreenSectorRange?: Maybe<Scalars['GenericScalar']['output']>;
-  /** A Screens screen (universe_query_v1) as a version 3 Universe query, the answer Use in strategy reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit). Read-only. */
+  /** A Screens screen or built-in template (universe_query_v1, version 1 or 2) as a version 3 Universe query, the answer Use in strategy reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit). Read-only. */
   sigmarailScreenToV3Query?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read the latest or point-in-time price, trend, and relative-strength snapshot for one stock from SigmaRail's read-only daily dataset. The result reports its actual asOfDate, requestedAsOfDate, availabilityStatus, and latestAvailableDate; historical requests may resolve to the latest prior available session. */
   sigmarailStockSnapshot?: Maybe<SigmaRailStockSnapshot>;
