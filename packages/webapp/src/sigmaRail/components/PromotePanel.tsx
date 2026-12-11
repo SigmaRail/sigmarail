@@ -140,7 +140,10 @@ function requestOutcome(
   running = true,
 ): { ok: boolean; text: string } {
   if (!result.ok) return { ok: false, text: refusalSentence(result) };
-  if (action === "start") return { ok: true, text: "Requested. The paper runner picks it up within a minute; its status shows below." };
+  if (action === "start") {
+    const cancelled = result.cancelledSale ? " The sale that was waiting is cancelled; nothing was sold." : "";
+    return { ok: true, text: `Requested. The paper runner picks it up within a minute; its status shows below.${cancelled}` };
+  }
   if (action === "stop_and_liquidate" && !running) {
     return { ok: true, text: "Sale requested. The runner cancels the account's open orders and sells every position at market." };
   }
@@ -302,7 +305,12 @@ function DeploymentMonitor({
   const deployment = detailQuery.data ?? summary;
 
   const stopMutation = useMutation({
-    mutationFn: (action: DeploymentAction) => requestDeployment({ action, deploymentId }),
+    mutationFn: (action: DeploymentAction) =>
+      requestDeployment(
+        action === "start" && deployment && salePending(deployment)
+          ? { action, deploymentId, cancelPendingSale: true }
+          : { action, deploymentId },
+      ),
     onSuccess: (result, action) => {
       setAsking(null);
       setOutcome(requestOutcome(action, result, Boolean(deployment && holdsSlot(deployment))));

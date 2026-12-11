@@ -303,8 +303,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   it("Start again says it cancels a sale still waiting to run (#909 finding 3)", async () => {
     const pending = deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "stopped" });
     renderPanel({ deployments: [pending] });
+    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...pending, requested_action: "start" }, cancelledSale: true });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("That cancels the sale still waiting to run: nothing is sold");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
+    await waitFor(() =>
+      expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: pending.deployment_id, cancelPendingSale: true }),
+    );
+    expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("The sale that was waiting is cancelled; nothing was sold.");
   });
 
   it("Start again after a finished sale says nothing about cancelling one", async () => {

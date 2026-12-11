@@ -84,7 +84,7 @@ export type PaperAlert = {
 export type SkippedSession = { session: string; reason: string | null };
 
 export type DeploymentRequestResult =
-  | { ok: true; deployment: PaperDeployment }
+  | { ok: true; deployment: PaperDeployment; cancelledSale?: boolean }
   | { ok: false; code: string; message: string };
 
 
@@ -98,11 +98,11 @@ export const LIVE_DEPLOYMENT_QUERY = `query SigmaRailLiveDeployment($tenantId: I
 
 export const REQUEST_DEPLOYMENT_MUTATION = `mutation SigmaRailRequestDeployment(
   $tenantId: ID!, $action: String!, $deploymentId: String, $irId: String,
-  $approvalRunId: String, $accountProfileId: String
+  $approvalRunId: String, $accountProfileId: String, $cancelPendingSale: Boolean
 ) {
   sigmarailRequestDeployment(
     tenantId: $tenantId, action: $action, deploymentId: $deploymentId, irId: $irId,
-    approvalRunId: $approvalRunId, accountProfileId: $accountProfileId
+    approvalRunId: $approvalRunId, accountProfileId: $accountProfileId, cancelPendingSale: $cancelPendingSale
   )
 }`;
 
@@ -196,6 +196,8 @@ export async function requestDeployment(request: {
   irId?: string;
   approvalRunId?: string;
   accountProfileId?: string;
+  /** A start that replaces a pending stop and sell, said in the confirm (#909 finding 3). */
+  cancelPendingSale?: boolean;
 }): Promise<DeploymentRequestResult> {
   const data = (await graphql(
     REQUEST_DEPLOYMENT_MUTATION,
@@ -205,10 +207,13 @@ export async function requestDeployment(request: {
       irId: request.irId ?? null,
       approvalRunId: request.approvalRunId ?? null,
       accountProfileId: request.accountProfileId ?? null,
+      ...(request.cancelPendingSale ? { cancelPendingSale: true } : {}),
     },
     "sigmarailRequestDeployment",
-  )) as { ok?: boolean; code?: string; message?: string; deployment?: PaperDeployment } | null;
-  if (data?.ok && data.deployment) return { ok: true, deployment: data.deployment };
+  )) as { ok?: boolean; code?: string; message?: string; deployment?: PaperDeployment; cancelled_sale?: boolean } | null;
+  if (data?.ok && data.deployment) {
+    return data.cancelled_sale ? { ok: true, deployment: data.deployment, cancelledSale: true } : { ok: true, deployment: data.deployment };
+  }
   return { ok: false, code: String(data?.code ?? ""), message: String(data?.message ?? "") };
 }
 
@@ -290,6 +295,9 @@ const REFUSALS: Record<string, string> = {
   run_strategy_hash_missing: "This run didn't record which version of the strategy it ran. Run a new backtest and deploy that run.",
   run_snapshot_mismatch: "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.",
   live_schedule_not_built: "This strategy trades at the close. Paper trading at the close isn't available yet.",
+  nothing_to_sell: "This deployment has never had a paper account, so it has nothing to sell.",
+  already_sold: "This deployment's positions were already sold. Nothing was changed.",
+  sale_pending: "This deployment is still selling its positions. Starting it again cancels the sale; confirm that to go ahead.",
   ...NOT_APPROVED_WORDS,
 };
 

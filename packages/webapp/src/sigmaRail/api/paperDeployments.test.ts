@@ -49,6 +49,18 @@ describe("paper deployments client (#883)", () => {
     });
   });
 
+  it("a start over a pending sale sends cancelPendingSale and reads cancelled_sale (#909)", async () => {
+    fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: true, deployment: base, cancelled_sale: true } }));
+    const result = await requestDeployment({ action: "start", deploymentId: "d1", cancelPendingSale: true });
+    expect(result).toEqual({ ok: true, deployment: base, cancelledSale: true });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.query).toContain("cancelPendingSale: $cancelPendingSale");
+    expect(body.variables.cancelPendingSale).toBe(true);
+    for (const code of ["nothing_to_sell", "already_sold", "sale_pending", "account_not_found"]) {
+      expect(refusalWords(code)).not.toMatch(/refused this request|_/);
+    }
+  });
+
   it("returns a refusal's code, and its words never show the code", async () => {
     fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: false, code: "deployment_limit", message: "At most 2" } }));
     const result = await requestDeployment({ action: "start", deploymentId: "d1" });
