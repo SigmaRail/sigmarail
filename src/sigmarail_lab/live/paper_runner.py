@@ -90,7 +90,8 @@ class Deployment:
 class Store(Protocol):
     def deployments(self) -> list[Deployment]: ...
 
-    def report(self, deployment_id: str, runner_status: str, container_name: str | None = None) -> None: ...
+    def report(self, deployment_id: str, runner_status: str, container_name: str | None = None, *,
+               action: str) -> bool: ...  # written only while ``action`` is still the requested one
 
 
 class Docker(Protocol):
@@ -176,9 +177,9 @@ class PaperRunner:
         state = self.docker.state(name)
         if state == "running":
             if not self._clock_ok(deployment, daily=True):
-                self.store.report(deployment.deployment_id, "clock_alert", name)
+                self._report(deployment, "clock_alert", name)
             else:
-                self.store.report(deployment.deployment_id, "running", name)
+                self._report(deployment, "running", name)
             self._capture(deployment)
             return
         if state is not None:
@@ -187,10 +188,10 @@ class PaperRunner:
             if self._gave_up(deployment, name, "stopped"):
                 return
         if len(self.docker.running_live() - {name}) >= MAX_LIVE:
-            self.store.report(deployment.deployment_id, "waiting_slot")
+            self._report(deployment, "waiting_slot")
             return
         if not self._clock_ok(deployment, daily=False):
-            self.store.report(deployment.deployment_id, "clock_skew")  # refused; tried again next pass
+            self._report(deployment, "clock_skew")  # refused; tried again next pass
             return
         self._start(deployment, name)
 
@@ -209,9 +210,9 @@ class PaperRunner:
             # Only what can't change on a retry; a bad broker reply is tried again next pass.
             # It can't start as recorded; it ends, and its slot frees (the backend's RUNNER_ENDED).
             self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
-            self.store.report(deployment.deployment_id, "failed", name)
+            self._report(deployment, "failed", name)
             return
-        self.store.report(deployment.deployment_id, "starting", name)
+        self._report(deployment, "starting", name)
         # The session before the first decision, if it's loaded. A failed capture doesn't hold
         # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
@@ -226,9 +227,9 @@ class PaperRunner:
                 if self._gave_up(deployment, name, "failed to start"):
                     return
             # A container that exited is kept, counted and removed when the next pass finds it.
-            self.store.report(deployment.deployment_id, "start_failed", name)
+            self._report(deployment, "start_failed", name)
             return
-        self.store.report(deployment.deployment_id, "running", name)
+        self._report(deployment, "running", name)
 
     def _launch(self, deployment: Deployment, folder: project.DeploymentFolder, keys: Any) -> engine.EngineLaunch:
         """The engine's config, written afresh from the secret at every start, and the container."""
@@ -299,7 +300,7 @@ class PaperRunner:
         if count <= MAX_RESTARTS:
             return False
         self._alert(deployment, "gave_up", f"{what} {count} times today; giving up")
-        self.store.report(deployment.deployment_id, "failed", name)
+        self._report(deployment, "failed", name)
         return True
 
     def _stop(self, deployment: Deployment) -> None:
@@ -318,13 +319,13 @@ class PaperRunner:
                 self.broker_for(deployment.account_profile_id).liquidate()
             except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
                 self._alert(deployment, "liquidate_failed", f"stop and sell: the broker refused; tried again: {exc}")
-                self.store.report(deployment.deployment_id, "stopped", name)
+                self._report(deployment, "stopped", name)
                 return
             self._alert(deployment, "liquidated",
                         "stop and sell: the broker's open orders canceled and every position closed")
-            self.store.report(deployment.deployment_id, LIQUIDATED, name)
+            self._report(deployment, LIQUIDATED, name)
             return
-        self.store.report(deployment.deployment_id, "stopped", name)
+        self._report(deployment, "stopped", name)
 
     # ----- the clock (rule 4) --------------------------------------------------------------
 
@@ -388,6 +389,22 @@ class PaperRunner:
             self.corrections_checked[deployment.deployment_id] = now.date()
             for message in messages:
                 self._alert(deployment, "correction", message)
+
+    # ----- the record (ADR 0100 rule 1) --------------------------------------------------------
+
+    def _report(self, deployment: Deployment, runner_status: str, container_name: str | None = None) -> bool:
+        """Report what this pass did for the deployment's requested action. If another request
+        was recorded meanwhile, nothing is written and that request is carried out at the next
+        pass (#909 finding 3); what this pass did is an alert, so the record keeps it."""
+        if self.store.report(deployment.deployment_id, runner_status, container_name,
+                             action=deployment.requested_action):
+            return True
+        self._alert(deployment, "request_changed", (
+            f"a new request arrived while the runner carried out {deployment.requested_action!r}, which ended "
+            f"{runner_status!r}"
+            + (": the sale stands, and the new request is carried out at the next pass"
+               if runner_status == LIQUIDATED else "; the new request is carried out at the next pass")))
+        return False
 
     # ----- alerts (#883) ------------------------------------------------------------------------
 

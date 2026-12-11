@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import stat
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -38,13 +39,18 @@ class FakeStore:
         self.rows, self.reports = deployments, []
 
     def deployments(self):
-        return [d for d in self.rows if listed(d.requested_action, d.runner_status)]  # as DjangoStore
+        # As DjangoStore: a fresh read, so a request recorded during a pass doesn't change what it acts on.
+        return [replace(d) for d in self.rows if listed(d.requested_action, d.runner_status)]
 
-    def report(self, deployment_id, runner_status, container_name=None):
-        self.reports.append((runner_status, container_name))
+    def report(self, deployment_id, runner_status, container_name=None, *, action=None):
+        """As DjangoStore: written only while ``action`` is still the requested one."""
         for d in self.rows:
             if d.deployment_id == deployment_id:
+                if action is not None and d.requested_action != action:
+                    return False
                 d.runner_status = runner_status
+        self.reports.append((runner_status, container_name))
+        return True
 
 
 class FakeDocker:
@@ -654,7 +660,7 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
             if "requested_action__in" in criteria:
                 return _Query(r for r in self if r.requested_action in criteria["requested_action__in"])
             if "deployment_id" in criteria:
-                return types.SimpleNamespace(update=lambda **u: written.append((criteria["deployment_id"], u)))
+                return types.SimpleNamespace(update=lambda **u: written.append((criteria, u)) or 1)
             return _Query([run]) if criteria.get("run_id") == "run-1" else _Query()
 
         def exclude(self, **criteria):
@@ -684,9 +690,11 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
     assert [d.deployment_id for d in selling] == ["sell-stopped", "sell-failed"]
     assert (deployment.deployment_id, deployment.account_profile_id, deployment.approval_spec, deployment.params) == (
         DEPLOYMENT, "alpaca-paper-1", APPROVAL, {})
-    store_module.DjangoStore().report(DEPLOYMENT, "running", NAME)
-    assert written == [(DEPLOYMENT, {"runner_status": "running", "heartbeat_at": "now", "updated_at": "now",
-                                     "container_name": NAME})]
+    # #909 finding 3: written only while the action the runner carried out is still the requested one.
+    assert store_module.DjangoStore().report(DEPLOYMENT, "running", NAME, action="start") is True
+    assert written == [({"deployment_id": DEPLOYMENT, "requested_action": "start"},
+                        {"runner_status": "running", "heartbeat_at": "now", "updated_at": "now",
+                         "container_name": NAME})]
 
 
 # ----- alerts the backend reads (#883, step 10's monitor) -----------------------------------------
@@ -831,6 +839,30 @@ def test_a_stop_and_sell_on_an_ended_deployment_sells_at_the_broker_once(setup, 
     assert broker.liquidated is False and runner.store.reports == [("liquidated", NAME)]
     assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [
         ("liquidated", "stop and sell: the broker's open orders canceled and every position closed")]
+
+
+def test_a_start_recorded_while_the_sale_runs_is_kept_and_the_sale_recorded(setup):
+    # #909 finding 3: a start with cancelPendingSale lands while the runner sells. The sale stands
+    # and is recorded; the start isn't overwritten with "liquidated", so the next pass carries it out.
+    docker, broker = FakeDocker(), FakeBroker()
+    runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
+    (row,) = runner.store.rows
+
+    def sold_as_the_start_lands():
+        broker.liquidated = True
+        row.requested_action, row.runner_status = "start", ""  # the backend's _record of a start on an ended one
+
+    broker.liquidate = sold_as_the_start_lands
+    runner.tick()
+
+    assert broker.liquidated is True
+    assert (row.requested_action, row.runner_status) == ("start", "")
+    assert [d.deployment_id for d in runner.store.deployments()] == [DEPLOYMENT]  # the next pass starts it
+    alerts = _runner_alerts(setup)
+    assert [a["kind"] for a in alerts] == ["liquidated", "request_changed"]
+    assert alerts[1]["message"] == ("a new request arrived while the runner carried out 'stop_and_liquidate', which "
+                                    "ended 'liquidated': the sale stands, and the new request is carried out at the "
+                                    "next pass")
 
 
 def test_a_sale_the_broker_refuses_is_tried_again_at_the_next_pass(setup):
