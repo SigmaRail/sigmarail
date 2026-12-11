@@ -36,9 +36,8 @@ describe("DecisionTimelineView", () => {
       expect(shown.some((text) => text.includes(difference.text))).toBe(true);
     }
     expect(screen.getByTestId("timeline-paper-unavailable")).toHaveTextContent(atClose.paper!.text);
-    // A cite reads as its record and rule, linked to the records.
-    const link = screen.getAllByRole("link", { name: "ADR 0098 rule 3" })[0];
-    expect(link).toHaveAttribute("href", expect.stringContaining("docs/adr"));
+    // A cite reads as its record and rule.
+    expect(screen.getAllByText(/ADR 0098 rule 3/).length).toBeGreaterThan(0);
   });
 
   it("shows the stand-in's #816 measurement under at_close, labelled as a measurement", () => {
@@ -67,6 +66,24 @@ describe("DecisionTimelineView", () => {
     );
     const waits = atClose.differences.find((d) => d.id === "sale_waits_for_stop_change")!;
     expect(within(screen.getByTestId("timeline-step-stops")).getByText(waits.text, { exact: false })).toBeInTheDocument();
+  });
+
+  it("defines D and this timing first, gives a difference's plain sentence before its detail, and counts the differences", () => {
+    render(<DecisionTimelineView timeline={atClose} defaultOpen />);
+    const defs = screen.getByTestId("timeline-definitions");
+    expect(defs).toHaveTextContent(atClose.definitions!.session);
+    expect(defs).toHaveTextContent(atClose.definitions!.timings!.at_close!);
+    expect(defs).not.toHaveTextContent(atClose.definitions!.timings!.before_open!);
+    const withSummary = atClose.differences.find((d) => d.summary)!;
+    const item = screen.getAllByTestId("timeline-difference").find((li) => li.textContent?.includes(withSummary.summary!))!;
+    expect(within(item).getByText("In detail")).toBeInTheDocument();
+    expect(item).toHaveTextContent(withSummary.text);
+    expect(screen.getByTestId("decision-timeline").querySelector("summary")).toHaveTextContent(
+      `${atClose.differences.length} ways paper differs`,
+    );
+    // Cites are plain text; the records' index is linked once.
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Design records" })).toHaveAttribute("href", expect.stringContaining("docs/adr"));
   });
 
   it("titles each order row from the order action's served titles", () => {

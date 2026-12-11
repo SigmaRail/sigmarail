@@ -52,6 +52,8 @@ export type TimelineDifference = {
   id: string;
   kind: string;
   step: string;
+  /** A plain first sentence, where the Spec serves one; `text` is then the detail. */
+  summary?: string;
   text: string;
   cites?: TimelineCite[];
 };
@@ -64,6 +66,8 @@ export type DecisionTimeline = {
   steps: TimelineStep[];
   differences: TimelineDifference[];
   records?: string[];
+  /** What D means, and what it means for this timing (`timings[decide]`); absent from older servers. */
+  definitions?: { session: string; timings?: Record<string, string>; cites?: TimelineCite[] };
   /** Whether paper runs this timing today, and why not when it doesn't. */
   paper?: { available: boolean; text: string; cites?: TimelineCite[] };
 };

@@ -12,7 +12,7 @@ import {
 } from "../lib/decisionTimeline";
 import { Learnable } from "../learn/Learnable";
 import type { V3Authoring } from "./strategyV3/v3Document";
-import { RecordLink } from "./RecordLink";
+import { RECORDS_INDEX } from "./RecordLink";
 
 /*
  * The decision timeline (ADR 0101, #946): one decision session, step by step, for the backtest,
@@ -35,7 +35,8 @@ function Cites({ cites }: { cites?: TimelineCite[] }) {
       {cites.map((cite, i) => (
         <span key={`${cite.record}-${cite.rule ?? ""}-${i}`}>
           {i ? ", " : ""}
-          <RecordLink record={cite.record} rule={cite.rule} className="text-ink-faint hover:text-accent hover:underline" />
+          {/^\d{4}$/.test(cite.record) ? `ADR ${cite.record}` : cite.record}
+          {cite.rule ? ` rule ${cite.rule}` : ""}
         </span>
       ))}
     </span>
@@ -84,7 +85,21 @@ function Entry({
             ) : (
               <li key={difference.id} data-testid="timeline-difference" className="text-ink">
                 <span className="font-semibold text-amber-700 dark:text-amber-300">Differs: </span>
-                {difference.text} <Cites cites={difference.cites} />
+                {difference.summary ? (
+                  <>
+                    {difference.summary}
+                    <details className="mt-0.5">
+                      <summary className="cursor-pointer text-ink-muted">In detail</summary>
+                      <p className="mt-0.5">
+                        {difference.text} <Cites cites={difference.cites} />
+                      </p>
+                    </details>
+                  </>
+                ) : (
+                  <>
+                    {difference.text} <Cites cites={difference.cites} />
+                  </>
+                )}
               </li>
             );
           })}
@@ -150,7 +165,8 @@ export function DecisionTimelineView({
           <Learnable topic="glossary:decision_session">
             <span className="underline decoration-dotted">{timeline.session}</span>
           </Learnable>
-          ) in a backtest, on paper and live, with every way paper differs
+          ) in a backtest, on paper and live · {timeline.differences.length}{" "}
+          {timeline.differences.length === 1 ? "way paper differs" : "ways paper differs"}
         </span>
       </summary>
       <div className="mt-2 space-y-3">
@@ -159,6 +175,20 @@ export function DecisionTimelineView({
             {paper.text} <Cites cites={paper.cites} />
           </p>
         ) : null}
+        {timeline.definitions ? (
+          <div data-testid="timeline-definitions" className="text-[11px] text-ink">
+            <p>{timeline.definitions.session}</p>
+            {timeline.definitions.timings?.[timeline.decide] ? <p>{timeline.definitions.timings[timeline.decide]}</p> : null}
+            <Cites cites={timeline.definitions.cites} />
+          </div>
+        ) : null}
+        {/* Cites are plain text: the index is the one place they resolve, so it is linked once (#946 review). */}
+        <p className="text-[10px] text-ink-muted">
+          Each line cites the design records it comes from.{" "}
+          <a href={RECORDS_INDEX} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+            Design records
+          </a>
+        </p>
         <div className="hidden gap-2 px-0 text-[10px] font-semibold uppercase tracking-wide text-ink-muted sm:grid sm:grid-cols-[1fr_1fr_8rem]">
           {STAGES.map((stage) => (
             <div key={stage} className="px-2">
