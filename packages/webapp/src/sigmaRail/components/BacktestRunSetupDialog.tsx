@@ -4,16 +4,16 @@ import { Input } from "@sb/webapp-core/components/ui/input";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@sb/webapp-core/components/ui/dialog";
+import { GraduationCap } from "lucide-react";
 import { fetchBacktestSpecs, submitBacktest } from "../api/backtests";
 import { AS_OF_RANGE_QUERY } from "../lib/asOfRangeQuery";
 import type { EvaluationConfig, SubmitBacktestResponse } from "../types";
 import { evaluationExtraEnv, stampEvaluation } from "../lib/evaluationSpec";
 import { EMPTY_RUN_COSTS, RUN_COST_FIELDS, parseRunCosts, type RunCostsDraft } from "../lib/runCosts";
 import { costsDraft, strategyRunNote, type LastRunSettings } from "../lib/strategyRun";
-import { INITIAL_EVALUATION_CONFIG, EvaluationSettingsPanel } from "./workbench/EvaluationSettingsPanel";
-import { GraduationCap } from "lucide-react";
 import { Learnable, topicHasText } from "../learn/Learnable";
 import { useLearn } from "../learn/LearnProvider";
+import { INITIAL_EVALUATION_CONFIG, EvaluationSettingsPanel } from "./workbench/EvaluationSettingsPanel";
 
 /** The form's Learn topic: running a backtest, from the Spec glossary (#918); until it's served, what a backtest is. */
 const FORM_TOPIC = "glossary:run_backtest";

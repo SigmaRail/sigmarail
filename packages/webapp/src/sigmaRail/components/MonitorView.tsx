@@ -1,9 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchBacktestRuns } from '../api/backtests';
-import { READINESS_CHECKING, usePaperReadiness } from '../lib/paperReadiness';
-import { fetchPaperDeployments, holdsSlot } from '../api/paperDeployments';
-import { DeploymentRow } from './PromotePanel';
-import type { StudioMode } from '../types';
 import { PageHeadline } from '@sb/webapp-core/components/pageHeadline';
 import { Button } from '@sb/webapp-core/components/ui/button';
 import { Card } from '@sb/webapp-core/components/ui/card';
@@ -12,6 +7,11 @@ import {
   AlertDescription,
   AlertTitle,
 } from '@sb/webapp-core/components/ui/alert';
+import { fetchBacktestRuns } from '../api/backtests';
+import { READINESS_CHECKING, usePaperReadiness } from '../lib/paperReadiness';
+import { fetchPaperDeployments, holdsSlot } from '../api/paperDeployments';
+import type { StudioMode } from '../types';
+import { DeploymentRow } from './PromotePanel';
 
 export function MonitorView({
   onModeChange,
