@@ -1,10 +1,14 @@
 -- kind=sigmarail_derived layer=L2
--- ARQ growth / QoQ acceleration computed from L1 `arq` (vendor_copy).
--- Additive: L1 `arq` retains legacy calc columns for rollback; L2 is the write path.
+-- What was known of a ticker's ARQ filings once a filing date's filings were in (ADR 0105 rule 3):
+-- the filing in use, how many filings of its period were known, and the growth fields.
 CREATE TABLE IF NOT EXISTS arq_derived
 (
     `ticker` String COMMENT 'Ticker Symbol. Unique identifier for a security.',
-    `date` Date COMMENT 'Calendar date of the quarter end (aligned with arq.date).',
+    `date` Date COMMENT 'A filing date of the ticker. The row is the state once the filings of that date are known; a session reads the latest row dated before it (ADR 0105 rules 2 and 3).',
+    `datekey` Date COMMENT 'Filing date of the values in use: the latest known filing of the current period.',
+    `reportperiod` Date COMMENT 'The current period: the latest report period among the known filings.',
+    `calendardate` Date COMMENT 'Calendar quarter of the current period. Periods are compared by it.',
+    `filings` UInt32 COMMENT 'How many filings of the current period were known.',
     `revenue_growth_yoy` Nullable(Float64) COMMENT 'kind=sigmarail_derived. YoY Revenue growth (ARQ vs 4Q ago).',
     `eps_growth_yoy` Nullable(Float64) COMMENT 'kind=sigmarail_derived. YoY EPS growth (ARQ vs 4Q ago).',
     `fcf_growth_yoy` Nullable(Float64) COMMENT 'kind=sigmarail_derived. YoY FCF growth (ARQ vs 4Q ago).',
@@ -30,15 +34,20 @@ COMMENT 'kind=sigmarail_derived layer=L2 target=arq_derived';
 
 -- Managed transform view for target: arq_derived
 -- kind=sigmarail_derived layer=L2
--- Populates arq_derived from L1 arq FINAL history (growth + QoQ / Q2 / Q3 acceleration + PMI).
--- Expects SQL variables: history_start_date, chunk_start_date, chunk_end_date
--- Q2/Q3 YoY accel needs ~8 quarters of raw ARQ (4 YoY points, each vs 4Q ago) → 800d lookback.
+-- One row per ticker and filing date in the chunk: the state ADR 0105 rule 2 gives once that
+-- date's filings are known. Every earlier filing of the ticker is read, because a period keeps
+-- the values of its own latest known filing however long ago that was.
+-- Expects SQL variables: chunk_start_date, chunk_end_date
 --
 DROP VIEW IF EXISTS xform_arq_derived;
 
 CREATE VIEW IF NOT EXISTS xform_arq_derived (
     ticker,
     date,
+    datekey,
+    reportperiod,
+    calendardate,
+    filings,
     revenue_growth_yoy,
     eps_growth_yoy,
     fcf_growth_yoy,
@@ -55,140 +64,132 @@ CREATE VIEW IF NOT EXISTS xform_arq_derived (
     pmi_up_q3,
     lastupdated
 )
-COMMENT '{"order":16,"target":"arq_derived","sources":["arq"],"chunk_size":"6m","grain":"date","lookback":"800d","lookahead_sessions":0,"benchmarks":[],"reads":{"arq":["revenue","netinccmn","epsdil","fcf","lastupdated"],"arq_derived":["lastupdated"]}}'
+COMMENT '{"order":16,"target":"arq_derived","sources":["arq"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"arq":["date","reportperiod","calendardate","revenue","netinccmn","epsdil","fcf"]}}'
 AS
 WITH
-ticker_freshness_check AS (
+-- Every filing, up to the chunk's end, of the tickers that filed in the chunk.
+filings AS (
     SELECT
-        d.ticker,
-        count() as target_row_count,
-        max(d.lastupdated) as target_last_updated
-    FROM arq_derived d FINAL
-    WHERE d.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY d.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
+        ticker, date AS filed, reportperiod, calendardate,
+        toYear(calendardate) * 4 + toQuarter(calendardate) AS quarter,
+        tuple(revenue, epsdil, fcf, netinccmn) AS reported
     FROM arq FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 800 DAY AND {chunk_end_date:String}
-    GROUP BY ticker
+    WHERE date <= toDate({chunk_end_date:String})
+      AND ticker IN (
+          SELECT ticker FROM arq FINAL
+          WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+      )
 ),
-tickers_needing_update AS (
+-- For each filing date in the chunk, the filings known once it is in.
+known AS (
+    SELECT e.ticker AS ticker, e.as_of AS as_of, f.filed AS filed, f.reportperiod AS reportperiod,
+           f.calendardate AS calendardate, f.quarter AS quarter, f.reported AS reported
+    FROM (SELECT DISTINCT ticker, filed AS as_of FROM filings WHERE filed >= toDate({chunk_start_date:String})) AS e
+    INNER JOIN filings AS f ON e.ticker = f.ticker
+    WHERE f.filed <= e.as_of
+),
+-- A report period has the values of its latest known filing.
+report_periods AS (
     SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
+        ticker, as_of, reportperiod,
+        max(filed) AS datekey,
+        count() AS filings,
+        argMax(calendardate, filed) AS calendardate,
+        argMax(quarter, filed) AS quarter,
+        argMax(reported, filed) AS reported
+    FROM known
+    GROUP BY ticker, as_of, reportperiod
 ),
-arq_history AS (
-    SELECT ticker, date, revenue, epsdil, fcf, netinccmn
-    FROM arq FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 800 DAY AND {chunk_end_date:String}
-      AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
-),
-arq_with_calcs AS (
+-- One value per calendar quarter: when two report periods share one, the later period.
+quarters AS (
     SELECT
-        a.ticker,
-        a.date,
-        CASE WHEN COUNT(a.revenue) OVER w_yoy_4q >= 5
-             THEN (a.revenue - lagInFrame(a.revenue, 4) OVER w_yoy_4q) / nullIf(abs(lagInFrame(a.revenue, 4) OVER w_yoy_4q), 0)
-             ELSE NULL END as revenue_growth_yoy_calc,
-        CASE WHEN COUNT(a.epsdil) OVER w_yoy_4q >= 5
-             THEN (a.epsdil - lagInFrame(a.epsdil, 4) OVER w_yoy_4q) / nullIf(abs(lagInFrame(a.epsdil, 4) OVER w_yoy_4q), 0)
-             ELSE NULL END as eps_growth_yoy_calc,
-        CASE WHEN COUNT(a.fcf) OVER w_yoy_4q >= 5
-             THEN (a.fcf - lagInFrame(a.fcf, 4) OVER w_yoy_4q) / nullIf(abs(lagInFrame(a.fcf, 4) OVER w_yoy_4q), 0)
-             ELSE NULL END as fcf_growth_yoy_calc,
-        CASE WHEN COUNT(a.netinccmn) OVER w_yoy_4q >= 5
-             THEN (a.netinccmn - lagInFrame(a.netinccmn, 4) OVER w_yoy_4q) / nullIf(abs(lagInFrame(a.netinccmn, 4) OVER w_yoy_4q), 0)
-             ELSE NULL END as netincome_growth_yoy_calc,
-        CASE WHEN COUNT(a.epsdil) OVER w_qoq >= 2
-             THEN (a.epsdil - lagInFrame(a.epsdil, 1) OVER w_qoq) / nullIf(abs(lagInFrame(a.epsdil, 1) OVER w_qoq), 0)
-             ELSE NULL END as eps_growth_qoq_calc,
-        CASE WHEN COUNT(a.revenue) OVER w_qoq >= 2
-             THEN (a.revenue - lagInFrame(a.revenue, 1) OVER w_qoq) / nullIf(abs(lagInFrame(a.revenue, 1) OVER w_qoq), 0)
-             ELSE NULL END as revenue_growth_qoq_calc,
-        a.netinccmn / nullIf(abs(a.revenue), 0) as netmargin_calc
-    FROM arq_history a
+        ticker, as_of, quarter,
+        max(reportperiod) AS period_end,
+        argMax(datekey, reportperiod) AS datekey,
+        argMax(filings, reportperiod) AS filings,
+        argMax(calendardate, reportperiod) AS calendardate,
+        argMax(reported, reportperiod).1 AS revenue,
+        argMax(reported, reportperiod).2 AS epsdil,
+        argMax(reported, reportperiod).3 AS fcf,
+        argMax(reported, reportperiod).4 AS netinccmn
+    FROM report_periods
+    GROUP BY ticker, as_of, quarter
+),
+-- Growth against the quarter exactly four (one) quarters earlier; unknown when it has no known filing.
+growth AS (
+    SELECT
+        q.*,
+        (q.revenue - max(q.revenue) OVER back_4) / nullIf(abs(max(q.revenue) OVER back_4), 0) AS revenue_growth_yoy_calc,
+        (q.epsdil - max(q.epsdil) OVER back_4) / nullIf(abs(max(q.epsdil) OVER back_4), 0) AS eps_growth_yoy_calc,
+        (q.fcf - max(q.fcf) OVER back_4) / nullIf(abs(max(q.fcf) OVER back_4), 0) AS fcf_growth_yoy_calc,
+        (q.netinccmn - max(q.netinccmn) OVER back_4) / nullIf(abs(max(q.netinccmn) OVER back_4), 0) AS netincome_growth_yoy_calc,
+        (q.epsdil - max(q.epsdil) OVER back_1) / nullIf(abs(max(q.epsdil) OVER back_1), 0) AS eps_growth_qoq_calc,
+        (q.revenue - max(q.revenue) OVER back_1) / nullIf(abs(max(q.revenue) OVER back_1), 0) AS revenue_growth_qoq_calc,
+        q.netinccmn / nullIf(abs(q.revenue), 0) AS netmargin_calc
+    FROM quarters q
     WINDOW
-        w_yoy_4q AS (PARTITION BY a.ticker ORDER BY a.date ROWS BETWEEN 4 PRECEDING AND CURRENT ROW),
-        w_qoq AS (PARTITION BY a.ticker ORDER BY a.date ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+        back_1 AS (PARTITION BY q.ticker, q.as_of ORDER BY q.quarter RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING),
+        back_4 AS (PARTITION BY q.ticker, q.as_of ORDER BY q.quarter RANGE BETWEEN 4 PRECEDING AND 4 PRECEDING)
 ),
-arq_with_final_calcs AS (
+-- Each step back is the quarter before, never another filing of the same quarter.
+steps AS (
     SELECT
-        c.*,
-        CASE WHEN COUNT(c.eps_growth_qoq_calc) OVER w_qoq_accel < 2
-             THEN NULL
-             WHEN c.eps_growth_qoq_calc > lagInFrame(c.eps_growth_qoq_calc, 1) OVER w_qoq_accel
-             THEN 1 ELSE 0 END as eps_acceleration_qoq_calc,
-        CASE WHEN COUNT(c.revenue_growth_qoq_calc) OVER w_qoq_accel < 2
-             THEN NULL
-             WHEN c.revenue_growth_qoq_calc > lagInFrame(c.revenue_growth_qoq_calc, 1) OVER w_qoq_accel
-             THEN 1 ELSE 0 END as revenue_acceleration_qoq_calc,
-        CASE WHEN COUNT(c.eps_growth_yoy_calc) OVER w_accel_q2 < 3
-             THEN NULL
-             WHEN c.eps_growth_yoy_calc > lagInFrame(c.eps_growth_yoy_calc, 1) OVER w_accel_q2
-              AND lagInFrame(c.eps_growth_yoy_calc, 1) OVER w_accel_q2 > lagInFrame(c.eps_growth_yoy_calc, 2) OVER w_accel_q2
-             THEN 1 ELSE 0 END as eps_acceleration_q2_calc,
-        CASE WHEN COUNT(c.eps_growth_yoy_calc) OVER w_accel_q3 < 4
-             THEN NULL
-             WHEN c.eps_growth_yoy_calc > lagInFrame(c.eps_growth_yoy_calc, 1) OVER w_accel_q3
-              AND lagInFrame(c.eps_growth_yoy_calc, 1) OVER w_accel_q3 > lagInFrame(c.eps_growth_yoy_calc, 2) OVER w_accel_q3
-              AND lagInFrame(c.eps_growth_yoy_calc, 2) OVER w_accel_q3 > lagInFrame(c.eps_growth_yoy_calc, 3) OVER w_accel_q3
-             THEN 1 ELSE 0 END as eps_acceleration_q3_calc,
-        CASE WHEN COUNT(c.revenue_growth_yoy_calc) OVER w_accel_q2 < 3
-             THEN NULL
-             WHEN c.revenue_growth_yoy_calc > lagInFrame(c.revenue_growth_yoy_calc, 1) OVER w_accel_q2
-              AND lagInFrame(c.revenue_growth_yoy_calc, 1) OVER w_accel_q2 > lagInFrame(c.revenue_growth_yoy_calc, 2) OVER w_accel_q2
-             THEN 1 ELSE 0 END as revenue_acceleration_q2_calc,
-        CASE WHEN COUNT(c.revenue_growth_yoy_calc) OVER w_accel_q3 < 4
-             THEN NULL
-             WHEN c.revenue_growth_yoy_calc > lagInFrame(c.revenue_growth_yoy_calc, 1) OVER w_accel_q3
-              AND lagInFrame(c.revenue_growth_yoy_calc, 1) OVER w_accel_q3 > lagInFrame(c.revenue_growth_yoy_calc, 2) OVER w_accel_q3
-              AND lagInFrame(c.revenue_growth_yoy_calc, 2) OVER w_accel_q3 > lagInFrame(c.revenue_growth_yoy_calc, 3) OVER w_accel_q3
-             THEN 1 ELSE 0 END as revenue_acceleration_q3_calc,
-        CASE WHEN COUNT(c.netmargin_calc) OVER w_accel_q2 < 3
-             THEN NULL
-             WHEN c.netmargin_calc > lagInFrame(c.netmargin_calc, 1) OVER w_accel_q2
-              AND lagInFrame(c.netmargin_calc, 1) OVER w_accel_q2 > lagInFrame(c.netmargin_calc, 2) OVER w_accel_q2
-             THEN 1 ELSE 0 END as pmi_up_q2_calc,
-        CASE WHEN COUNT(c.netmargin_calc) OVER w_accel_q3 < 4
-             THEN NULL
-             WHEN c.netmargin_calc > lagInFrame(c.netmargin_calc, 1) OVER w_accel_q3
-              AND lagInFrame(c.netmargin_calc, 1) OVER w_accel_q3 > lagInFrame(c.netmargin_calc, 2) OVER w_accel_q3
-              AND lagInFrame(c.netmargin_calc, 2) OVER w_accel_q3 > lagInFrame(c.netmargin_calc, 3) OVER w_accel_q3
-             THEN 1 ELSE 0 END as pmi_up_q3_calc
-    FROM arq_with_calcs c
+        g.*,
+        max(g.eps_growth_qoq_calc) OVER back_1 AS eps_qoq_1,
+        max(g.revenue_growth_qoq_calc) OVER back_1 AS revenue_qoq_1,
+        max(g.eps_growth_yoy_calc) OVER back_1 AS eps_yoy_1,
+        max(g.eps_growth_yoy_calc) OVER back_2 AS eps_yoy_2,
+        max(g.eps_growth_yoy_calc) OVER back_3 AS eps_yoy_3,
+        max(g.revenue_growth_yoy_calc) OVER back_1 AS revenue_yoy_1,
+        max(g.revenue_growth_yoy_calc) OVER back_2 AS revenue_yoy_2,
+        max(g.revenue_growth_yoy_calc) OVER back_3 AS revenue_yoy_3,
+        max(g.netmargin_calc) OVER back_1 AS netmargin_1,
+        max(g.netmargin_calc) OVER back_2 AS netmargin_2,
+        max(g.netmargin_calc) OVER back_3 AS netmargin_3,
+        max(g.period_end) OVER (PARTITION BY g.ticker, g.as_of) AS current_period_end
+    FROM growth g
     WINDOW
-        w_qoq_accel AS (PARTITION BY c.ticker ORDER BY c.date ROWS BETWEEN 1 PRECEDING AND CURRENT ROW),
-        w_accel_q2 AS (PARTITION BY c.ticker ORDER BY c.date ROWS BETWEEN 2 PRECEDING AND CURRENT ROW),
-        w_accel_q3 AS (PARTITION BY c.ticker ORDER BY c.date ROWS BETWEEN 3 PRECEDING AND CURRENT ROW)
+        back_1 AS (PARTITION BY g.ticker, g.as_of ORDER BY g.quarter RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING),
+        back_2 AS (PARTITION BY g.ticker, g.as_of ORDER BY g.quarter RANGE BETWEEN 2 PRECEDING AND 2 PRECEDING),
+        back_3 AS (PARTITION BY g.ticker, g.as_of ORDER BY g.quarter RANGE BETWEEN 3 PRECEDING AND 3 PRECEDING)
 )
 SELECT
     ticker,
-    date,
+    as_of AS date,
+    datekey,
+    period_end AS reportperiod,
+    calendardate,
+    toUInt32(filings) AS filings,
     revenue_growth_yoy_calc AS revenue_growth_yoy,
     eps_growth_yoy_calc AS eps_growth_yoy,
     fcf_growth_yoy_calc AS fcf_growth_yoy,
     netincome_growth_yoy_calc AS netincome_growth_yoy,
     eps_growth_qoq_calc AS eps_growth_qoq,
-    eps_acceleration_qoq_calc AS eps_acceleration_qoq,
+    CASE WHEN eps_growth_qoq_calc IS NULL OR eps_qoq_1 IS NULL
+         THEN NULL
+         WHEN eps_growth_qoq_calc > eps_qoq_1 THEN 1 ELSE 0 END AS eps_acceleration_qoq,
     revenue_growth_qoq_calc AS revenue_growth_qoq,
-    revenue_acceleration_qoq_calc AS revenue_acceleration_qoq,
-    eps_acceleration_q2_calc AS eps_acceleration_q2,
-    eps_acceleration_q3_calc AS eps_acceleration_q3,
-    revenue_acceleration_q2_calc AS revenue_acceleration_q2,
-    revenue_acceleration_q3_calc AS revenue_acceleration_q3,
-    pmi_up_q2_calc AS pmi_up_q2,
-    pmi_up_q3_calc AS pmi_up_q3,
+    CASE WHEN revenue_growth_qoq_calc IS NULL OR revenue_qoq_1 IS NULL
+         THEN NULL
+         WHEN revenue_growth_qoq_calc > revenue_qoq_1 THEN 1 ELSE 0 END AS revenue_acceleration_qoq,
+    CASE WHEN eps_growth_yoy_calc IS NULL OR eps_yoy_1 IS NULL OR eps_yoy_2 IS NULL
+         THEN NULL
+         WHEN eps_growth_yoy_calc > eps_yoy_1 AND eps_yoy_1 > eps_yoy_2 THEN 1 ELSE 0 END AS eps_acceleration_q2,
+    CASE WHEN eps_growth_yoy_calc IS NULL OR eps_yoy_1 IS NULL OR eps_yoy_2 IS NULL OR eps_yoy_3 IS NULL
+         THEN NULL
+         WHEN eps_growth_yoy_calc > eps_yoy_1 AND eps_yoy_1 > eps_yoy_2 AND eps_yoy_2 > eps_yoy_3 THEN 1 ELSE 0 END AS eps_acceleration_q3,
+    CASE WHEN revenue_growth_yoy_calc IS NULL OR revenue_yoy_1 IS NULL OR revenue_yoy_2 IS NULL
+         THEN NULL
+         WHEN revenue_growth_yoy_calc > revenue_yoy_1 AND revenue_yoy_1 > revenue_yoy_2 THEN 1 ELSE 0 END AS revenue_acceleration_q2,
+    CASE WHEN revenue_growth_yoy_calc IS NULL OR revenue_yoy_1 IS NULL OR revenue_yoy_2 IS NULL OR revenue_yoy_3 IS NULL
+         THEN NULL
+         WHEN revenue_growth_yoy_calc > revenue_yoy_1 AND revenue_yoy_1 > revenue_yoy_2 AND revenue_yoy_2 > revenue_yoy_3 THEN 1 ELSE 0 END AS revenue_acceleration_q3,
+    CASE WHEN netmargin_calc IS NULL OR netmargin_1 IS NULL OR netmargin_2 IS NULL
+         THEN NULL
+         WHEN netmargin_calc > netmargin_1 AND netmargin_1 > netmargin_2 THEN 1 ELSE 0 END AS pmi_up_q2,
+    CASE WHEN netmargin_calc IS NULL OR netmargin_1 IS NULL OR netmargin_2 IS NULL OR netmargin_3 IS NULL
+         THEN NULL
+         WHEN netmargin_calc > netmargin_1 AND netmargin_1 > netmargin_2 AND netmargin_2 > netmargin_3 THEN 1 ELSE 0 END AS pmi_up_q3,
     now() AS lastupdated
-FROM arq_with_final_calcs
-WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};
+FROM steps
+WHERE period_end = current_period_end;

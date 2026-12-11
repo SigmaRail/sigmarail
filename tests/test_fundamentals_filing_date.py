@@ -143,3 +143,118 @@ def test_the_populate_log_counts_the_filings_dated_before_their_period_end(caplo
     restated = _populator([[3]])
     restated._log_filed_before_period(SimpleNamespace(config={"sf1_dimension": "MRQ"}), "2024-01-01", "2024-06-30")
     restated.client.query.assert_not_called()
+
+
+# --- rules 2 and 3: the derived tables hold what was known ----------------------
+
+ARQ_DERIVED = "167-schema-arq_derived.sql"
+
+#: Eight quarters of AAA, each filed about a month after it ended: (filed, reportperiod, revenue, epsdil).
+AAA_QUARTERS = [
+    ("2023-02-01", "2022-12-31", 100, 1.00),
+    ("2023-05-01", "2023-03-31", 110, 1.10),
+    ("2023-08-01", "2023-06-30", 120, 1.20),
+    ("2023-11-01", "2023-09-30", 130, 1.30),
+    ("2024-02-01", "2023-12-31", 150, 1.50),
+    ("2024-05-01", "2024-03-31", 176, 1.76),
+    ("2024-08-01", "2024-06-30", 204, 2.04),
+    ("2024-11-01", "2024-09-30", 234, 2.34),
+]
+
+
+def _arq(quarters=AAA_QUARTERS, ticker="AAA", skip=()):
+    return [
+        sf1_row(ticker, "ARQ", filed, period, period, revenue=revenue, epsdil=eps, netinccmn=revenue / 10)
+        for filed, period, revenue, eps in quarters
+        if period not in skip
+    ]
+
+
+def _arq_derived(extra=(), columns="date, datekey, reportperiod, filings, round(revenue_growth_yoy, 4)", **arq):
+    setup = [SF1_DDL, *_arq(**arq), *extra, fill(AS_REPORTED["arq"]), fill(ARQ_DERIVED)]
+    return rows(setup, f"SELECT {columns} FROM arq_derived FINAL ORDER BY ticker, date")
+
+
+@needs_local
+def test_a_derived_row_per_filing_date_names_the_filing_in_use_and_compares_by_calendar_quarter():
+    got = _arq_derived()
+    assert [r[0] for r in got] == [q[0] for q in AAA_QUARTERS]
+    # The first four quarters have no quarter a year earlier: unknown, not zero.
+    assert [r[4] for r in got[:4]] == ["\\N"] * 4
+    assert got[4:] == [
+        ("2024-02-01", "2024-02-01", "2023-12-31", "1", "0.5"),
+        ("2024-05-01", "2024-05-01", "2024-03-31", "1", "0.6"),
+        ("2024-08-01", "2024-08-01", "2024-06-30", "1", "0.7"),
+        ("2024-11-01", "2024-11-01", "2024-09-30", "1", "0.8"),
+    ]
+
+
+@needs_local
+def test_a_refiled_current_period_replaces_its_values_and_counts_two_filings():
+    refiling = sf1_row("AAA", "ARQ", "2024-11-20", "2024-09-30", "2024-09-30", revenue=260, epsdil=2.6, netinccmn=26)
+    got = _arq_derived(extra=[refiling])
+    assert got[-2:] == [
+        ("2024-11-01", "2024-11-01", "2024-09-30", "1", "0.8"),
+        # From the refiling's date the current period reads the refiled values: 260 / 130 - 1.
+        ("2024-11-20", "2024-11-20", "2024-09-30", "2", "1"),
+    ]
+
+
+@needs_local
+def test_a_refiled_older_period_changes_the_comparison_and_never_becomes_the_current_period():
+    # The quarter a year before the current one is filed again after the current quarter.
+    refiling = sf1_row("AAA", "ARQ", "2024-12-10", "2023-09-30", "2023-09-30", revenue=117, epsdil=1.17, netinccmn=11.7)
+    got = _arq_derived(extra=[refiling])
+    assert got[-2:] == [
+        ("2024-11-01", "2024-11-01", "2024-09-30", "1", "0.8"),
+        # Still the 2024-09-30 period and its one filing; the comparison is now 234 / 117 - 1.
+        ("2024-12-10", "2024-11-01", "2024-09-30", "1", "1"),
+    ]
+    # The rows before the refiling keep what was known then.
+    assert got[3] == ("2023-11-01", "2023-11-01", "2023-09-30", "1", "\\N")
+
+
+@needs_local
+def test_a_missing_comparison_quarter_is_unknown_and_never_the_quarter_before_it():
+    got = _arq_derived(skip={"2023-09-30"}, columns="date, round(revenue_growth_yoy, 4), round(revenue_growth_qoq, 4)")
+    by_date = {r[0]: r[1:] for r in got}
+    # 2024-09-30 has no known quarter a year earlier. A lag over rows would pair it with 2023-06-30.
+    assert by_date["2024-11-01"] == ("\\N", "0.1471")
+    # 2023-12-31 has no known quarter before it for the quarter-over-quarter figure.
+    assert by_date["2024-02-01"] == ("0.5", "\\N")
+    assert by_date["2024-08-01"] == ("0.7", "0.1591")
+
+
+@needs_local
+def test_acceleration_steps_one_value_per_quarter_never_across_two_filings_of_one_quarter():
+    # Year-over-year revenue growth runs 0.5, 0.6, 0.7, 0.8: rising for three quarters.
+    columns = "date, revenue_acceleration_q2, revenue_acceleration_q3, eps_acceleration_qoq, pmi_up_q2"
+    got = {r[0]: r[1:] for r in _arq_derived(columns=columns)}
+    assert got["2024-05-01"][:2] == ("\\N", "\\N")
+    assert got["2024-08-01"][:2] == ("1", "\\N")
+    assert got["2024-11-01"][:2] == ("1", "1")
+    # Net margin is a constant 10%: not rising, and known.
+    assert got["2024-11-01"][3] == "0"
+    # A second filing of the current quarter with lower revenue: growth 234 -> 190 gives 0.4615.
+    # The step back is still the quarter before (0.7), not the first filing of this quarter (0.8).
+    refiling = sf1_row("AAA", "ARQ", "2024-11-20", "2024-09-30", "2024-09-30", revenue=190, epsdil=2.34, netinccmn=19)
+    again = {r[0]: r[1:] for r in _arq_derived(extra=[refiling], columns=columns)}
+    assert again["2024-11-20"][:2] == ("0", "0")
+    assert again["2024-11-01"][:2] == ("1", "1")
+
+
+@needs_local
+def test_two_periods_filed_on_one_date_give_one_derived_row_for_the_later_period():
+    both = [
+        ("2024-08-01", "2024-03-31", 176, 1.76),
+        ("2024-08-01", "2024-06-30", 204, 2.04),
+    ]
+    got = _arq_derived(quarters=both, columns="date, datekey, reportperiod, filings, round(revenue_growth_qoq, 4)")
+    assert got == [("2024-08-01", "2024-08-01", "2024-06-30", "1", "0.1591")]
+
+
+@needs_local
+def test_a_chunk_writes_its_own_filing_dates_from_every_earlier_filing():
+    setup = [SF1_DDL, *_arq(), fill(AS_REPORTED["arq"]), fill(ARQ_DERIVED, start="2024-07-01", end="2024-12-31")]
+    got = rows(setup, "SELECT date, round(revenue_growth_yoy, 4) FROM arq_derived FINAL ORDER BY date")
+    assert got == [("2024-08-01", "0.7"), ("2024-11-01", "0.8")]
