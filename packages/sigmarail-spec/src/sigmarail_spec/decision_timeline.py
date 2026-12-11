@@ -128,9 +128,7 @@ _SALES_AND_STOPS_OPEN = {
     "kind": "sales_and_stops",
     "step": "stops",
     "text": ("Paper holds every sale until the broker confirms its stop change, and sends a closing sale by "
-             "09:25 ET. A held sale ends one of four ways: the stop sold first; the change wasn't confirmed by the "
-             "deadline; a reverse split rounded the sale to no shares; or a stop put back after the market passed "
-             "its price sells at market. Every minute, paper checks the broker's orders and puts back any "
+             "09:25 ET. A held sale can end four ways, listed below. Every minute, paper checks the broker's orders and puts back any "
              "attached stop that is missing or the wrong size. A resting stop doesn't trigger before the open, so "
              "the stop can't sell first in the morning. A backtest has no broker confirmation to wait for."),
     "summary": _SALE_SUMMARY,
@@ -145,9 +143,7 @@ _SALES_AND_STOPS_CLOSE = {
     "kind": "sales_and_stops",
     "step": "stops",
     "text": ("Paper holds every sale until the broker confirms its stop change, requested at the decision, and "
-             "sends it by 15:48:30 ET. A held sale ends one of four ways: the stop sold first; the change wasn't "
-             "confirmed by the deadline; a reverse split rounded the sale to no shares; or a stop put back after "
-             "the market passed its price sells at market. A rejected market-on-close sale has its stop placed "
+             "sends it by 15:48:30 ET. A held sale can end four ways, listed below. A rejected market-on-close sale has its stop placed "
              "again at once. After the close, paper checks the broker's orders and gives shares a sale didn't sell "
              "their stop again before the next open. A backtest has no broker confirmation to wait for."),
     "summary": _SALE_SUMMARY,
@@ -205,7 +201,8 @@ DIFFERENCES: dict[str, list[dict[str, Any]]] = {
             "kind": "inputs",
             "step": "data",
             "text": ("A document that reads a field with no live value at 15:45 ET, such as the VIX close or the day's own "
-                     "volume, is refused at deploy, unless it reads only earlier days' values of it (lag). "
+                     "volume, is refused at deploy. A stock's field passes if it reads only earlier days' values "
+                     "(lag); the market scores built on the VIX can't be lagged, so they are always refused. "
                      "A backtest reads every field."),
             "cites": [_cite("0098", "3")],
         },
