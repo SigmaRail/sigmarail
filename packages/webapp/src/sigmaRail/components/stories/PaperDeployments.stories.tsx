@@ -79,7 +79,7 @@ const SALE_RETRY_WAITING: PaperDeployment = {
   sale_pending: true,
   open_positions: 4,
   paper_record: "available",
-  alerts: [{ at: ago(15), source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted; tried again in 15 minutes", ticker: null, session: null }],
+  alerts: [{ at: ago(15), source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes.", ticker: null, session: null }],
   skipped_sessions: [],
 };
 
