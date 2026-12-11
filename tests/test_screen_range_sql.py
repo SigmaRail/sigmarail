@@ -16,7 +16,7 @@ from sigmarail_spec.lang import parse_query
 
 from sigmarail.lang import SqlLoweringError
 from sigmarail.lang.query_range_sql import query_range_to_sql, range_supported
-from sigmarail.lang.query_sql import query_to_sql
+from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
 
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(14) if (date(2024, 1, 1) + timedelta(days=i)).weekday() < 5]
 
@@ -159,6 +159,21 @@ def test_a_ticker_without_a_sibling_row_reads_every_field_of_that_table_as_unkno
     assert {"NUL", "BBB", "GAP"} <= set(rows), "a missing sibling row drops no ticker"
 
 
+@_needs_local
+def test_a_held_ticker_without_a_sibling_row_reads_unknown():
+    """ADR 0071 rule 4 in held rows (ADR 0041): the join's NULLs hold inside the outer statement."""
+    query = parse_query(_query(
+        fields={"ticker": ref("ticker"), "holders": ref("inst_shrholders"), "trend": ref("inst_sponsor_trend"),
+                "w30": ref("price_vs_sma30w")},
+        where={"type": "eq", "left": ref("inst_sponsor_trend"), "right": lit("rising")}))
+    sql, values = held_rows_to_sql(query, as_of=DATES[0], tickers=["BBB", "NUL", "DDD"])
+    rows = {r[0]: r[1:] for r in _ch(sql, values)}
+    assert rows["BBB"][:2] == ["\\N", "\\N"], "held, no ownership row: unknown, not 0 or 'stable'"
+    assert rows["NUL"][2] == "\\N", "held, no stage row: unknown"
+    assert rows["DDD"][0] != "\\N" and rows["DDD"][1] in {"stable", "rising", "falling"}
+    assert sql.count("SETTINGS join_use_nulls = 1") == 2, "on the joining SELECT and on the outer one"
+
+
 def test_a_query_reading_no_sibling_field_joins_nothing():
     """Existing masks keep their statement, so their sql_hash and stored rows stay (ADR 0071 rule 1)."""
     for data, params in [QUERIES[n] for n in QUERIES if not n.startswith(("sibling", "unknown_sibling", "two_"))]:
@@ -175,7 +190,7 @@ def test_a_query_joins_only_the_sibling_tables_it_reads():
     assert "screener_ownership_daily" not in sql and sql.endswith("SETTINGS join_use_nulls = 1")
     data, params = QUERIES["two_siblings_rank_and_text"]
     sql, _ = query_range_to_sql(parse_query(data), start=DATES[0], end=DATES[-1], params=params)
-    assert sql.count("LEFT ANY JOIN") == 2
+    assert sql.count("LEFT ANY JOIN") == 2 and sql.endswith("SETTINGS join_use_nulls = 1")
 
 
 @_needs_local

@@ -243,6 +243,16 @@ def join_siblings(select: exp.Select, reads: dict[str, list[str]], on_dates: Any
         select = select.join(
             exp.Join(this=exp.Subquery(this=right, alias=exp.TableAlias(this=exp.to_identifier(alias))),
                      side="LEFT", kind="ANY", on=on))
+    return with_join_nulls(select)
+
+
+def with_join_nulls(select: exp.Select) -> exp.Select:
+    """``select`` with ``SETTINGS join_use_nulls = 1``.
+
+    :func:`join_siblings` sets it on the ``SELECT`` that joins. A statement that wraps that
+    ``SELECT`` sets it on its outer ``SELECT`` as well, so the join reads NULL for a missing
+    row whether or not the server applies a subquery's own settings (ADR 0071 rule 4).
+    """
     select.set("settings", [exp.EQ(this=exp.column("join_use_nulls"), expression=exp.Literal.number(1))])
     return select
 
@@ -403,6 +413,8 @@ def held_rows_to_sql(
         .where(exp.column(HELD_FLAG, quoted=True))
         .order_by(exp.Ordered(this=exp.column(HELD_TICKER, quoted=True), desc=False))
     )
+    if reads:
+        outer = with_join_nulls(outer)
     values = {**bag.values, "as_of": as_of.isoformat()}
     if series is not None:
         values["history_from"] = history_from(as_of, max(history.rows(n) for n in history.nodes.values())).isoformat()

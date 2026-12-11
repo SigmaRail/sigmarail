@@ -29,7 +29,7 @@ from sqlglot import exp
 
 from .query_sql import (
     SOURCE_TABLES, TABLE_ALIAS, _basis_resolver, _is_ticker, _placeholder, _roots, _walk, join_siblings, resolve_limit,
-    sibling_column, sibling_reads,
+    sibling_column, sibling_reads, with_join_nulls,
 )
 from .sql import SqlLoweringError, SqlParams, lower
 
@@ -94,7 +94,8 @@ def query_range_to_sql(
         *(exp.alias_(key, KEY_COLUMN.format(i), quoted=True) for i, (key, _) in enumerate(keys)),
     ]).from_(source).where(where)
     membership = [*([query.where] if query.where is not None else []), *(k.expr for k in query.order_by)]
-    inner = join_siblings(inner, sibling_reads(query, membership), lambda d: exp.Between(
+    reads = sibling_reads(query, membership)
+    inner = join_siblings(inner, reads, lambda d: exp.Between(
         this=d, low=_placeholder("range_start", "Date"), high=_placeholder("range_end", "Date")))
 
     order = exp.Order(expressions=[
@@ -119,6 +120,8 @@ def query_range_to_sql(
         values["row_limit"] = limit
     outer = outer.order_by(exp.Ordered(this=exp.column("date", quoted=True)),
                            exp.Ordered(this=exp.column(POSITION_COLUMN, quoted=True)))
+    if reads:
+        outer = with_join_nulls(outer)
     return outer.sql(dialect="clickhouse"), values
 
 
