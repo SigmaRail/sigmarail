@@ -565,12 +565,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
       // The runner's message is the whole sentence, cause and retry time (64f9f7fb): said as it is,
       // not under a heading that repeats it.
       return message.trim()
-        ? { what: message.trim(), did: "If it keeps failing, the runner gives up. The deployment shows Stopped until then.", act: true }
-        : {
-            what: "The sale failed",
-            did: "The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.",
-            act: true,
-          };
+        ? { what: message.trim(), did: "If it keeps failing, the runner stops trying and says so here.", act: true }
+        : { what: "The sale failed", did: "The runner tries it again after a wait, and stops trying if it keeps failing.", act: true };
     case "gave_up":
       return {
         what: "It stopped or failed to start too many times today",

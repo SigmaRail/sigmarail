@@ -99,8 +99,8 @@ describe("paper deployments client (#883)", () => {
     expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false })).toBe(true);
     const retry = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes." });
     expect(retry.what).toBe("The sale failed: account restricted. The runner tries again in 15 minutes.");
-    expect(retry.did).toBe("If it keeps failing, the runner gives up. The deployment shows Stopped until then.");
-    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).did).toMatch(/^The runner tries again after a wait/);
+    expect(retry.did).toBe("If it keeps failing, the runner stops trying and says so here.");
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).did).toBe("The runner tries it again after a wait, and stops trying if it keeps failing.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
     // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
     const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });
