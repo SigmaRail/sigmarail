@@ -1,6 +1,6 @@
 # 0103. The backend serves paper deployment states and every promotion check; clients switch on codes, never on sentences
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-11), by the Lead (ADR 0065 rule 8), with the `ended` amendment (#972)
 - **Date:** 2026-12-11
 - **Context doc:** [contracts.md](../architecture/contracts.md), "GraphQL operations and SigmaRail MCP tools"; `apps/sigmarail_bridge/deployments.py`, `promotion_gate.py`, `promotion_records.py`; `src/sigmarail_lab/live/paper_runner.py`. Builds on [0028](0028-resting-session-orders.md) rule 6, [0036](0036-risk-sign-off.md), [0037](0037-validator-gate.md), [0065](0065-two-issue-threads-and-owner-approvals.md) rule 8 and [0100](0100-paper-deployment-hosting.md). Design: [#950](https://github.com/SigmaRail/sigmarail/issues/950#issuecomment-7617223750).
 - **Need:** #33 M3, paper trading the all-slots MVP. The person in Studio and an agent through the MCP must see the same answer that the runner and the gate act on. Today the runner, the backend and Studio each keep their own copy of the runner's statuses and the rules built on them, and Studio rebuilds the gate's checklist from the records and matches its English text (#950, #951, #957). The copies have already drifted: `liquidation_failed` reached the runner and Studio but not the backend, so a retried sale never ran (#947, blocking item 1; fixed there by hand). A Studio checklist rebuilt from the records can also show a run as approved that the gate refuses, which is a second copy of 0037 rule 3 on the path to paper.
