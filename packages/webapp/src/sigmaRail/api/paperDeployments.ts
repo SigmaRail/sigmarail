@@ -564,7 +564,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "liquidate_failed":
       return {
         what: "The sale failed",
-        did: `The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.${message ? ` The broker's answer: ${message}` : ""}`,
+        did: `The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.${message ? ` What went wrong: ${message}` : ""}`,
         act: true,
       };
     case "gave_up":

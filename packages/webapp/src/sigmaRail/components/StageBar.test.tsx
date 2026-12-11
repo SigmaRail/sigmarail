@@ -77,6 +77,24 @@ describe("a strategy's stages (#929)", () => {
     expect(screen.getByRole("navigation", { name: "Strategy stages" })).toBeTruthy();
   });
 
+  it("says the run's failing checks' next steps even once Paper was reached (#963 review)", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });
+    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([
+      { deployment_id: "d1", ir_id: "s1", approval_run_id: "r0", status: "registered", requested_action: "stop", requested_at: null,
+        runner_status: "stopped", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null,
+        holds_slot: false, holds_account: true, sale_pending: false, can_start: true, can_sell: true },
+    ]);
+    const verdict = { kind: "gate_failed" as const, text: "Not approved." };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StageBar irId="s1" current="paper" paper={{ verdict, next: "Ask the Validator to review this version." }} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("stage-paper")).toHaveAttribute("data-status", "reached"));
+    expect(screen.getByTestId("stage-next")).toHaveTextContent("Next: Ask the Validator to review this version.");
+  });
+
   it("the Backtests chip leads to this strategy's runs (#949 point 3)", async () => {
     jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
     jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });

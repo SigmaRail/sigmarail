@@ -175,8 +175,13 @@ export function StageBar({
   const paperStage = stages[2]!;
   if (paper && paperStage.status !== "reached") paperStage.state = VERDICT_STATE[paper.verdict.kind];
   const holding = lastReached(stages);
-  // On the run page the run's own verdict is the next step: said once, here (#929 review 2).
-  const next = paper && holding.id === "backtests" && paper.verdict.kind !== "can_deploy" ? (paper.next ?? paper.verdict.text) : holding.gate;
+  // On the run page the run's own verdict is the next step: said once, here (#929 review 2). The
+  // gate's failing checks' steps are said whatever stage the strategy reached (#963 review).
+  const next = paper?.next
+    ? paper.next
+    : paper && holding.id === "backtests" && paper.verdict.kind !== "can_deploy"
+      ? paper.verdict.text
+      : holding.gate;
 
   return (
     <nav aria-label="Strategy stages" data-testid="stage-bar" className="space-y-1 text-[11px]">
