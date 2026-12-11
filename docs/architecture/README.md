@@ -6,6 +6,7 @@ Living design documents. Each states its status and the revision it describes. D
 |---|---|---|
 | [team-primer.md](team-primer.md) | Reference | read first in any role: purpose, a strategy end to end, the map of records and code, how a change flows, each role, a glossary |
 | [principles.md](principles.md) | Accepted, owner-owned | the design principles every record, issue and pull request is checked against (ADR 0066) |
+| [code-health.md](code-health.md) | Accepted, owner's decision | how code health is checked: the Architect's review of every developer task, the reviewer angles, the weekly sweep, standing CI checks |
 | [contracts.md](contracts.md) | Accepted | each contract surface, its source of truth and records, how it may change, and known gaps between records and code (ADR 0066) |
 | [product-spec.md](product-spec.md) | Accepted | purpose, users, the loop from idea to live, the owner's answers of 2026-12-03, daily routines, brokers, the first target (#266) |
 | [system-architecture.md](system-architecture.md) | Accepted | services, layers and owners, main flows, migration away from `studio/` (ADR 0029) |

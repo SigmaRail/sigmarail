@@ -87,8 +87,9 @@ amending [ADR 0065](docs/adr/0065-two-issue-threads-and-owner-approvals.md)):
 - **Architect:** one design record at a time, process changes, and domain truth: teaching text says
   what the runtime really does (checked with a `lean-quant-expert` subagent when in doubt). Also owns
   code health (owner, 2026-12-11): the backtest-vs-paper parity test (#927), CI drift checks for
-  generated and copied files (#928), and triage of the weekly code-health sweep's issue
-  (duplication, inefficiency, dead code, leftovers such as `studio/`) into issues for the Lead.
+  generated and copied files (#928), a code-health review of every developer task's commits
+  (owner, 2026-12-11), and triage of the weekly code-health sweep's issue (duplication,
+  inefficiency, dead code, leftovers such as `studio/`) into issues for the Lead.
 - **Operator:** production only.
 
 Fresh subagents do the independent checks: reviewer, spec-checker, scope-critic, verifier,
@@ -130,7 +131,10 @@ and one goal. Every role follows these rules:
   retired) and run `git switch <branch>` in the work folder. Session names stay out of issues,
   pull requests and commits, because the repository is public.
 - **Deliver to the goal.** A developer is done with its part when focused tests pass locally,
-  its paths are committed, and its reviewers say usable; it tells the Lead with the status block.
+  its paths are committed, its reviewers say usable, and the Architect's code-health review of its
+  commits says "clean" or its blocking findings are fixed (owner, 2026-12-11;
+  [`docs/architecture/code-health.md`](docs/architecture/code-health.md)). It tells the Lead with the
+  status block and sends the Architect the commit SHAs; the Architect reviews within the hour.
   The goal's pull request says `Closes #<n>` for each issue. Post status blocks on it with links,
   never retold content.
 - **Hard stop** at 3 attempts on one failure or 2 hours: stop and report with the status block.
