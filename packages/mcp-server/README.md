@@ -63,6 +63,12 @@ interpret unavailable or empty data as a zero-valued market observation.
 
 #### Screener workflow
 
+To preview a version 3 Universe query (`type: query`, `version: 3`) on a session, call `PreviewSigmaRailQuery`
+with the query, `asOf` and any `params`. It returns `rows` (the query's fields, after its limit), `count`, `total`
+(the rows that pass `where` before the limit, to compare member counts across sessions) and `sql_hash`, or
+`invalid_universe_query` with `diagnostics` ([#973](https://github.com/SigmaRail/sigmarail/issues/973)).
+
+The schema 1 and 2 screen tools below are legacy and read-only ([ADR 0025](../../docs/adr/0025-v3-only.md)).
 Fetch `GetSigmaRailScreenSchema` before authoring a `UniverseQueryV1` AST. Use catalog field
 IDs, call `CompileSigmaRailScreen` to validate/compile without execution, then call
 `PreviewSigmaRailScreen` with an explicit `asOf` date and bounded `spec.select`/limit.

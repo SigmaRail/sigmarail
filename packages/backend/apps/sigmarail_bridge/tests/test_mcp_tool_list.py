@@ -173,3 +173,39 @@ def test_the_deployment_tools_return_and_describe_the_served_states(tool, user, 
     deployment = data["deployments"][0] if tool == "ListSigmaRailLiveDeployments" else data
     assert deployment["deployment_id"] == "mine"
     assert set(states) <= set(deployment), sorted(deployment)
+
+
+def _query_preview(source, user, tenant, query, client):
+    from unittest.mock import patch
+
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    api = APIClient()
+    api.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "query": query, "asOf": "2026-12-04",
+                 "params": {"floor": 10}}
+    with patch("apps.sigmarail_bridge.query_preview._screen_query_client", return_value=client):
+        body = api.post("/api/graphql/", {"query": source, "variables": variables}, format="json").json()
+    assert "errors" not in body, body
+    return body["data"]["sigmarailQueryPreview"]
+
+
+def test_the_query_preview_tool_runs_a_version_3_query(user, tenant, tenant_membership_factory):
+    """#973: the tool's own operation previews a version 3 query: its rows, count and total, or its
+    diagnostics; and the schema 1 and 2 form says it is legacy."""
+    from .test_query_preview import QUERY, _Client, _ref
+
+    _, description, source = _tools()["PreviewSigmaRailQuery"]
+    assert all(word in description for word in ("total", "invalid_universe_query", "diagnostics", "asOf"))
+    assert "spec (legacy)" in _tools()["PreviewSigmaRailScreen"][1]
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = _Client([("AAA", 1), ("BBB", 0)], total=37)
+    out = _query_preview(source, user, tenant, QUERY, client)
+    assert out["rows"] == [{"ticker": "AAA", "above": True}, {"ticker": "BBB", "above": False}]
+    assert (out["as_of"], out["count"], out["total"]) == ("2026-12-04", 2, 37)
+
+    broken = {**QUERY, "where": {"type": "gt", "left": _ref("no_such_field"), "right": {"type": "lit", "value": 1}}}
+    out = _query_preview(source, user, tenant, broken, _Client([], total=0))
+    assert out["code"] == "invalid_universe_query" and out["diagnostics"]
