@@ -73,6 +73,10 @@ REFUSAL_WORDS = {
     "risk_sign_off_withdrawn": "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
     "validator_rejected": "Not approved for paper: the Validator rejected this version of the strategy.",
     "costs_not_stated": "Not approved for paper yet: this run's trading costs haven't been stated.",
+    "nothing_to_sell": "This deployment has never had a paper account, so it has nothing to sell.",
+    "already_sold": "This deployment's positions were already sold. Nothing was changed.",
+    "sale_pending": ("This deployment is still selling its positions. Starting it again cancels the sale; "
+                     "confirm that to go ahead."),
 }
 REFUSAL_FALLBACK = "The server refused this request. Nothing was changed."
 
@@ -167,6 +171,11 @@ def _record(row: WorkspaceDeploymentReference, action: str) -> None:
     row.save(update_fields=fields)
 
 
+def _sale_pending(row: WorkspaceDeploymentReference) -> bool:
+    """A stop-and-sell the runner hasn't reported done; a new request replaces it."""
+    return row.requested_action == "stop_and_liquidate" and row.runner_status != "liquidated"
+
+
 def refusal_message(code: str) -> str:
     """The plain sentence for a refusal ``code``, for every path that refuses (#883 item 12)."""
     return REFUSAL_WORDS.get(code, REFUSAL_FALLBACK)
@@ -182,6 +191,7 @@ def request_deployment_action(
     ir_id: str | None = None,
     approval_run_id: str | None = None,
     account_profile_id: str | None = None,
+    cancel_pending_sale: bool = False,
 ) -> dict[str, Any]:
     """Record ``start``, ``stop`` or ``stop_and_liquidate`` for a deployment in ``tenant``.
 
@@ -191,7 +201,10 @@ def request_deployment_action(
     ``account_profile_id`` sets its account if it has none yet. The user must be allowed to run
     the strategy (its owner, or it is shared or a template); so must a stop-and-sell. A plain stop
     needs only membership and always succeeds, which is how a slot is freed, and never replaces a
-    pending stop-and-sell. A start of an ended deployment reopens it. Refusals
+    pending stop-and-sell. A stop-and-sell needs the deployment's active paper account and is
+    refused once the runner reports the sale done (#909 findings 1 and 5). A start never silently
+    replaces a pending stop-and-sell: it is refused unless ``cancel_pending_sale`` says the person
+    chose to cancel the sale (#909 finding 3). A start of an ended deployment reopens it. Refusals
     return ``{"ok": False, "code", "message", "detail"}`` and change nothing: ``message`` is the
     plain sentence Studio shows.
     """
@@ -209,10 +222,23 @@ def request_deployment_action(
             return _refused("not_found", "Stopping needs the deploymentId.")
         # Any member may stop: stopping is always safe. Selling places orders, so it needs the
         # same access as a start (#896 review, point 2).
-        if action == "stop_and_liquidate" and _accessible_strategy(tenant, user, existing.ir_id) is None:
-            return _refused("not_allowed", "Only a user who may run the strategy can stop and sell its deployment.")
+        if action == "stop_and_liquidate":
+            if _accessible_strategy(tenant, user, existing.ir_id) is None:
+                return _refused("not_allowed",
+                                "Only a user who may run the strategy can stop and sell its deployment.")
+            # A sale the runner can never carry out would retry for good (#909 finding 1).
+            profile = str((existing.configuration or {}).get("account_profile_id") or "")
+            if not profile:
+                return _refused("nothing_to_sell", "The deployment has no paper broker account to sell from.")
+            if not WorkspaceBrokerAccountReference.objects.filter(
+                    tenant=tenant, profile_id=profile, active=True, environment="paper").exists():
+                return _refused("account_not_found",
+                                "The deployment's paper broker account is no longer active on this server.")
         with transaction.atomic():
             row = WorkspaceDeploymentReference.objects.select_for_update().get(pk=existing.pk)
+            if (action == "stop_and_liquidate" and row.requested_action == "stop_and_liquidate"
+                    and row.runner_status == "liquidated"):
+                return _refused("already_sold", "The runner already reported this deployment liquidated.")
             # A plain stop never downgrades a pending stop-and-sell (#896 review, point 3).
             if not (action == "stop" and row.requested_action == "stop_and_liquidate"):
                 _record(row, action)
@@ -257,6 +283,10 @@ def request_deployment_action(
             row = WorkspaceDeploymentReference.objects.select_for_update().filter(pk=existing.pk).first()
             if row is None:
                 return _refused("not_found", "Deployment not found in this workspace.")
+        cancels_sale = row is not None and _sale_pending(row)
+        if cancels_sale and not cancel_pending_sale:
+            return _refused("sale_pending",
+                            "A stop-and-sell is pending; pass cancelPendingSale to start and cancel it.")
         if not (row is not None and holds_slot(row)) and _slots_held(row.pk if row else None) >= MAX_RUNNING:
             return _refused("deployment_limit",
                             f"{MAX_RUNNING} deployments already hold this host's slots.")
@@ -272,7 +302,8 @@ def request_deployment_action(
                 row.configuration = {**(row.configuration or {}), "account_profile_id": account.profile_id}
                 row.save(update_fields=["configuration", "updated_at"])
             _record(row, "start")
-    return {"ok": True, "deployment": deployment_fields(row), "promotion_gate": gate}
+    return {"ok": True, "deployment": deployment_fields(row), "promotion_gate": gate,
+            "cancelled_sale": cancels_sale}
 
 
 __all__ = ["MAX_RUNNING", "RUNNER_ENDED", "deployment_fields", "holds_slot", "request_deployment_action"]

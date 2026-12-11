@@ -109,7 +109,9 @@ def test_stop_and_restart_record_the_request_and_restart_rechecks_the_gate(setup
     row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
     assert row.requested_action == "stop_and_liquidate"
     setup.fake.runs["approval"] = _run_row("approval", setup.hash)
-    assert _ask(setup, action="start", deployment_id=deployment_id)["deployment"]["requested_action"] == "start"
+    # The sale is still pending, so the start says it cancels it (#909 finding 3).
+    restarted = _ask(setup, action="start", deployment_id=deployment_id, cancel_pending_sale=True)
+    assert restarted["deployment"]["requested_action"] == "start"
 
 
 def test_at_most_two_deployments_hold_a_slot_and_a_stop_or_an_ended_runner_frees_one(setup):
@@ -217,6 +219,61 @@ def test_a_stop_and_sell_of_an_ended_deployment_is_recorded_for_the_runner(setup
     assert not holds_slot(row)
     assert _ask(setup, action="stop", deployment_id=deployment_id)["deployment"]["requested_action"] == (
         "stop_and_liquidate")  # a plain stop on a liquidated deployment changes nothing
+
+
+def test_a_sale_needs_the_deployments_active_paper_account(setup):
+    """#909 finding 1: a sale with no account to sell from would retry for good."""
+    WorkspaceDeploymentReference.objects.create(
+        tenant=setup.tenant, created_by=setup.user, deployment_id="no-account", ir_id="leaders",
+        approval_run_id="approval", strategy_snapshot=setup.document, strategy_content_hash=setup.hash,
+        status="registered")
+    refused = _ask(setup, action="stop_and_liquidate", deployment_id="no-account")
+    assert refused["code"] == "nothing_to_sell" and refused["message"] == REFUSAL_WORDS["nothing_to_sell"]
+
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    WorkspaceBrokerAccountReference.objects.filter(profile_id="paper-1").update(active=False)
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["code"] == "account_not_found"
+    assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).requested_action == "start"
+    assert _ask(setup, action="stop", deployment_id=deployment_id)["ok"]  # a plain stop needs no account
+
+
+def test_a_sale_the_runner_reported_done_is_refused(setup):
+    """#909 finding 5: asking again for a finished sale did nothing and said ok."""
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]  # still pending
+    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status="liquidated")
+
+    refused = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
+
+    assert refused["code"] == "already_sold" and refused["message"] == REFUSAL_WORDS["already_sold"]
+
+
+def test_a_start_cancels_a_pending_sale_only_when_asked_to(setup):
+    """#909 finding 3: a start replaces a pending stop-and-sell, so it must say so."""
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status="failed")
+
+    refused = _ask(setup, action="start", deployment_id=deployment_id)
+    assert refused["code"] == "sale_pending" and refused["message"] == REFUSAL_WORDS["sale_pending"]
+    assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).requested_action == (
+        "stop_and_liquidate")
+
+    started = _ask(setup, action="start", deployment_id=deployment_id, cancel_pending_sale=True)
+    assert started["ok"] and started["cancelled_sale"] is True
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+    assert (row.requested_action, row.runner_status) == ("start", "")
+
+
+def test_a_start_after_a_finished_sale_cancels_nothing(setup):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status="liquidated")
+
+    started = _ask(setup, action="start", deployment_id=deployment_id)
+
+    assert started["ok"] and started["cancelled_sale"] is False
 
 
 def _start_new_as(setup, user):

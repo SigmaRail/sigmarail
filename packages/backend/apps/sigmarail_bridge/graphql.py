@@ -1875,6 +1875,7 @@ class Mutation(graphene.ObjectType):
         ir_id=graphene.String(),
         approval_run_id=graphene.String(),
         account_profile_id=graphene.String(),
+        cancel_pending_sale=graphene.Boolean(),
         tenant_id=graphene.ID(required=True),
         description=(
             "Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is "
@@ -1889,7 +1890,10 @@ class Mutation(graphene.ObjectType):
             "its slot, and starting an ended one takes a slot again. A deployment registered without an account "
             "takes accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
             "stop_and_liquidate also closes them, even for a deployment that has ended, and a later stop doesn't "
-            "undo it. Paper accounts only. A refusal returns ok false, a code, "
+            "undo it; it is refused for a deployment with no active paper account, or one whose sale the runner "
+            "already reported done. A start of a deployment with a pending stop_and_liquidate cancels that sale, "
+            "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
+            "whether it did. Paper accounts only. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason)."
         ),
     )
@@ -2119,7 +2123,8 @@ class Mutation(graphene.ObjectType):
 
     @staticmethod
     def resolve_sigmarail_request_deployment(root, info, tenant_id, action, deployment_id=None, ir_id=None,
-                                             approval_run_id=None, account_profile_id=None):
+                                             approval_run_id=None, account_profile_id=None,
+                                             cancel_pending_sale=False):
         tenant = _authorize_tenant(info, tenant_id)
         from . import promotion_gate
         from .deployments import request_deployment_action
@@ -2127,6 +2132,7 @@ class Mutation(graphene.ObjectType):
         return request_deployment_action(
             tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
             approval_run_id=approval_run_id, account_profile_id=account_profile_id,
+            cancel_pending_sale=bool(cancel_pending_sale),
             client_factory=promotion_gate._clickhouse_client,
         )
 
