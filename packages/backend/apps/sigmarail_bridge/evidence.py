@@ -61,6 +61,15 @@ def _version_document(tenant, user, ir_id: str, content_hash: str):
     return strategy, revision.document
 
 
+def _recorded_by(user) -> str | None:
+    """Who recorded a record, as Studio shows it (#934): the member's name, else their email."""
+    if user is None:
+        return None
+    profile = getattr(user, "profile", None)  # a missing profile raises an AttributeError
+    name = f"{profile.first_name} {profile.last_name}".strip() if profile is not None else ""
+    return name or user.email
+
+
 def _sign_off_fields(row: RiskSignOff) -> dict[str, Any]:
     withdrawal = getattr(row, "withdrawal", None) if not row.withdraws_id else None
     return {
@@ -72,11 +81,13 @@ def _sign_off_fields(row: RiskSignOff) -> dict[str, Any]:
         "limits": row.limits,
         "rationale": row.rationale,
         "user_id": str(row.user_id) if row.user_id else None,
+        "recorded_by": _recorded_by(row.user),
         "recorded_at": row.created_at.isoformat(),
         "withdrawn": withdrawal is not None,
         "withdrawal": None if withdrawal is None else {
             "withdrawal_id": str(withdrawal.id), "reason": withdrawal.rationale, "label": withdrawal.label,
-            "recorded_at": withdrawal.created_at.isoformat(),
+            "user_id": str(withdrawal.user_id) if withdrawal.user_id else None,
+            "recorded_by": _recorded_by(withdrawal.user), "recorded_at": withdrawal.created_at.isoformat(),
         },
     }
 
@@ -93,6 +104,7 @@ def _decision_fields(row: ValidatorDecision) -> dict[str, Any]:
         "role": row.role,
         "label": row.label,
         "user_id": str(row.user_id) if row.user_id else None,
+        "recorded_by": _recorded_by(row.user),
         "recorded_at": row.created_at.isoformat(),
         "overrides": [_override_fields(o) for o in row.overrides.all()],
     }
@@ -100,7 +112,8 @@ def _decision_fields(row: ValidatorDecision) -> dict[str, Any]:
 
 def _override_fields(row: ValidatorOverride) -> dict[str, Any]:
     return {"override_id": str(row.id), "rejection_id": str(row.rejection_id), "reason": row.reason,
-            "user_id": str(row.user_id) if row.user_id else None, "recorded_at": row.created_at.isoformat()}
+            "user_id": str(row.user_id) if row.user_id else None, "recorded_by": _recorded_by(row.user),
+            "recorded_at": row.created_at.isoformat()}
 
 
 def standing_sign_off(tenant, ir_id: str, content_hash: str) -> RiskSignOff | None:
@@ -267,7 +280,8 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
     if strategy is None:
         return _refused("not_found", "No version 3 strategy with that irId that you may use in this workspace.")
     sign_offs = RiskSignOff.objects.filter(tenant=tenant, ir_id=strategy.ir_id, withdraws__isnull=True)
-    decisions = ValidatorDecision.objects.filter(tenant=tenant, ir_id=strategy.ir_id).prefetch_related("overrides")
+    decisions = ValidatorDecision.objects.filter(tenant=tenant, ir_id=strategy.ir_id).select_related(
+        "user__profile").prefetch_related("overrides__user__profile")
     if content_hash:
         sign_offs = sign_offs.filter(content_hash=content_hash)
         decisions = decisions.filter(content_hash=content_hash)
@@ -292,7 +306,8 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
             }
             for h in hashes
         ],
-        "sign_offs": [_sign_off_fields(row) for row in sign_offs.select_related("withdrawal")],
+        "sign_offs": [_sign_off_fields(row) for row in sign_offs.select_related(
+            "user__profile", "withdrawal__user__profile")],
         "decisions": [_decision_fields(row) for row in decisions],
     }
 

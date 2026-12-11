@@ -190,6 +190,32 @@ def test_deleting_the_user_or_workspace_behind_evidence_is_refused(setup):
     assert ValidatorOverride.objects.filter(tenant=setup.tenant, user=setup.user).exists()
 
 
+def test_each_record_says_who_recorded_it_and_when(setup):
+    """#934: Studio lists a version's records with dates and who recorded each: the member's
+    name, or their email when they have none. A withdrawal names its own recorder."""
+    from apps.users.models import UserProfile
+
+    UserProfile.objects.update_or_create(user=setup.user, defaults={"first_name": "Ada", "last_name": "Risk"})
+    signed = _sign_off(setup)["sign_off"]["sign_off_id"]
+    assert evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=signed, reason="Limits too loose.",
+                                      label="risk")["ok"]
+    _all_three(setup)
+
+    records = evidence.version_records(setup.tenant, setup.user, ir_id="leaders")
+
+    withdrawn = next(s for s in records["sign_offs"] if s["sign_off_id"] == signed)
+    assert withdrawn["recorded_by"] == "Ada Risk" and withdrawn["recorded_at"]
+    assert withdrawn["withdrawal"]["recorded_by"] == "Ada Risk"
+    assert withdrawn["withdrawal"]["user_id"] == str(setup.user.id)
+    decision = records["decisions"][0]
+    assert decision["recorded_by"] == "Ada Risk" and decision["recorded_at"]
+    assert decision["overrides"][0]["recorded_by"] == "Ada Risk" and decision["overrides"][0]["recorded_at"]
+
+    UserProfile.objects.filter(user=setup.user).update(first_name="", last_name="")
+    again = evidence.version_records(setup.tenant, setup.user, ir_id="leaders")
+    assert again["decisions"][0]["recorded_by"] == setup.user.email
+
+
 # --- ADR 0037: Validator decisions and overrides ----------------------------------------------
 
 def test_a_decision_names_runs_of_the_version_and_a_rejection_its_reasons(setup):
