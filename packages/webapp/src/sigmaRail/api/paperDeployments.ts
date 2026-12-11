@@ -11,6 +11,7 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse } from "./httpErrors";
+import type { LiveAccountProfile } from "../types";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
@@ -247,8 +248,11 @@ export function hasEnded(deployment: PaperDeployment): boolean {
  * and once ended, until the runner reports it stopped with no positions (#896 review 1, 7). Not
  * while a liquidation is already asked for: a second one adds nothing.
  */
-export function canSell(deployment: PaperDeployment): boolean {
+export function canSell(deployment: PaperDeployment, accounts?: LiveAccountProfile[]): boolean {
   if (!hasPaperAccount(deployment)) return false;
+  // The runner sells with the account's keys: an account that isn't an active paper account on this
+  // server can't be sold from (#917 review). Without the list, only the named account is checked.
+  if (accounts && !hasActivePaperAccount(deployment, accounts)) return false;
   if (deployment.requested_action === "stop_and_liquidate") return false;
   if (deployment.runner_status === "liquidated") return false;
   return !(deployment.runner_status === "stopped" && deployment.open_positions === 0);
@@ -258,6 +262,11 @@ export function canSell(deployment: PaperDeployment): boolean {
  * Whether the deployment names a paper account. A sale needs one: without it the runner has no
  * keys to sell with (#909 finding 1). Unknown until the single deployment (its configuration) loads.
  */
+export function hasActivePaperAccount(deployment: PaperDeployment, accounts: LiveAccountProfile[]): boolean {
+  const id = deployment.configuration?.account_profile_id;
+  return Boolean(id && accounts.some((a) => a.id === id && a.environment === "paper" && a.active));
+}
+
 export function hasPaperAccount(deployment: PaperDeployment): boolean {
   return Boolean(deployment.configuration?.account_profile_id);
 }

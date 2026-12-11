@@ -129,6 +129,14 @@ describe("paper deployments client (#883)", () => {
     expect(canSell({ ...d, requested_action: "stop_and_liquidate", runner_status: "running" })).toBe(false);
     expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: { account_profile_id: null } })).toBe(false);
     expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: undefined })).toBe(false);
+    // The account must be an active paper account on this server (#917 review).
+    const running = { ...d, requested_action: "start" as const, runner_status: "running", configuration: { account_profile_id: "acct-1" } };
+    const account = { id: "acct-1", provider: "alpaca", data_provider: "alpaca", environment: "paper" as const, display_name: "", account_identifier: "",
+      active: true, credentials_configured: true, connection_verification_available: false, updated_at: "" };
+    expect(canSell(running, [account])).toBe(true);
+    expect(canSell(running, [{ ...account, active: false }])).toBe(false);
+    expect(canSell(running, [{ ...account, environment: "live" }])).toBe(false);
+    expect(canSell(running, [])).toBe(false);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "stopped" })).toBe(true);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "liquidated" })).toBe(false);
     expect(salePending({ ...d, requested_action: "stop", runner_status: "stopped" })).toBe(false);

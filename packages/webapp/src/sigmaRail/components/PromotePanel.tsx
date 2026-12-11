@@ -10,6 +10,7 @@ import {
   canSell,
   canRestart,
   salePending,
+  hasActivePaperAccount,
   hasPaperAccount,
   NOT_APPROVED_WORDS,
   fetchPaperDeployment,
@@ -165,7 +166,7 @@ const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
     confirm: "Yes, stop it",
   },
   stop_and_liquidate: {
-    ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
+    ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? This can't be undone.",
     confirm: "Yes, stop and sell everything",
   },
   start: {
@@ -176,7 +177,7 @@ const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
 
 /** Selling once it no longer runs: nothing to stop, only orders to cancel and positions to sell. */
 const SELL_ENDED = {
-  ask: "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone.",
+  ask: "Cancel every open order and sell every position in this paper account at market? This can't be undone.",
   confirm: "Yes, sell everything",
 };
 
@@ -369,7 +370,7 @@ function DeploymentMonitor({
         </dd>
       </dl>
 
-      {canStop(deployment) || canSell(deployment) || canRestart(deployment) ? (
+      {canStop(deployment) || canSell(deployment, accounts) || canRestart(deployment) ? (
         <div className="space-y-2" data-testid="deployment-controls">
           <div className="flex flex-wrap gap-2">
             {canStop(deployment) ? (
@@ -386,7 +387,7 @@ function DeploymentMonitor({
                 </Button>
               </Learnable>
             ) : null}
-            {canSell(deployment) ? (
+            {canSell(deployment, accounts) ? (
               <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
                 <Button
                   type="button"
@@ -418,6 +419,10 @@ function DeploymentMonitor({
               ? running
                 ? "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it."
                 : "It no longer runs. It names no paper account, so anything it holds is managed at the broker."
+              : !hasActivePaperAccount(deployment, accounts)
+                ? running
+                  ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
+                  : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
               : running
                 ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
                 : "It no longer runs. Its positions and orders stay at the broker until you sell them."}

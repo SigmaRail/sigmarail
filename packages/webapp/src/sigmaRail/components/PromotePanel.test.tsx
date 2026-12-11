@@ -248,7 +248,8 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("positions and orders stay at the broker");
     fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
-    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("includes any other deployment trading the same account");
+    // The backend refuses a second deployment on one account (#917 review 2), so none is named.
+    expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("any other deployment");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("This deployment last reported 3 positions of its own. The sale also sells any other position in the account.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
     await waitFor(() =>
@@ -271,7 +272,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(within(controls).queryByRole("button", { name: "Stop" })).toBeNull();
     fireEvent.click(within(controls).getByRole("button", { name: "Sell its positions" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
-      "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone. This deployment last reported 2 positions of its own. The sale also sells any other position in the account.",
+      "Cancel every open order and sell every position in this paper account at market? This can't be undone. This deployment last reported 2 positions of its own. The sale also sells any other position in the account.",
     );
     expect(paper.requestDeployment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, sell everything" }));
@@ -373,6 +374,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(await screen.findByTestId("no-deployments")).toHaveTextContent("None can start until a run is approved for paper.");
     expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^None of the latest finished runs is approved for paper yet/);
     expect(screen.getByTestId("no-deployments")).not.toHaveTextContent("deploy it to paper");
+  });
+});
+
+describe("selling needs the deployment's paper account to be active here (#917 review)", () => {
+  it("offers no sale and says why when the account isn't active", async () => {
+    renderPanel({ accounts: [{ ...PAPER, active: false }], deployments: [deployment({})] });
+    expect(await screen.findByTestId("deployment-controls-note")).toHaveTextContent("Its paper account isn't active on this server, so Studio can't sell for it.");
+    expect(screen.queryByRole("button", { name: "Stop and sell everything" })).toBeNull();
   });
 });
 
