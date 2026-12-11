@@ -64,7 +64,8 @@ interpret unavailable or empty data as a zero-valued market observation.
 #### Screener workflow
 
 To preview a version 3 Universe query (`type: query`, `version: 3`) on a session, call `PreviewSigmaRailQuery`
-with the query, `asOf` and any `params`. It returns `rows` (the query's fields, after its limit), `count`, `total`
+with the query, `asOf` and any `params`. It runs the query alone, before the Universe's rules. `asOf` is a
+session date: a weekend or holiday returns no rows and `total` 0, and is not moved to the session before. It returns `rows` (the query's fields, after its limit), `count`, `total`
 (the rows that pass `where` before the limit, to compare member counts across sessions) and `sql_hash`, or
 `invalid_universe_query` with `diagnostics` ([#973](https://github.com/SigmaRail/sigmarail/issues/973)).
 
