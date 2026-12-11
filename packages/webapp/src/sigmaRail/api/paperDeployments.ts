@@ -29,6 +29,33 @@ const SALE_RETRYABLE = new Set(["partially_liquidated", "liquidation_failed"]);
 
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 
+/** The gate's version codes that can change after a start (ADR 0036 rule 2, 0037 rule 2). */
+export type VersionCheckCode = "risk_sign_off_withdrawn" | "validator_rejected" | "validator_accept_missing";
+
+const WHAT_CHANGED: Record<VersionCheckCode, string> = {
+  risk_sign_off_withdrawn: "Since this deployment started, Risk withdrew its sign-off on this version.",
+  validator_rejected: "Since this deployment started, the Validator rejected this version.",
+  validator_accept_missing: "This version doesn't have the Validator's accept, which paper now needs.",
+};
+
+/** The stage bar's Paper chip, in a few words. */
+export const VERSION_CHECK_CHIP: Record<VersionCheckCode, string> = {
+  risk_sign_off_withdrawn: "sign-off withdrawn",
+  validator_rejected: "Validator rejected",
+  validator_accept_missing: "no Validator accept",
+};
+
+/** A running deployment whose version now fails the gate: what changed, and what that means (Architect, #942). */
+export function versionCheckWords(code: VersionCheckCode): string {
+  return `${WHAT_CHANGED[code]} It keeps running until you stop it. A new start will be refused until this is resolved.`;
+}
+
+/** The deployment's version check, when the backend says one fails and Studio has words for it. */
+export function failingVersionCheck(deployment: PaperDeployment): VersionCheckCode | null {
+  const code = deployment.version_check?.code;
+  return code && code in WHAT_CHANGED ? code : null;
+}
+
 export type PaperDeployment = {
   deployment_id: string;
   ir_id: string | null;
@@ -56,6 +83,11 @@ export type PaperDeployment = {
   /** The runner's clock check: host minus broker, in seconds, signed. */
   clock_skew_seconds?: number | null;
   clock_checked_at?: string | null;
+  /**
+   * What a new start would now be refused for, from the gate's own version checks, read only
+   * (#942 point 2). Set only while the deployment holds a slot; null otherwise.
+   */
+  version_check?: { code: VersionCheckCode; message: string } | null;
   /** Decided and skipped sessions, newest first; `record` opens through sigmarailPaperSession. */
   sessions?: PaperSessionLine[];
 };

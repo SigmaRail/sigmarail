@@ -11,7 +11,10 @@ import {
   canRestart,
   salePending,
   hasActivePaperAccount,
+  failingVersionCheck,
   hasPaperAccount,
+  versionCheckWords,
+  type VersionCheckCode,
   releasesAccount,
   NOT_APPROVED_WORDS,
   fetchPaperDeployment,
@@ -31,7 +34,6 @@ import {
   type RunnerState,
 } from "../api/paperDeployments";
 import { fetchBacktestRuns } from "../api/backtests";
-import { lapseWords, useApprovalLapses, type LapseCode } from "../lib/approvalLapse";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 import { NEXT_FOR_CODE, StageBar } from "./StageBar";
@@ -121,7 +123,7 @@ export function DeploymentRow({
   onSelect: () => void;
 }) {
   const heard = ageWords(deployment.heartbeat_at);
-  const lapse = useApprovalLapses([deployment])[deployment.deployment_id];
+  const lapse = failingVersionCheck(deployment);
   // A sale that gave up: its alert says why and what fixes it, so the row shows it (#942 point 1).
   const saleFailed = deployment.runner_status === "liquidation_failed";
   const detailQuery = useQuery({
@@ -159,13 +161,13 @@ export function DeploymentRow({
 }
 
 /** A running deployment whose approval was withdrawn after it started (#942 point 2). */
-function ApprovalLapsed({ code, compact = false }: { code: LapseCode; compact?: boolean }) {
+function ApprovalLapsed({ code, compact = false }: { code: VersionCheckCode; compact?: boolean }) {
   return (
     <p
       data-testid="approval-lapsed"
       className={compact ? "mt-1 whitespace-normal text-[10px] font-medium text-warn" : "rounded border border-warn bg-surface-sunk px-2 py-1.5 text-ink"}
     >
-      {lapseWords(code)}
+      {versionCheckWords(code)}
     </p>
   );
 }
@@ -350,7 +352,7 @@ function DeploymentMonitor({
     refetchInterval: (query) => (query.state.data && holdsSlot(query.state.data) ? MONITOR_EVERY_MS : false),
   });
   const deployment = detailQuery.data ?? summary;
-  const lapse = useApprovalLapses(deployment ? [deployment] : [])[deploymentId];
+  const lapse = deployment ? failingVersionCheck(deployment) : null;
 
   const stopMutation = useMutation({
     mutationFn: (action: DeploymentAction) =>

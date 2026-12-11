@@ -3,8 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { fetchBacktestRuns } from "../api/backtests";
-import { fetchPaperDeployments, holdsSlot } from "../api/paperDeployments";
-import { LAPSE_CHIP, lapseWords, useApprovalLapses, type LapseCode } from "../lib/approvalLapse";
+import {
+  failingVersionCheck,
+  fetchPaperDeployments,
+  holdsSlot,
+  VERSION_CHECK_CHIP,
+  versionCheckWords,
+  type VersionCheckCode,
+} from "../api/paperDeployments";
 import { AT_CLOSE, type DeployVerdict } from "../lib/deployVerdict";
 import { usePaperReadiness, type PaperReadiness } from "../lib/paperReadiness";
 import type { BacktestRunSummary } from "../types";
@@ -44,7 +50,7 @@ export function stagesFor({
   paperRunning: number;
   paperEver: number;
   /** What changed on a running deployment's version since it started (#942), or null. */
-  paperLapse?: LapseCode | null;
+  paperLapse?: VersionCheckCode | null;
 }): Stage[] {
   const done = (runs ?? []).filter((run) => run.status === "done");
   const finished = done.length;
@@ -74,7 +80,7 @@ export function stagesFor({
       title: "Paper",
       state:
         paperRunning > 0
-          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${LAPSE_CHIP[paperLapse]}` : ""}`
+          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${VERSION_CHECK_CHIP[paperLapse]}` : ""}`
           : paperEver > 0
             ? "Stopped"
             : finished === 0
@@ -89,7 +95,7 @@ export function stagesFor({
                       ? "Approved"
                       : "Not approved",
       reachedBy: "A person starts a deployment of an approved run. Anyone, agents too, can stop it.",
-      gate: paperRunning > 0 && paperLapse ? lapseWords(paperLapse) : "Live trading isn't built yet.",
+      gate: paperRunning > 0 && paperLapse ? versionCheckWords(paperLapse) : "Live trading isn't built yet.",
       status: paperEver > 0 ? "reached" : approved ? "open" : "closed",
     },
     {
@@ -167,7 +173,7 @@ export function StageBar({
   });
   const readiness = usePaperReadiness(id ? runsQuery.data : []);
   const mine = (deploymentsQuery.data ?? []).filter((d) => d.ir_id?.trim() === id);
-  const lapses = Object.values(useApprovalLapses(mine));
+  const lapses = mine.filter(holdsSlot).map(failingVersionCheck).filter((code): code is VersionCheckCode => code !== null);
   const stages = stagesFor({
     saved: saved && Boolean(id),
     runs: id ? runsQuery.data : [],

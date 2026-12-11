@@ -213,3 +213,17 @@ describe("paper deployments client (#883)", () => {
     }
   });
 });
+
+describe("a version check that fails after a start (#942 point 2)", () => {
+  it("reads the backend's code and words it as the Architect decided", () => {
+    const { failingVersionCheck, versionCheckWords } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
+    const d = { deployment_id: "d", ir_id: "s", approval_run_id: "r", status: null, requested_action: "start", requested_at: null,
+      runner_status: "running", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null } as import("./paperDeployments").PaperDeployment;
+    expect(failingVersionCheck(d)).toBeNull();
+    expect(failingVersionCheck({ ...d, version_check: { code: "risk_sign_off_withdrawn", message: "x" } })).toBe("risk_sign_off_withdrawn");
+    expect(failingVersionCheck({ ...d, version_check: { code: "costs_not_stated" as never, message: "x" } })).toBeNull();
+    expect(versionCheckWords("risk_sign_off_withdrawn")).toBe(
+      "Since this deployment started, Risk withdrew its sign-off on this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
+    );
+  });
+});
