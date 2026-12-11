@@ -15,8 +15,8 @@ canonical record (``WorkspaceDeploymentReference``) and:
   exit and log, removes it, closes the positions and orders only when asked, deletes the
   deployment's engine config (keys included), and reports ``stopped``; a stop and sell reports
   ``liquidated``, or ``partially_liquidated`` when the broker refused some positions' closes.
-  A sale that can't be carried out ends ``liquidation_failed``: at once when the account has no
-  keys, after :data:`MAX_SALE_TRIES` passes in a row when the broker refuses (#942).
+  A sale that fails :data:`MAX_RESTARTS` times in a day, the account's keys missing or the broker
+  refusing, ends ``liquidation_failed`` (#942).
 * **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
   session's capture file in date order, from the session before its first decision.
 
@@ -48,7 +48,8 @@ logger = logging.getLogger("sigmarail.paper_runner")
 MAX_LIVE = 2
 #: ADR 0100 rule 4: the host clock may differ from the broker's by at most this.
 MAX_CLOCK_SKEW_SECONDS = 2.0
-#: Unexpected exits started again in one day before the runner gives up (``failed``).
+#: Unexpected exits started again in one day before the runner gives up (``failed``); also a
+#: stop and sell's failed tries in one day before it gives up (``liquidation_failed``, #942).
 MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
 CAPTURE_EVERY = timedelta(minutes=10)
@@ -62,11 +63,9 @@ LIQUIDATED = "liquidated"
 #: (#917 item 1). It ends the request; a person's new stop and sell tries again.
 PARTIALLY_LIQUIDATED = "partially_liquidated"
 #: A stop and sell the runner stopped trying (#942 point 1): nothing was sold, because the
-#: account has no keys in the keys file, or the broker refused :data:`MAX_SALE_TRIES` passes in
-#: a row. It ends the request; a person's new stop and sell tries again.
+#: account's keys or the broker failed it :data:`MAX_RESTARTS` times in a day. It ends the
+#: request, and the account stays held; a person's new stop and sell tries again.
 LIQUIDATION_FAILED = "liquidation_failed"
-#: Passes in a row a stop and sell is tried when the broker refuses or can't be reached.
-MAX_SALE_TRIES = 5
 #: Runner statuses after which a start or a plain stop needs nothing more. The backend resets
 #: an ended deployment's status to "" on a person's start (#896).
 ENDED = ("stopped", "failed", LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED)
@@ -166,8 +165,8 @@ class PaperRunner:
     #: The capture job's alerts already raised for each deployment: a gap stays until someone
     #: acts, and is raised once per runner process, not at every pass.
     capture_alerted: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
-    #: A stop and sell's failed tries in a row, per deployment (#942 point 1).
-    sale_tries: dict[str, int] = field(default_factory=dict)
+    #: A stop and sell's failed tries today, per deployment (#942 point 1).
+    sale_failures: dict[str, tuple[date, int]] = field(default_factory=dict)
     swept: bool = False
 
     # ----- one pass ------------------------------------------------------------------------
@@ -189,7 +188,7 @@ class PaperRunner:
         if not deployment.runner_status:
             # A person's start, a new one or of an ended deployment (#896): not a restart.
             self.restarts.pop(deployment.deployment_id, None)
-            self.sale_tries.pop(deployment.deployment_id, None)
+            self.sale_failures.pop(deployment.deployment_id, None)
         name = engine.container_name(deployment.deployment_id)
         state = self.docker.state(name)
         if state == "running":
@@ -310,15 +309,20 @@ class PaperRunner:
 
     def _gave_up(self, deployment: Deployment, name: str, what: str) -> bool:
         """Count a stop or failed start today; after :data:`MAX_RESTARTS`, report ``failed``."""
-        today = self.now().date()
-        day, count = self.restarts.get(deployment.deployment_id, (today, 0))
-        count = count + 1 if day == today else 1
-        self.restarts[deployment.deployment_id] = (today, count)
+        count = self._count_today(self.restarts, deployment.deployment_id)
         if count <= MAX_RESTARTS:
             return False
         self._alert(deployment, "gave_up", f"{what} {count} times today; giving up")
         self._report(deployment, "failed", name)
         return True
+
+    def _count_today(self, counts: dict[str, tuple[date, int]], deployment_id: str) -> int:
+        """Add one to the deployment's count for today, which starts again each day, and return it."""
+        today = self.now().date()
+        day, count = counts.get(deployment_id, (today, 0))
+        count = count + 1 if day == today else 1
+        counts[deployment_id] = (today, count)
+        return count
 
     def _stop(self, deployment: Deployment) -> None:
         if not listed(deployment.requested_action, deployment.runner_status):
@@ -334,22 +338,10 @@ class PaperRunner:
             # At the broker, with or without an engine: an ended deployment's positions too (#896).
             try:
                 sold = self.broker_for(deployment.account_profile_id).liquidate()
-            except BrokerKeysError as exc:
-                # The keys file lacks the account: trying again changes nothing until someone adds them.
-                self._sale_failed(deployment, name, f": {exc}", "Add the account's keys, then ask for another "
-                                  "stop and sell.")
+            except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
+                self._sale_failed(deployment, name, exc)
                 return
-            except (OSError, ValueError, KeyError) as exc:
-                tries = self.sale_tries.get(deployment.deployment_id, 0) + 1
-                if tries >= MAX_SALE_TRIES:
-                    self._sale_failed(deployment, name, f" after {tries} tries in a row: {exc}",
-                                      "Ask for another stop and sell to try again.")
-                    return
-                self.sale_tries[deployment.deployment_id] = tries
-                self._alert(deployment, "liquidate_failed", f"stop and sell: the broker refused; tried again: {exc}")
-                self._report(deployment, "stopped", name)
-                return
-            self.sale_tries.pop(deployment.deployment_id, None)
+            self.sale_failures.pop(deployment.deployment_id, None)
             if sold.held:
                 still = ", ".join(f"{symbol} ({reason})" for symbol, reason in sold.held.items())
                 self._alert(deployment, PARTIALLY_LIQUIDATED, (
@@ -363,13 +355,22 @@ class PaperRunner:
             return
         self._report(deployment, "stopped", name)
 
-    def _sale_failed(self, deployment: Deployment, name: str, why: str, then: str) -> None:
-        """End a stop and sell nothing was sold by: one alert saying why, and ``liquidation_failed``,
-        which the runner doesn't act on until a person's new stop and sell (#942 point 1)."""
-        self.sale_tries.pop(deployment.deployment_id, None)
+    def _sale_failed(self, deployment: Deployment, name: str, exc: Exception) -> None:
+        """A stop and sell nothing was sold by: tried again at the next pass, up to
+        :data:`MAX_RESTARTS` times a day; then ``liquidation_failed``, with one alert naming the
+        cause and the fix, which the runner doesn't act on until a person's new stop and sell
+        (#942 point 1). The account stays held: nothing shows what it still holds."""
+        count = self._count_today(self.sale_failures, deployment.deployment_id)
+        if count < MAX_RESTARTS:
+            self._alert(deployment, "liquidate_failed", f"stop and sell failed; tried again at the next pass: {exc}")
+            self._report(deployment, "stopped", name)
+            return
+        self.sale_failures.pop(deployment.deployment_id, None)
+        fix = ("Add the account's keys to the runner's keys file, then ask for another stop and sell."
+               if isinstance(exc, BrokerKeysError) else "Ask for another stop and sell to try again.")
         self._alert(deployment, LIQUIDATION_FAILED, (
-            f"stop and sell: nothing was sold and the runner stopped trying{why}. The account still holds its "
-            f"positions and open orders. {then}"))
+            f"stop and sell: nothing was sold and the runner stopped trying after {count} failed tries today: "
+            f"{exc}. The account still holds its positions and open orders. {fix}"))
         self._report(deployment, LIQUIDATION_FAILED, name)
 
     # ----- the clock (rule 4) --------------------------------------------------------------

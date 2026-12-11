@@ -20,7 +20,7 @@ from sigmarail_lab.live.alpaca import (
     load_keys,
 )
 from sigmarail_lab.live.paper_runner import (
-    MAX_SALE_TRIES,
+    MAX_RESTARTS,
     Deployment,
     PaperRunner,
     Produced,
@@ -945,9 +945,10 @@ def test_a_sale_the_broker_refuses_is_tried_again_at_the_next_pass(setup):
     assert SECRET not in alerts[0]["message"] and "HTTP 500" in alerts[0]["message"]
 
 
-def test_a_sale_whose_account_has_no_keys_gives_up_at_once_and_says_why(setup):
-    # #942 point 1: the account is active in the database but missing from the keys file. Trying
-    # again changes nothing until someone adds its keys, so the sale ends now, with one alert.
+def test_a_sale_whose_account_has_no_keys_gives_up_after_the_days_tries_and_names_the_fix(setup):
+    # #942 point 1: the account is active in the database but missing from the keys file. The
+    # sale is tried MAX_RESTARTS times in a day, then ends liquidation_failed with one alert that
+    # names the cause and the fix; the runner no longer lists it.
     docker = FakeDocker()
     tried = []
 
@@ -958,48 +959,69 @@ def test_a_sale_whose_account_has_no_keys_gives_up_at_once_and_says_why(setup):
     runner = PaperRunner(store=FakeStore([_deployment("stop_and_liquidate", "stopped")]), docker=docker,
                          settings=setup, broker_for=no_keys, produce=lambda *a: Produced(), now=lambda: NOW)
 
-    runner.tick()
-    runner.tick()  # ended: the store no longer lists it
+    for _ in range(MAX_RESTARTS + 2):
+        runner.tick()
 
-    assert runner.store.reports == [("liquidation_failed", NAME)]
-    assert tried == ["alpaca-paper-1"]
-    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [(
-        "liquidation_failed",
-        ("stop and sell: nothing was sold and the runner stopped trying: the keys file has no keys for paper "
-         "account 'alpaca-paper-1'. The account still holds its positions and open orders. Add the account's "
-         "keys, then ask for another stop and sell."))]
+    assert tried == ["alpaca-paper-1"] * MAX_RESTARTS
+    assert runner.store.reports == [("stopped", NAME)] * (MAX_RESTARTS - 1) + [("liquidation_failed", NAME)]
+    alerts = _runner_alerts(setup)
+    assert [a["kind"] for a in alerts] == ["liquidate_failed"] * (MAX_RESTARTS - 1) + ["liquidation_failed"]
+    assert alerts[-1]["message"] == (
+        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_RESTARTS} failed tries "
+        "today: the keys file has no keys for paper account 'alpaca-paper-1'. The account still holds its "
+        "positions and open orders. Add the account's keys to the runner's keys file, then ask for another "
+        "stop and sell.")
     assert not listed("stop_and_liquidate", "liquidation_failed")
 
 
-def test_a_sale_the_broker_keeps_refusing_gives_up_after_its_tries_and_a_new_sale_starts_afresh(setup):
-    # #942 point 1: a broker error is tried again at each pass, MAX_SALE_TRIES times in all; then
-    # the sale ends, says why, and isn't tried again until a person asks for a new one.
+def test_a_sale_the_broker_keeps_refusing_gives_up_and_a_new_sale_starts_afresh(setup):
+    # #942 point 1: a broker error ends the sale the same way, with its own fix; a person's new
+    # stop and sell (the backend clears the status) is tried again from a count of none.
     docker, broker = FakeDocker(), FakeBroker()
     runner, _, _ = _runner(setup, _deployment("stop_and_liquidate", "stopped"), docker, broker)
-    calls = []
+    broker.liquidate = lambda: (_ for _ in ()).throw(OSError(f"HTTP 503 for key {SECRET}"))
 
-    def refused():
-        calls.append(True)
-        raise OSError(f"HTTP 503 for key {SECRET}")
-
-    broker.liquidate = refused
-    for _ in range(MAX_SALE_TRIES + 2):
+    for _ in range(MAX_RESTARTS + 2):
         runner.tick()
 
-    assert len(calls) == MAX_SALE_TRIES
-    assert runner.store.reports == [("stopped", NAME)] * (MAX_SALE_TRIES - 1) + [("liquidation_failed", NAME)]
-    alerts = _runner_alerts(setup)
-    assert [a["kind"] for a in alerts] == ["liquidate_failed"] * (MAX_SALE_TRIES - 1) + ["liquidation_failed"]
-    assert alerts[-1]["message"] == (
-        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_SALE_TRIES} tries in a row: "
-        "HTTP 503 for key [redacted]. The account still holds its positions and open orders. Ask for another "
-        "stop and sell to try again.")
+    assert runner.store.reports[-1] == ("liquidation_failed", NAME)
+    assert _runner_alerts(setup)[-1]["message"] == (
+        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_RESTARTS} failed tries "
+        "today: HTTP 503 for key [redacted]. The account still holds its positions and open orders. Ask for "
+        "another stop and sell to try again.")
 
     (row,) = runner.store.rows
     row.runner_status = ""  # the backend's _record of a person's new stop and sell
+    calls = []
+
+    def refused_once_more():
+        calls.append(True)
+        raise OSError("HTTP 503")
+
+    broker.liquidate = refused_once_more
+    runner.tick()
+    assert calls == [True] and runner.store.reports[-1] == ("stopped", NAME)  # not given up at once
     del broker.liquidate  # the broker answers again
     runner.tick()
     assert broker.liquidated is True and runner.store.reports[-1] == ("liquidated", NAME)
+
+
+def test_a_sales_failed_tries_are_counted_per_day(setup):
+    # #942 point 1: as restarts, the count starts again each day.
+    docker, broker = FakeDocker(), FakeBroker()
+    clock = [NOW]
+    runner = PaperRunner(store=FakeStore([_deployment("stop_and_liquidate", "stopped")]), docker=docker,
+                         settings=setup, broker_for=lambda profile: broker, produce=lambda *a: Produced(),
+                         now=lambda: clock[0])
+    broker.liquidate = lambda: (_ for _ in ()).throw(OSError("HTTP 503"))
+
+    for _ in range(MAX_RESTARTS - 1):
+        runner.tick()
+    clock[0] = NOW + timedelta(days=1)
+    for _ in range(MAX_RESTARTS - 1):
+        runner.tick()
+
+    assert runner.store.reports == [("stopped", NAME)] * (2 * MAX_RESTARTS - 2)
 
 
 def test_a_plain_stop_never_touches_a_liquidated_deployment(setup):
