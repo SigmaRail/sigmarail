@@ -83,7 +83,7 @@ describe("a strategy's stages (#929)", () => {
     jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([
       { deployment_id: "d1", ir_id: "s1", approval_run_id: "r0", status: "registered", requested_action: "stop", requested_at: null,
         runner_status: "stopped", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null,
-        holds_slot: false, holds_account: true, sale_pending: false, can_start: true, can_sell: true },
+        holds_slot: false, ended: true, holds_account: true, sale_pending: false, can_start: true, can_sell: true },
     ]);
     const verdict = { kind: "gate_failed" as const, text: "Not approved." };
     render(

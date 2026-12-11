@@ -100,6 +100,8 @@ export type PaperDeployment = {
    * request's own checks (access, account, slots, already sold), apart from the promotion gate.
    */
   holds_slot: boolean;
+  /** The runner reported an ended status: it runs no engine for this deployment (ADR 0103 amendment). */
+  ended: boolean;
   holds_account: boolean;
   sale_pending: boolean;
   can_start: boolean;
@@ -320,20 +322,10 @@ export function releasesAccount(deployment: PaperDeployment): boolean {
 }
 
 /** Whether the runner has reported since the latest request: an older report is about an earlier one. */
-export function runnerAnswered(deployment: PaperDeployment): boolean {
+function runnerAnswered(deployment: PaperDeployment): boolean {
   const heard = parseTime(deployment.heartbeat_at);
   const requested = parseTime(deployment.requested_at);
   return Boolean(deployment.runner_status) && heard !== null && (!requested || heard.getTime() >= requested.getTime());
-}
-
-/**
- * Whether the runner has ended the deployment, read without a copy of its statuses (ADR 0103 rule
- * 2): a start no longer holding its slot was ended by the runner, and the runner answers a stop or
- * a stop and sell only once it has stopped the engine. A stop it hasn't carried out yet isn't ended.
- */
-export function runnerEnded(deployment: PaperDeployment): boolean {
-  if (deployment.holds_slot) return false;
-  return deployment.requested_action === "start" || runnerAnswered(deployment);
 }
 
 /**
@@ -341,7 +333,7 @@ export function runnerEnded(deployment: PaperDeployment): boolean {
  * a stop is still being carried out (PR #970 review 1).
  */
 export function canRestart(deployment: PaperDeployment): boolean {
-  return runnerEnded(deployment) && deployment.can_start;
+  return deployment.ended && deployment.can_start;
 }
 
 /**

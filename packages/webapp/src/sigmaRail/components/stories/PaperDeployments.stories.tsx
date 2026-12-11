@@ -42,6 +42,7 @@ const base: PaperDeployment = {
   strategy_content_hash: "24258416aa00bb11cc22dd33ee44ff55",
   configuration: { account_profile_id: "acct-paper-1" },
   holds_slot: true,
+  ended: false,
   holds_account: true,
   sale_pending: false,
   can_start: true,
@@ -63,6 +64,7 @@ const SALE_GAVE_UP: PaperDeployment = {
   heartbeat_at: ago(2),
   version_check: null,
   holds_slot: false,
+  ended: true,
 };
 
 /** A stop and sell the broker refused: still "stopped", the sale pending, a retry waiting (#958). */
@@ -76,6 +78,7 @@ const SALE_RETRY_WAITING: PaperDeployment = {
   heartbeat_at: ago(1),
   version_check: null,
   holds_slot: false,
+  ended: true,
   sale_pending: true,
   open_positions: 4,
   paper_record: "available",

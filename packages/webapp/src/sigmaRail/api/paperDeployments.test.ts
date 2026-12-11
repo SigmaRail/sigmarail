@@ -28,7 +28,7 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
-  holds_slot: true, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
+  holds_slot: true, ended: false, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
   configuration: { account_profile_id: "acct-1" },
 };
 
@@ -96,7 +96,7 @@ describe("paper deployments client (#883)", () => {
     const d = { ...base, requested_action: "stop_and_liquidate" as const, requested_at: new Date(Date.now() - 300_000).toISOString(), heartbeat_at: new Date(Date.now() - 60_000).toISOString() };
     expect(runnerWords({ ...d, runner_status: "liquidated" }).text).toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
     expect(runnerWords({ ...d, runner_status: "stopped" }).text).toBe("Stopped; selling everything");
-    expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false })).toBe(true);
+    expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false, ended: true })).toBe(true);
     const retry = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes." });
     expect(retry.what).toBe("The sale failed: account restricted. The runner tries again in 15 minutes.");
     expect(retry.did).toBe("If it keeps failing, the runner stops trying and says so here.");
@@ -116,7 +116,7 @@ describe("paper deployments client (#883)", () => {
   it("says a refused sale waiting to be tried again from the runner's liquidate_failed alert, by its kind (#958)", () => {
     const now = new Date("2026-12-10T15:00:00Z");
     const pending = {
-      ...base, requested_action: "stop_and_liquidate" as const, runner_status: "stopped", holds_slot: false, sale_pending: true,
+      ...base, requested_action: "stop_and_liquidate" as const, runner_status: "stopped", holds_slot: false, ended: true, sale_pending: true,
       requested_at: "2026-12-10T14:50:00Z", heartbeat_at: "2026-12-10T14:59:00Z",
     };
     const refused = { at: "2026-12-10T14:55:00Z", source: "runner" as const, kind: "liquidate_failed", message: "anything", ticker: null, session: null };
@@ -132,7 +132,7 @@ describe("paper deployments client (#883)", () => {
 
   it("reads releasing the account and starting again from the served states (ADR 0103 rule 2)", () => {
     const ended = {
-      ...base, requested_action: "stop" as const, runner_status: "stopped", holds_slot: false,
+      ...base, requested_action: "stop" as const, runner_status: "stopped", holds_slot: false, ended: true,
       requested_at: "2026-12-10T14:50:00Z", heartbeat_at: "2026-12-10T14:51:00Z",
     };
     expect(releasesAccount({ ...ended, open_positions: 0 })).toBe(true);
@@ -147,11 +147,11 @@ describe("paper deployments client (#883)", () => {
     expect(canRestart({ ...ended, can_start: false })).toBe(false);
     expect(canRestart(base)).toBe(false);
     // A stop the runner hasn't carried out yet: its last report is from before the request (PR #970 review 1).
-    const stopping = { ...ended, runner_status: "running", heartbeat_at: "2026-12-10T14:49:00Z" };
+    const stopping = { ...ended, ended: false, runner_status: "running", heartbeat_at: "2026-12-10T14:49:00Z" };
     expect(canRestart(stopping)).toBe(false);
     expect(canRestart({ ...stopping, requested_action: "stop_and_liquidate" as const })).toBe(false);
     // A start the runner ended (failed, or a sale's result) no longer holds its slot.
-    expect(canRestart({ ...base, runner_status: "failed", holds_slot: false })).toBe(true);
+    expect(canRestart({ ...base, runner_status: "failed", holds_slot: false, ended: true })).toBe(true);
   });
 
   it("says each sale's ending in its own words", () => {

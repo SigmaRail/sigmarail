@@ -56,6 +56,7 @@ function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
     configuration: { account_profile_id: "acct-1" },
     // A running deployment's served states; each test sets those of its own case (ADR 0103 rule 2).
     holds_slot: true,
+    ended: false,
     holds_account: true,
     sale_pending: false,
     can_start: true,
@@ -176,7 +177,7 @@ describe("Deploy to paper (#883)", () => {
       deployments: [
         deployment(),
         deployment({ deployment_id: "d2d2d2d2-0000-4000-8000-000000000002", runner_status: "waiting_slot" }),
-        deployment({ deployment_id: "d3d3d3d3-0000-4000-8000-000000000003", requested_action: "stop", runner_status: "stopped", holds_slot: false }),
+        deployment({ deployment_id: "d3d3d3d3-0000-4000-8000-000000000003", requested_action: "stop", runner_status: "stopped", holds_slot: false, ended: true }),
       ],
     });
     await waitFor(() =>
@@ -206,7 +207,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("says Requested, waiting for the runner until the runner answers, never Running", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "stopped", requested_at: ago(0), heartbeat_at: ago(30), holds_slot: false })] });
+    renderPanel({ deployments: [deployment({ runner_status: "stopped", requested_at: ago(0), heartbeat_at: ago(30), holds_slot: false, ended: true })] });
     const status = await screen.findAllByTestId("runner-status");
     expect(status[0]).toHaveTextContent("Requested, waiting for the runner");
   });
@@ -275,14 +276,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("shows Stopped at the time the runner reported, and offers no stop", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(10), runner_status: "stopped", heartbeat_at: ago(2), holds_slot: false })] });
+    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(10), runner_status: "stopped", heartbeat_at: ago(2), holds_slot: false, ended: true })] });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent(/^Stopped at \d\d:\d\d$/));
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   it("an ended deployment offers Sell its positions and Start again, each behind its own confirm (#896 review 1, 7)", async () => {
-    const failed = deployment({ runner_status: "failed", open_positions: 2, holds_slot: false });
+    const failed = deployment({ runner_status: "failed", open_positions: 2, holds_slot: false, ended: true });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: failed });
     renderPanel({ deployments: [failed] });
     const controls = await screen.findByTestId("deployment-controls");
@@ -313,14 +314,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("offers no Start again when the server says a start would be refused (can_start)", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "failed", holds_slot: false, can_start: false })] });
+    renderPanel({ deployments: [deployment({ runner_status: "failed", holds_slot: false, ended: true, can_start: false })] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).getByRole("button", { name: "Sell its positions" })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: "Start again" })).toBeNull();
   });
 
   it("once stopped with no positions, offers a calm Release the account, since only a sale frees it (54264317)", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0, holds_slot: false })] });
+    renderPanel({ deployments: [deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0, holds_slot: false, ended: true })] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
     expect(screen.getByTestId("deployment-controls-note")).toHaveTextContent("Its paper account stays with it until you release it.");
@@ -340,7 +341,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("offers no sale on a deployment with no paper account (#909 finding 1)", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null }, holds_slot: false, holds_account: false, can_sell: false })] });
+    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null }, holds_slot: false, ended: true, holds_account: false, can_sell: false })] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
     expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
@@ -363,7 +364,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("once ended with no paper account, the note says the broker manages what it holds (#909)", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null }, holds_slot: false, holds_account: false, can_start: false, can_sell: false })] });
+    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null }, holds_slot: false, ended: true, holds_account: false, can_start: false, can_sell: false })] });
     expect(await screen.findByTestId("deployment-controls-note")).toHaveTextContent(
       "It no longer runs. It names no paper account, so anything it holds is managed at the broker.",
     );
@@ -371,7 +372,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("Start again says it cancels a sale still waiting to run (#909 finding 3)", async () => {
-    const pending = deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "stopped", holds_slot: false, sale_pending: true });
+    const pending = deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "stopped", holds_slot: false, ended: true, sale_pending: true });
     renderPanel({ deployments: [pending] });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...pending, requested_action: "start" }, cancelledSale: true });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
@@ -385,13 +386,13 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("Start again after a finished sale says nothing about cancelling one", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop_and_liquidate", runner_status: "liquidated", holds_slot: false, holds_account: false, can_sell: false })] });
+    renderPanel({ deployments: [deployment({ requested_action: "stop_and_liquidate", runner_status: "liquidated", holds_slot: false, ended: true, holds_account: false, can_sell: false })] });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
     expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("cancels the sale");
   });
 
   it("shows the refusal's own sentence, as for a sale without access to the strategy", async () => {
-    const failed = deployment({ runner_status: "failed", holds_slot: false });
+    const failed = deployment({ runner_status: "failed", holds_slot: false, ended: true });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "strategy_not_found", message: "You don't have access to this deployment's strategy, so you can't sell its positions." });
     renderPanel({ deployments: [failed] });
     fireEvent.click(await screen.findByRole("button", { name: "Sell its positions" }));
