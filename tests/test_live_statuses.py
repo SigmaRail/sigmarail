@@ -17,6 +17,7 @@ CLASSIFIED = {
     statuses.CLOCK_ALERT: (False, False, False),
     statuses.START_FAILED: (False, False, False),
     statuses.STOPPED: (True, False, False),
+    statuses.SALE_RETRY_WAITING: (True, False, False),
     statuses.FAILED: (True, False, False),
     statuses.LIQUIDATED: (True, True, False),
     statuses.PARTIALLY_LIQUIDATED: (True, False, True),
@@ -32,7 +33,7 @@ def _constants() -> dict[str, str]:
 def test_the_module_names_each_status_the_issue_lists_and_nothing_else():
     assert set(_constants().values()) == statuses.STATUSES == {
         "running", "starting", "waiting_slot", "clock_skew", "clock_alert", "start_failed",
-        "stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"}
+        "stopped", "sale_retry_waiting", "failed", "liquidated", "partially_liquidated", "liquidation_failed"}
     assert len(_constants()) == len(statuses.STATUSES)  # one name per status
 
 

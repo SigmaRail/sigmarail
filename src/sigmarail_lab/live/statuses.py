@@ -25,9 +25,12 @@ CLOCK_SKEW = "clock_skew"
 CLOCK_ALERT = "clock_alert"
 #: The engine container didn't start; it is tried again, up to the runner's restarts a day.
 START_FAILED = "start_failed"
-#: The engine container is stopped. A plain stop ends here; a stop and sell reports it while it
-#: waits to try a failed sale again (#954).
+#: The engine container is stopped: a plain stop ends here. A stop and sell reports it until its
+#: sale is tried.
 STOPPED = "stopped"
+#: A stop and sell whose sale failed and waits to be tried again (#954, #958 point 1): the engine
+#: container is stopped, nothing was sold, and the runner tries the sale again after a wait.
+SALE_RETRY_WAITING = "sale_retry_waiting"
 #: The deployment can't run as recorded (its setup failed), or its container stopped or failed
 #: to start more times today than the runner restarts it.
 FAILED = "failed"
@@ -43,11 +46,11 @@ LIQUIDATION_FAILED = "liquidation_failed"
 #: Every status the runner writes.
 STATUSES = frozenset({
     RUNNING, STARTING, WAITING_SLOT, CLOCK_SKEW, CLOCK_ALERT, START_FAILED,
-    STOPPED, FAILED, LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED,
+    STOPPED, SALE_RETRY_WAITING, FAILED, LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED,
 })
 #: The statuses after which a start or a plain stop needs nothing more from the runner: the
 #: deployment runs no engine and holds no slot. A person's start opens it again.
-ENDED = frozenset({STOPPED, FAILED, LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED})
+ENDED = frozenset({STOPPED, SALE_RETRY_WAITING, FAILED, LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED})
 #: A stop and sell that sold everything: the only status that frees the paper account (ADR 0103
 #: rule 2, ``holds_account``).
 SALE_DONE = frozenset({LIQUIDATED})
@@ -57,5 +60,5 @@ SALE_NOT_DONE = frozenset({PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED})
 
 __all__ = [
     "CLOCK_ALERT", "CLOCK_SKEW", "ENDED", "FAILED", "LIQUIDATED", "LIQUIDATION_FAILED", "PARTIALLY_LIQUIDATED",
-    "RUNNING", "SALE_DONE", "SALE_NOT_DONE", "STARTING", "START_FAILED", "STATUSES", "STOPPED", "WAITING_SLOT",
+    "RUNNING", "SALE_DONE", "SALE_NOT_DONE", "SALE_RETRY_WAITING", "STARTING", "START_FAILED", "STATUSES", "STOPPED", "WAITING_SLOT",
 ]
