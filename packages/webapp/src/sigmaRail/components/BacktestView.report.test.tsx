@@ -2,8 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { fetchBacktestJob, fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
-import { fetchStrategyEvidence } from "../api/evidence";
+import { fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
 import { ApiError } from "../api/httpErrors";
 import { fetchPromotionGate } from "../api/live";
 import { BacktestView } from "./BacktestView";
@@ -127,30 +126,35 @@ describe("the run page's way to paper (#923)", () => {
     );
   }
 
-  it("says paper isn't available yet, with the gate's reason, and promises no promotion", async () => {
-    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" });
+  const RISK_NEXT = "Ask Risk to sign off on this version, then run a new backtest of it.";
+  const VALIDATOR_NEXT = "Ask the Validator to review this version.";
+  const refusal = {
+    ok: false,
+    code: "risk_sign_off_missing",
+    message: "Not approved for paper: this run wasn't made under a Risk sign-off on its version.",
+    checks: [
+      { area: "risk", passed: false, code: "risk_sign_off_missing", message: "Risk", next: RISK_NEXT },
+      { area: "validator", passed: false, code: "validator_accept_missing", message: "Validator", next: VALIDATOR_NEXT },
+      { area: "costs", passed: true, code: null, message: "Costs", next: null },
+    ],
+  };
+
+  it("says paper isn't available yet, with the gate's next steps, and promises no promotion", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue(refusal);
     renderWithPromote(jest.fn());
     // The run's way to paper is the stage bar's Paper chip and Next line, said once (#929 review 2).
     // The same chip word as Deploy's for the same run (#949 point 1).
     await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Not approved"));
-    // Next says the step, not the refusal again (#929 review).
-    expect(screen.getByTestId("stage-next")).toHaveTextContent("Next: Risk signs off this version's limits, then run it again.");
+    // Next says every failing check's step, in the gate's order and words (ADR 0103 rule 3).
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(`Next: ${RISK_NEXT} ${VALIDATOR_NEXT}`);
     expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
   });
 
-  it("names every missing step, as Deploy does, once the run's records are read (#949 point 1)", async () => {
-    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" });
-    (fetchBacktestJob as jest.Mock).mockResolvedValue({ strategy_content_hash: "h1", evidence: { status: "exploratory", sign_off_id: null } });
-    (fetchStrategyEvidence as jest.Mock).mockResolvedValue({ versions: [], sign_offs: [], decisions: [] });
+  it("without served checks, Next says the gate's sentence", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ...refusal, checks: [] });
     renderWithPromote(jest.fn());
-    await waitFor(() =>
-      expect(screen.getByTestId("stage-next")).toHaveTextContent(
-        "Next: Risk signs off this version's limits and the Validator accepts this version; then run it again.",
-      ),
-    );
-    expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Not approved");
-    (fetchBacktestJob as jest.Mock).mockReset().mockImplementation(() => new Promise(() => undefined));
+    await waitFor(() => expect(screen.getByTestId("stage-next")).toHaveTextContent(refusal.message));
   });
 
   it("promises nothing while the gate is checked, and says a failed check couldn't check (#923 review)", async () => {

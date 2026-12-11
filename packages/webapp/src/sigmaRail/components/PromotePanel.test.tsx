@@ -6,7 +6,6 @@ import * as live from "../api/live";
 import { ApiError } from "../api/httpErrors";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
-import * as evidence from "../api/evidence";
 import * as strategyV3 from "../api/strategyV3";
 import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
@@ -16,7 +15,6 @@ import { DEPLOY_TOPICS, DEPLOY_TOUR_ID, deployTours } from "../learn/tours";
 
 jest.mock("../api/live");
 jest.mock("../api/strategyV3");
-jest.mock("../api/evidence");
 jest.mock("../api/backtests");
 jest.mock("../api/paperDeployments", () => ({
   ...jest.requireActual("../api/paperDeployments"),
@@ -56,6 +54,12 @@ function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
     strategy_content_hash: "abcdef0123456789",
     stopped_at: null,
     configuration: { account_profile_id: "acct-1" },
+    // A running deployment's served states; each test sets those of its own case (ADR 0103 rule 2).
+    holds_slot: true,
+    holds_account: true,
+    sale_pending: false,
+    can_start: true,
+    can_sell: true,
     ...over,
   };
 }
@@ -66,15 +70,7 @@ function renderPanel({
   deployments = [] as PaperDeployment[],
   learn = null as ReturnType<typeof learnContentFromSpec> | null,
   gate = { ok: true } as Record<string, unknown>,
-  job = { job_id: "j", status: "done", strategy_content_hash: "h1", evidence: { status: "evidence", sign_off_id: "s1" } } as Record<string, unknown>,
-  records = {
-    versions: [{ content_hash: "h1", standing_sign_off_id: "s1", standing_decision: null, standing_decision_id: null, rejection_overridden: false }],
-    sign_offs: [{ sign_off_id: "s1", content_hash: "h1", withdrawn: false }],
-    decisions: [],
-  } as Record<string, unknown>,
 } = {}) {
-  jest.mocked(backtests.fetchBacktestJob).mockResolvedValue(job as never);
-  jest.mocked(evidence.fetchStrategyEvidence).mockResolvedValue(records as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run as never]);
   jest.mocked(live.fetchLiveAccountProfiles).mockResolvedValue(accounts as never);
   jest.mocked(live.fetchPromotionGate).mockResolvedValue(gate as never);
@@ -162,8 +158,11 @@ describe("Deploy to paper (#883)", () => {
     expect(screen.queryByTestId("deploy-review")).toBeNull();
   });
 
-  it("says a gate or cap refusal in plain words, never the code", async () => {
-    jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "run_snapshot_mismatch", message: "" });
+  it("says a gate or cap refusal in the server's words, never the code", async () => {
+    jest.mocked(paper.requestDeployment).mockResolvedValue({
+      ok: false, code: "run_snapshot_mismatch",
+      message: "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.",
+    });
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
     fireEvent.click(screen.getByRole("button", { name: "Start on paper" }));
@@ -177,7 +176,7 @@ describe("Deploy to paper (#883)", () => {
       deployments: [
         deployment(),
         deployment({ deployment_id: "d2d2d2d2-0000-4000-8000-000000000002", runner_status: "waiting_slot" }),
-        deployment({ deployment_id: "d3d3d3d3-0000-4000-8000-000000000003", requested_action: "stop", runner_status: "stopped" }),
+        deployment({ deployment_id: "d3d3d3d3-0000-4000-8000-000000000003", requested_action: "stop", runner_status: "stopped", holds_slot: false }),
       ],
     });
     await waitFor(() =>
@@ -207,7 +206,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("says Requested, waiting for the runner until the runner answers, never Running", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "stopped", requested_at: ago(0), heartbeat_at: ago(30) })] });
+    renderPanel({ deployments: [deployment({ runner_status: "stopped", requested_at: ago(0), heartbeat_at: ago(30), holds_slot: false })] });
     const status = await screen.findAllByTestId("runner-status");
     expect(status[0]).toHaveTextContent("Requested, waiting for the runner");
   });
@@ -276,14 +275,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("shows Stopped at the time the runner reported, and offers no stop", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(10), runner_status: "stopped", heartbeat_at: ago(2) })] });
+    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(10), runner_status: "stopped", heartbeat_at: ago(2), holds_slot: false })] });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent(/^Stopped at \d\d:\d\d$/));
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   it("an ended deployment offers Sell its positions and Start again, each behind its own confirm (#896 review 1, 7)", async () => {
-    const failed = deployment({ runner_status: "failed", open_positions: 2 });
+    const failed = deployment({ runner_status: "failed", open_positions: 2, holds_slot: false });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: failed });
     renderPanel({ deployments: [failed] });
     const controls = await screen.findByTestId("deployment-controls");
@@ -304,15 +303,23 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     await waitFor(() => expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: failed.deployment_id }));
   });
 
-  it("after a plain stop, keeps selling on offer until the runner reports it stopped with no positions", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop", requested_at: ago(1), runner_status: "running", heartbeat_at: ago(0) })] });
+  it("after a plain stop, keeps selling on offer, and offers no start the server would refuse", async () => {
+    const stopping = deployment({ requested_action: "stop", requested_at: ago(1), runner_status: "running", heartbeat_at: ago(0), holds_slot: false });
+    renderPanel({ deployments: [stopping] });
+    const controls = await screen.findByTestId("deployment-controls");
+    expect(within(controls).getByRole("button", { name: "Sell its positions" })).toBeTruthy();
+    expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
+  });
+
+  it("offers no Start again when the server says a start would be refused (can_start)", async () => {
+    renderPanel({ deployments: [deployment({ runner_status: "failed", holds_slot: false, can_start: false })] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).getByRole("button", { name: "Sell its positions" })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: "Start again" })).toBeNull();
   });
 
   it("once stopped with no positions, offers a calm Release the account, since only a sale frees it (54264317)", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0 })] });
+    renderPanel({ deployments: [deployment({ requested_action: "stop", runner_status: "stopped", open_positions: 0, holds_slot: false })] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
     expect(screen.getByTestId("deployment-controls-note")).toHaveTextContent("Its paper account stays with it until you release it.");
@@ -325,14 +332,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
 
   it("offers no sale while a sale is already asked for", async () => {
     renderPanel({
-      deployments: [deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "running" })],
+      deployments: [deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "running", holds_slot: false, sale_pending: true })],
     });
     await screen.findByTestId("deployment-monitor");
     expect(screen.queryByRole("button", { name: /Sell|Release/ })).toBeNull();
   });
 
   it("offers no sale on a deployment with no paper account (#909 finding 1)", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null } })] });
+    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null }, holds_slot: false, holds_account: false, can_sell: false })] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).queryByRole("button", { name: /Sell/ })).toBeNull();
     expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
@@ -348,14 +355,14 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("with no paper account, the note under the buttons promises no sale (#909)", async () => {
-    renderPanel({ deployments: [deployment({ configuration: { account_profile_id: null } })] });
+    renderPanel({ deployments: [deployment({ configuration: { account_profile_id: null }, holds_account: false, can_sell: false })] });
     expect(await screen.findByTestId("deployment-controls-note")).toHaveTextContent(
       "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it.",
     );
   });
 
   it("once ended with no paper account, the note says the broker manages what it holds (#909)", async () => {
-    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null } })] });
+    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null }, holds_slot: false, holds_account: false, can_start: false, can_sell: false })] });
     expect(await screen.findByTestId("deployment-controls-note")).toHaveTextContent(
       "It no longer runs. It names no paper account, so anything it holds is managed at the broker.",
     );
@@ -363,7 +370,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("Start again says it cancels a sale still waiting to run (#909 finding 3)", async () => {
-    const pending = deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "stopped" });
+    const pending = deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "stopped", holds_slot: false, sale_pending: true });
     renderPanel({ deployments: [pending] });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...pending, requested_action: "start" }, cancelledSale: true });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
@@ -376,13 +383,13 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("Start again after a finished sale says nothing about cancelling one", async () => {
-    renderPanel({ deployments: [deployment({ requested_action: "stop_and_liquidate", runner_status: "liquidated" })] });
+    renderPanel({ deployments: [deployment({ requested_action: "stop_and_liquidate", runner_status: "liquidated", holds_slot: false, holds_account: false, can_sell: false })] });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
     expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("cancels the sale");
   });
 
   it("shows the refusal's own sentence, as for a sale without access to the strategy", async () => {
-    const failed = deployment({ runner_status: "failed" });
+    const failed = deployment({ runner_status: "failed", holds_slot: false });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: false, code: "strategy_not_found", message: "You don't have access to this deployment's strategy, so you can't sell its positions." });
     renderPanel({ deployments: [failed] });
     fireEvent.click(await screen.findByRole("button", { name: "Sell its positions" }));
@@ -405,7 +412,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
 
 describe("selling needs the deployment's paper account to be active here (#917 review)", () => {
   it("offers no sale and says why when the account isn't active", async () => {
-    renderPanel({ accounts: [{ ...PAPER, active: false }], deployments: [deployment({})] });
+    renderPanel({ accounts: [{ ...PAPER, active: false }], deployments: [deployment({ can_sell: false })] });
     expect(await screen.findByTestId("deployment-controls-note")).toHaveTextContent("Its paper account isn't active on this server, so Studio can't sell for it.");
     expect(screen.queryByRole("button", { name: "Stop and sell everything" })).toBeNull();
   });
@@ -428,40 +435,49 @@ describe("while the gate is checked or can't be (#923 review)", () => {
   });
 });
 
-describe("what a run still needs for paper (#904)", () => {
-  it("lists each part under the gate's sentence: the missing sign-off and the Validator's reasons", async () => {
-    renderPanel({
-      gate: { ok: false, code: "risk_sign_off_missing", message: "Not approved for paper yet: Risk hasn't signed off this run's limits." },
-      job: { job_id: "j", status: "done", strategy_content_hash: "h1", evidence: { status: "exploratory", sign_off_id: null } },
-      records: {
-        versions: [{ content_hash: "h1", standing_sign_off_id: null, standing_decision: "reject", standing_decision_id: "d1", rejection_overridden: false }],
-        sign_offs: [],
-        decisions: [{ decision_id: "d1", content_hash: "h1", decision: "reject", reasons: ["too few trades"] }],
-      },
-    });
-    expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("Risk hasn't signed off this run's limits.");
+describe("what a run still needs for paper: the gate's served checks (#904, ADR 0103 rule 3)", () => {
+  const CHECKS = [
+    { area: "risk", passed: false, code: "risk_sign_off_missing", message: "Not approved for paper: this run started before Risk signed off on this version.",
+      next: "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment." },
+    { area: "validator", passed: false, code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version of the strategy.",
+      next: "Change the strategy and ask the Validator to review the new version, or ask the owner to override the rejection." },
+    { area: "costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null },
+  ];
+
+  it("lists each area under the gate's sentence, in its order and words, and says every next step once", async () => {
+    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing", message: CHECKS[0].message, checks: CHECKS } });
+    expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent(CHECKS[0].message);
     const list = await screen.findByTestId("approval-checklist");
+    expect(within(list).getAllByRole("listitem").map((item) => item.getAttribute("data-testid"))).toEqual(["approval-risk", "approval-validator", "approval-costs"]);
     expect(within(list).getByTestId("approval-risk")).toHaveAttribute("data-met", "false");
-    expect(within(list).getByTestId("approval-risk")).toHaveTextContent("Missing: Risk hasn't signed off this version's limits.");
-    expect(within(list).getByTestId("approval-validator")).toHaveTextContent("The Validator rejected this version: too few trades");
-    expect(evidence.fetchStrategyEvidence).toHaveBeenCalledWith(RUN.ir_id, "h1");
+    expect(within(list).getByTestId("approval-risk")).toHaveTextContent(`Missing: ${CHECKS[0].message}`);
+    expect(within(list).getByTestId("approval-costs")).toHaveTextContent(`Done: ${CHECKS[2].message}`);
+    expect(screen.getByTestId("deploy-selected-run")).toHaveTextContent(`${CHECKS[0].next} ${CHECKS[1].next}`);
+    expect(document.body.textContent).not.toMatch(/risk_sign_off_missing|validator_rejected/);
+  });
+
+  it("shows no checklist when a check on the run itself refused first (no checks)", async () => {
+    renderPanel({ gate: { ok: false, code: "job_not_done", message: "This run hasn't finished, so it can't approve a deployment.", checks: [] } });
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("This run hasn't finished"));
+    expect(screen.queryByTestId("approval-checklist")).toBeNull();
   });
 
   it("shows no checklist when the sign-off records couldn't be read (not_promoted), and says so once", async () => {
-    renderPanel({ gate: { ok: false, code: "not_promoted" } });
+    const unread = CHECKS.map((check) => ({ ...check, passed: false, code: "not_promoted", message: "unread", next: "Try again in a minute." }));
+    renderPanel({ gate: { ok: false, code: "not_promoted", checks: unread } });
     await screen.findByTestId("deploy-verdict");
     await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Studio couldn't check whether this run can go to paper"));
     // The top line's "couldn't check" would only repeat it (#923 review).
     expect(screen.queryByTestId("paper-closed")).toBeNull();
     expect(screen.queryByTestId("approval-checklist")).toBeNull();
-    expect(backtests.fetchBacktestJob).not.toHaveBeenCalled();
   });
 });
 
 describe("Deploy's notes and Learn topics (#896 review)", () => {
-  it("says an unpromoted run isn't approved, from the gate's refusal, and offers no deploy", async () => {
-    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing" } });
-    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it."));
+  it("says an unpromoted run isn't approved, in the gate's sentence, and offers no deploy", async () => {
+    const message = "Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.";
+    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing", message } });
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(message));
     expect(screen.queryByTestId("deploy-paper")).toBeNull();
     expect(document.body.textContent).not.toContain("You can run it on a paper account");
   });

@@ -6,20 +6,15 @@ import {
   MAX_RUNNING,
   ageWords,
   alertWords,
-  canStop,
-  canSell,
   canRestart,
-  salePending,
   hasActivePaperAccount,
   failingVersionCheck,
   hasPaperAccount,
   versionCheckWords,
   type VersionCheck,
   releasesAccount,
-  NOT_APPROVED_WORDS,
   fetchPaperDeployment,
   fetchPaperDeployments,
-  holdsSlot,
   orderWords,
   refusalSentence,
   fetchPaperSession,
@@ -37,9 +32,9 @@ import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
 import { DecisionTimelineFor } from "./DecisionTimeline";
-import { NEXT_FOR_CODE, StageBar } from "./StageBar";
-import { approvalApplies, nextFromLines, useRunApproval } from "../lib/runApproval";
-import { deployVerdict, gateCode } from "../lib/deployVerdict";
+import { StageBar } from "./StageBar";
+import { approvalChecks, nextFromChecks } from "../lib/runApproval";
+import { deployVerdict } from "../lib/deployVerdict";
 import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
@@ -231,7 +226,7 @@ const START_CANCELS_SALE =
  */
 function stopQuestion(action: Choice, deployment: PaperDeployment, running: boolean): string {
   if (action === "start") {
-    return salePending(deployment) ? `${STOP_CHOICES.start.ask} ${START_CANCELS_SALE}` : STOP_CHOICES.start.ask;
+    return deployment.sale_pending ? `${STOP_CHOICES.start.ask} ${START_CANCELS_SALE}` : STOP_CHOICES.start.ask;
   }
   if (action !== "stop_and_liquidate") return STOP_CHOICES[action].ask;
   if (releasesAccount(deployment)) return RELEASE.ask;
@@ -350,7 +345,7 @@ function DeploymentMonitor({
   const detailQuery = useQuery({
     queryKey: ["paper-deployment", deploymentId],
     queryFn: () => fetchPaperDeployment(deploymentId),
-    refetchInterval: (query) => (query.state.data && holdsSlot(query.state.data) ? MONITOR_EVERY_MS : false),
+    refetchInterval: (query) => (query.state.data?.holds_slot ? MONITOR_EVERY_MS : false),
   });
   const deployment = detailQuery.data ?? summary;
   const lapse = deployment ? failingVersionCheck(deployment) : null;
@@ -358,13 +353,13 @@ function DeploymentMonitor({
   const stopMutation = useMutation({
     mutationFn: (action: DeploymentAction) =>
       requestDeployment(
-        action === "start" && deployment && salePending(deployment)
+        action === "start" && deployment?.sale_pending
           ? { action, deploymentId, cancelPendingSale: true }
           : { action, deploymentId },
       ),
     onSuccess: (result, action) => {
       setAsking(null);
-      setOutcome(requestOutcome(action, result, Boolean(deployment && holdsSlot(deployment))));
+      setOutcome(requestOutcome(action, result, Boolean(deployment?.holds_slot)));
       void queryClient.invalidateQueries({ queryKey: ["paper-deployments"] });
       void queryClient.invalidateQueries({ queryKey: ["paper-deployment", deploymentId] });
     },
@@ -378,7 +373,9 @@ function DeploymentMonitor({
     if (detailQuery.isError) return <p className="text-[12px] text-danger">{(detailQuery.error as Error).message}</p>;
     return <p className="text-[12px] text-ink-muted">Loading status…</p>;
   }
-  const running = holdsSlot(deployment);
+  const running = deployment.holds_slot;
+  // A sale already asked for and still waiting adds nothing (#909); the server admits it anyway.
+  const offersSale = deployment.can_sell && !deployment.sale_pending;
 
   const accountId = deployment.configuration?.account_profile_id;
   const account = accounts.find((item) => item.id === accountId);
@@ -414,87 +411,88 @@ function DeploymentMonitor({
         </dd>
       </dl>
 
-      {canStop(deployment) || canSell(deployment, accounts) || canRestart(deployment) ? (
-        <div className="space-y-2" data-testid="deployment-controls">
-          <div className="flex flex-wrap gap-2">
-            {canStop(deployment) ? (
-              <Learnable topic={DEPLOY_TOPICS.stop} id="deploy:stop">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className={TOUCH}
-                  disabled={stopMutation.isPending}
-                  onClick={() => setAsking("stop")}
-                >
-                  Stop
-                </Button>
-              </Learnable>
-            ) : null}
-            {canSell(deployment, accounts) ? (
-              <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className={releasesAccount(deployment) ? TOUCH : `${TOUCH} border-danger text-danger`}
-                  disabled={stopMutation.isPending}
-                  onClick={() => setAsking("stop_and_liquidate")}
-                >
-                  {running ? "Stop and sell everything" : releasesAccount(deployment) ? RELEASE.label : "Sell its positions"}
-                </Button>
-              </Learnable>
-            ) : null}
-            {canRestart(deployment) ? (
+      {/* Always shown: when nothing is offered, the note says why. */}
+      <div className="space-y-2" data-testid="deployment-controls">
+        <div className="flex flex-wrap gap-2">
+          {deployment.holds_slot ? (
+            <Learnable topic={DEPLOY_TOPICS.stop} id="deploy:stop">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 className={TOUCH}
                 disabled={stopMutation.isPending}
-                onClick={() => setAsking("start")}
+                onClick={() => setAsking("stop")}
               >
-                Start again
+                Stop
               </Button>
-            ) : null}
-          </div>
-          <p data-testid="deployment-controls-note" className="text-[11px] text-ink-muted">
-            {!hasPaperAccount(deployment)
-              ? running
-                ? "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it."
-                : "It no longer runs. It names no paper account, so anything it holds is managed at the broker."
-              : !hasActivePaperAccount(deployment, accounts)
-                ? running
-                  ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
-                  : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
-              : releasesAccount(deployment)
-                ? "It no longer runs and last reported no positions. Its paper account stays with it until you release it."
-              : running
-                ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
-                : "It no longer runs. Its positions and orders stay at the broker, and its paper account stays with it, until you sell them."}
-          </p>
-          {asking ? (
-            <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
-              <p className="text-ink">{stopQuestion(asking, deployment, running)}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "destructive" : "default"}
-                  className={TOUCH}
-                  disabled={stopMutation.isPending}
-                  onClick={() => stopMutation.mutate(asking)}
-                >
-                  {stopMutation.isPending ? "Asking…" : confirmWords(asking, running, releasesAccount(deployment))}
-                </Button>
-                <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAsking(null)}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
+            </Learnable>
+          ) : null}
+          {offersSale ? (
+            <Learnable topic={DEPLOY_TOPICS.stopAndSell} id="deploy:stop-and-sell">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={releasesAccount(deployment) ? TOUCH : `${TOUCH} border-danger text-danger`}
+                disabled={stopMutation.isPending}
+                onClick={() => setAsking("stop_and_liquidate")}
+              >
+                {running ? "Stop and sell everything" : releasesAccount(deployment) ? RELEASE.label : "Sell its positions"}
+              </Button>
+            </Learnable>
+          ) : null}
+          {canRestart(deployment) ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={TOUCH}
+              disabled={stopMutation.isPending}
+              onClick={() => setAsking("start")}
+            >
+              Start again
+            </Button>
           ) : null}
         </div>
-      ) : null}
+        <p data-testid="deployment-controls-note" className="text-[11px] text-ink-muted">
+          {!hasPaperAccount(deployment)
+            ? running
+              ? "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it."
+              : "It no longer runs. It names no paper account, so anything it holds is managed at the broker."
+            : !hasActivePaperAccount(deployment, accounts)
+              ? running
+                ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
+                : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
+            : !deployment.holds_slot && !deployment.holds_account
+              ? "It no longer runs and has sold everything. Its paper account is free for another deployment."
+            : releasesAccount(deployment)
+              ? "It no longer runs and last reported no positions. Its paper account stays with it until you release it."
+            : running
+              ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
+              : "It no longer runs. Its positions and orders stay at the broker, and its paper account stays with it, until you sell them."}
+        </p>
+        {asking ? (
+          <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
+            <p className="text-ink">{stopQuestion(asking, deployment, running)}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "destructive" : "default"}
+                className={TOUCH}
+                disabled={stopMutation.isPending}
+                onClick={() => stopMutation.mutate(asking)}
+              >
+                {stopMutation.isPending ? "Asking…" : confirmWords(asking, running, releasesAccount(deployment))}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAsking(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
       {outcome ? (
         <p role="status" data-testid="stop-outcome" className={`text-[12px] ${outcome.ok ? "text-accent" : "font-medium text-ink"}`}>
           {outcome.text}
@@ -591,7 +589,7 @@ export function PromotePanel({
   const deploymentsQuery = useQuery({
     queryKey: ["paper-deployments"],
     queryFn: () => fetchPaperDeployments(50),
-    refetchInterval: (query) => ((query.state.data ?? []).some(holdsSlot) ? MONITOR_EVERY_MS : false),
+    refetchInterval: (query) => ((query.state.data ?? []).some((d) => d.holds_slot) ? MONITOR_EVERY_MS : false),
   });
 
   // Paper accounts only: Studio never lists, asks for or stores keys (ADR 0100 rule 5).
@@ -608,7 +606,7 @@ export function PromotePanel({
   const runs = runsQuery.data ?? [];
   const readiness = usePaperReadiness(runsQuery.data);
   const deployments = deploymentsQuery.data ?? [];
-  const slotsHeld = deployments.filter(holdsSlot).length;
+  const slotsHeld = deployments.filter((d) => d.holds_slot).length;
   const slotsFull = slotsHeld >= MAX_RUNNING;
 
   const selectedRun: BacktestRunSummary | undefined = useMemo(
@@ -683,11 +681,9 @@ export function PromotePanel({
     : null;
   const canDeploy = verdict?.kind === "can_deploy";
 
-  // What the run still needs, each part on its own line (#904); the gate names only the first.
-  // Only for an approval refusal or a pass: a technical refusal is about the run, not its sign-offs.
-  const refusalCode = gateQuery.isLoading ? undefined : gateCode(gateQuery.data, gateQuery.error);
-  const showApproval = Boolean(selectedRunId && irId) && approvalApplies(refusalCode);
-  const { lines: approval, jobQuery, evidenceQuery } = useRunApproval(selectedRunId, irId, refusalCode);
+  // What the run still needs, each approval area on its own line, as the gate serves them (ADR
+  // 0103 rule 3). None when a check on the run itself refused: that is about the run, not its sign-offs.
+  const approval = approvalChecks(gateQuery.data);
 
   // --- WebMCP action bindings (agent control of the deploy panel). Starting a paper
   // deployment is a person's step in Studio only (ADR 0100), so agents can only select a run.
@@ -788,7 +784,7 @@ export function PromotePanel({
                   <StageBar
                     irId={selectedRun.ir_id}
                     current="paper"
-                    paper={verdict ? { verdict, next: nextFromLines(approval) ?? (refusalCode ? NEXT_FOR_CODE[refusalCode] : undefined) } : undefined}
+                    paper={verdict ? { verdict, next: nextFromChecks(approval) ?? undefined } : undefined}
                   />
                 </div>
               ) : null}
@@ -819,20 +815,18 @@ export function PromotePanel({
               ) : null}
               {approval ? (
                 <ul data-testid="approval-checklist" aria-label="What this run needs for paper" className="mt-2 space-y-1 text-[12px]">
-                  {approval.map((line) => (
-                    <li key={line.id} data-testid={`approval-${line.id}`} data-met={line.met === null ? "none" : String(line.met)} className="flex gap-2">
-                      <span aria-hidden="true" className={line.met === false ? "font-semibold text-danger" : line.met ? "text-accent" : "text-ink-muted"}>
-                        {line.met === false ? "✕" : line.met ? "✓" : "–"}
+                  {approval.map((check) => (
+                    <li key={check.area} data-testid={`approval-${check.area}`} data-met={String(check.passed)} className="flex gap-2">
+                      <span aria-hidden="true" className={check.passed ? "text-accent" : "font-semibold text-danger"}>
+                        {check.passed ? "✓" : "✕"}
                       </span>
-                      <span className={line.met === false ? "text-ink" : "text-ink-muted"}>
-                        <span className="sr-only">{line.met === false ? "Missing: " : line.met ? "Done: " : "Not required: "}</span>
-                        {line.text}
+                      <span className={check.passed ? "text-ink-muted" : "text-ink"}>
+                        <span className="sr-only">{check.passed ? "Done: " : "Missing: "}</span>
+                        {check.message}
                       </span>
                     </li>
                   ))}
                 </ul>
-              ) : showApproval && (jobQuery.isError || evidenceQuery.isError) ? (
-                <p className="mt-2 text-[11px] text-ink-muted">This run's sign-offs couldn't be read just now.</p>
               ) : null}
               {canDeploy ? (
                 <>
@@ -885,7 +879,7 @@ export function PromotePanel({
                 <div data-testid="deploy-slots" {...slotTarget} className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
                   <p>{slotsHeld} of {MAX_RUNNING} paper deployments are running, the most this server runs at once. Stop one to deploy this:</p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {deployments.filter(holdsSlot).map((d) => (
+                    {deployments.filter((d) => d.holds_slot).map((d) => (
                       <Button
                         key={d.deployment_id}
                         type="button"

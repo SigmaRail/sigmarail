@@ -6,7 +6,6 @@ import { fetchBacktestRuns } from "../api/backtests";
 import {
   failingVersionCheck,
   fetchPaperDeployments,
-  holdsSlot,
   versionCheckChip,
   versionCheckNext,
   type VersionCheck,
@@ -109,18 +108,6 @@ export function stagesFor({
   ];
 }
 
-/**
- * The step that gets a refused run to paper, said as what happens next (#929 review): the chip
- * already says it isn't available. Codes not listed keep the verdict's own sentence.
- */
-export const NEXT_FOR_CODE: Record<string, string> = {
-  risk_sign_off_missing: "Risk signs off this version's limits, then run it again.",
-  risk_sign_off_withdrawn: "Risk signs off this version's limits again, then run it again.",
-  validator_rejected: "The Validator rejected this version; only the owner's override lets it through.",
-  validator_accept_missing: "The Validator accepts this version.",
-  costs_not_stated: "Run it again with its trading costs stated.",
-};
-
 /** On the run page, the run's own paper verdict says the Paper stage (#929 review 2). */
 const VERDICT_STATE: Record<DeployVerdict["kind"], string> = {
   can_deploy: "Can deploy",
@@ -173,12 +160,12 @@ export function StageBar({
   });
   const readiness = usePaperReadiness(id ? runsQuery.data : []);
   const mine = (deploymentsQuery.data ?? []).filter((d) => d.ir_id?.trim() === id);
-  const lapses = mine.filter(holdsSlot).map(failingVersionCheck).filter((check): check is VersionCheck => check !== null);
+  const lapses = mine.filter((d) => d.holds_slot).map(failingVersionCheck).filter((check): check is VersionCheck => check !== null);
   const stages = stagesFor({
     saved: saved && Boolean(id),
     runs: id ? runsQuery.data : [],
     readiness,
-    paperRunning: mine.filter(holdsSlot).length,
+    paperRunning: mine.filter((d) => d.holds_slot).length,
     paperEver: mine.length,
     paperLapse: lapses[0] ?? null,
   });

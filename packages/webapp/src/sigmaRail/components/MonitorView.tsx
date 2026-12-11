@@ -9,7 +9,7 @@ import {
 } from '@sb/webapp-core/components/ui/alert';
 import { fetchBacktestRuns } from '../api/backtests';
 import { NONE_APPROVED, NONE_APPROVED_LEAD, READINESS_CHECKING, usePaperReadiness } from '../lib/paperReadiness';
-import { fetchPaperDeployments, holdsSlot } from '../api/paperDeployments';
+import { fetchPaperDeployments } from '../api/paperDeployments';
 import type { StudioMode } from '../types';
 import { DeploymentRow } from './PromotePanel';
 
@@ -25,7 +25,7 @@ export function MonitorView({
   const deploymentsQuery = useQuery({
     queryKey: ['paper-deployments'],
     queryFn: () => fetchPaperDeployments(50),
-    refetchInterval: (query) => ((query.state.data ?? []).some(holdsSlot) ? 10_000 : false),
+    refetchInterval: (query) => ((query.state.data ?? []).some((d) => d.holds_slot) ? 10_000 : false),
   });
   const runsQuery = useQuery({
     queryKey: ['backtest-runs', 'deploy'],

@@ -1,6 +1,7 @@
 import type {
   LiveDeploymentStatus,
   LiveDeploymentSummary,
+  PromotionCheck,
   PromotionGateResult,
   RegisterPaperDeploymentResponse,
   LiveAccountProfile,
@@ -83,6 +84,7 @@ export async function fetchPromotionGate(
         code: body.code as string,
         error: typeof body.error === "string" ? body.error : undefined,
         message: typeof body.message === "string" ? body.message : undefined,
+        checks: Array.isArray(body.checks) ? (body.checks as PromotionCheck[]) : [],
       };
     }
     throw error;

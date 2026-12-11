@@ -16,17 +16,6 @@ import type { LiveAccountProfile } from "../types";
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
 
-/** Runner statuses that mean the container has ended and won't be restarted. */
-/**
- * Ended: the runner no longer runs it. "liquidated" is a finished stop and sell (#896);
- * "partially_liquidated" one the broker refused for some positions (#917 item 1);
- * "liquidation_failed" one that couldn't run at all, so the runner gave up (#942 point 1).
- */
-const RUNNER_ENDED = new Set(["stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"]);
-
-/** A stop and sell that ended without selling everything: another may be asked for (#917, #942). */
-const SALE_RETRYABLE = new Set(["partially_liquidated", "liquidation_failed"]);
-
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 
 /** The gate's version codes that can change after a start (ADR 0036 rule 2, 0037 rule 2). */
@@ -104,6 +93,17 @@ export type PaperDeployment = {
   heartbeat_at: string | null;
   created_at: string | null;
   stopped_at: string | null;
+  /**
+   * The deployment's states, served from the checks its requests run (ADR 0103 rule 2), for the
+   * signed-in person: Studio keeps no copy of the runner's statuses or of the rules on them.
+   * holds_account stays true until the runner reports a full sale; can_start and can_sell are the
+   * request's own checks (access, account, slots, already sold), apart from the promotion gate.
+   */
+  holds_slot: boolean;
+  holds_account: boolean;
+  sale_pending: boolean;
+  can_start: boolean;
+  can_sell: boolean;
   /** On the list and the single deployment: the strategy version it runs. */
   strategy_content_hash?: string | null;
   /** The single deployment only (sigmarailLiveDeployment). */
@@ -298,54 +298,28 @@ export async function requestDeployment(request: {
   return { ok: false, code: String(data?.code ?? ""), message: String(data?.message ?? "") };
 }
 
-/** A refusal in words: the server's own sentence (the MCP shows the same, #883 item 12), else ours. */
-export function refusalSentence(result: { code: string; message: string }): string {
-  return result.message.trim() || refusalWords(result.code);
-}
-
-/** Whether a deployment holds one of the slots: the backend's own rule (deployments.holds_slot). */
-export function holdsSlot(deployment: PaperDeployment): boolean {
-  return deployment.requested_action === "start" && !RUNNER_ENDED.has(deployment.runner_status ?? "");
-}
-
-/** Whether a deployment's container may be running, so a stop is worth offering. */
-export function canStop(deployment: PaperDeployment): boolean {
-  return holdsSlot(deployment);
-}
-
-/** Stopped or failed: the runner no longer runs it (ADR 0100). */
-export function hasEnded(deployment: PaperDeployment): boolean {
-  return RUNNER_ENDED.has(deployment.runner_status ?? "");
+/** A refusal in words: the server's own sentence (the MCP shows the same, #883 item 12). */
+export function refusalSentence(result: { message: string }): string {
+  return result.message.trim() || REFUSAL_FALLBACK;
 }
 
 /**
- * Whether "sell its positions" (stop_and_liquidate) is offered: while it runs, after a plain stop,
- * and once ended, until the runner reports it stopped with no positions (#896 review 1, 7). Not
- * while a liquidation is already asked for: a second one adds nothing.
- */
-export function canSell(deployment: PaperDeployment, accounts?: LiveAccountProfile[]): boolean {
-  if (!hasPaperAccount(deployment)) return false;
-  // The runner sells with the account's keys: an account that isn't an active paper account on this
-  // server can't be sold from (#917 review). Without the list, only the named account is checked.
-  if (accounts && !hasActivePaperAccount(deployment, accounts)) return false;
-  // A sale the broker refused in part can be asked for again; any other asked-for sale is in hand.
-  if (deployment.requested_action === "stop_and_liquidate" && !SALE_RETRYABLE.has(deployment.runner_status ?? "")) return false;
-  // Only a full sale frees the account (backend 54264317), so even an empty stopped deployment is
-  // offered one: there it releases the account (releasesAccount).
-  return deployment.runner_status !== "liquidated";
-}
-
-/**
- * A stopped deployment that last reported no positions: its "sale" only cancels any orders left and
- * sells anything still held, which frees its paper account for another deployment (54264317).
+ * A stopped deployment that still holds its paper account and last reported no positions: its
+ * "sale" only cancels any orders left and sells anything still held, which frees the account for
+ * another deployment (54264317). Read from the served states (ADR 0103 rule 2).
  */
 export function releasesAccount(deployment: PaperDeployment): boolean {
-  return !holdsSlot(deployment) && deployment.runner_status === "stopped" && deployment.open_positions === 0;
+  return deployment.holds_account && !deployment.holds_slot && deployment.open_positions === 0;
+}
+
+/** A stopped or ended deployment that a start would be admitted for: it takes a slot like a new one. */
+export function canRestart(deployment: PaperDeployment): boolean {
+  return !deployment.holds_slot && deployment.can_start;
 }
 
 /**
- * Whether the deployment names a paper account. A sale needs one: without it the runner has no
- * keys to sell with (#909 finding 1). Unknown until the single deployment (its configuration) loads.
+ * Whether the deployment names a paper account, and whether that account is active here: said in
+ * the controls' note, which explains why a sale isn't offered (#909 finding 1, #917 review).
  */
 export function hasActivePaperAccount(deployment: PaperDeployment, accounts: LiveAccountProfile[]): boolean {
   const id = deployment.configuration?.account_profile_id;
@@ -356,63 +330,8 @@ export function hasPaperAccount(deployment: PaperDeployment): boolean {
   return Boolean(deployment.configuration?.account_profile_id);
 }
 
-/** A stop and sell is asked for and the runner hasn't finished it; a start replaces it (#909 finding 3). */
-export function salePending(deployment: PaperDeployment): boolean {
-  return (
-    deployment.requested_action === "stop_and_liquidate" &&
-    deployment.runner_status !== "liquidated" &&
-    !SALE_RETRYABLE.has(deployment.runner_status ?? "")
-  );
-}
-
-/** A stopped or failed deployment can be started again; it takes a slot like a new one. */
-export function canRestart(deployment: PaperDeployment): boolean {
-  return hasEnded(deployment);
-}
-
-/** Each refusal of a request in plain words; never a code, field name or record number. */
-/**
- * The approval refusals (ADR 0036, 0037), in the backend's words (deployments.REFUSAL_WORDS), so the
- * gate's verdict says what a refused request says.
- */
-export const NOT_APPROVED_WORDS: Record<string, string> = {
-  // Since #904, not_promoted means only that the sign-off records couldn't be read: a check that
-  // failed, not a run that failed it. Studio says it couldn't check (#923 review).
-  not_promoted: "Not approved for paper: this run's sign-off records couldn't be read. Try again in a minute.",
-  risk_sign_off_missing:
-    "Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.",
-  risk_sign_off_withdrawn: "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
-  validator_rejected: "Not approved for paper: the Validator rejected this version of the strategy. Only the owner's override lets it through.",
-  validator_accept_missing: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy.",
-  costs_not_stated: "Not approved for paper yet: this run's trading costs haven't been stated.",
-};
-
-const REFUSALS: Record<string, string> = {
-  deployment_limit: `At most ${MAX_RUNNING} paper deployments run at once. Stop one first.`,
-  account_not_found: "That paper account isn't active on this server. A person must add the account's key file; Studio never asks for keys.",
-  account_missing: "There is no paper account on this server. A person must add the account's key file; Studio never asks for keys.",
-  account_in_use:
-    "Another paper deployment still holds this paper account: it is running, or it hasn't sold everything there. One deployment uses an account until it has sold everything.",
-  account_mismatch: "This deployment already trades another account. Deploy the strategy again to use this one.",
-  missing_fields: "Choose a finished backtest and a paper account first.",
-  not_found: "The strategy, run or deployment wasn't found in this workspace.",
-  not_allowed: "Only someone with access to this deployment's strategy can sell its positions or start it. Anyone in the workspace can stop it.",
-  gate_unavailable: "The deployment check couldn't be read just now. Try again in a minute.",
-  job_not_done: "This run hasn't finished, so it can't approve a deployment.",
-  ir_mismatch: "This run belongs to a different strategy.",
-  approval_run_without_snapshot: "This run has no saved copy of its strategy. Run a new backtest and deploy that run.",
-  run_strategy_hash_missing: "This run didn't record which version of the strategy it ran. Run a new backtest and deploy that run.",
-  run_snapshot_mismatch: "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.",
-  live_schedule_not_built: "This strategy trades at the close. Paper trading at the close isn't available yet.",
-  nothing_to_sell: "This deployment has never had a paper account, so it has nothing to sell.",
-  already_sold: "This deployment's positions were already sold. Nothing was changed.",
-  sale_pending: "This deployment is still selling its positions. Starting it again cancels the sale; confirm that to go ahead.",
-  ...NOT_APPROVED_WORDS,
-};
-
-export function refusalWords(code: string): string {
-  return REFUSALS[code] ?? "The server refused this request. Nothing was changed.";
-}
+/** Said for a refusal that came without the server's sentence (ADR 0103 rule 5). */
+export const REFUSAL_FALLBACK = "The server refused this request. Nothing was changed.";
 
 export type RunnerState = { tone: "ok" | "wait" | "warn" | "off"; text: string };
 
@@ -449,6 +368,21 @@ export function clockSkew(deployment: PaperDeployment): string | null {
   return skew == null ? null : `${Math.abs(skew).toFixed(1)} seconds`;
 }
 
+/**
+ * A pending sale the broker refused, which the runner tries again after a wait: the deployment
+ * stays "stopped", and the runner's liquidate_failed alert since the request says so (#958 point
+ * 1). Read by the alert's kind, never its text. Only the single deployment carries alerts.
+ */
+export function saleRetryWaiting(deployment: PaperDeployment): boolean {
+  if (!deployment.sale_pending) return false;
+  const requested = parseTime(deployment.requested_at);
+  return (deployment.alerts ?? []).some((alert) => {
+    if (alert.source !== "runner" || alert.kind !== "liquidate_failed") return false;
+    const at = parseTime(alert.at);
+    return !requested || (at !== null && at.getTime() >= requested.getTime());
+  });
+}
+
 /** What the paper runner last said about a deployment, in plain words (#883 Done when 4, 6, 7). */
 export function runnerWords(deployment: PaperDeployment, now: Date = new Date()): RunnerState {
   const asked = deployment.requested_action;
@@ -474,7 +408,9 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
     if (status === "stopped" && answered && asked === "stop_and_liquidate") {
-      return { tone: "wait", text: "Stopped; selling everything" };
+      return saleRetryWaiting(deployment)
+        ? { tone: "warn", text: "Stopped; the broker refused the sale, and a retry is waiting" }
+        : { tone: "wait", text: "Stopped; selling everything" };
     }
     if (status === "stopped" && answered) {
       const at = clockTime(deployment.heartbeat_at);
@@ -489,7 +425,7 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
       text: since ? `Requested at ${since}; no word from the runner since` : "Requested, waiting for the runner",
     };
   }
-  if (holdsSlot(deployment) && heard && now.getTime() - heard.getTime() > STALE_AFTER_MS) {
+  if (deployment.holds_slot && heard && now.getTime() - heard.getTime() > STALE_AFTER_MS) {
     return { tone: "warn", text: `No word from the runner since ${clockTime(deployment.heartbeat_at)}` };
   }
   switch (status) {

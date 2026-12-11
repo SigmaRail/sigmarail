@@ -915,8 +915,25 @@ export type LocalLiveRuntime = {
 
 export type LocalRuntimeActionResponse = { deployment: LocalRuntimeDeployment };
 
+/**
+ * One approval area's check, as the gate serves it (ADR 0103 rule 3): code and next are null when
+ * it passes; message and next are sentences to show, never to match.
+ */
+export type PromotionCheck = {
+  area: "risk" | "validator" | "costs";
+  passed: boolean;
+  code: string | null;
+  message: string;
+  next: string | null;
+};
+
 export type PromotionGateResult = {
   ok: boolean;
+  /**
+   * Every approval area in the order risk, validator, costs, once the run's own checks pass; empty
+   * when one of those refused first (ADR 0103 rule 3).
+   */
+  checks?: PromotionCheck[];
   run_id?: string;
   ir_id?: string;
   error?: string;
