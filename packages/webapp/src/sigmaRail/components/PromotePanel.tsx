@@ -10,6 +10,7 @@ import {
   canSell,
   canRestart,
   salePending,
+  hasPaperAccount,
   NOT_APPROVED_WORDS,
   fetchPaperDeployment,
   fetchPaperDeployments,
@@ -180,7 +181,7 @@ const SELL_ENDED = {
 
 /** Starting again while a sale still waits: the start replaces the sale (#909 finding 3). */
 const START_CANCELS_SALE =
-  "That cancels the sale still waiting to run: nothing is sold, and the account's positions and orders stay as they are.";
+  "Starting again cancels the stop and sell you asked for. Anything already sold stays sold; every other position and order stays in the account.";
 
 /**
  * The confirm's question. The engine's count is this deployment's, while a sale covers the whole
@@ -194,8 +195,9 @@ function stopQuestion(action: Choice, deployment: PaperDeployment, running: bool
   const ask = running ? STOP_CHOICES.stop_and_liquidate.ask : SELL_ENDED.ask;
   const positions = deployment.open_positions;
   if (positions == null) return ask;
-  const own = positions === 0 ? "no positions" : positions === 1 ? "1 position" : `${positions} positions`;
-  return `${ask} This deployment last reported ${own} of its own; the account can hold more, and the sale sells those too.`;
+  if (positions === 0) return `${ask} This deployment last reported no positions of its own. The sale still sells every position in the account.`;
+  const own = positions === 1 ? "1 position" : `${positions} positions`;
+  return `${ask} This deployment last reported ${own} of its own. The sale also sells any other position in the account.`;
 }
 
 function confirmWords(action: Choice, running: boolean): string {
@@ -410,10 +412,14 @@ function DeploymentMonitor({
               </Button>
             ) : null}
           </div>
-          <p className="text-[11px] text-ink-muted">
-            {running
-              ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
-              : "It no longer runs. Its positions and orders stay at the broker until you sell them."}
+          <p data-testid="deployment-controls-note" className="text-[11px] text-ink-muted">
+            {!hasPaperAccount(deployment)
+              ? running
+                ? "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it."
+                : "It no longer runs. It names no paper account, so anything it holds is managed at the broker."
+              : running
+                ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
+                : "It no longer runs. Its positions and orders stay at the broker until you sell them."}
           </p>
           {asking ? (
             <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>

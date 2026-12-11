@@ -248,7 +248,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("includes any other deployment trading the same account");
-    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("This deployment last reported 3 positions of its own; the account can hold more, and the sale sells those too.");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("This deployment last reported 3 positions of its own. The sale also sells any other position in the account.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
@@ -270,7 +270,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(within(controls).queryByRole("button", { name: "Stop" })).toBeNull();
     fireEvent.click(within(controls).getByRole("button", { name: "Sell its positions" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
-      "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone. This deployment last reported 2 positions of its own; the account can hold more, and the sale sells those too.",
+      "Cancel every open order and sell every position in this paper account at market? That includes any other deployment trading the same account. This can't be undone. This deployment last reported 2 positions of its own. The sale also sells any other position in the account.",
     );
     expect(paper.requestDeployment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, sell everything" }));
@@ -310,12 +310,36 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(within(controls).getByRole("button", { name: "Start again" })).toBeTruthy();
   });
 
+  it("with no positions of its own, the sale confirm still says it sells every position in the account (#909)", async () => {
+    renderPanel({ deployments: [deployment({ open_positions: 0 })] });
+    fireEvent.click(await screen.findByRole("button", { name: "Stop and sell everything" }));
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
+      "This deployment last reported no positions of its own. The sale still sells every position in the account.",
+    );
+    expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("those");
+  });
+
+  it("with no paper account, the note under the buttons promises no sale (#909)", async () => {
+    renderPanel({ deployments: [deployment({ configuration: { account_profile_id: null } })] });
+    expect(await screen.findByTestId("deployment-controls-note")).toHaveTextContent(
+      "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it.",
+    );
+  });
+
+  it("once ended with no paper account, the note says the broker manages what it holds (#909)", async () => {
+    renderPanel({ deployments: [deployment({ runner_status: "failed", configuration: { account_profile_id: null } })] });
+    expect(await screen.findByTestId("deployment-controls-note")).toHaveTextContent(
+      "It no longer runs. It names no paper account, so anything it holds is managed at the broker.",
+    );
+    expect(screen.getByTestId("deployment-controls-note")).not.toHaveTextContent("until you sell them");
+  });
+
   it("Start again says it cancels a sale still waiting to run (#909 finding 3)", async () => {
     const pending = deployment({ requested_action: "stop_and_liquidate", requested_at: ago(1), runner_status: "stopped" });
     renderPanel({ deployments: [pending] });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...pending, requested_action: "start" }, cancelledSale: true });
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
-    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("That cancels the sale still waiting to run: nothing is sold");
+    expect(screen.getByTestId("stop-confirm")).toHaveTextContent("Starting again cancels the stop and sell you asked for. Anything already sold stays sold; every other position and order stays in the account.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: pending.deployment_id, cancelPendingSale: true }),
