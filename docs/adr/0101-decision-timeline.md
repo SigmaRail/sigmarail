@@ -1,6 +1,6 @@
 # 0101. One decision timeline, from the Spec, lines up backtest, paper and live by decision session and names every difference
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-11), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-11
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Timing, price basis, stops and order types" and "GraphQL operations and SigmaRail MCP tools". Builds on [0015](0015-timing-price-basis-stops.md), [0028](0028-resting-session-orders.md), [0061](0061-run-facts-and-tab-readers.md), [0096](0096-decide-and-trade-at-the-close.md), [0098](0098-live-decisions-at-the-close.md), [0099](0099-live-session-inputs.md) and [0100](0100-paper-deployment-hosting.md). Issues #925 (structural change 2) and #927.
 - **Need:** #33 M3, paper trading of the all-slots MVP (#267). #925's Done when: from the screens alone, a person can answer "when does this strategy decide, and when do its orders fill, in a backtest and on paper?" The owner's decision of 2026-12-11 (#927) asks for a backtest-vs-paper parity test that fails on any difference "apart from differences an accepted record names". Today those differences are spread across six records and no list of them exists.
