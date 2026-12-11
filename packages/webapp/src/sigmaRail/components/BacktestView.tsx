@@ -256,7 +256,7 @@ const RUN_STATUS_STYLE: Record<string, string> = {
  * paper" only when it can go; otherwise it says it can't yet, with the gate's reason, and doesn't
  * invite a deployment. The same words as Deploy's verdict (deployVerdict).
  */
-function PaperButton({
+function RunStageBar({
   runId,
   irId,
   run,
@@ -267,54 +267,35 @@ function PaperButton({
   irId: string;
   run?: BacktestRunSummary;
   schedule?: BacktestRunSummary["schedule"];
-  onOpen: () => void;
+  onOpen?: () => void;
 }) {
   const gateQuery = useQuery({
     queryKey: ["promotion-gate", runId, irId.trim()],
     queryFn: () => fetchPromotionGate(irId.trim(), runId),
     retry: false,
     staleTime: 60_000,
+    enabled: Boolean(onOpen),
   });
+  if (!onOpen) return <StageBar irId={irId} current="backtests" />;
   const verdict = deployVerdict({
     run: { ...(run ?? { run_id: runId }), schedule: schedule ?? run?.schedule } as BacktestRunSummary,
     gate: gateQuery.data,
     gateError: gateQuery.error,
     gateLoading: gateQuery.isLoading,
   });
-  if (verdict.kind === "can_deploy") {
-    return (
-      <Button type="button" size="sm" onClick={onOpen}>
+  // The run's way to paper is the Paper stage: its state in the chip, its reason as Next, and its
+  // one action beside it; nothing is said twice (#929 review 2).
+  const action =
+    verdict.kind === "can_deploy" ? (
+      <Button type="button" size="sm" className="h-7" onClick={onOpen}>
         Deploy to paper
       </Button>
-    );
-  }
-  // While the gate is checked, nothing is promised (#923 review).
-  if (verdict.kind === "checking") {
-    return (
-      <Button type="button" variant="outline" size="sm" disabled>
-        Checking paper trading…
+    ) : verdict.kind === "check_failed" ? (
+      <Button type="button" variant="outline" size="sm" className="h-7" onClick={onOpen}>
+        Open in Deploy
       </Button>
-    );
-  }
-  // The check itself failed: say so, and Deploy is still a way to look again.
-  if (verdict.kind === "check_failed") {
-    return (
-      <span data-testid="paper-check-failed" className="flex max-w-xs flex-col items-end gap-0.5 text-right">
-        <Button type="button" variant="outline" size="sm" onClick={onOpen}>
-          Open in Deploy
-        </Button>
-        <span className="text-[11px] text-ink-muted">{verdict.text}</span>
-      </span>
-    );
-  }
-  return (
-    <span data-testid="paper-unavailable" className="flex max-w-xs flex-col items-end gap-0.5 text-right">
-      <Button type="button" variant="outline" size="sm" disabled aria-describedby="paper-unavailable-why">
-        Paper trading: not available yet
-      </Button>
-      <span id="paper-unavailable-why" className="text-[11px] text-ink-muted">{verdict.text}</span>
-    </span>
-  );
+    ) : null;
+  return <StageBar irId={irId} current="backtests" paper={{ verdict, action }} />;
 }
 
 function ReportPanel({
@@ -512,12 +493,11 @@ function ReportPanel({
                 <span>Open in the editor</span>
               </Button>
             )}
-            {onPromote && report.ir_id ? <PaperButton runId={report.run_id} irId={report.ir_id} run={run} schedule={report.schedule ?? schedule} onOpen={onPromote} /> : null}
           </div>
         </div>
         {report.ir_id ? (
           <div className="mt-2">
-            <StageBar irId={report.ir_id} current="backtests" />
+            <RunStageBar runId={report.run_id} irId={report.ir_id} run={run} schedule={report.schedule ?? schedule} onOpen={onPromote} />
           </div>
         ) : null}
         {report.period || timing ? (

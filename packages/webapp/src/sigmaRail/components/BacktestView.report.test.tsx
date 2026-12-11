@@ -128,29 +128,31 @@ describe("the run page's way to paper (#923)", () => {
   it("says paper isn't available yet, with the gate's reason, and promises no promotion", async () => {
     (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" });
     renderWithPromote(jest.fn());
-    const unavailable = await screen.findByTestId("paper-unavailable");
-    expect(unavailable).toHaveTextContent("Paper trading: not available yet");
-    expect(unavailable).toHaveTextContent(/Not approved for paper: this run wasn't made under a Risk sign-off/);
-    expect(screen.getByRole("button", { name: "Paper trading: not available yet" })).toBeDisabled();
+    // The run's way to paper is the stage bar's Paper chip and Next line, said once (#929 review 2).
+    await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Not available yet"));
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(/Next: Not approved for paper: this run wasn't made under a Risk sign-off/);
+    expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
   });
 
   it("promises nothing while the gate is checked, and says a failed check couldn't check (#923 review)", async () => {
     (fetchPromotionGate as jest.Mock).mockImplementation(() => new Promise(() => undefined));
     renderWithPromote(jest.fn());
-    expect(await screen.findByRole("button", { name: "Checking paper trading…" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Checking…"));
+    expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
   });
 
   it("sign-off records that couldn't be read (not_promoted) say Studio couldn't check (#904)", async () => {
     (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "not_promoted" });
     renderWithPromote(jest.fn());
-    expect(await screen.findByTestId("paper-check-failed")).toHaveTextContent("Studio couldn't check");
+    await waitFor(() => expect(screen.getByTestId("stage-next")).toHaveTextContent("Studio couldn't check"));
   });
 
   it("a failed gate check says Studio couldn't check, with Deploy to look again", async () => {
     (fetchPromotionGate as jest.Mock).mockRejectedValue(new ApiError("Unauthorized", 401, null));
     renderWithPromote(jest.fn());
-    expect(await screen.findByTestId("paper-check-failed")).toHaveTextContent("Studio couldn't check whether this run can go to paper just now.");
+    await waitFor(() => expect(screen.getByTestId("stage-next")).toHaveTextContent("Studio couldn't check whether this run can go to paper just now."));
+    expect(screen.getByRole("button", { name: "Open in Deploy" })).toBeTruthy();
   });
 
   it("offers Deploy to paper once the gate passes the run", async () => {

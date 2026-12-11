@@ -19,7 +19,7 @@ export type DeployVerdict =
 export const CHECK_FAILED = "Studio couldn't check whether this run can go to paper just now. Try again in a minute.";
 
 const CAN_DEPLOY = "This strategy trades at the open. You can run it on a paper account.";
-const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
+export const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
 
 /** Each gate refusal's reason in plain words; never the server's code, field names or record numbers. */
 export const GATE_REASONS: Record<string, string> = {
