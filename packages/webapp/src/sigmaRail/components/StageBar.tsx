@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
 import { fetchBacktestRuns } from "../api/backtests";
 import { fetchPaperDeployments, holdsSlot } from "../api/paperDeployments";
 import { usePaperReadiness, type PaperReadiness } from "../lib/paperReadiness";
@@ -12,10 +11,10 @@ export type Stage = {
   title: string;
   /** Where the strategy is in this stage, said plainly. */
   state: string;
-  /** What lets the strategy into the next stage. */
-  gate: string;
-  /** Who can pass that gate. */
-  who: string;
+  /** How a strategy gets into this stage, and who does it. */
+  reachedBy: string;
+  /** What lets the strategy into the next stage, and who decides; null for the last stage. */
+  gate: string | null;
   /** reached: the strategy is in or past this stage; open: it may enter; closed: not yet. */
   status: "reached" | "open" | "closed";
 };
@@ -44,16 +43,16 @@ export function stagesFor({
       id: "strategy",
       title: "Strategy",
       state: saved ? "Written and saved" : "Not saved yet",
-      gate: "Save it, then run a backtest.",
-      who: "You or an agent.",
+      reachedBy: "You or an agent writes and saves it.",
+      gate: "Run a backtest of it.",
       status: "reached",
     },
     {
       id: "backtests",
       title: "Backtests",
       state: runs === undefined ? "Checking…" : finished === 0 ? "No finished runs yet" : `${finished} finished run${finished === 1 ? "" : "s"}`,
-      gate: "Risk signs off this version's limits, the Validator doesn't reject it, and a run started after the sign-off.",
-      who: "Risk and the Validator decide; a person deploys.",
+      reachedBy: "You or an agent runs a backtest of the saved strategy.",
+      gate: "Risk signs off this version's limits and the Validator doesn't reject it; then a new run. Risk and the Validator decide.",
       status: finished > 0 ? "reached" : saved ? "open" : "closed",
     },
     {
@@ -73,16 +72,16 @@ export function stagesFor({
                   : approved
                     ? "Approved; not deployed"
                     : "Not approved yet",
+      reachedBy: "A person starts a deployment of an approved run. Anyone, agents too, can stop it.",
       gate: "Live trading isn't built yet.",
-      who: "Only a person starts a deployment; anyone, agents too, can stop it.",
       status: paperEver > 0 ? "reached" : approved ? "open" : "closed",
     },
     {
       id: "live",
       title: "Live",
       state: "Not built yet",
-      gate: "—",
-      who: "—",
+      reachedBy: "Not built yet.",
+      gate: null,
       status: "closed",
     },
   ];
@@ -120,34 +119,37 @@ export function StageBar({ irId, saved = true, current }: { irId: string | null 
     paperRunning: mine.filter(holdsSlot).length,
     paperEver: mine.length,
   });
+  // A grid, not a scrolling row: four across when there is room, two by two on a narrow screen or
+  // beside the Learn sidecar, so every stage shows whole (#929 review 3).
   return (
-    <nav aria-label="Strategy stages" data-testid="stage-bar" className="overflow-x-auto">
-      <ol className="flex min-w-max items-stretch gap-1 text-[11px]">
+    <nav aria-label="Strategy stages" data-testid="stage-bar">
+      <ol className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-1.5 text-[11px]">
         {stages.map((stage, i) => (
-          <li key={stage.id} className="flex items-stretch gap-1">
-            {i > 0 ? <ChevronRight aria-hidden className="mt-1 h-3.5 w-3.5 shrink-0 text-ink-faint" /> : null}
-            <div
-              data-testid={`stage-${stage.id}`}
-              data-status={stage.status}
-              aria-current={stage.id === current ? "step" : undefined}
-              title={stage.gate === "—" ? undefined : `To go on: ${stage.gate} ${stage.who}`}
-              className={
-                "max-w-[15rem] rounded border px-2 py-1 " +
-                (stage.id === current ? "border-accent bg-surface-raised" : "border-line bg-surface")
-              }
-            >
-              <div className="flex items-center gap-1.5 font-semibold text-ink">
-                <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${DOT[stage.status]}`} />
-                {stage.title}
-                <span className="sr-only">({STATUS_WORDS[stage.status]})</span>
-              </div>
-              <div className="text-ink" data-testid={`stage-${stage.id}-state`}>{stage.state}</div>
-              {stage.gate !== "—" ? (
-                <div className="text-ink-muted">
-                  <span className="font-medium">To go on:</span> {stage.gate} <span className="italic">{stage.who}</span>
-                </div>
-              ) : null}
+          <li
+            key={stage.id}
+            data-testid={`stage-${stage.id}`}
+            data-status={stage.status}
+            aria-current={stage.id === current ? "step" : undefined}
+            className={"min-w-0 rounded border px-2 py-1 " + (stage.id === current ? "border-accent bg-surface-raised" : "border-line bg-surface")}
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-ink">
+              <span aria-hidden className={`inline-block h-2 w-2 shrink-0 rounded-full ${DOT[stage.status]}`} />
+              <span>
+                {i + 1}. {stage.title}
+              </span>
+              <span className="sr-only">({STATUS_WORDS[stage.status]})</span>
             </div>
+            <div className="text-ink" data-testid={`stage-${stage.id}-state`}>{stage.state}</div>
+            {stage.id !== "live" ? (
+              <div className="text-ink-muted" data-testid={`stage-${stage.id}-reached-by`}>
+                <span className="font-medium">Got here by:</span> {stage.reachedBy}
+              </div>
+            ) : null}
+            {stage.gate ? (
+              <div className="text-ink-muted" data-testid={`stage-${stage.id}-gate`}>
+                <span className="font-medium">To go on:</span> {stage.gate}
+              </div>
+            ) : null}
           </li>
         ))}
       </ol>

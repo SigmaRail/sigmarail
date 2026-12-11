@@ -18,9 +18,12 @@ describe("a strategy's stages (#929)", () => {
     const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "closed", text: "x" }, paperRunning: 0, paperEver: 0 }));
     expect(s.strategy).toMatchObject({ state: "Written and saved", status: "reached" });
     expect(s.backtests).toMatchObject({ state: "1 finished run", status: "reached" });
-    expect(s.backtests!.who).toBe("Risk and the Validator decide; a person deploys.");
+    expect(s.backtests!.gate).toMatch(/Risk and the Validator decide\.$/);
     expect(s.paper).toMatchObject({ state: "Not approved yet", status: "closed" });
-    expect(s.paper!.who).toMatch(/Only a person starts a deployment; anyone, agents too, can stop it/);
+    // How it got to Paper is apart from what comes after it (#929 review 4).
+    expect(s.paper!.reachedBy).toBe("A person starts a deployment of an approved run. Anyone, agents too, can stop it.");
+    expect(s.paper!.gate).toBe("Live trading isn't built yet.");
+    expect(s.live!.gate).toBeNull();
     expect(s.live).toMatchObject({ state: "Not built yet", status: "closed" });
   });
 
