@@ -369,11 +369,9 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("while no run can be approved, says so at the top and the empty list doesn't invite a deployment (#923)", async () => {
-    renderPanel({ gate: { ok: false, code: "not_promoted" } });
+    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing" } });
     expect(await screen.findByTestId("no-deployments")).toHaveTextContent("None can start until a run is approved for paper.");
-    // Said once: the chosen run's verdict says it, so the top line doesn't repeat it (#923 review).
-    await waitFor(() => expect(screen.getAllByText(/^Not approved for paper yet: Risk sign-offs/)).toHaveLength(1));
-    expect(screen.queryByTestId("paper-closed")).toBeNull();
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^None of the latest finished runs is approved for paper yet/);
     expect(screen.getByTestId("no-deployments")).not.toHaveTextContent("deploy it to paper");
   });
 });
@@ -414,10 +412,12 @@ describe("what a run still needs for paper (#904)", () => {
     expect(evidence.fetchStrategyEvidence).toHaveBeenCalledWith(RUN.ir_id, "h1");
   });
 
-  it("shows no checklist while the sign-off records aren't kept (not_promoted)", async () => {
+  it("shows no checklist when the sign-off records couldn't be read (not_promoted), and says so once", async () => {
     renderPanel({ gate: { ok: false, code: "not_promoted" } });
     await screen.findByTestId("deploy-verdict");
-    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper yet"));
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Studio couldn't check whether this run can go to paper"));
+    // The top line's "couldn't check" would only repeat it (#923 review).
+    expect(screen.queryByTestId("paper-closed")).toBeNull();
     expect(screen.queryByTestId("approval-checklist")).toBeNull();
     expect(backtests.fetchBacktestJob).not.toHaveBeenCalled();
   });
@@ -425,12 +425,8 @@ describe("what a run still needs for paper (#904)", () => {
 
 describe("Deploy's notes and Learn topics (#896 review)", () => {
   it("says an unpromoted run isn't approved, from the gate's refusal, and offers no deploy", async () => {
-    renderPanel({ gate: { ok: false, code: "not_promoted" } });
-    await waitFor(() =>
-      expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(
-        "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
-      ),
-    );
+    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing" } });
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it."));
     expect(screen.queryByTestId("deploy-paper")).toBeNull();
     expect(document.body.textContent).not.toContain("You can run it on a paper account");
   });

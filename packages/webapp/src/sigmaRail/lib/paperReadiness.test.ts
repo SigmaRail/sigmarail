@@ -1,12 +1,11 @@
 import { ApiError } from "../api/httpErrors";
-import { NOT_APPROVED_WORDS } from "../api/paperDeployments";
 import { COULD_NOT_CHECK, NONE_APPROVED, gateAnswer, readinessFrom } from "./paperReadiness";
 
 const refused = (code: string) => ({ kind: "refused", code }) as const;
 
 describe("paper readiness (#923)", () => {
-  it("is closed only when every latest run is refused, with the gate's own sentence for not_promoted", () => {
-    expect(readinessFrom([refused("not_promoted"), refused("not_promoted")])).toEqual({ kind: "closed", text: NOT_APPROVED_WORDS.not_promoted });
+  it("is closed only when every latest run is refused", () => {
+    expect(readinessFrom([refused("risk_sign_off_missing"), refused("risk_sign_off_missing")])).toEqual({ kind: "closed", text: NONE_APPROVED });
     expect(readinessFrom([refused("risk_sign_off_missing"), refused("validator_rejected")])).toEqual({ kind: "closed", text: NONE_APPROVED });
     expect(readinessFrom([refused("risk_sign_off_missing"), { kind: "ok" }])).toEqual({ kind: "open" });
   });
@@ -22,5 +21,8 @@ describe("paper readiness (#923)", () => {
     expect(gateAnswer(undefined, new ApiError("Forbidden", 403, { code: "risk_sign_off_missing" }), false)).toEqual(refused("risk_sign_off_missing"));
     expect(gateAnswer({ ok: false, code: "something_new" }, null, false)).toEqual(refused("something_new"));
     expect(gateAnswer(undefined, null, true)).toBeUndefined();
+    // Since #904, not_promoted means the sign-off records couldn't be read: nothing was checked.
+    expect(gateAnswer({ ok: false, code: "not_promoted" }, null, false)).toEqual({ kind: "failed" });
+    expect(gateAnswer(undefined, new ApiError("Forbidden", 403, { code: "not_promoted" }), false)).toEqual({ kind: "failed" });
   });
 });

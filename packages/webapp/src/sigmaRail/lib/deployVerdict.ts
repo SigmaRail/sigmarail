@@ -66,6 +66,8 @@ export function deployVerdict({
   if (run.schedule?.decide === "at_close") return { kind: "at_close", text: AT_CLOSE };
   if (gateLoading) return { kind: "checking", text: "Checking whether this run can approve a deployment…" };
   const code = gateCode(gate, gateError);
+  // The sign-off records couldn't be read: Studio couldn't check (#904, #923 review).
+  if (code === "not_promoted") return { kind: "check_failed", text: CHECK_FAILED };
   if (!gate && gateError && !(code && (NOT_APPROVED[code] || GATE_REASONS[code] || code === "live_schedule_not_built"))) {
     return { kind: "check_failed", text: CHECK_FAILED };
   }

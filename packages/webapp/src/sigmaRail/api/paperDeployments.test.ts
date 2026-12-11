@@ -109,6 +109,15 @@ describe("paper deployments client (#883)", () => {
     expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
       .toMatch(/asks again each minute.*The broker's answer: stop and sell: rejected: account restricted$/);
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
+    // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
+    const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });
+    expect(gap.what).toMatch(/^No members file for 2026-12-08, 2026-12-09/);
+    expect(gap.act).toBe(true);
+    expect(alertWords({ at: "", source: "runner", kind: "capture_repaired", message: "torn" }).did).toMatch(/Nothing is lost/);
+    expect(alertWords({ at: "", source: "runner", kind: "request_changed", message: "…: the sale stands, and the new request is carried out at the next pass" }).did)
+      .toBe("The sale stands. The new request is carried out next.");
+    expect(alertWords({ at: "", source: "runner", kind: "request_changed", message: "…; the new request is carried out at the next pass" }).did)
+      .toBe("The new request is carried out next.");
     expect(refusalSentence({ code: "not_allowed", message: "" })).toMatch(/^Only someone with access/);
   });
 
@@ -137,7 +146,7 @@ describe("paper deployments client (#883)", () => {
   it("shows the server's refusal sentence, the MCP's too, and its own words only when none came", () => {
     expect(refusalSentence({ code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." }))
       .toBe("At most 2 paper deployments run at once. Stop one first.");
-    expect(refusalSentence({ code: "not_promoted", message: "" })).toMatch(/^Not approved for paper yet/);
+    expect(refusalSentence({ code: "not_promoted", message: "" })).toMatch(/^Not approved for paper: this run's sign-off records couldn't be read/);
   });
 
   it("says a recorded order in words and lists a session's members", () => {

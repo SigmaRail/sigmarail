@@ -10,7 +10,7 @@ import type {
   LocalRuntimeActionResponse,
 } from "../types";
 import { authenticatedFetch } from "./authenticatedFetch";
-import { readResponse } from "./httpErrors";
+import { ApiError, readResponse } from "./httpErrors";
 
 function unwrapData(payload: unknown): unknown {
   if (payload && typeof payload === "object") {
@@ -70,7 +70,23 @@ export async function fetchPromotionGate(
     ir_id: irId,
     approval_backtest_run_id: approvalBacktestRunId,
   });
-  return request<PromotionGateResult>(`/api/live/promotion-gate?${params.toString()}`);
+  try {
+    return await request<PromotionGateResult>(`/api/live/promotion-gate?${params.toString()}`);
+  } catch (error) {
+    // The gate answers a refusal with 403 and its code: that is an answer, kept like a pass, so a
+    // page that mounts again shows it at once instead of checking again (#923 review). Any other
+    // failure (no login, no code, the server down) stays an error: Studio couldn't check.
+    if (error instanceof ApiError && error.status === 403 && typeof error.body?.code === "string" && error.body.code) {
+      const body = error.body;
+      return {
+        ok: false,
+        code: body.code as string,
+        error: typeof body.error === "string" ? body.error : undefined,
+        message: typeof body.message === "string" ? body.message : undefined,
+      };
+    }
+    throw error;
+  }
 }
 
 export async function fetchLiveAccountProfiles(): Promise<LiveAccountProfile[]> {

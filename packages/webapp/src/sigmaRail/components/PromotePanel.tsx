@@ -687,7 +687,8 @@ export function PromotePanel({
             className="space-y-1"
           />
           {/* Said once: not again when the chosen run's verdict already says the same (#923 review). */}
-          {(readiness.kind === "closed" || readiness.kind === "unknown") && readiness.text !== verdict?.text ? (
+          {(readiness.kind === "closed" && readiness.text !== verdict?.text) ||
+          (readiness.kind === "unknown" && verdict?.kind !== "check_failed") ? (
             <p data-testid="paper-closed" role="status" className="mt-2 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] font-medium text-ink">
               {readiness.text}
             </p>

@@ -126,11 +126,11 @@ describe("the run page's way to paper (#923)", () => {
   }
 
   it("says paper isn't available yet, with the gate's reason, and promises no promotion", async () => {
-    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "not_promoted" });
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" });
     renderWithPromote(jest.fn());
     const unavailable = await screen.findByTestId("paper-unavailable");
     expect(unavailable).toHaveTextContent("Paper trading: not available yet");
-    expect(unavailable).toHaveTextContent(/Not approved for paper yet/);
+    expect(unavailable).toHaveTextContent(/Not approved for paper: this run wasn't made under a Risk sign-off/);
     expect(screen.getByRole("button", { name: "Paper trading: not available yet" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
   });
@@ -139,6 +139,12 @@ describe("the run page's way to paper (#923)", () => {
     (fetchPromotionGate as jest.Mock).mockImplementation(() => new Promise(() => undefined));
     renderWithPromote(jest.fn());
     expect(await screen.findByRole("button", { name: "Checking paper trading…" })).toBeDisabled();
+  });
+
+  it("sign-off records that couldn't be read (not_promoted) say Studio couldn't check (#904)", async () => {
+    (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "not_promoted" });
+    renderWithPromote(jest.fn());
+    expect(await screen.findByTestId("paper-check-failed")).toHaveTextContent("Studio couldn't check");
   });
 
   it("a failed gate check says Studio couldn't check, with Deploy to look again", async () => {

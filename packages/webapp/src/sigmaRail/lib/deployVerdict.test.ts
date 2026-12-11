@@ -36,10 +36,9 @@ describe("whether a run can be deployed, said first (#869)", () => {
   });
 
   it("says a version that isn't approved for paper in the designer's words, not 'run a new backtest'", () => {
-    expect(v({ gate: { ok: false, code: "not_promoted" } }).text).toBe(
-      "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
-    );
-    expect(v({ gate: { ok: false, code: "risk_sign_off_missing" } }).text).toMatch(/^Not approved for paper yet: Risk/);
+    expect(v({ gate: { ok: false, code: "risk_sign_off_missing" } }).text).toBe("Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.");
+    // not_promoted: the sign-off records couldn't be read, so Studio couldn't check (#904).
+    expect(v({ gate: { ok: false, code: "not_promoted" } }).kind).toBe("check_failed");
     expect(v({ gate: { ok: false, code: "costs_not_stated" } }).text).toMatch(/trading costs haven.t been stated/);
   });
 });

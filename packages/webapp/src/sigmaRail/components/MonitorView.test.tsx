@@ -49,9 +49,9 @@ describe("Monitor with nothing deployed (#869)", () => {
   });
 
   it("while no run can be approved, says why instead of sending the person to Deploy (#923)", async () => {
-    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: false, code: "not_promoted" } as never);
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: false, code: "risk_sign_off_missing" } as never);
     renderMonitor([]);
-    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^Not approved for paper yet/);
+    expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^None of the latest finished runs is approved for paper yet/);
     expect(screen.queryByRole("button", { name: "Go to Deploy" })).toBeNull();
     jest.mocked(live.fetchPromotionGate).mockReset();
   });

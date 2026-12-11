@@ -33,10 +33,12 @@ export type GateAnswer = { kind: "ok" } | { kind: "refused"; code: string } | { 
 export function gateAnswer(gate: PromotionGateResult | undefined, error: unknown, loading: boolean): GateAnswer {
   if (loading) return undefined;
   if (gate?.ok) return { kind: "ok" };
-  if (gate && !gate.ok) return { kind: "refused", code: gate.code ?? "" };
+  // not_promoted: the sign-off records couldn't be read, so nothing was checked (#904).
+  if (gate && !gate.ok) return gate.code === "not_promoted" ? { kind: "failed" } : { kind: "refused", code: gate.code ?? "" };
   const code = gateCode(gate, error);
   // An error with a gate code is the gate refusing (it answers 403 with the code); any other
   // error (no login, no access, the server down) says nothing about approval.
+  if (code === "not_promoted") return { kind: "failed" };
   if (code && (NOT_APPROVED_WORDS[code] || GATE_REASONS[code] || code === "live_schedule_not_built")) return { kind: "refused", code };
   return { kind: "failed" };
 }
@@ -46,9 +48,6 @@ export function readinessFrom(answers: GateAnswer[]): PaperReadiness {
   if (answers.some((answer) => answer === undefined)) return { kind: "checking" };
   if (answers.some((answer) => answer!.kind === "ok")) return { kind: "open" };
   if (answers.some((answer) => answer!.kind === "failed")) return { kind: "unknown", text: COULD_NOT_CHECK };
-  const codes = answers.map((answer) => (answer as { code: string }).code);
-  // not_promoted is said of every run alike, so its sentence stands for all of them.
-  if (codes.every((code) => code === "not_promoted")) return { kind: "closed", text: NOT_APPROVED_WORDS.not_promoted };
   return { kind: "closed", text: NONE_APPROVED };
 }
 

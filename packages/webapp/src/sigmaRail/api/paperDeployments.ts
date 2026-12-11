@@ -278,8 +278,11 @@ export function canRestart(deployment: PaperDeployment): boolean {
  * gate's verdict says what a refused request says.
  */
 export const NOT_APPROVED_WORDS: Record<string, string> = {
-  not_promoted: "Not approved for paper yet: Risk sign-offs and Validator decisions aren't kept yet, so no run can be approved.",
-  risk_sign_off_missing: "Not approved for paper yet: Risk hasn't signed off this run's limits.",
+  // Since #904, not_promoted means only that the sign-off records couldn't be read: a check that
+  // failed, not a run that failed it. Studio says it couldn't check (#923 review).
+  not_promoted: "Not approved for paper: this run's sign-off records couldn't be read. Try again in a minute.",
+  risk_sign_off_missing:
+    "Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.",
   risk_sign_off_withdrawn: "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
   validator_rejected: "Not approved for paper: the Validator rejected this version of the strategy.",
   costs_not_stated: "Not approved for paper yet: this run's trading costs haven't been stated.",
@@ -514,6 +517,32 @@ export function alertWords(alert: PaperAlert): AlertWords {
         did: "What was already sent stands and isn't sent again.",
         act: false,
       };
+    case "capture_gap": {
+      const days = /no capture file for (.*?): /.exec(message)?.[1];
+      return {
+        what: `${days ? `No members file for ${days}` : "A session's members file is missing"}, and it can't be written now because the files after it are already written`,
+        did: "Those sessions are missing from the deployment's record. Trading went on.",
+        act: true,
+      };
+    }
+    case "capture_repaired":
+      return {
+        what: "The members record ended in a half-written line, left by a crash",
+        did: "That line isn't a record; the runner cuts it the next time it writes. Nothing is lost.",
+        act: false,
+      };
+    case "request_changed":
+      return /the sale stands/.test(message)
+        ? {
+            what: "A new request arrived while the stop and sell was going through",
+            did: "The sale stands. The new request is carried out next.",
+            act: false,
+          }
+        : {
+            what: "A new request arrived while the runner was carrying out the last one",
+            did: "The new request is carried out next.",
+            act: false,
+          };
     case "split_history":
       return {
         what: `${ticker}the split history couldn't be read`,
