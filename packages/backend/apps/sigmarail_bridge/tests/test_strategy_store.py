@@ -558,16 +558,20 @@ def test_saved_strategy_query_includes_hash_and_last_save(user, tenant):
 
 
 def test_authoring_query_returns_the_spec_authoring_document(user, tenant):
-    """The Spec's authoring document, with the mkt and regime fields and the guide added (#450)."""
+    """The Spec's authoring document, with the mkt and regime fields, the guide (#450) and each decide
+    value's decision timeline (ADR 0101 rule 6) added."""
     from sigmarail_spec.authoring_v3 import v3_authoring
+    from sigmarail_spec.decision_timeline import decision_timeline
+    from sigmarail_spec.document import DECIDE_VALUES
 
     info = SimpleNamespace(context=SimpleNamespace(user=user))
     with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
         served = Query.resolve_sigmarail_strategy_authoring(None, info, "t")
     spec = v3_authoring()
-    assert {k: v for k, v in served.items() if k not in ("fields", "guide")} == {
+    assert {k: v for k, v in served.items() if k not in ("fields", "guide", "decision_timeline")} == {
         k: v for k, v in spec.items() if k != "fields"}
     assert served["fields"][: len(spec["fields"])] == spec["fields"]
+    assert served["decision_timeline"] == {decide: decision_timeline(decide) for decide in DECIDE_VALUES}
 
 
 def test_the_mcp_allowlist_and_operations_include_the_edit_tool():

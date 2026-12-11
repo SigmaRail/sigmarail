@@ -237,10 +237,10 @@ jobs:
       contents: read
     env:
       # Pinned by digest; the backtest worker's default in deploy/compose.primary.yml matches
-      # (tests/test_lean_image_pin.py). SigmaRail/Lean 2c62dc72e6d9 (the Alpaca brokerage,
-      # org.sigmarail.alpaca_commit 5b14476, #883).
-      # Rollback pin: sha256:efbe9dcb9e162453487a18b23f4dca323f4fe1c0e79ae4cd0fffed233501ab6d (Lean 9b2cd26fa4ef).
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:cab838848d61031d2e7ade53b681dc8ee1d1cf3bc25ca7193a5763e33e22f7e6
+      # (tests/test_lean_image_pin.py). SigmaRail/Lean b1fb2e2513fb (the Alpaca brokerage,
+      # org.sigmarail.alpaca_commit 2d318fc: refusals and engine-network addresses, #916).
+      # Rollback pin: sha256:cab838848d61031d2e7ade53b681dc8ee1d1cf3bc25ca7193a5763e33e22f7e6 (Lean 2c62dc72e6d9).
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb
     steps:
       - name: Check out SigmaRail
         uses: actions/checkout@v4
@@ -378,7 +378,7 @@ jobs:
     permissions:
       contents: read
     env:
-      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:cab838848d61031d2e7ade53b681dc8ee1d1cf3bc25ca7193a5763e33e22f7e6
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb
     steps:
       - uses: actions/checkout@v4
         with:

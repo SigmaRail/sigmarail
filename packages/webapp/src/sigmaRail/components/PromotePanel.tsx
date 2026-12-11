@@ -36,6 +36,7 @@ import {
 import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
+import { DecisionTimelineFor } from "./DecisionTimeline";
 import { NEXT_FOR_CODE, StageBar } from "./StageBar";
 import { approvalApplies, nextFromLines, useRunApproval } from "../lib/runApproval";
 import { deployVerdict, gateCode } from "../lib/deployVerdict";
@@ -793,6 +794,11 @@ export function PromotePanel({
               ) : null}
               <div className="mt-1">
                 <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
+              </div>
+              {/* When it decides and fills on paper against the backtest, above Start for any chosen
+                  run (ADR 0101, #946); a run without a schedule traded at the open. */}
+              <div className="mt-2">
+                <DecisionTimelineFor decide={selectedRun.schedule?.decide ?? "before_open"} />
               </div>
               {verdict ? (
                 <Learnable topic={DEPLOY_TOPICS.promotion} id="deploy:verdict">

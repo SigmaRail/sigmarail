@@ -149,6 +149,13 @@
       "uri": "sigmarail-spec://v1/strategy/universe-query"
     },
     {
+      "description": "One decision session per decide value, step by step for backtest, paper and live, with every paper difference and the record that allows it (ADR 0101).",
+      "id": "strategy.decision-timeline",
+      "path": "strategy/decision-timeline.json",
+      "title": "Decision timeline by stage",
+      "uri": "sigmarail-spec://v1/strategy/decision-timeline"
+    },
+    {
       "description": "Generated runtime type parameters, actions, and behavior flags.",
       "id": "strategy.runtime-capabilities",
       "path": "runtime-capabilities.json",

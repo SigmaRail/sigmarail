@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
@@ -5,6 +7,7 @@ import { ApiError } from "../api/httpErrors";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
 import * as evidence from "../api/evidence";
+import * as strategyV3 from "../api/strategyV3";
 import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
 import { LearnProvider } from "../learn/LearnProvider";
@@ -12,6 +15,7 @@ import { learnContentFromSpec } from "../learn/specContent";
 import { DEPLOY_TOPICS, DEPLOY_TOUR_ID, deployTours } from "../learn/tours";
 
 jest.mock("../api/live");
+jest.mock("../api/strategyV3");
 jest.mock("../api/evidence");
 jest.mock("../api/backtests");
 jest.mock("../api/paperDeployments", () => ({
@@ -87,6 +91,20 @@ function renderPanel({
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(window, "confirm").mockReturnValue(true);
+});
+
+describe("the chosen run's decision timeline, above Start (ADR 0101, #946)", () => {
+  const spec = JSON.parse(
+    readFileSync(join(__dirname, "../../../../sigmarail-spec/src/sigmarail_spec/data/strategy/decision-timeline.json"), "utf-8"),
+  ) as { timelines: Record<string, { title: string }> };
+  it("shows the timeline for the run's timing in the chosen run's card, whether or not it can deploy", async () => {
+    jest.mocked(strategyV3.fetchV3Authoring).mockResolvedValueOnce({ decision_timeline: spec.timelines } as never);
+    renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" } }, gate: { ok: false, code: "risk_sign_off_missing" } });
+    const selected = await screen.findByTestId("deploy-selected-run");
+    const timeline = await within(selected).findByTestId("decision-timeline");
+    expect(timeline).toHaveTextContent(`Decision timeline: ${spec.timelines.at_close.title}`);
+    expect(within(timeline).getByTestId("timeline-paper-unavailable")).toBeInTheDocument();
+  });
 });
 
 describe("Deploy says first whether a run can be deployed (#869)", () => {
