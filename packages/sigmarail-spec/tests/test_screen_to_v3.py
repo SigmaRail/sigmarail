@@ -5,6 +5,10 @@ Ported from Studio's ``screenToV3Query`` tests, plus the field and place of each
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import pytest
 from sigmarail_spec.screen_to_v3 import screen_to_v3_query
 
 
@@ -105,6 +109,24 @@ def test_a_check_failure_after_conversion_names_its_place():
     assert (out["usable"], out["code"], out["place"]) == (False, "basis_mismatch", "filter 2")
 
 
+def test_an_any_holding_an_empty_all_is_always_true():
+    where = {"type": "all", "items": [{"type": "gte", "left": col("close"), "right": lit(5)},
+                                      {"type": "any", "items": [{"type": "all", "items": []},
+                                                                {"type": "gt", "left": col("close"), "right": lit(9)}]}]}
+    out = screen_to_v3_query({**HIGH_RS, "where": where})
+    assert out["usable"] and out["query"]["where"] == {"type": "all", "items": [
+        {"type": "gte", "left": ref("close"), "right": lit(5)}]}
+
+
+def test_a_check_failure_names_the_field_at_its_path():
+    where = {"type": "all", "items": [
+        {"type": "gte", "left": col("rs_rating"), "right": lit(5)},
+        {"type": "gt", "left": col("closeadj"), "right": col("close")},
+    ]}
+    out = screen_to_v3_query({**HIGH_RS, "where": where})
+    assert (out["code"], out["field"], out["place"]) == ("basis_mismatch", "closeadj", "filter 2")
+
+
 def test_refuses_an_empty_any_group_which_screens_refuses_too():
     where = {"type": "all", "items": [{"type": "gte", "left": col("close"), "right": lit(5)}, {"type": "any", "items": []}]}
     out = screen_to_v3_query({**HIGH_RS, "where": where})
@@ -159,3 +181,17 @@ def test_no_screen_is_not_usable():
 def test_the_screeners_own_spine_is_not_a_custom_one():
     assert screen_to_v3_query({**HIGH_RS, "spine": "screener_price_tech_daily"})["usable"]
     assert screen_to_v3_query({**HIGH_RS, "spine": "daily_fundamentals"})["reason"] == "it uses a custom row spine"
+    assert screen_to_v3_query({**HIGH_RS, "where": None, "where_sql": "close > 5"})["code"] == "unsupported_part"
+
+
+TEMPLATES = Path(__file__).resolve().parents[3] / "src" / "sigmarail" / "templates" / "screens"
+
+
+@pytest.mark.skipif(not TEMPLATES.is_dir(), reason="outside the SigmaRail repository")
+@pytest.mark.parametrize("path", sorted(TEMPLATES.glob("*.json")) if TEMPLATES.is_dir() else [], ids=lambda p: p.stem)
+def test_every_packaged_template_converts_or_names_a_field_and_place(path):
+    """#624: a built-in template is never refused for its format; a refusal names where it is."""
+    out = screen_to_v3_query(json.loads(path.read_text(encoding="utf-8")))
+    if not out["usable"]:
+        assert out["code"] not in {"unsupported_part", "no_query", "other_source"}, out
+        assert out["place"] and out["field"], out

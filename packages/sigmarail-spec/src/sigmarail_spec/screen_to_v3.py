@@ -1,8 +1,10 @@
 """A Screens screen as a version 3 Universe query (ADR 0071 rule 7, #624).
 
 A saved screen and a strategy's Universe query are the same mask over the screener (ADR 0051
-rule 1): its ``where``, ``order_by`` and limit. Screens still speaks ``universe_query_v1``,
-whose nodes map one to one onto version 3 nodes over the same source:
+rule 1): its ``where``, ``order_by`` and limit. Screens and the built-in templates speak
+``universe_query_v1`` version 1 or 2 (:class:`sigmarail_spec.universe_query.UniverseQueryV1`).
+Version 2 has the same nodes and adds a ``spine``, whose default is the screener's own. The
+nodes map one to one onto version 3 nodes over the same source:
 
 - ``col`` is a ``row`` ref and ``lit`` is a ``lit``;
 - ``gt``/``gte``/``lt``/``lte``/``eq``, ``not`` and ``all``/``any`` keep their names and shapes,
@@ -22,6 +24,7 @@ conditions in reading order. The answer is computed each time it is asked for, n
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .lang import SCREENER_TABLE, FieldCatalog, check_query, parse_query, screener_catalog
@@ -32,12 +35,14 @@ _COMPARISONS = frozenset({"gt", "gte", "lt", "lte", "eq"})
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 
 UNSUPPORTED_KEYS = {
+    "where_sql": "a filter written as SQL text (where_sql)",
     "post_where": "a filter applied after ranking (post_where)",
     "computed": "computed columns",
     "joins": "joined tables",
     "spine": "a custom row spine",
 }
-"""Parts of ``universe_query_v1`` that change membership and have no place in a version 3 query."""
+"""Parts of ``universe_query_v1`` (version 1 or 2) that change membership and have no place in a
+version 3 query. ``spine`` counts only when it names a table other than the screener's own."""
 
 
 class _Refused(Exception):
@@ -121,16 +126,18 @@ class _Converter:
             if not isinstance(items, list):
                 raise _Refused("no_v3_form", f"an “{kind}” group has no list of conditions",
                                place=f"after filter {self.filters}" if self.filters else "filters")
+            if kind == "any" and not items:
+                raise _Refused("empty_any", "it has an empty “any” group, which Screens can't run either",
+                               place=f"after filter {self.filters}" if self.filters else "filters")
             kept: list[dict[str, Any]] = []
             for item in items:
                 converted = self.node(item, f"{path}.items[{len(kept)}]")
                 if converted is not None:
                     kept.append(converted)
-            if kind == "any" and len(kept) < len(items) or kind == "any" and not kept:
-                raise _Refused("empty_any", "it has an empty “any” group, which Screens can't run either",
-                               place=f"after filter {self.filters}" if self.filters else "filters")
-            # An empty ``all`` is always true, as Screens reads it.
-            return {"type": kind, "items": kept} if kept else None
+            # An empty ``all`` is always true, as Screens reads it; so is an ``any`` that holds one.
+            if not kept or (kind == "any" and len(kept) < len(items)):
+                return None
+            return {"type": kind, "items": kept}
         if kind == "not":
             item = self.node(node.get("item"), f"{path}.item")
             if item is None:
@@ -174,6 +181,40 @@ class _Converter:
         if raw.get("expr") is None:
             raise _Refused("no_v3_form", "a sort key has no field", place=place)
         return {"expr": self.operand(raw.get("expr"), place), "direction": direction}
+
+
+def _node_at(document: Any, path: str) -> Any:
+    """The node at a diagnostic path such as ``where.items[1].item.left``, or ``None``."""
+    node = document
+    for name, index in re.findall(r"([A-Za-z_]+)|\[(\d+)\]", path):
+        if name:
+            node = node.get(name) if isinstance(node, dict) else None
+        else:
+            node = node[int(index)] if isinstance(node, list) and int(index) < len(node) else None
+        if node is None:
+            return None
+    return node
+
+
+def _first_row_field(node: Any) -> str | None:
+    if isinstance(node, dict):
+        if node.get("type") == "ref" and node.get("ns") == "row":
+            return str(node.get("field"))
+        for value in node.values():
+            found = _first_row_field(value)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for value in node:
+            found = _first_row_field(value)
+            if found is not None:
+                return found
+    return None
+
+
+def _field_at(query: dict[str, Any], path: str) -> str | None:
+    """The first ``row`` field in the query node a diagnostic points at."""
+    return _first_row_field(_node_at(query, path))
 
 
 def _place_of(path: str, places: dict[str, str]) -> str | None:
@@ -234,8 +275,7 @@ def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[s
     problems = check_query(parse_query(query), catalog)
     if problems:
         first = problems[0]
-        field = next((name for name, _ in conv.used if f"row.{name}" in first.message), None)
-        return _refusal(first.code, first.message, field, _place_of(first.path, conv.places))
+        return _refusal(first.code, first.message, _field_at(query, first.path), _place_of(first.path, conv.places))
     return {"usable": True, "query": query}
 
 
