@@ -15,7 +15,7 @@ canonical record (``WorkspaceDeploymentReference``) and:
   exit and log, removes it, closes the positions and orders only when asked, deletes the
   deployment's engine config (keys included), and reports ``stopped``; a stop and sell reports
   ``liquidated``, or ``partially_liquidated`` when the broker refused some positions' closes.
-  A sale that fails :data:`MAX_RESTARTS` times, spaced by :data:`SALE_RETRY_WAITS`, the account's
+  A sale that fails :data:`MAX_SALE_TRIES` times, spaced by :data:`SALE_RETRY_WAITS`, the account's
   keys missing or the broker refusing, ends ``liquidation_failed`` (#942, #954).
 * **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
   session's capture file in date order, from the session before its first decision.
@@ -48,8 +48,7 @@ logger = logging.getLogger("sigmarail.paper_runner")
 MAX_LIVE = 2
 #: ADR 0100 rule 4: the host clock may differ from the broker's by at most this.
 MAX_CLOCK_SKEW_SECONDS = 2.0
-#: Unexpected exits started again in one day before the runner gives up (``failed``); also a
-#: stop and sell's failed tries before it gives up (``liquidation_failed``, #942).
+#: Unexpected exits started again in one day before the runner gives up (``failed``).
 MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
 CAPTURE_EVERY = timedelta(minutes=10)
@@ -63,12 +62,14 @@ LIQUIDATED = "liquidated"
 #: (#917 item 1). It ends the request; a person's new stop and sell tries again.
 PARTIALLY_LIQUIDATED = "partially_liquidated"
 #: A stop and sell the runner stopped trying (#942 point 1): nothing was sold, because the
-#: account's keys or the broker failed it :data:`MAX_RESTARTS` times. It ends the
+#: account's keys or the broker failed it :data:`MAX_SALE_TRIES` times. It ends the
 #: request, and the account stays held; a person's new stop and sell tries again.
 LIQUIDATION_FAILED = "liquidation_failed"
 #: The waits after a stop and sell's failed tries before the next (#954): a pass runs every
-#: minute, and a broker outage of a few minutes mustn't end a sale. One fewer than its tries.
+#: minute, and a broker outage of a few minutes mustn't end a sale.
 SALE_RETRY_WAITS = (timedelta(minutes=5), timedelta(minutes=15))
+#: A stop and sell's tries before it gives up (``liquidation_failed``, #942): one, then one after each wait.
+MAX_SALE_TRIES = len(SALE_RETRY_WAITS) + 1
 #: Runner statuses after which a start or a plain stop needs nothing more. The backend resets
 #: an ended deployment's status to "" on a person's start (#896).
 ENDED = ("stopped", "failed", LIQUIDATED, PARTIALLY_LIQUIDATED, LIQUIDATION_FAILED)
@@ -360,11 +361,11 @@ class PaperRunner:
 
     def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception) -> None:
         """A stop and sell nothing was sold by, its ``count``-th failure: tried again after the
-        next of :data:`SALE_RETRY_WAITS`; after :data:`MAX_RESTARTS` failures, ``liquidation_failed``
+        next of :data:`SALE_RETRY_WAITS`; after :data:`MAX_SALE_TRIES` failures, ``liquidation_failed``
         with one alert naming the cause and the fix, which the runner doesn't act on until a
         person's new stop and sell (#942 point 1, #954). The account stays held: nothing shows
         what it still holds."""
-        if count < MAX_RESTARTS:
+        if count < MAX_SALE_TRIES:
             wait = SALE_RETRY_WAITS[count - 1]
             self.sale_failures[deployment.deployment_id] = (count, self.now() + wait)
             self._alert(deployment, "liquidate_failed",

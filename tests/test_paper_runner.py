@@ -20,8 +20,7 @@ from sigmarail_lab.live.alpaca import (
     load_keys,
 )
 from sigmarail_lab.live.paper_runner import (
-    MAX_RESTARTS,
-    SALE_RETRY_WAITS,
+    MAX_SALE_TRIES,
     Deployment,
     PaperRunner,
     Produced,
@@ -970,7 +969,7 @@ def test_a_sale_the_broker_refuses_is_tried_again_after_a_wait(setup):
 
 def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the_fix(setup):
     # #942 point 1: the account is active in the database but missing from the keys file. The
-    # sale is tried MAX_RESTARTS times, spaced out, then ends liquidation_failed with one alert
+    # sale is tried MAX_SALE_TRIES times, spaced out, then ends liquidation_failed with one alert
     # naming the cause and the fix; the runner no longer lists it.
     tried = []
 
@@ -981,14 +980,13 @@ def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the
     runner, clock = _sale_runner(setup, no_keys)
 
     assert _walk(runner, clock, 40, tried) == [0, 5, 20]
-    assert len(SALE_RETRY_WAITS) == MAX_RESTARTS - 1
-    assert runner.store.reports == [("stopped", NAME)] * (MAX_RESTARTS - 1) + [("liquidation_failed", NAME)]
+    assert runner.store.reports == [("stopped", NAME)] * (MAX_SALE_TRIES - 1) + [("liquidation_failed", NAME)]
     alerts = _runner_alerts(setup)
     assert [a["message"] for a in alerts[:-1]] == [
         "stop and sell failed; tried again in 5 minutes: the keys file has no keys for paper account 'alpaca-paper-1'",
         "stop and sell failed; tried again in 15 minutes: the keys file has no keys for paper account 'alpaca-paper-1'"]
     assert alerts[-1] == {"at": "2026-12-11T23:20:00Z", "source": "runner", "kind": "liquidation_failed", "message": (
-        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_RESTARTS} failed tries: the "
+        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_SALE_TRIES} failed tries: the "
         "keys file has no keys for paper account 'alpaca-paper-1'. The account still holds its positions and "
         "open orders. Add the account's keys to the runner's keys file, then ask for another stop and sell.")}
     assert not listed("stop_and_liquidate", "liquidation_failed")
@@ -1009,7 +1007,7 @@ def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new
     assert _walk(runner, clock, 40, tried) == [0, 5, 20]
     assert runner.store.reports[-1] == ("liquidation_failed", NAME)
     assert _runner_alerts(setup)[-1]["message"] == (
-        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_RESTARTS} failed tries: "
+        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_SALE_TRIES} failed tries: "
         "HTTP 503 for key [redacted]. The account still holds its positions and open orders. Ask for another "
         "stop and sell to try again.")
 
