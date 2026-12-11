@@ -448,10 +448,13 @@ class _LeanDesk:
                 and r["quantity"] > 0 and r.get("attach_stop") is not None]
 
     def stop_price(self, ticker):
-        """The rules' stop: the attached stop of the last entry filled since the decision, else
-        the position's (``attach_stop`` or ``set_stop``), else, after a restart, the attached
-        stop of the entry the stored state has pending. A split since the decision, which the
-        book applies only at the next one, divides it as LEAN divided the broker's prices."""
+        """The stop to rest at the broker: the attached stop of the last entry filled since the
+        decision, else the position's stop when an entry attached it (at the price ``set_stop``
+        last moved it to), else, after a restart, the attached stop of the entry the stored state
+        has pending. ``None`` for a stop set only by ``set_stop``: as in a backtest, the Risk
+        rules check that price at the decision, and no stop rests (#919). A split since the
+        decision, which the book applies only at the next one, divides it as LEAN divided the
+        broker's prices."""
         algorithm = self.algorithm
         ratio = float((getattr(algorithm, "_pending_splits", None) or {}).get(ticker, 1.0))
         entries = self._filled_entries(ticker)
@@ -471,6 +474,8 @@ class _LeanDesk:
         book = getattr(getattr(self.algorithm, "_runtime", None), "book", None)
         position = book.positions.get(ticker) if book is not None else None
         stop = getattr(position, "stop", None) if position is not None else None
+        if getattr(position, "stop_attached", None) is False:
+            stop = None  # set only by set_stop (#919); None: state from before the field, attached
         if stop is None and book is not None:
             pending = book.orders.get(ticker)
             if pending is not None and getattr(pending, "attach_stop", None) is not None \
