@@ -277,7 +277,7 @@ def test_v3_validate_returns_path_diagnostics_without_saving(user, tenant, tenan
                                        for rule in document[slot].get("rules", [])}
     # Issue #152: each expression's description, keyed by the editor's path.
     expressions = ok.json()["expressions"]
-    assert expressions["universe.query.where"] == 'ticker equals "SPY"'
+    assert expressions["universe.query.where"] == 'Ticker (text) equals "SPY"'  # #671: fields by title
     assert expressions["universe.query.limit"] == "1"
 
     document["alpha"]["rules"] = []

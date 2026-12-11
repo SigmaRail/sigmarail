@@ -114,6 +114,7 @@ def test_gunicorn_boots_a_real_worker_with_this_config(tmp_path):
     import subprocess
     import sys
     import time
+    import urllib.error
     import urllib.request
 
     with socket.socket() as probe:
@@ -130,9 +131,14 @@ def test_gunicorn_boots_a_real_worker_with_this_config(tmp_path):
         status = None
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline and server.poll() is None:
+            # Any answer from the app means the worker booted: CI's ALLOWED_HOSTS gives 400 for
+            # 127.0.0.1, and urlopen raises that as an HTTPError (an OSError), so take its code.
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/translations/locales/", timeout=5) as r:  # noqa: S310
                     status = r.status
+                break
+            except urllib.error.HTTPError as error:
+                status = error.code
                 break
             except OSError:
                 time.sleep(0.5)
