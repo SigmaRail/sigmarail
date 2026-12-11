@@ -50,8 +50,12 @@ UNSUPPORTED_KEYS = {
     "joins": "joined tables",
     "spine": "a base table other than the daily screener's",
 }
-"""Parts of ``universe_query_v1`` (version 1 or 2) that change membership and have no place in a
-version 3 query. ``spine`` counts only when it names a table other than the screener's own."""
+"""Parts of ``universe_query_v1`` (version 1 or 2) that change membership and that this conversion
+refuses. ``spine`` counts only when it names a table other than the screener's own."""
+
+NOT_CARRIED_OVER = frozenset({"computed columns"})
+"""Refused parts a version 3 query could express (its fields are expressions) but this conversion
+doesn't carry over yet. The others have no place in a version 3 query."""
 
 
 class _Refused(Exception):
@@ -107,7 +111,7 @@ class _Converter:
             if not name:
                 raise _Refused("no_v3_form", "names no field", place=place)
             if op.get("offset") not in (None, 0):
-                raise _Refused("no_v3_form", "reads an earlier day's value, which a strategy's Universe can't express this way", field=name, place=place)
+                raise _Refused("no_v3_form", "reads an earlier day's value, which can't be carried over automatically yet", field=name, place=place)
             self.used.append((name, place))
             return _ref(name)
         if kind == "lit":
@@ -344,8 +348,13 @@ def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[s
     unsupported = [label for key, label in UNSUPPORTED_KEYS.items()
                    if _present(spec.get(key)) and not (key == "spine" and spec.get(key) == SCREENER_TABLE)]
     if unsupported:
-        return _refusal("unsupported_part", f"It uses {' and '.join(unsupported)}, which a strategy's Universe "
-                                            "can't express.")
+        # A strategy's fields are expressions, so computed columns could be written there; this
+        # conversion doesn't carry them over. The other parts have no place in a Universe query.
+        later = [label for label in unsupported if label in NOT_CARRIED_OVER]
+        never = [label for label in unsupported if label not in NOT_CARRIED_OVER]
+        clauses = ([f"{' and '.join(never)}, which a strategy's Universe can't express"] if never else []) + (
+            [f"{' and '.join(later)}, which can't be carried over automatically yet"] if later else [])
+        return _refusal("unsupported_part", f"It uses {'; and '.join(clauses)}.")
 
     conv = _Converter(catalog)
     try:

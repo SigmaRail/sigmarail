@@ -272,3 +272,14 @@ def test_every_refusal_is_a_sentence_for_a_person():
             assert text not in reason, reason
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("closeadj"), "right": col("close")}})
     assert out["reason"].startswith("Its filter “Close, adjusted for splits and dividends” mixes prices on different")
+
+
+def test_computed_columns_and_offsets_are_not_carried_over_rather_than_inexpressible():
+    out = screen_to_v3_query({**HIGH_RS, "computed": [{"alias": "x"}]})
+    assert out["reason"] == "It uses computed columns, which can't be carried over automatically yet."
+    out = screen_to_v3_query({**HIGH_RS, "computed": [{"alias": "x"}], "post_where": {"type": "gt"}})
+    assert out["reason"] == ("It uses a filter applied after ranking, which a strategy's Universe can't express; "
+                             "and computed columns, which can't be carried over automatically yet.")
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": {**col("close"), "offset": 5}, "right": lit(1)}})
+    assert out["reason"] == ("Its filter “Close, split-adjusted” reads an earlier day's value, which can't be "
+                             "carried over automatically yet.")
