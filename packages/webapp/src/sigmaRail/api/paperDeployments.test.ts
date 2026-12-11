@@ -120,7 +120,7 @@ describe("paper deployments client (#883)", () => {
     const refused = { at: "2026-12-10T14:55:00Z", source: "runner" as const, kind: "liquidate_failed", message: "anything", ticker: null, session: null };
     expect(runnerWords(pending, now)).toEqual({ tone: "wait", text: "Stopped; selling everything" });
     expect(runnerWords({ ...pending, alerts: [refused] }, now))
-      .toEqual({ tone: "warn", text: "Stopped; the broker refused the sale, and the runner will try it again" });
+      .toEqual({ tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" });
     // An alert from before this request is about an earlier sale; an engine alert isn't the runner's.
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, at: "2026-12-10T14:40:00Z" }] })).toBe(false);
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, source: "engine" }] })).toBe(false);
@@ -136,6 +136,8 @@ describe("paper deployments client (#883)", () => {
     // A full sale frees the account: nothing is left to release.
     expect(releasesAccount({ ...ended, open_positions: 0, holds_account: false })).toBe(false);
     expect(releasesAccount({ ...base, open_positions: 0 })).toBe(false);
+    // After a sale that ended partly sold or given up, the broker may still hold what it didn't sell.
+    expect(releasesAccount({ ...ended, requested_action: "stop_and_liquidate", runner_status: "partially_liquidated", open_positions: 0 })).toBe(false);
     expect(canRestart(ended)).toBe(true);
     expect(canRestart({ ...ended, can_start: false })).toBe(false);
     expect(canRestart(base)).toBe(false);

@@ -309,7 +309,14 @@ export function refusalSentence(result: { message: string }): string {
  * another deployment (54264317). Read from the served states (ADR 0103 rule 2).
  */
 export function releasesAccount(deployment: PaperDeployment): boolean {
-  return deployment.holds_account && !deployment.holds_slot && deployment.open_positions === 0;
+  // Not after a sale that ended partly sold or given up: the broker may still hold what it didn't
+  // sell, whatever the engine last counted (Architect, #963 review).
+  return (
+    deployment.holds_account &&
+    !deployment.holds_slot &&
+    deployment.requested_action !== "stop_and_liquidate" &&
+    deployment.open_positions === 0
+  );
 }
 
 /** A stopped or ended deployment that a start would be admitted for: it takes a slot like a new one. */
@@ -369,7 +376,7 @@ export function clockSkew(deployment: PaperDeployment): string | null {
 }
 
 /**
- * A pending sale the broker refused, which the runner tries again after a wait: the deployment
+ * A pending sale that failed (the broker refused it, or the keys or network failed), which the runner tries again after a wait: the deployment
  * stays "stopped", and the runner's liquidate_failed alert since the request says so (#958 point
  * 1). Read by the alert's kind, never its text. Only the single deployment carries alerts.
  */
@@ -409,7 +416,7 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
     if (status === "stopped" && answered && asked === "stop_and_liquidate") {
       return saleRetryWaiting(deployment)
-        ? { tone: "warn", text: "Stopped; the broker refused the sale, and the runner will try it again" }
+        ? { tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" }
         : { tone: "wait", text: "Stopped; selling everything" };
     }
     if (status === "stopped" && answered) {
@@ -556,7 +563,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     case "liquidate_failed":
       return {
-        what: "The broker refused the sale",
+        what: "The sale failed",
         did: `The runner tries again after a wait and gives up if it keeps failing; the deployment shows Stopped until then.${message ? ` The broker's answer: ${message}` : ""}`,
         act: true,
       };
