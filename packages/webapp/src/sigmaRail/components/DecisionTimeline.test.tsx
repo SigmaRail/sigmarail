@@ -86,6 +86,16 @@ describe("DecisionTimelineView", () => {
     expect(screen.getByRole("link", { name: "Design records" })).toHaveAttribute("href", expect.stringContaining("docs/adr"));
   });
 
+  it("says how a held sale can end in the served words, not its trace codes", () => {
+    render(<DecisionTimelineView timeline={atClose} defaultOpen />);
+    const waits = atClose.differences.find((d) => d.outcome_words)!;
+    const list = within(screen.getByTestId("timeline-step-stops")).getByTestId("timeline-outcomes");
+    for (const code of waits.outcomes!) {
+      expect(list).toHaveTextContent(waits.outcome_words![code]!);
+      expect(list).not.toHaveTextContent(code);
+    }
+  });
+
   it("titles each order row from the order action's served titles", () => {
     const authoring = read<V3Authoring>("tests/fixtures/editing/authoring.json");
     render(<DecisionTimelineView timeline={atClose} authoring={authoring} defaultOpen />);

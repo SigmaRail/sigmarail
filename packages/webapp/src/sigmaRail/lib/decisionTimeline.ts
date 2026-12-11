@@ -56,6 +56,9 @@ export type TimelineDifference = {
   summary?: string;
   text: string;
   cites?: TimelineCite[];
+  /** How a held sale can end: codes for traces, and each code's served words. */
+  outcomes?: string[];
+  outcome_words?: Record<string, string>;
 };
 
 export type DecisionTimeline = {

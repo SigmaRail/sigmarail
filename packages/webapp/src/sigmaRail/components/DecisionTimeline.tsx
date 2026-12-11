@@ -12,7 +12,7 @@ import {
 } from "../lib/decisionTimeline";
 import { Learnable } from "../learn/Learnable";
 import type { V3Authoring } from "./strategyV3/v3Document";
-import { RECORDS_INDEX } from "./RecordLink";
+import { RECORDS_INDEX, recordLabel } from "./RecordLink";
 
 /*
  * The decision timeline (ADR 0101, #946): one decision session, step by step, for the backtest,
@@ -35,8 +35,7 @@ function Cites({ cites }: { cites?: TimelineCite[] }) {
       {cites.map((cite, i) => (
         <span key={`${cite.record}-${cite.rule ?? ""}-${i}`}>
           {i ? ", " : ""}
-          {/^\d{4}$/.test(cite.record) ? `ADR ${cite.record}` : cite.record}
-          {cite.rule ? ` rule ${cite.rule}` : ""}
+          {recordLabel(cite.record, cite.rule)}
         </span>
       ))}
     </span>
@@ -93,6 +92,14 @@ function Entry({
                       <p className="mt-0.5">
                         {difference.text} <Cites cites={difference.cites} />
                       </p>
+                      {/* The served words for each way it can end; the codes are for traces. */}
+                      {difference.outcome_words ? (
+                        <ul data-testid="timeline-outcomes" className="mt-0.5 list-disc pl-4">
+                          {(difference.outcomes ?? Object.keys(difference.outcome_words)).map((code) =>
+                            difference.outcome_words?.[code] ? <li key={code}>{difference.outcome_words[code]}</li> : null,
+                          )}
+                        </ul>
+                      ) : null}
                     </details>
                   </>
                 ) : (
