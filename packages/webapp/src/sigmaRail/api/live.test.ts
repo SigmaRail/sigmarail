@@ -15,7 +15,12 @@ describe("the promotion gate's answer (#923 review)", () => {
       code: "validator_rejected",
       error: "x",
       message: "Not approved for paper: the Validator rejected this version of the strategy.",
+      checks: [],
     });
+    // The gate's served checks come with the refusal (ADR 0103 rule 3).
+    const checks = [{ area: "risk", passed: true, code: null, message: "Signed off.", next: null }];
+    respond(403, { ok: false, code: "validator_rejected", message: "m", checks });
+    await expect(fetchPromotionGate("s1", "r1")).resolves.toMatchObject({ checks });
   });
 
   it("keeps a 403 without a code, and a 401, as errors: Studio couldn't check", async () => {

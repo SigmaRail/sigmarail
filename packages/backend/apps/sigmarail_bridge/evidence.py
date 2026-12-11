@@ -137,16 +137,19 @@ def _standing(decisions) -> ValidatorDecision | None:
     return standing or (decisions[0] if decisions else None)
 
 
-def validator_verdict(tenant, ir_id: str, content_hash: str) -> tuple[bool, bool]:
-    """``(rejection_stands, accepted)`` on the version, for the promotion gate. Paper needs the
-    Validator's accept on the run's exact irId and hash, or an owner override of its rejection
-    (owner, 2026-12-11; 0037 rule 4); a rejection no override names stands over any accept."""
+def validator_verdict(tenant, ir_id: str, content_hash: str) -> tuple[bool, bool, bool]:
+    """``(rejection_stands, accepted, overridden)`` on the version, for the promotion gate. Paper
+    needs the Validator's accept on the run's exact irId and hash, or an owner override of its
+    rejection (owner, 2026-12-11; 0037 rule 4); a rejection no override names stands over any
+    accept. ``overridden`` says the version is accepted through the owner's override, so the
+    gate's checklist can say which happened (#963 review)."""
     standing = standing_decision(tenant, ir_id, content_hash)
     if standing is None:
-        return False, False
-    if standing.decision == "reject" and not standing.overrides.all():
-        return True, False
-    return False, True
+        return False, False, False
+    if standing.decision == "reject":
+        overridden = bool(standing.overrides.all())
+        return not overridden, overridden, overridden
+    return False, True, False
 
 
 def admission_evidence(tenant, ir_id: str, content_hash: str) -> dict[str, Any]:

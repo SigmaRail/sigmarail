@@ -121,3 +121,55 @@ def test_the_mcp_instructions_name_only_served_tools():
     named = set(re.findall(r"\b([A-Z][a-z]+(?:SigmaRail|User)\w*)\b", instructions))
     assert "GetSigmaRailStrategyAuthoring" in named and "GetUserTenants" in named
     assert named <= served, named - served
+
+
+def test_the_authoring_tool_returns_and_describes_the_decision_timeline(user, tenant, tenant_membership_factory):
+    """ADR 0101 rule 6: the authoring tool's own operation returns the timeline, and its description says what it is."""
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+    from sigmarail_spec.decision_timeline import decision_timeline
+    from sigmarail_spec.document import DECIDE_VALUES
+
+    _, description, source = _tools()["GetSigmaRailStrategyAuthoring"]
+    assert "decision_timeline" in description and "not available yet" in description
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    body = client.post(
+        "/api/graphql/",
+        {"query": source, "variables": {"tenantId": to_global_id("TenantType", tenant.id)}},
+        format="json",
+    ).json()
+    assert "errors" not in body, body
+    timelines = body["data"]["sigmarailStrategyAuthoring"]["decision_timeline"]
+    assert timelines == {decide: decision_timeline(decide) for decide in DECIDE_VALUES}
+
+
+@pytest.mark.parametrize("tool", ["ListSigmaRailLiveDeployments", "GetSigmaRailLiveDeployment"])
+def test_the_deployment_tools_return_and_describe_the_served_states(tool, user, tenant, tenant_membership_factory):
+    """ADR 0103 rule 2: the deployment tools' own operations return each deployment's served states and
+    version_check, and their descriptions say to read them as served."""
+    from unittest.mock import patch
+
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
+
+    states = ("ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell", "version_check")
+    _, description, source = _tools()[tool]
+    assert all(state in description for state in states) and "never rebuild them from runner_status" in description
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceDeploymentReference.objects.create(tenant=tenant, created_by=user, deployment_id="mine", ir_id="leaders")
+    client = APIClient()
+    client.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "deploymentId": "mine"}
+    if tool == "ListSigmaRailLiveDeployments":
+        variables.pop("deploymentId")
+    with patch("apps.sigmarail_bridge.graphql._clickhouse_client", side_effect=RuntimeError("no warehouse in tests")):
+        body = client.post("/api/graphql/", {"query": source, "variables": variables}, format="json").json()
+    assert "errors" not in body, body
+    data = next(iter(body["data"].values()))
+    deployment = data["deployments"][0] if tool == "ListSigmaRailLiveDeployments" else data
+    assert deployment["deployment_id"] == "mine"
+    assert set(states) <= set(deployment), sorted(deployment)

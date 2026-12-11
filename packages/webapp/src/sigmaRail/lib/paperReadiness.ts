@@ -1,9 +1,8 @@
 import { useQueries } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
-import { NOT_APPROVED_WORDS } from "../api/paperDeployments";
 import type { BacktestRunSummary, PromotionGateResult } from "../types";
-import { GATE_REASONS, gateCode } from "./deployVerdict";
+import { gateCode } from "./deployVerdict";
 
 /** How many of the latest finished runs are asked about; the gate is per run. */
 export const READINESS_SAMPLE = 5;
@@ -35,14 +34,11 @@ export type GateAnswer = { kind: "ok" } | { kind: "refused"; code: string } | { 
 export function gateAnswer(gate: PromotionGateResult | undefined, error: unknown, loading: boolean): GateAnswer {
   if (loading) return undefined;
   if (gate?.ok) return { kind: "ok" };
-  // not_promoted: the sign-off records couldn't be read, so nothing was checked (#904).
-  if (gate && !gate.ok) return gate.code === "not_promoted" ? { kind: "failed" } : { kind: "refused", code: gate.code ?? "" };
+  // An answer with a code is the gate refusing; one without (no login, no access, the server down)
+  // says nothing about approval, and not_promoted means the sign-off records couldn't be read (#904).
   const code = gateCode(gate, error);
-  // An error with a gate code is the gate refusing (it answers 403 with the code); any other
-  // error (no login, no access, the server down) says nothing about approval.
-  if (code === "not_promoted") return { kind: "failed" };
-  if (code && (NOT_APPROVED_WORDS[code] || GATE_REASONS[code] || code === "live_schedule_not_built")) return { kind: "refused", code };
-  return { kind: "failed" };
+  if (!code || code === "not_promoted") return { kind: "failed" };
+  return { kind: "refused", code };
 }
 
 export function readinessFrom(answers: GateAnswer[]): PaperReadiness {

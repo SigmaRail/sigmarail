@@ -1,5 +1,5 @@
 import { ApiError } from "../api/httpErrors";
-import { NOT_APPROVED_WORDS } from "../api/paperDeployments";
+import { REFUSAL_FALLBACK } from "../api/paperDeployments";
 import type { BacktestRunSummary, PromotionGateResult } from "../types";
 
 /**
@@ -21,36 +21,20 @@ export const CHECK_FAILED = "Studio couldn't check whether this run can go to pa
 const CAN_DEPLOY = "This strategy trades at the open. You can run it on a paper account.";
 export const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
 
-/** Each gate refusal's reason in plain words; never the server's code, field names or record numbers. */
-export const GATE_REASONS: Record<string, string> = {
-  job_not_done: "it hasn't finished",
-  not_found: "it wasn't found",
-  ir_mismatch: "it belongs to a different strategy",
-  approval_run_without_snapshot: "it has no saved copy of its strategy",
-  run_strategy_hash_missing: "it didn't record which version of the strategy it ran",
-  run_snapshot_mismatch: "the strategy it ran differs from the copy saved with it",
-};
-
-/** The refusal's code; null when the gate passed or hasn't answered. */
+/** The refusal's code; null when the gate passed or hasn't answered, "" when the check itself failed. */
 export function gateCode(gate: PromotionGateResult | undefined, error: unknown): string | null {
   if (gate && !gate.ok) return gate.code ?? "";
   if (error instanceof ApiError) return error.code ?? "";
   return error ? "" : null;
 }
 
-/** The gate's own sentence for a refusal (#904): the backend's words, so Studio and the MCP agree. */
+/** The gate's own sentence for a refusal (#904, ADR 0103 rule 5): Studio and the MCP say the same. */
 function servedMessage(gate: PromotionGateResult | undefined, error: unknown): string {
   const fromGate = gate && !gate.ok ? gate.message : undefined;
   const fromError = error instanceof ApiError ? error.body?.message : undefined;
   const text = typeof fromGate === "string" ? fromGate : typeof fromError === "string" ? fromError : "";
   return text.trim();
 }
-
-/**
- * Refusals that aren't about the run but about its approval (ADR 0065 rule 8, ADR 0100 rule 6):
- * said whole, since "Run a new backtest" isn't the way out of them.
- */
-const NOT_APPROVED = NOT_APPROVED_WORDS;
 
 export function deployVerdict({
   run,
@@ -66,19 +50,11 @@ export function deployVerdict({
   if (run.schedule?.decide === "at_close") return { kind: "at_close", text: AT_CLOSE };
   if (gateLoading) return { kind: "checking", text: "Checking whether this run can approve a deployment…" };
   const code = gateCode(gate, gateError);
-  // The sign-off records couldn't be read: Studio couldn't check (#904, #923 review).
-  if (code === "not_promoted") return { kind: "check_failed", text: CHECK_FAILED };
-  if (!gate && gateError && !(code && (NOT_APPROVED[code] || GATE_REASONS[code] || code === "live_schedule_not_built"))) {
-    return { kind: "check_failed", text: CHECK_FAILED };
-  }
+  if (code === null) return { kind: "can_deploy", text: CAN_DEPLOY };
+  // No code: no login, no access or the server down. not_promoted: the sign-off records couldn't
+  // be read (#904). Either way Studio couldn't check; it isn't a refusal (#923 review).
+  if (code === "" || code === "not_promoted") return { kind: "check_failed", text: CHECK_FAILED };
   if (code === "live_schedule_not_built") return { kind: "at_close", text: AT_CLOSE };
-  if (code !== null && NOT_APPROVED[code]) return { kind: "gate_failed", text: servedMessage(gate, gateError) || NOT_APPROVED[code] };
-  if (code !== null) {
-    const reason = GATE_REASONS[code] ?? "it didn't pass the deployment check";
-    return {
-      kind: "gate_failed",
-      text: `This run can't approve a deployment: ${reason}. Run a new backtest of this strategy and choose that run.`,
-    };
-  }
-  return { kind: "can_deploy", text: CAN_DEPLOY };
+  // Any other code is the gate refusing, in its own words (#951).
+  return { kind: "gate_failed", text: servedMessage(gate, gateError) || REFUSAL_FALLBACK };
 }

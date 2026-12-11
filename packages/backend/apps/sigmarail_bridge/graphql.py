@@ -29,13 +29,15 @@ logger = logging.getLogger(__name__)
 RUN_EVIDENCE_NOT_RECORDED = {"status": "exploratory", "sign_off_id": None}
 
 
-def _runner_fields(row) -> dict:
-    """The request and the paper runner's report on a deployment (ADR 0100 rule 1)."""
+def _runner_fields(row, user, reads=None) -> dict:
+    """The request and the paper runner's report on a deployment (ADR 0100 rule 1), and its
+    states for ``user`` (ADR 0103 rule 2)."""
     from .deployments import deployment_fields
 
-    fields = deployment_fields(row)
+    fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
-            ("requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at")}
+            ("requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at",
+             "ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
 
 
 def _authorize_tenant(info, tenant_id):
@@ -417,6 +419,14 @@ class Query(graphene.ObjectType):
         description=(
             "List live and paper deployments owned by the active tenant, with strategy version, "
             "approval run, environment, lifecycle state, and timestamps. "
+            "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
+            "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
+            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
+            "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
+            "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
+            "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "
+            "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
+            "them; never rebuild them from runner_status. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
             "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
@@ -436,6 +446,14 @@ class Query(graphene.ObjectType):
             "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
             "session's record), open_positions, "
             "next_session and clock_skew_seconds (host minus broker), each null when not yet reported. "
+            "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
+            "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
+            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
+            "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
+            "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
+            "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "
+            "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
+            "them; never rebuild them from runner_status. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
             "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
@@ -1491,9 +1509,10 @@ class Query(graphene.ObjectType):
     def resolve_sigmarail_live_deployments(root, info, tenant_id, limit=50, status=None):
         tenant = _authorize_tenant(info, tenant_id)
         from .models import WorkspaceDeploymentReference
-        from .deployments import version_check
+        from .deployments import Reads, version_check
 
         rows = WorkspaceDeploymentReference.objects.filter(tenant=tenant).order_by("-created_at")
+        reads = Reads(tenant, info.context.user)  # one read per lookup for the whole list (#958 point 3)
         if status:
             rows = rows.filter(status=str(status).strip().lower()[:24])
         bounded_limit = min(max(int(limit or 50), 1), 200)
@@ -1511,8 +1530,8 @@ class Query(graphene.ObjectType):
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
                 "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
-                **_runner_fields(row),
-                "version_check": version_check(row),
+                **_runner_fields(row, info.context.user, reads),
+                "version_check": version_check(row, reads),
             })
         return {"deployments": deployments, "count": len(deployments)}
 
@@ -1545,7 +1564,7 @@ class Query(graphene.ObjectType):
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
-            **_runner_fields(row),
+            **_runner_fields(row, info.context.user),
             "version_check": version_check(row),
             **read_paper_record(row.deployment_id),
             "latest_snapshot": None,
@@ -1961,7 +1980,11 @@ class Mutation(graphene.ObjectType):
             "stop_and_liquidate cancels that sale, "
             "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
             "whether it did. Paper accounts only. A refusal returns ok false, a code, "
-            "message (the plain sentence to show a person, as Studio does) and detail (the technical reason)."
+            "message (the plain sentence to show a person, as Studio does) and detail (the technical reason). "
+            "A start's promotion_gate answer carries checks: once the run's own checks pass, one entry per "
+            "approval area in the order risk, validator, costs, each {area, passed, code, message, next} (code "
+            "and next null when it passes; message and next are sentences to show, never to match). code is the "
+            "first failing check's; checks is empty when a check on the run itself refused first (ADR 0103)."
         ),
     )
     sigmarail_record_risk_sign_off = GenericScalar(

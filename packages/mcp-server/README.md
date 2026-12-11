@@ -85,7 +85,10 @@ Strategies are version 3 documents. The tools, in order: `GetSigmaRailStrategyAu
 `GetSigmaRailStrategyFactors` and strategy templates still read schema 2 and say so.
 Read `GetSigmaRailStrategyAuthoring` for the five slots, the
 actions each allows, expression nodes and fields, then check a draft with `ValidateSigmaRailStrategy`:
-it returns the same diagnostics as a save and whether the document is runnable, without saving. To
+it returns the same diagnostics as a save and whether the document is runnable, without saving. Its
+`decision_timeline` says, for each `schedule.decide` value, when a strategy decides and when its orders fill in a
+backtest, on paper and live, and names every difference from the backtest with its record
+([ADR 0101](../../docs/adr/0101-decision-timeline.md)); quote it for timing rather than restating it. To
 persist a screen or strategy, call `SaveSigmaRailScreen` or `SaveSigmaRailStrategy` only after the
 user asks to save it. These write only tenant-owned AppTension PostgreSQL records. To change a saved
 strategy, read it with `GetSigmaRailSavedStrategy`, then send `EditSigmaRailStrategy` operations

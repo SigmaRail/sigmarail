@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
-import { deployVerdict, gateCode } from "../lib/deployVerdict";
+import { deployVerdict } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -29,8 +29,8 @@ import type {
   WorkbenchTab,
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
-import { NEXT_FOR_CODE, StageBar } from "./StageBar";
-import { nextFromLines, useRunApproval } from "../lib/runApproval";
+import { StageBar } from "./StageBar";
+import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -278,7 +278,6 @@ function RunStageBar({
     staleTime: 60_000,
     enabled: Boolean(onOpen),
   });
-  const approval = useRunApproval(onOpen ? runId : null, irId.trim(), gateQuery.isLoading ? undefined : gateCode(gateQuery.data, gateQuery.error));
   if (!onOpen) return <StageBar irId={irId} current="backtests" />;
   const verdict = deployVerdict({
     run: { ...(run ?? { run_id: runId }), schedule: schedule ?? run?.schedule } as BacktestRunSummary,
@@ -298,9 +297,8 @@ function RunStageBar({
         Open in Deploy
       </Button>
     ) : null;
-  const code = verdict.kind === "gate_failed" ? gateCode(gateQuery.data, gateQuery.error) : null;
-  // Every missing step, as Deploy says it (#949 point 1); the gate's first refusal until they're read.
-  const next = nextFromLines(approval.lines) ?? (code ? NEXT_FOR_CODE[code] : undefined);
+  // Every missing step, as Deploy says it (#949 point 1), in the gate's own words (ADR 0103 rule 3).
+  const next = verdict.kind === "gate_failed" ? nextFromChecks(approvalChecks(gateQuery.data)) ?? undefined : undefined;
   return <StageBar irId={irId} current="backtests" paper={{ verdict, action, next }} />;
 }
 

@@ -1,5 +1,6 @@
 import { ApiError } from "../api/httpErrors";
 import type { BacktestRunSummary } from "../types";
+import { REFUSAL_FALLBACK } from "../api/paperDeployments";
 import { deployVerdict } from "./deployVerdict";
 
 const open: BacktestRunSummary = { run_id: "r1", ir_id: "s1", status: "done", schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } };
@@ -26,19 +27,22 @@ describe("whether a run can be deployed, said first (#869)", () => {
     expect(v({ run: { ...open, schedule: null }, gate: undefined, gateError: refused })).toEqual({ kind: "at_close", text });
   });
 
-  it("gives a refused run's reason in plain words, never the server's code or record numbers", () => {
-    const refused = new ApiError("the backtest's recorded strategy hash differs", 400, { ok: false, code: "run_snapshot_mismatch" });
-    const verdict = v({ gate: undefined, gateError: refused });
-    expect(verdict.text).toBe(
-      "This run can't approve a deployment: the strategy it ran differs from the copy saved with it. Run a new backtest of this strategy and choose that run.",
-    );
-    expect(verdict.text).not.toMatch(/run_snapshot_mismatch|ADR|ir_id/);
+  it("says any refusal in the gate's own sentence, never the server's code (#951)", () => {
+    const words = "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.";
+    const refused = new ApiError("the backtest's recorded strategy hash differs", 400, { ok: false, code: "run_snapshot_mismatch", message: words });
+    expect(v({ gate: undefined, gateError: refused })).toEqual({ kind: "gate_failed", text: words });
+    const approval = "Not approved for paper yet: this run's trading costs haven't been stated.";
+    expect(v({ gate: { ok: false, code: "costs_not_stated", message: approval } })).toEqual({ kind: "gate_failed", text: approval });
+    // A code Studio has never seen is still the gate refusing, in its words.
+    expect(v({ gate: { ok: false, code: "something_new", message: "New words." } }).text).toBe("New words.");
   });
 
-  it("says a version that isn't approved for paper in the designer's words, not 'run a new backtest'", () => {
-    expect(v({ gate: { ok: false, code: "risk_sign_off_missing" } }).text).toBe("Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.");
-    // not_promoted: the sign-off records couldn't be read, so Studio couldn't check (#904).
-    expect(v({ gate: { ok: false, code: "not_promoted" } }).kind).toBe("check_failed");
-    expect(v({ gate: { ok: false, code: "costs_not_stated" } }).text).toMatch(/trading costs haven.t been stated/);
+  it("says one fallback sentence for a refusal that came without one", () => {
+    expect(v({ gate: { ok: false, code: "risk_sign_off_missing" } }).text).toBe(REFUSAL_FALLBACK);
+    expect(v({ gate: undefined, gateError: new ApiError("Conflict", 409, { code: "job_not_done" }) }).text).toBe(REFUSAL_FALLBACK);
+  });
+
+  it("says Studio couldn't check when the sign-off records couldn't be read (not_promoted, #904)", () => {
+    expect(v({ gate: { ok: false, code: "not_promoted", message: "Not approved for paper: this run's sign-off records couldn't be read." } }).kind).toBe("check_failed");
   });
 });

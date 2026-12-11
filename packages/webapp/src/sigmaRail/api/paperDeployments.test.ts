@@ -2,15 +2,12 @@ import { setActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import {
   fetchPaperDeployments,
-  holdsSlot,
-  refusalWords,
+  REFUSAL_FALLBACK,
   requestDeployment,
   alertWords,
   canRestart,
-  canSell,
-  hasEnded,
   releasesAccount,
-  salePending,
+  saleRetryWaiting,
   clockSkew,
   orderWords,
   refusalSentence,
@@ -31,6 +28,7 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
+  holds_slot: true, ended: false, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
   configuration: { account_profile_id: "acct-1" },
 };
 
@@ -58,29 +56,17 @@ describe("paper deployments client (#883)", () => {
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(body.query).toContain("cancelPendingSale: $cancelPendingSale");
     expect(body.variables.cancelPendingSale).toBe(true);
-    for (const code of ["nothing_to_sell", "already_sold", "sale_pending", "account_not_found"]) {
-      expect(refusalWords(code)).not.toMatch(/refused this request|_/);
-    }
   });
 
-  it("returns a refusal's code, and its words never show the code", async () => {
+  it("returns a refusal's code and the server's sentence", async () => {
     fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: false, code: "deployment_limit", message: "At most 2" } }));
     const result = await requestDeployment({ action: "start", deploymentId: "d1" });
     expect(result).toEqual({ ok: false, code: "deployment_limit", message: "At most 2" });
-    expect(refusalWords("deployment_limit")).toBe("At most 2 paper deployments run at once. Stop one first.");
-    expect(refusalWords("something_new")).not.toMatch(/something_new/);
   });
 
   it("reads the deployment list", async () => {
     fetchMock.mockResolvedValue(reply({ sigmarailLiveDeployments: { deployments: [base], count: 1 } }));
     expect(await fetchPaperDeployments()).toEqual([base]);
-  });
-
-  it("counts a slot as the backend does: a start the runner hasn't ended", () => {
-    expect(holdsSlot(base)).toBe(true);
-    expect(holdsSlot({ ...base, runner_status: "running" })).toBe(true);
-    expect(holdsSlot({ ...base, runner_status: "failed" })).toBe(false);
-    expect(holdsSlot({ ...base, requested_action: "stop", runner_status: "running" })).toBe(false);
   });
 
   it("says each runner status in plain words, from the runner's answer to the latest request", () => {
@@ -110,10 +96,11 @@ describe("paper deployments client (#883)", () => {
     const d = { ...base, requested_action: "stop_and_liquidate" as const, requested_at: new Date(Date.now() - 300_000).toISOString(), heartbeat_at: new Date(Date.now() - 60_000).toISOString() };
     expect(runnerWords({ ...d, runner_status: "liquidated" }).text).toMatch(/^Stopped and sold everything at \d\d:\d\d$/);
     expect(runnerWords({ ...d, runner_status: "stopped" }).text).toBe("Stopped; selling everything");
-    expect(canSell({ ...d, requested_action: "stop", runner_status: "liquidated" })).toBe(false);
-    expect(canRestart({ ...d, runner_status: "liquidated" })).toBe(true);
-    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "stop and sell: rejected: account restricted" }).did)
-      .toMatch(/tries again after a wait.*The broker's answer: stop and sell: rejected: account restricted$/);
+    expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false, ended: true })).toBe(true);
+    const retry = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes." });
+    expect(retry.what).toBe("The sale failed: account restricted. The runner tries again in 15 minutes.");
+    expect(retry.did).toBe("If it keeps failing, the runner stops trying and says so here.");
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).did).toBe("The runner tries it again after a wait, and stops trying if it keeps failing.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
     // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
     const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });
@@ -124,53 +111,61 @@ describe("paper deployments client (#883)", () => {
       .toBe("The sale stands. The new request is carried out next.");
     expect(alertWords({ at: "", source: "runner", kind: "request_changed", message: "…; the new request is carried out at the next pass" }).did)
       .toBe("The new request is carried out next.");
-    expect(refusalSentence({ code: "not_allowed", message: "" })).toMatch(/^Only someone with access/);
   });
 
-  it("offers a sale until stopped with no positions, and a restart once ended", () => {
-    const d = { ...base, requested_at: null };
-    expect(canSell({ ...d, requested_action: "start", runner_status: "running" })).toBe(true);
-    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: null })).toBe(true);
-    // Only a full sale frees the account (backend 54264317): an empty stopped deployment releases it.
-    expect(canSell({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(true);
-    expect(releasesAccount({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 0 })).toBe(true);
-    expect(releasesAccount({ ...d, requested_action: "stop", runner_status: "stopped", open_positions: 2 })).toBe(false);
-    expect(canSell({ ...d, requested_action: "stop_and_liquidate", runner_status: "running" })).toBe(false);
-    expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: { account_profile_id: null } })).toBe(false);
-    expect(canSell({ ...d, requested_action: "start", runner_status: "running", configuration: undefined })).toBe(false);
-    // The account must be an active paper account on this server (#917 review).
-    const running = { ...d, requested_action: "start" as const, runner_status: "running", configuration: { account_profile_id: "acct-1" } };
-    const account = { id: "acct-1", provider: "alpaca", data_provider: "alpaca", environment: "paper" as const, display_name: "", account_identifier: "",
-      active: true, credentials_configured: true, connection_verification_available: false, updated_at: "" };
-    expect(canSell(running, [account])).toBe(true);
-    expect(canSell(running, [{ ...account, active: false }])).toBe(false);
-    expect(canSell(running, [{ ...account, environment: "live" }])).toBe(false);
-    expect(canSell(running, [])).toBe(false);
+  it("says a refused sale waiting to be tried again from the runner's liquidate_failed alert, by its kind (#958)", () => {
+    const now = new Date("2026-12-10T15:00:00Z");
+    const pending = {
+      ...base, requested_action: "stop_and_liquidate" as const, runner_status: "stopped", holds_slot: false, ended: true, sale_pending: true,
+      requested_at: "2026-12-10T14:50:00Z", heartbeat_at: "2026-12-10T14:59:00Z",
+    };
+    const refused = { at: "2026-12-10T14:55:00Z", source: "runner" as const, kind: "liquidate_failed", message: "anything", ticker: null, session: null };
+    expect(runnerWords(pending, now)).toEqual({ tone: "wait", text: "Stopped; selling everything" });
+    expect(runnerWords({ ...pending, alerts: [refused] }, now))
+      .toEqual({ tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" });
+    // An alert from before this request is about an earlier sale; an engine alert isn't the runner's.
+    expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, at: "2026-12-10T14:40:00Z" }] })).toBe(false);
+    expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, source: "engine" }] })).toBe(false);
+    // Once the sale is no longer pending, no retry is waiting.
+    expect(saleRetryWaiting({ ...pending, sale_pending: false, alerts: [refused] })).toBe(false);
+  });
 
+  it("reads releasing the account and starting again from the served states (ADR 0103 rule 2)", () => {
+    const ended = {
+      ...base, requested_action: "stop" as const, runner_status: "stopped", holds_slot: false, ended: true,
+      requested_at: "2026-12-10T14:50:00Z", heartbeat_at: "2026-12-10T14:51:00Z",
+    };
+    expect(releasesAccount({ ...ended, open_positions: 0 })).toBe(true);
+    expect(releasesAccount({ ...ended, open_positions: 2 })).toBe(false);
+    expect(releasesAccount({ ...ended, open_positions: null })).toBe(false);
+    // A full sale frees the account: nothing is left to release.
+    expect(releasesAccount({ ...ended, open_positions: 0, holds_account: false })).toBe(false);
+    expect(releasesAccount({ ...base, open_positions: 0 })).toBe(false);
+    // After a sale that ended partly sold or given up, the broker may still hold what it didn't sell.
+    expect(releasesAccount({ ...ended, requested_action: "stop_and_liquidate", runner_status: "partially_liquidated", open_positions: 0 })).toBe(false);
+    expect(canRestart(ended)).toBe(true);
+    expect(canRestart({ ...ended, can_start: false })).toBe(false);
+    expect(canRestart(base)).toBe(false);
+    // A stop the runner hasn't carried out yet: its last report is from before the request (PR #970 review 1).
+    const stopping = { ...ended, ended: false, runner_status: "running", heartbeat_at: "2026-12-10T14:49:00Z" };
+    expect(canRestart(stopping)).toBe(false);
+    expect(canRestart({ ...stopping, requested_action: "stop_and_liquidate" as const })).toBe(false);
+    // A start the runner ended (failed, or a sale's result) no longer holds its slot.
+    expect(canRestart({ ...base, runner_status: "failed", holds_slot: false, ended: true })).toBe(true);
+  });
+
+  it("says each sale's ending in its own words", () => {
     // A sale the broker refused in part ends the deployment, and another can be asked for (#917 item 1).
-    const partial = { ...running, requested_action: "stop_and_liquidate" as const, runner_status: "partially_liquidated" };
-    expect(canSell(partial, [account])).toBe(true);
-    expect(salePending(partial)).toBe(false);
-    expect(hasEnded(partial)).toBe(true);
     const words = alertWords({ at: "", source: "runner", kind: "partially_liquidated",
       message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
     expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
     expect(words.act).toBe(true);
     // A sale that couldn't run ends liquidation_failed: nothing sold, another can be asked for (#942 point 1).
-    const failed = { ...running, requested_action: "stop_and_liquidate" as const, runner_status: "liquidation_failed" };
-    expect(canSell(failed, [account])).toBe(true);
-    expect(salePending(failed)).toBe(false);
-    expect(hasEnded(failed)).toBe(true);
     const failWords = alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null,
       message: "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account." });
     expect(failWords.what).toBe("The stop and sell couldn't run, so nothing was sold");
     expect(failWords.did).toMatch(/still holds its positions.*The runner said: stop and sell: nothing was sold/);
     expect(failWords.act).toBe(true);
-    expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "stopped" })).toBe(true);
-    expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "liquidated" })).toBe(false);
-    expect(salePending({ ...d, requested_action: "stop", runner_status: "stopped" })).toBe(false);
-    expect(canRestart({ ...d, runner_status: "failed" })).toBe(true);
-    expect(canRestart({ ...d, runner_status: "running" })).toBe(false);
   });
 
   it("reads how far off the clock is from the runner's numeric check", () => {
@@ -180,14 +175,10 @@ describe("paper deployments client (#883)", () => {
     expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text).toMatch(/more than 2 seconds/);
   });
 
-  it("shows the server's refusal sentence, the MCP's too, and its own words only when none came", () => {
-    expect(refusalSentence({ code: "deployment_limit", message: "At most 2 paper deployments run at once. Stop one first." }))
+  it("shows the server's refusal sentence, the MCP's too, and one fallback when none came", () => {
+    expect(refusalSentence({ message: "At most 2 paper deployments run at once. Stop one first." }))
       .toBe("At most 2 paper deployments run at once. Stop one first.");
-    expect(refusalSentence({ code: "account_in_use", message: "" })).toMatch(/^Another paper deployment still holds this paper account/);
-    expect(refusalSentence({ code: "validator_accept_missing", message: "" })).toBe(
-      "Not approved for paper yet: the Validator hasn't accepted this version of the strategy.",
-    );
-    expect(refusalSentence({ code: "not_promoted", message: "" })).toMatch(/^Not approved for paper: this run's sign-off records couldn't be read/);
+    expect(refusalSentence({ message: "  " })).toBe(REFUSAL_FALLBACK);
   });
 
   it("says a recorded order in words and lists a session's members", () => {

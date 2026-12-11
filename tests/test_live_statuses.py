@@ -1,0 +1,84 @@
+"""The paper runner's statuses are named once and classified for each set (ADR 0103 rule 1, #960)."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+
+from sigmarail_lab.live import paper_runner, statuses
+
+# Each status, and whether it is in ENDED, SALE_DONE and SALE_NOT_DONE. A status added to the
+# module must be placed here, in every set, before this test passes.
+CLASSIFIED = {
+    statuses.RUNNING: (False, False, False),
+    statuses.STARTING: (False, False, False),
+    statuses.WAITING_SLOT: (False, False, False),
+    statuses.CLOCK_SKEW: (False, False, False),
+    statuses.CLOCK_ALERT: (False, False, False),
+    statuses.START_FAILED: (False, False, False),
+    statuses.STOPPED: (True, False, False),
+    statuses.FAILED: (True, False, False),
+    statuses.LIQUIDATED: (True, True, False),
+    statuses.PARTIALLY_LIQUIDATED: (True, False, True),
+    statuses.LIQUIDATION_FAILED: (True, False, True),
+}
+SETS = ("ENDED", "SALE_DONE", "SALE_NOT_DONE")
+
+
+def _constants() -> dict[str, str]:
+    return {name: value for name, value in vars(statuses).items() if name.isupper() and isinstance(value, str)}
+
+
+def test_the_module_names_each_status_the_issue_lists_and_nothing_else():
+    assert set(_constants().values()) == statuses.STATUSES == {
+        "running", "starting", "waiting_slot", "clock_skew", "clock_alert", "start_failed",
+        "stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"}
+    assert len(_constants()) == len(statuses.STATUSES)  # one name per status
+
+
+def test_every_status_is_classified_for_each_set():
+    assert set(CLASSIFIED) == statuses.STATUSES
+    for index, name in enumerate(SETS):
+        members = getattr(statuses, name)
+        assert members <= statuses.STATUSES, name
+        assert members == {status for status, places in CLASSIFIED.items() if places[index]}, name
+    # A sale's end is either done or not done, never both, and always ends the request.
+    assert not statuses.SALE_DONE & statuses.SALE_NOT_DONE
+    assert statuses.SALE_DONE | statuses.SALE_NOT_DONE <= statuses.ENDED
+
+
+def test_the_module_imports_nothing_from_lean_or_docker():
+    tree = ast.parse(inspect.getsource(statuses))
+    imported = [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
+    assert [getattr(node, "module", None) for node in imported] == ["__future__"]
+
+
+def _report_calls() -> list[ast.Call]:
+    tree = ast.parse(inspect.getsource(paper_runner))
+    return [node for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "_report"
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == "self"]
+
+
+def test_the_runner_reports_only_the_modules_constants():
+    calls = _report_calls()
+    assert calls, "the runner reports through self._report"
+    reported = set()
+    for call in calls:
+        status = call.args[1]
+        assert isinstance(status, ast.Name), f"line {call.lineno}: a status is reported as a literal"
+        assert status.id in _constants(), f"line {call.lineno}: {status.id} isn't a statuses constant"
+        assert getattr(paper_runner, status.id) is getattr(statuses, status.id)
+        reported.add(getattr(statuses, status.id))
+    # Every status the module names is one the runner writes.
+    assert reported == statuses.STATUSES
+
+
+def test_the_runner_writes_the_record_only_through_its_report():
+    tree = ast.parse(inspect.getsource(paper_runner))
+    writes = [node for node in ast.walk(tree)
+              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "report"]
+    report = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "_report")
+    inside = {id(node) for node in ast.walk(report)}
+    assert writes and all(id(node) in inside for node in writes)

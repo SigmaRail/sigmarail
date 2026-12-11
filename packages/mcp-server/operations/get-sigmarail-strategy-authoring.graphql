@@ -3,6 +3,12 @@
 # Each slot also gives the question it answers and its profile: what it does, what its rules can use, its capabilities and outputs with their records, and how its rules run.
 # Read guide first: a minimal runnable document, an outline of every position (literal or expression, and the
 # namespaces an expression there may read), what each namespace holds, and the irId rules for Save.
+# Read decision_timeline for when a strategy decides and when its orders fill. For each schedule.decide value
+# (before_open, at_close) it gives one decision session step by step: the data read and when it is cut, the decision
+# with its slots in order, when orders are sent, when each order type fills and where stops are checked, per stage
+# (backtest, paper and live). It names every way paper differs from the backtest, each with the record that allows it,
+# says whether paper runs that timing today, and shows live as "not available yet". Quote it for timing instead of
+# restating times or fills yourself (ADR 0101).
 # The version 3 tools, in order: GetSigmaRailStrategyAuthoring -> ValidateSigmaRailStrategy -> SaveSigmaRailStrategy
 # (or EditSigmaRailStrategy on a saved one, after GetSigmaRailSavedStrategy) -> SubmitSigmaRailBacktest ->
 # GetSigmaRailBacktestJob -> GetSigmaRailBacktestReport and GetSigmaRailRunFacts -> CompareSigmaRailBacktests.
