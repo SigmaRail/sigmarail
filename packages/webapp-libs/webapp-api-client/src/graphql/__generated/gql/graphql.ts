@@ -3111,6 +3111,8 @@ export type Query = {
   sigmarailLivePerformance?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read the market-regime and allocation context for one session date. */
   sigmarailMarketRegime?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Run a version 3 Universe query (type query, version 3) for the session asOf, as a run does. Returns rows (exactly the query's fields, members after its limit), count (the rows returned), total (the rows that pass where, before the limit, so counts compare across sessions without paging) and sql_hash. params gives the query's param values. An invalid query returns code invalid_universe_query with diagnostics, each a code, path and message. Read-only. The schema 1 and 2 forms stay on sigmarailScreenPreview's spec, read-only (ADR 0025). */
+  sigmarailQueryPreview?: Maybe<Scalars['GenericScalar']['output']>;
   /** Check authenticated tenant access, effective permission codes, and read-only ClickHouse coverage for the latest price and market-context sessions. Returns actionable status codes; an unavailable dataset is never represented as a zero-valued market result. */
   sigmarailReadiness?: Maybe<Scalars['GenericScalar']['output']>;
   /** Explain the regime allocation for a ticker and session date, optionally for a named policy. */
@@ -3605,6 +3607,14 @@ export type QuerySigmarailLivePerformanceArgs = {
 
 export type QuerySigmarailMarketRegimeArgs = {
   asOfDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailQueryPreviewArgs = {
+  asOf: Scalars['String']['input'];
+  params?: InputMaybe<Scalars['GenericScalar']['input']>;
+  query: Scalars['GenericScalar']['input'];
   tenantId: Scalars['ID']['input'];
 };
 
