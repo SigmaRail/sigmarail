@@ -4,6 +4,8 @@ import type { ChartOrigin } from "../../routes";
 import { savedScreenNotice } from "../../lib/screenStart";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { createSavedScreen, updateSavedScreen } from "../../api/screens";
+import { fetchScreenToV3Query } from "../../api/screenToV3";
+import type { V3Query } from "../strategyV3/v3Document";
 import {
   SAVED_SCREENS_QUERY,
   SCREEN_FIELDS_QUERY,
@@ -30,7 +32,8 @@ interface ScreensViewProps {
   initialTemplateId?: string;
   initialAsOfDate?: string;
   onNavigateToChart: (ticker: string, asOfDate: string, from?: ChartOrigin | null) => void;
-  onSendToStrategy?: (spec: UniverseQueryV1, name?: string) => void;
+  /** Called only for a screen the Spec converted: `query` is its version 3 Universe query (#624). */
+  onSendToStrategy?: (spec: UniverseQueryV1, name: string, query: V3Query) => void;
   /** Results layout from the URL (`?view=`). */
   initialViewMode?: "list" | "grid" | null;
   /** Report layout changes so the address can carry them. */
@@ -56,6 +59,12 @@ interface ScreensViewProps {
    * the page runs nothing and says it is loading, rather than running the default template (#416).
    */
   savedScreenPending?: boolean;
+}
+
+/** A served reason as its own sentence: a capital first letter and one full stop. */
+function asSentence(reason: string): string {
+  const text = reason.trim().replace(/\.$/, "");
+  return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : "";
 }
 
 /** Where the panel's spec came from: a template (`t:<id>`) or a saved screen (`s:<id>`). */
@@ -178,12 +187,46 @@ export function ScreensView({
     [activeSaved],
   );
 
+  // Use in strategy asks the Spec first (ADR 0071 rule 7, #624). A screen that can't be a Universe
+  // query is refused here, with the served reason, and Screens stays as it is; only a usable one
+  // goes to Strategies. A newer screen or a newer click drops an older answer.
+  const [strategyCheck, setStrategyCheck] = useState<{ pending: true } | { refusal: string } | null>(null);
+  const strategyCheckSeq = useRef(0);
+  const dropStrategyCheck = useCallback(() => {
+    strategyCheckSeq.current += 1;
+    setStrategyCheck(null);
+  }, []);
+  const sendToStrategy = useCallback(
+    (sp: UniverseQueryV1, name: string) => {
+      if (!onSendToStrategy) return;
+      const seq = (strategyCheckSeq.current += 1);
+      setStrategyCheck({ pending: true });
+      fetchScreenToV3Query(sp)
+        .then((answer) => {
+          if (strategyCheckSeq.current !== seq) return;
+          if (answer.usable) {
+            setStrategyCheck(null);
+            onSendToStrategy(sp, name, answer.query);
+          } else {
+            setStrategyCheck({ refusal: `The screen “${name}” can't be used in a strategy yet. ${asSentence(answer.reason)}` });
+          }
+        })
+        .catch((err: unknown) => {
+          if (strategyCheckSeq.current !== seq) return;
+          const why = err instanceof Error && err.message ? err.message : "the request failed";
+          setStrategyCheck({ refusal: `Could not check whether the screen “${name}” can be used in a strategy. ${asSentence(why)}` });
+        });
+    },
+    [onSendToStrategy],
+  );
+
   const handleInlineSpecChange = useCallback(
     (newSpec: UniverseQueryV1) => {
+      dropStrategyCheck();
       setInlineSpec(newSpec);
       onSpecChange?.(newSpec);
     },
-    [onSpecChange],
+    [onSpecChange, dropStrategyCheck],
   );
 
   // Said once a save succeeds: the name it was saved under and where to find it again (#554).
@@ -192,6 +235,7 @@ export function ScreensView({
   const handleSelectTemplate = useCallback(
     (id: string) => {
       setSavedNotice(null);
+      dropStrategyCheck();
       setActiveSaved(null);
       setSelectedTemplateId(id);
       // A template already fetched shows at once; otherwise the panel waits for it.
@@ -203,7 +247,7 @@ export function ScreensView({
       onSavedScreenChange?.(null);
       onTemplateChange?.(id);
     },
-    [onSavedScreenChange, onTemplateChange, queryClient],
+    [onSavedScreenChange, onTemplateChange, queryClient, dropStrategyCheck],
   );
 
   // ---- Load a saved screen (system template or custom) ----
@@ -212,6 +256,7 @@ export function ScreensView({
   const handleSelectSaved = useCallback(
     (screen: SavedScreen) => {
       setSavedNotice(null);
+      dropStrategyCheck();
       if (screen.is_system) {
         // A system screen id matches a template id → load via template detail.
         setActiveSaved(null);
@@ -231,7 +276,7 @@ export function ScreensView({
         setInlineFrom(savedSource(screen.id));
       }
     },
-    [initialTemplateId, onSavedScreenChange, onTemplateChange],
+    [initialTemplateId, onSavedScreenChange, onTemplateChange, dropStrategyCheck],
   );
 
   // ---- Save dialog state ----
@@ -358,7 +403,20 @@ export function ScreensView({
             </Button>
           </div>
         ) : null}
+        {strategyCheck && "refusal" in strategyCheck ? (
+          <div
+            role="alert"
+            data-testid="use-in-strategy-refusal"
+            className="flex items-start justify-between gap-2 border-b border-warn/40 bg-warn-soft px-3 py-1.5 text-xs text-warn"
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">{strategyCheck.refusal}</span>
+            <Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 px-2 text-xs" onClick={dropStrategyCheck}>
+              Dismiss
+            </Button>
+          </div>
+        ) : null}
         <InlineScreenerPanel
+          sendingToStrategy={Boolean(strategyCheck && "pending" in strategyCheck)}
           spec={panelSpec}
           activePresetId={null}
           asOf={asOfDate}
@@ -392,7 +450,7 @@ export function ScreensView({
               ? (sp, edited) => {
                   // Named after the loaded screen or template, as edited only when it was (#534).
                   const source = activeSaved?.name ?? templates.find((x) => x.id === selectedTemplateId)?.label;
-                  onSendToStrategy(sp, source ? (edited ? `${source} (edited)` : source) : defaultSaveName);
+                  sendToStrategy(sp, source ? (edited ? `${source} (edited)` : source) : defaultSaveName);
                 }
               : undefined
           }

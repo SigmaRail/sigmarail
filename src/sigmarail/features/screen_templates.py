@@ -1,4 +1,8 @@
-"""Canonical ``universe_query_v1`` screen templates (single catalog for Studio + docs)."""
+"""Canonical ``universe_query_v1`` screen templates (single catalog for Studio + docs).
+
+The JSON bodies are package data in ``sigmarail/templates/screens`` (#991, ADR 0029), so every
+image that ships ``src/sigmarail`` serves them.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +10,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-_TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "examples" / "universe_query_v1" / "templates"
+_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates" / "screens"
 
 _TEMPLATE_LABELS: dict[str, str] = {
     "fair_value_discount_compounders": "Fair Value Discount Compounders",

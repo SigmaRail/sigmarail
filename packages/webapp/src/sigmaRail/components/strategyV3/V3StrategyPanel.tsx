@@ -25,7 +25,6 @@ import {
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
-import { screenToV3Query } from "../../lib/screenToV3Query";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
 import { errorText, RequestError, RequestPending, useSlowPending } from "../RequestState";
@@ -705,26 +704,16 @@ export function V3StrategyPanel({
   }, []);
 
   // Screens → Use in strategy (issue #429): the screen becomes the Universe query of a new draft
-  // named after it. The screen is converted once the editor's field catalog is known; a screen
-  // with no version 3 form says why. An unsaved draft in the way is never replaced silently.
+  // named after it. Screens sends it already converted by the Spec (ADR 0071 rule 7, #624); a
+  // screen with no version 3 form is refused there and never arrives. An unsaved draft in the way
+  // is never replaced silently.
   const [pendingScreen, setPendingScreen] = useState<PendingScreen | null>(null);
-  const [screenError, setScreenError] = useState<string | null>(null);
   const takenHandoff = useRef<number | null>(null);
-  const authoringFields = authoringQuery.data?.fields;
   useEffect(() => {
-    if (!screenHandoff || takenHandoff.current === screenHandoff.id || !authoringFields) return;
+    if (!screenHandoff || takenHandoff.current === screenHandoff.id) return;
     takenHandoff.current = screenHandoff.id;
-    const known = new Set(authoringFields.filter((f) => f.ns === "row").map((f) => f.name));
-    const result = screenToV3Query(screenHandoff.spec, known);
-    if (result.ok) {
-      setScreenError(null);
-      setPendingScreen({ name: screenHandoff.name, query: result.query, mode: "auto" });
-    } else {
-      setPendingScreen(null);
-      setScreenError(`The screen “${screenHandoff.name}” can't be used as a version 3 Universe query: ${result.reason}.`);
-      onScreenHandoffDone?.();
-    }
-  }, [screenHandoff, authoringFields, onScreenHandoffDone]);
+    setPendingScreen({ name: screenHandoff.name, query: screenHandoff.query, mode: "auto" });
+  }, [screenHandoff]);
 
   const navigatedForScreen = useRef(false);
   useEffect(() => {
@@ -1048,20 +1037,6 @@ export function V3StrategyPanel({
             retrying={Boolean(loadingId)}
             onRetry={() => setLoadAttempt((n) => n + 1)}
           />
-        ) : null}
-        {screenError ? (
-          <div
-            role="alert"
-            data-testid="screen-handoff-error"
-            className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger"
-          >
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              {screenError} The screen is unchanged in Screens; nothing was opened here.
-            </span>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setScreenError(null)}>
-              Dismiss
-            </Button>
-          </div>
         ) : null}
         {choosingScreen && pendingScreen && showBody ? (
           <div

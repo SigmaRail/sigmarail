@@ -272,6 +272,22 @@ def test_invalidate_from_ends_every_span_before_the_rewritten_date():
     assert store.invalidate_from(date(2024, 3, 4)) == [], "already before the date"
 
 
+def test_a_sibling_rewrite_ends_the_spans_of_the_masks_that_read_it():
+    """ADR 0071 rule 2: a sibling table's rewrite is a screener rewrite for the masks reading it."""
+    store = ss.ScreenStore(_Registry())
+    stage = {**QUERY, "where": {"type": "eq", "left": {"type": "ref", "ns": "row", "field": "stage_primary"},
+                                 "right": {"type": "lit", "value": "2"}}}
+    spine = store.register(QUERY, ref="screen:1", params={"min_rs": 80})
+    reads = store.register(stage, ref="screen:2")
+    for h in (spine, reads):
+        store._span(store.get(h), date(2020, 1, 2), date(2024, 6, 28))
+    assert store.invalidate_from(date(2024, 3, 4), "screener_ownership_daily") == [], "no mask reads ownership"
+    assert store.invalidate_from(date(2024, 3, 4), "screener_stage_weekly_daily") == [reads]
+    assert store.get(reads).last_session == date(2024, 3, 3)
+    assert store.get(spine).last_session == date(2024, 6, 28), "a mask that doesn't read it keeps its span"
+    assert sorted(store.invalidate_from(date(2024, 2, 1))) == sorted([spine, reads]), "a spine rewrite ends every span"
+
+
 def test_registry_versions_grow_with_every_write():
     reg = _Registry()
     store = ss.ScreenStore(reg)
@@ -331,17 +347,20 @@ def test_populate_writes_the_screener_rewrite_to_the_registry_before_the_screene
         def __init__(self, client, settings=None):
             pass
 
-        def invalidate_from(self, day):
-            calls.append(day)
+        def invalidate_from(self, day, table):
+            calls.append((day, table))
 
     monkeypatch.setattr(ss, "ScreenStore", _Store)
     pop = _populator(5)
     pop._note_screener_rewrite("daily_metrics", "1997-12-31")
-    assert calls == [], "only the screener's rewrites count"
+    pop._note_screener_rewrite("screener_forecast_models_daily", "1997-12-31")
+    assert calls == [], "only the screener's and its joined siblings' rewrites count (ADR 0071 rule 6)"
     pop._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
-    assert calls == [date(2024, 3, 1)], "persisted at once, not held until the refresh"
+    assert calls == [(date(2024, 3, 1), "screener_price_tech_daily")], "persisted at once, not held until the refresh"
+    pop._note_screener_rewrite("screener_stage_weekly_daily", "2024-03-08")
+    assert calls[-1] == (date(2024, 3, 8), "screener_stage_weekly_daily"), "a joined sibling's rewrite counts (ADR 0071)"
     _populator(4)._note_screener_rewrite("screener_price_tech_daily", "2024-03-01")
-    assert calls == [date(2024, 3, 1)], "skipped until all four screen tables exist"
+    assert len(calls) == 2, "skipped until all four screen tables exist"
 
 
 def test_populate_reports_screen_failures_without_failing_the_nightly(monkeypatch, capsys):

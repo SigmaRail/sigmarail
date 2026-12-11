@@ -58,6 +58,8 @@ type Query {
   sigmarailScreenCompile(spec: GenericScalar!, tenantId: ID!): GenericScalar
   "Pass exactly one of spec or document. With spec: run a bounded point-in-time UniverseQueryV1 screen; returned row fields follow the AST select list. With document (a version 3 strategy document): the funnel of its Universe where on asOf from one live screener scan (ADR 0054 rule 3). For each line of a top-level all, in order: the rows left after it, the rows it alone removes, whether it is redundant, and its true, false and unknown counts; plus rows scanned, rows matched and members after the limit."
   sigmarailScreenPreview(spec: GenericScalar, document: GenericScalar, asOf: String!, tenantId: ID!): GenericScalar
+  "Run a version 3 Universe query (type query, version 3) for the session asOf, as a run does. Returns rows (exactly the query's fields, members after its limit), count (the rows returned), total (the rows that pass where, before the limit, so counts compare across sessions without paging) and sql_hash. params gives the query's param values. An invalid query returns code invalid_universe_query with diagnostics, each a code, path and message. Read-only. The schema 1 and 2 forms stay on sigmarailScreenPreview's spec, read-only (ADR 0025)."
+  sigmarailQueryPreview(query: GenericScalar!, asOf: String!, params: GenericScalar, tenantId: ID!): GenericScalar
   "Summarize point-in-time universe membership by sector over a bounded date range."
   sigmarailScreenSectorRange(spec: GenericScalar!, startDate: String!, endDate: String!, tenantId: ID!): GenericScalar
   "Stored facts of a version 3 document's Universe query (ADR 0051-0053): members, entries, exits, the equal-weight return, sector shares and rs_rating quantiles per calendar bucket (session, week, month, quarter or year; default: the finest with at most 260 points). stored is false until the query's mask is registered and backfilled."
@@ -82,8 +84,10 @@ type Query {
   sigmarailStrategyFactors(tenantId: ID!): GenericScalar
   "List canonical built-in SigmaRail strategy presets."
   sigmarailStrategyPresets(tenantId: ID!): GenericScalar
-  "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run."
+  "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run. Each row's usable_in_strategy is computed when asked (ADR 0071 rule 7): for a screener template, {usable: true, query} with the version 3 Universe query, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit); a strategy template is never usable."
   sigmarailTemplates(kind: String, status: String, tenantId: ID!): GenericScalar
+  "A Screens screen or built-in template (universe_query_v1, version 1 or 2) as a version 3 Universe query, the answer Use in strategy reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit). Read-only."
+  sigmarailScreenToV3Query(spec: GenericScalar!, tenantId: ID!): GenericScalar
   "Load one installed screener or strategy template, including its canonical AST body. Strategy templates are legacy schema 2 presets that cannot be saved or run."
   sigmarailTemplate(templateId: String!, tenantId: ID!): GenericScalar
   "Compile a named canonical strategy preset to its LEAN-compatible spec."

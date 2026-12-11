@@ -33,12 +33,22 @@ from sigmarail_spec.lang import (
     param_specs,
     screener_catalog,
 )
+from sigmarail_spec.lang.screener import screener_field_tables
 from sqlglot import exp
 
 from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
 
 TABLE_ALIAS = "s"
 SOURCE_TABLES = {"screener": SCREENER_TABLE}
+
+
+def sibling_alias(table: str) -> str:
+    """Alias of a sibling table joined to the spine (ADR 0071 rule 2).
+
+    Named after the table, never after its place in a list, so admitting another table or
+    column (rule 5) leaves the statement, and the ``sql_hash``, of a mask that doesn't read it alone.
+    """
+    return "j_" + table.removeprefix("screener_")
 
 SESSION_COLUMN = "_session"
 """Per-ticker session number in a history query; ``_`` can't start a field name, so no clash."""
@@ -175,6 +185,85 @@ class _History:
         return out
 
 
+def sibling_reads(query: Query, roots: list[Node] | None = None) -> dict[str, list[str]]:
+    """``table -> fields`` of each sibling table ``query`` reads, by table name.
+
+    ADR 0071 rule 2: a query joins only the sibling tables it reads, and reads only their
+    fields it uses. A field's table is the Spec catalog's (``screener_field_tables``), which
+    admits a sibling's columns one by one (rule 5, amended), so a table may be joined for some
+    of its columns only. ``roots`` limits the read to some of the query's expressions (the
+    range statement computes no fields). ``as_raw`` reads its ratio's fields from the spine
+    (ADR 0043), so only ``row`` refs name a sibling field.
+    """
+    owner = screener_field_tables()
+    read: dict[str, list[str]] = {}
+    for root in _roots(query) if roots is None else roots:
+        for node in _walk(root):
+            if isinstance(node, Ref) and node.ns == "row":
+                table = owner.get(node.field, SCREENER_TABLE)
+                if table != SCREENER_TABLE and node.field not in read.setdefault(table, []):
+                    read[table].append(node.field)
+    return {t: read[t] for t in sorted(read)}
+
+
+def sibling_column(field: str) -> exp.Expression:
+    """The spine's or a joined sibling's column for a ``row`` field."""
+    table = screener_field_tables().get(field, SCREENER_TABLE)
+    return exp.column(field, table=TABLE_ALIAS if table == SCREENER_TABLE else sibling_alias(table))
+
+
+def join_siblings(select: exp.Select, reads: dict[str, list[str]], on_dates: Any) -> exp.Select:
+    """``select`` (reading the spine as ``s``) with each sibling table in ``reads`` left-joined.
+
+    Each sibling is read ``FINAL``, on the dates ``on_dates(date column)`` keeps, with only the
+    fields the query reads; its text fields as text, whatever their storage type. The join is
+    ``LEFT ANY`` on ``(ticker, date)`` with ``join_use_nulls = 1`` on this ``SELECT``, so a
+    ticker without a sibling row on a date reads every field of that table as NULL, never a
+    type default (ADR 0071 rules 2 and 4). The setting stays on this ``SELECT``: a statement
+    that embeds it keeps its own join behaviour.
+    """
+    if not reads:
+        return select
+    catalog = screener_catalog()
+    for table, fields in reads.items():
+        alias = sibling_alias(table)
+        columns: list[exp.Expression] = [exp.column("ticker"), exp.column("date")]
+        for name in fields:
+            # A text field's storage may be Date or Enum8; it reads as its ISO date or label (rule 3).
+            spec = catalog.get("row", name)
+            col = exp.column(name)
+            columns.append(exp.alias_(exp.Anonymous(this="toString", expressions=[col]), name)
+                           if spec is not None and spec.type == "string" else col)
+        right = exp.Select(expressions=columns).from_(exp.Final(this=exp.Table(this=exp.to_identifier(table))))
+        right = right.where(on_dates(exp.column("date")))
+        on = exp.and_(
+            exp.EQ(this=exp.column("ticker", table=alias), expression=exp.column("ticker", table=TABLE_ALIAS)),
+            exp.EQ(this=exp.column("date", table=alias), expression=exp.column("date", table=TABLE_ALIAS)),
+        )
+        select = select.join(
+            exp.Join(this=exp.Subquery(this=right, alias=exp.TableAlias(this=exp.to_identifier(alias))),
+                     side="LEFT", kind="ANY", on=on))
+    return with_join_nulls(select)
+
+
+def with_join_nulls(select: exp.Select) -> exp.Select:
+    """``select`` with ``SETTINGS join_use_nulls = 1``.
+
+    :func:`join_siblings` sets it on the ``SELECT`` that joins. A statement that wraps that
+    ``SELECT`` sets it on its outer ``SELECT`` as well, so the join reads NULL for a missing
+    row whether or not the server applies a subquery's own settings (ADR 0071 rule 4).
+    """
+    select.set("settings", [exp.EQ(this=exp.column("join_use_nulls"), expression=exp.Literal.number(1))])
+    return select
+
+
+def _refuse_history_siblings(history: "_History", reads: dict[str, list[str]]) -> None:
+    if history.nodes and reads:
+        fields = ", ".join(f for fs in reads.values() for f in fs)
+        raise SqlLoweringError(f"a query with history nodes can't read sibling-table fields yet ({fields}); "
+                               "ADR 0071 rule 2 defers it with the history range lowering (#623)")
+
+
 def _select_from(projections: list[exp.Expression], source: exp.Expression) -> exp.Select:
     return exp.Select(expressions=projections).from_(source)
 
@@ -204,11 +293,13 @@ def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = N
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
     history = _History(query, params)
+    reads = sibling_reads(query)
+    _refuse_history_siblings(history, reads)
     basis = _basis_resolver(params)
 
     def column(ref: Ref) -> exp.Expression:
         if ref.ns == "row":
-            return exp.column(ref.field, table=TABLE_ALIAS)
+            return sibling_column(ref.field)
         if ref.ns == "param":
             if ref.field not in params:
                 raise SqlLoweringError(f"parameter {ref.field!r} was not supplied")
@@ -234,6 +325,7 @@ def query_to_sql(query: Query, *, as_of: date, params: dict[str, Any] | None = N
         keys.append(exp.Ordered(this=exp.column("ticker", table=TABLE_ALIAS), desc=False, nulls_first=False))
 
     tree = exp.Select(expressions=projections).from_(source).where(where).order_by(*keys)
+    tree = join_siblings(tree, reads, lambda day: exp.EQ(this=day, expression=_placeholder("as_of", "Date")))
     values = {**bag.values, "as_of": as_of.isoformat()}
     if series is not None:
         values["history_from"] = history_from(as_of, max(history.rows(n) for n in history.nodes.values())).isoformat()
@@ -271,11 +363,13 @@ def held_rows_to_sql(
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
     history = _History(query, params)
+    reads = sibling_reads(query)
+    _refuse_history_siblings(history, reads)
     basis = _basis_resolver(params)
 
     def column(ref: Ref) -> exp.Expression:
         if ref.ns == "row":
-            return exp.column(ref.field, table=TABLE_ALIAS)
+            return sibling_column(ref.field)
         if ref.ns == "param":
             if ref.field not in params:
                 raise SqlLoweringError(f"parameter {ref.field!r} was not supplied")
@@ -312,12 +406,15 @@ def held_rows_to_sql(
     projections = [exp.alias_(lo(e), name, quoted=True) for name, e in query.fields.items()]
     projections += [exp.alias_(held, HELD_FLAG, quoted=True), exp.alias_(ticker, HELD_TICKER, quoted=True)]
     inner = exp.Select(expressions=projections).from_(source).where(where)
+    inner = join_siblings(inner, reads, lambda day: exp.EQ(this=day, expression=_placeholder("as_of", "Date")))
     outer = (
         exp.Select(expressions=[exp.column(name, quoted=True) for name in query.fields])
         .from_(exp.Subquery(this=inner))
         .where(exp.column(HELD_FLAG, quoted=True))
         .order_by(exp.Ordered(this=exp.column(HELD_TICKER, quoted=True), desc=False))
     )
+    if reads:
+        outer = with_join_nulls(outer)
     values = {**bag.values, "as_of": as_of.isoformat()}
     if series is not None:
         values["history_from"] = history_from(as_of, max(history.rows(n) for n in history.nodes.values())).isoformat()

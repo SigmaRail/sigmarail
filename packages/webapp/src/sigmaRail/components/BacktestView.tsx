@@ -1717,6 +1717,14 @@ export function BacktestView({
   // Strategies with no strategy and no new draft asked for reopens the last one, or offers a start (#715 C1).
   const newDraft = new URLSearchParams(location.search).get("new");
   const showLanding = activeTab === "compose" && !routeStrategyIrId && !newDraft && !screenHandoff && !loadedComposeSpec;
+  // A screen sent from Screens is a new draft, and the address says so. Otherwise, once the screen
+  // is taken or refused, the landing would reopen the last strategy over the draft or the refusal
+  // (#998 item 1).
+  useEffect(() => {
+    if (screenHandoff && activeTab === "compose" && !routeStrategyIrId && !newDraft) {
+      navigateToStrategy(null, { replace: true });
+    }
+  }, [screenHandoff, activeTab, routeStrategyIrId, newDraft, navigateToStrategy]);
 
   const handleEditInComposer = useCallback((run: BacktestRunSummary) => {
     const id = run.ir_id || run.run_id;

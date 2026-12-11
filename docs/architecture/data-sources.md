@@ -53,9 +53,29 @@ Coverage: 1997-12-31 onward, with future-dated rows for announced actions. The l
 
 ## SF1: fundamentals
 
-Indexed by `dimension` (6 values: as-reported and most-recent, by quarter, trailing twelve months and year) and `calendardate` (1990-06-30 onward). `reportperiod` is the fiscal period end. Production `sf1` has no `datekey` column.
+Indexed by `dimension` (6 values: as-reported and most-recent, by quarter, trailing twelve months and year) and `calendardate` (1990-06-30 onward). `reportperiod` is the fiscal period end. The filing date is the column `date` (the source's `datekey`), and it is real only for the as-reported (AR) dimensions; the most-recent (MR) dimensions carry the period end and are restated. Today's tables (`arq` through `mry`) key each row on `calendardate`, so `daily_fundamentals` uses a quarter from the end of its calendar quarter, weeks before it was filed ([#983](https://github.com/SigmaRail/sigmarail/issues/983)).
 
 A ticker-date with no SF1 value (a fund, a filer without that dimension, or a field SF1 leaves empty) is NULL in `daily_fundamentals` and `screener_fundamentals_daily`, and every rating, score and flag in `screener_ratings` and `screener_ratings_daily` that reads it is NULL too, never 0 ([ADR 0003](../adr/0003-three-valued-logic.md), #508). A reported zero stays 0. `dividend_rating` is not computed yet, so it is always NULL; `fundamental_composite` still counts that pillar as 0, as it always has.
+
+## Point in time
+
+What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-screener-source-reads-sibling-tables.md) rule 5, #622). A screener sibling column joins the version 3 `row` catalog only if every source column its lineage reaches is listed here, and every transform on the way that declares anything but `lookahead_sessions` 0 is listed too. A transform's entry stops the walk there. A transform can be listed column by column (`transform.column`, `*` as a wildcard); then a column of it with no entry stays out. The Spec holds the same list (`sigmarail_spec.lang.point_in_time.POINT_IN_TIME`), and a package test keeps the two equal.
+
+Not listed, so kept out:
+
+- SF1, until [#983](https://github.com/SigmaRail/sigmarail/issues/983) keys it on the filing date. The `screener_ratings` and `screener_fundamentals_daily` columns stay out.
+- `ownership_signals_daily.insider_cluster_buy_flag`. Its 7-day cluster counts filings up to 6 days after the anchor filing, so it can be 1 on a session because of filings made later.
+
+| Entry | Known by the session's close because |
+|---|---|
+| `sep.*` | SEP session rows: a session's prices and volume, known at its close; `closeadj` on ADR 0015's basis. |
+| `sfp.*` | SFP session rows, as SEP's, for funds. |
+| `tickers.ticker` | TICKERS' `ticker` key. Its labels are point in time by ADR 0047, not by this list. |
+| `ownership_signals_daily.inst_*` | Institutional holdings (SF3A) count from 45 days after the quarter ends, the 13F deadline. That is an approximation: a late or amended 13F also shows from day 45. |
+| `ownership_signals_daily.insider_*_90d` | Insider trades (SF2) filed in the 90 days up to the session, counted by filing date. |
+| `ownership_signals_daily.insider_days_since_open_buy` | The latest insider open-market buy filed on or before the session. |
+| `ownership_signals_daily.insider_last_filingdate` | The latest insider filing date on or before the session. |
+| `stage_analysis` | Weekly bars (`weekly_metrics`, which declares `lookahead_sessions` 5, and `weekly_metrics_derived`) are keyed by the week's Monday but hold the completed week; `stage_analysis` reads them only from that week's Friday. Its other inputs are daily rows on or before the session, with point-in-time sector labels (#168). |
 
 ## Five-minute bars
 

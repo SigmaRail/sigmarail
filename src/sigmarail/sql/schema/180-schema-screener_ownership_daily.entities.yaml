@@ -4,6 +4,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.ticker
   kind: concept
   title: Ticker (text)
+  unit: text
   definition: Stock ticker symbol
   binds:
     column: ticker
@@ -12,6 +13,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.date
   kind: concept
   title: Date (date)
+  unit: date
   definition: Trading date
   binds:
     column: date
@@ -20,6 +22,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.lastupdated
   kind: concept
   title: Time the row was written (date and time)
+  unit: date
   definition: ReplacingMergeTree version column
   binds:
     column: lastupdated
@@ -28,6 +31,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_calendardate
   kind: concept
   title: Institutional holdings quarter end (date)
+  unit: date
   definition: 13F holdings as-of quarter end
   binds:
     column: inst_calendardate
@@ -36,6 +40,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_public_asof_date
   kind: concept
   title: Institutional holdings first public session (date)
+  unit: date
   definition: First public session for 13F quarter
   binds:
     column: inst_public_asof_date
@@ -44,6 +49,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_calendardate_complete
   kind: concept
   title: Institutional holdings quarter passes the quality check (yes/no)
+  unit: bool
   definition: 1 when 13F quarter passes quality gate
   binds:
     column: inst_calendardate_complete
@@ -52,6 +58,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_data_lag_days
   kind: concept
   title: Days since the institutional holdings became public (days)
+  unit: calendar_days
   definition: Session date minus inst_public_asof_date
   binds:
     column: inst_data_lag_days
@@ -60,6 +67,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_holdings_lag_days
   kind: concept
   title: Days since the institutional holdings quarter end (days)
+  unit: calendar_days
   definition: Session date minus inst_calendardate
   binds:
     column: inst_holdings_lag_days
@@ -68,6 +76,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_shrholders
   kind: concept
   title: Institutional holders (count)
+  unit: count
   definition: Institutional holder count
   binds:
     column: inst_shrholders
@@ -76,6 +85,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_shrholders_qoq_delta
   kind: concept
   title: Institutional holders, change from the prior quarter (count)
+  unit: count
   definition: QoQ change in holders
   binds:
     column: inst_shrholders_qoq_delta
@@ -84,6 +94,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_shrholders_qoq_pct
   kind: concept
   title: Institutional holders, change from the prior quarter (percent)
+  unit: percent
   definition: QoQ pct change in holders
   binds:
     column: inst_shrholders_qoq_pct
@@ -92,6 +103,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.inst_sponsor_trend
   kind: concept
   title: Institutional sponsorship trend (category)
+  unit: text
   definition: Sponsorship trend
   binds:
     column: inst_sponsor_trend
@@ -100,6 +112,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_open_buys_90d
   kind: concept
   title: Insider open-market buys of $100k or more, last 90 days (count)
+  unit: count
   definition: Open-market insider buys 90d
   binds:
     column: insider_open_buys_90d
@@ -108,6 +121,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_open_sells_90d
   kind: concept
   title: Insider open-market sells of $100k or more, last 90 days (count)
+  unit: count
   definition: Open-market insider sells 90d
   binds:
     column: insider_open_sells_90d
@@ -116,6 +130,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_net_buy_value_90d
   kind: concept
   title: Insider open-market buying minus selling, last 90 days (USD)
+  unit: dollars
   definition: Net insider buy value 90d
   binds:
     column: insider_net_buy_value_90d
@@ -124,6 +139,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_officer_buys_90d
   kind: concept
   title: Officer open-market buys of $100k or more, last 90 days (count)
+  unit: count
   definition: Officer buys 90d
   binds:
     column: insider_officer_buys_90d
@@ -132,6 +148,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_officer_sells_90d
   kind: concept
   title: Officer open-market sells of $100k or more, last 90 days (count)
+  unit: count
   definition: Officer sells 90d
   binds:
     column: insider_officer_sells_90d
@@ -140,6 +157,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_cluster_buy_flag
   kind: concept
   title: Insider cluster buying (yes/no)
+  unit: bool
   definition: Cluster buy flag
   binds:
     column: insider_cluster_buy_flag
@@ -148,6 +166,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_days_since_open_buy
   kind: concept
   title: Days since the last insider open-market buy, 65535 when none (days)
+  unit: calendar_days
   definition: Days since last buy; 65535 if none
   binds:
     column: insider_days_since_open_buy
@@ -156,6 +175,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_sentiment_90d
   kind: concept
   title: Insider sentiment, last 90 days (category)
+  unit: text
   definition: Insider sentiment 90d
   binds:
     column: insider_sentiment_90d
@@ -164,6 +184,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.insider_last_filingdate
   kind: concept
   title: Latest insider filing (date)
+  unit: date
   definition: Latest Form 4 filingdate in window
   binds:
     column: insider_last_filingdate
@@ -172,6 +193,7 @@ entities:
 - id: sigmarail.mart.screener_ownership_daily.build_id
   kind: concept
   title: Populate run that wrote the row (id)
+  unit: count
   definition: Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate
   binds:
     column: build_id

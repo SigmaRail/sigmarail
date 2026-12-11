@@ -1,4 +1,11 @@
-# List installed templates; optionally filter by kind (screener or strategy) and status. Screener templates are UniverseQueryV1 screens. Strategy templates are legacy schema 2 PipelineDocument presets, which Save and SubmitSigmaRailBacktest refuse; write version 3 strategies from GetSigmaRailStrategyAuthoring.
+# List installed templates; optionally filter by kind (screener or strategy) and status. Screener templates are
+# UniverseQueryV1 screens. Strategy templates are legacy schema 2 PipelineDocument presets, which Save and
+# SubmitSigmaRailBacktest refuse; write version 3 strategies from GetSigmaRailStrategyAuthoring. Each row's
+# usable_in_strategy says whether the template can become a strategy's Universe, computed when asked by the Spec's
+# conversion that Studio's Use in strategy also reads, so both give the same answer (ADR 0071 rule 7): {usable:
+# true, query} with the version 3 Universe query to put in universe.query, or {usable: false, code, reason, field,
+# place} naming the field and where it sits (filter 2, second sort key, the limit). A strategy template is never
+# usable. Read it as served; don't convert a screen yourself.
 query GetSigmaRailTemplates($tenantId: ID!, $kind: String, $status: String) {
   sigmarailTemplates(tenantId: $tenantId, kind: $kind, status: $status)
 }

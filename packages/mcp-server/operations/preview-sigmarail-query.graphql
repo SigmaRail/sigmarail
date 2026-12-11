@@ -1,0 +1,12 @@
+# Preview a version 3 Universe query (type query, version 3, as in a strategy's universe.query) on the session asOf,
+# before the Universe's rules. Read-only. asOf is a session date: a weekend or holiday returns no rows and total 0,
+# and is not moved to the session before. Write the query from GetSigmaRailStrategyAuthoring's fields and expression
+# nodes; pass the values of any param refs in params. Returns rows (exactly the query's fields, after its limit),
+# count (the rows returned), total (the rows that pass where, before the limit) and sql_hash. Compare total across
+# sessions to compare member counts without paging. An invalid query returns code invalid_universe_query with
+# diagnostics, each a code, path and message; fix the query at each path and call again. A query that runs too long
+# returns code query_time_limit with time_limit_seconds. To see which line of a strategy's Universe where binds,
+# pass the whole document to PreviewSigmaRailScreen instead.
+query PreviewSigmaRailQuery($tenantId: ID!, $query: GenericScalar!, $asOf: String!, $params: GenericScalar) {
+  sigmarailQueryPreview(tenantId: $tenantId, query: $query, asOf: $asOf, params: $params)
+}

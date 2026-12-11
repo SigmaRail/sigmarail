@@ -765,24 +765,28 @@ describe("RequestPending", () => {
 });
 
 describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
-  const col = (name: string) => ({ type: "col", name });
-  const HIGH_RS: ScreenHandoff = {
-    id: 1,
-    name: "High Relative Strength",
-    spec: {
-      from: "daily_screener",
-      select: ["ticker", "rs_rating", "close"],
-      where: {
-        type: "all",
-        items: [
-          { type: "gte", left: col("rs_rating"), right: { type: "lit", value: 90 } },
-          { type: "gte", left: col("close"), right: { type: "lit", value: 5 } },
-        ],
-      },
-      order_by: [{ field: "rs_rating", direction: "desc" }],
-      limit_per_day: 50,
+  const row = (field: string) => ({ type: "ref", ns: "row", field });
+  /** The Spec's conversion of the screen, as Screens sends it (#624). */
+  const HIGH_RS_QUERY = {
+    type: "query",
+    version: 3,
+    from: "screener",
+    fields: { ticker: row("ticker"), rs_rating: row("rs_rating"), close: row("close") },
+    where: {
+      type: "all",
+      items: [
+        { type: "gte", left: row("rs_rating"), right: { type: "lit", value: 90 } },
+        { type: "gte", left: row("close"), right: { type: "lit", value: 5 } },
+      ],
     },
+    order_by: [
+      { expr: row("rs_rating"), direction: "desc" },
+      { expr: row("ticker"), direction: "asc" },
+    ],
+    limit: { type: "lit", value: 50 },
   };
+
+  const HIGH_RS: ScreenHandoff = { id: 1, name: "High Relative Strength", query: HIGH_RS_QUERY as never };
 
   function renderWithScreen(handoff: ScreenHandoff) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -825,16 +829,6 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       ],
       limit: { type: "lit", value: 50 },
     });
-  });
-
-  it("says why a screen can't be used instead of opening a blank draft", async () => {
-    const { onScreenHandoffDone } = renderWithScreen({
-      ...HIGH_RS,
-      spec: { ...HIGH_RS.spec, where: { type: "gt", left: col("legacy_score"), right: { type: "lit", value: 1 } } },
-    });
-    const alert = await screen.findByTestId("screen-handoff-error");
-    expect(alert.textContent).toMatch(/can't be used as a version 3 Universe query: version 3 has no field named “legacy_score”/);
-    expect(onScreenHandoffDone).toHaveBeenCalled();
   });
 
   it("asks before touching an unsaved draft, and can replace only its Universe query", async () => {
