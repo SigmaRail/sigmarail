@@ -353,7 +353,7 @@ class PaperRunner:
             self.sale_failures.pop(deployment.deployment_id, None)
             if sold.held:
                 still = ", ".join(f"{symbol} ({reason})" for symbol, reason in sold.held.items())
-                self._alert(deployment, PARTIALLY_LIQUIDATED, (
+                self._alert(deployment, "partially_liquidated", (
                     f"stop and sell: the broker's open orders canceled and {', '.join(sold.closed) or 'no position'} "
                     f"closed; still held: {still}. Ask for another stop and sell to try again."))
                 self._report(deployment, PARTIALLY_LIQUIDATED, name)
@@ -380,7 +380,7 @@ class PaperRunner:
         self.sale_failures.pop(deployment.deployment_id, None)
         fix = ("Add the account's keys to the runner's keys file, then ask for another stop and sell."
                if isinstance(exc, BrokerKeysError) else "Ask for another stop and sell to try again.")
-        self._alert(deployment, LIQUIDATION_FAILED, (
+        self._alert(deployment, "liquidation_failed", (
             f"stop and sell: nothing was sold and the runner stopped trying after {count} failed tries: "
             f"{exc}. The account still holds its positions and open orders. {fix}"))
         self._report(deployment, LIQUIDATION_FAILED, name)
