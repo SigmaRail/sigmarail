@@ -83,15 +83,15 @@ const SALE_RETRY_WAITING: PaperDeployment = {
   skipped_sessions: [],
 };
 
-/** The gate's served answer for a run Risk signed off after it was made (ADR 0103 rules 3, 4). */
+/** The gate's served answer for a run Risk signed off after it was made (ADR 0103 rules 3, 4; 3279b19f). */
 const GATE_REFUSAL = {
   ok: false,
   code: "risk_sign_off_missing",
   message: "Not approved for paper: this run started before Risk signed off on this version.",
   checks: [
-    { area: "risk", passed: false, code: "risk_sign_off_missing", message: "Not approved for paper: this run started before Risk signed off on this version.",
+    { area: "risk", passed: false, code: "risk_sign_off_missing", message: "This run started before Risk signed off on this version.",
       next: "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment." },
-    { area: "validator", passed: false, code: "validator_accept_missing", message: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy.",
+    { area: "validator", passed: false, code: "validator_accept_missing", message: "The Validator hasn't accepted this version of the strategy yet.",
       next: "Ask the Validator to review this version." },
     { area: "costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null },
   ],
