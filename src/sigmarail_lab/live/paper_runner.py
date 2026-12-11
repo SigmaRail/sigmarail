@@ -376,8 +376,9 @@ class PaperRunner:
         if count < MAX_SALE_TRIES:
             wait = SALE_RETRY_WAITS[count - 1]
             self.sale_failures[deployment.deployment_id] = (count, self.now() + wait)
+            # The cause may be the broker, the network or the account's keys, so it isn't named a refusal.
             self._alert(deployment, "liquidate_failed",
-                        f"stop and sell failed; tried again in {wait.total_seconds() / 60:g} minutes: {exc}")
+                        f"The sale failed: {exc}. The runner tries again in {wait.total_seconds() / 60:g} minutes.")
             self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)

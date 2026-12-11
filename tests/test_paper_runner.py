@@ -964,7 +964,7 @@ def test_a_sale_the_broker_refuses_is_tried_again_after_a_wait(setup):
     assert runner.store.reports == [("stopped", NAME)] * 5 + [("liquidated", NAME)]  # a report per pass of the wait
     alerts = _runner_alerts(setup)
     assert [a["kind"] for a in alerts] == ["liquidate_failed", "liquidated"]
-    assert alerts[0]["message"] == ("stop and sell failed; tried again in 5 minutes: HTTP 500 for key [redacted]")
+    assert alerts[0]["message"] == "The sale failed: HTTP 500 for key [redacted]. The runner tries again in 5 minutes."
 
 
 def test_a_sale_waiting_to_be_tried_again_reports_at_every_pass(setup):
@@ -999,8 +999,8 @@ def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the
     assert runner.store.reports == [("stopped", NAME)] * 20 + [("liquidation_failed", NAME)]  # each pass of the waits
     alerts = _runner_alerts(setup)
     assert [a["message"] for a in alerts[:-1]] == [
-        "stop and sell failed; tried again in 5 minutes: the keys file has no keys for paper account 'alpaca-paper-1'",
-        "stop and sell failed; tried again in 15 minutes: the keys file has no keys for paper account 'alpaca-paper-1'"]
+        "The sale failed: the keys file has no keys for paper account 'alpaca-paper-1'. The runner tries again in 5 minutes.",
+        "The sale failed: the keys file has no keys for paper account 'alpaca-paper-1'. The runner tries again in 15 minutes."]
     assert alerts[-1] == {"at": "2026-12-11T23:20:00Z", "source": "runner", "kind": "liquidation_failed", "message": (
         f"stop and sell: nothing was sold and the runner stopped trying after {MAX_SALE_TRIES} failed tries: the "
         "keys file has no keys for paper account 'alpaca-paper-1'. The account still holds its positions and "
