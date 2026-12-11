@@ -795,6 +795,11 @@ export function PromotePanel({
               <div className="mt-1">
                 <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
               </div>
+              {/* When it decides and fills on paper against the backtest, above Start for any chosen
+                  run (ADR 0101, #946); a run without a schedule traded at the open. */}
+              <div className="mt-2">
+                <DecisionTimelineFor decide={selectedRun.schedule?.decide ?? "before_open"} />
+              </div>
               {verdict ? (
                 <Learnable topic={DEPLOY_TOPICS.promotion} id="deploy:verdict">
                 <p
@@ -914,10 +919,6 @@ export function PromotePanel({
                     <dt className="text-ink-muted">First decision</dt>
                     <dd>The next trading session, after that day's data loads</dd>
                   </dl>
-                  {/* When it decides and fills on paper against the backtest, before Start (ADR 0101, #946). */}
-                  <div className="mt-3">
-                    <DecisionTimelineFor decide={selectedRun.schedule?.decide ?? "before_open"} />
-                  </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       type="button"
