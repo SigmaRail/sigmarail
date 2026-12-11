@@ -1,21 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { RecordLink } from "../components/RecordLink";
 import { useLearn } from "./LearnProvider";
 import { SpecInline, SpecText } from "./SpecText";
 import { EXAMPLE_WALK_ID } from "./tours";
-import type { LearnEntry, LearnRecord, LearnTour } from "./types";
+import type { LearnEntry, LearnTour } from "./types";
 
-const RECORDS = "https://github.com/SigmaRail/sigmarail/blob/main/docs/adr/README.md";
-
-function RecordLink({ record }: { record: LearnRecord }) {
-  if (/^\d{4}$/.test(record)) {
-    return (
-      <a href={RECORDS} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-        ADR {record}
-      </a>
-    );
-  }
-  return <span>{record}</span>;
-}
 
 /** A readable name for a topic the Spec doesn't serve yet: its id without the kind, e.g. `insight.setup`. */
 export function topicName(id: string): string {

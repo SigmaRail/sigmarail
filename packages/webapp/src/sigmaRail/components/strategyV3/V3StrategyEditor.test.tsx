@@ -325,6 +325,35 @@ describe("when it trades (ADR 0096, #816)", () => {
   });
 });
 
+describe("the chosen timing's decision timeline beside When it trades (ADR 0101, #946)", () => {
+  // The authoring read adds the Spec's timelines (backend authoring_guide); the editing fixture has none.
+  const timelines = read<{ timelines: NonNullable<V3Authoring["decision_timeline"]> }>(
+    join(SPEC, "src/sigmarail_spec/data/strategy/decision-timeline.json"),
+  ).timelines;
+
+  it("shows the timeline for the chosen decide value, and follows a change of timing", () => {
+    const doc = example("liquid-rs-leaders");
+    const { rerender } = renderEditor(doc, { activeTab: "settings", authoring: { ...authoring, decision_timeline: timelines } });
+    expect(screen.getByTestId("decision-timeline")).toHaveTextContent(`Decision timeline: ${timelines.at_close.title}`);
+    rerender(
+      <V3StrategyEditor
+        doc={{ ...doc, schedule: { decide: "before_open", minutes: 30 } }}
+        onChange={() => undefined}
+        authoring={{ ...authoring, decision_timeline: timelines }}
+        diagnostics={[]}
+        activeTab="settings"
+        onTabChange={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId("decision-timeline")).toHaveTextContent(`Decision timeline: ${timelines.before_open.title}`);
+  });
+
+  it("shows none from an older server that serves no timeline", () => {
+    renderEditor(example("liquid-rs-leaders"), { activeTab: "settings" });
+    expect(screen.queryByTestId("decision-timeline")).toBeNull();
+  });
+});
+
 describe("a decide value the server doesn't list (ADR 0096)", () => {
   it("shows as stored, mapped to neither mode", () => {
     const doc = { ...example("liquid-rs-leaders"), schedule: { decide: "at_noon" } } as V3Document;

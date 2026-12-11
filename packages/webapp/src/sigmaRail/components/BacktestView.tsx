@@ -98,6 +98,7 @@ import {
   runOrdersQuery,
   runTradeAnalyticsQuery,
 } from "../lib/runDetailQueries";
+import { DecisionTimelineFor } from "./DecisionTimeline";
 
 function truncateId(id: string, head = 8, tail = 6): string {
   if (id.length <= head + tail + 1) return id;
@@ -527,6 +528,11 @@ function ReportPanel({
             ) : null}
           </div>
         ) : null}
+        {/* The run's decide value's timeline, from the Spec (ADR 0101, #946); a run without a
+            schedule traded at the open. */}
+        <div className="mt-2">
+          <DecisionTimelineFor decide={(report.schedule ?? schedule)?.decide ?? "before_open"} />
+        </div>
       </div>
 
       {/* One row of section tabs at every width, grouped: the results, then the five slots in

@@ -5,6 +5,8 @@
  * (`sigmarail_spec.authoring_v3`), so nothing here defines strategy semantics.
  */
 
+import type { DecisionTimeline } from "../../lib/decisionTimeline";
+
 export type V3Expr = { type: string; [key: string]: unknown };
 
 export type V3Action = { type: string; [key: string]: unknown };
@@ -159,6 +161,8 @@ export type V3SlotProfile = {
 
 export type V3Authoring = {
   authoring_version: number;
+  /** Each decide value's decision timeline (ADR 0101 rule 6); absent from older servers. */
+  decision_timeline?: Record<string, DecisionTimeline>;
   document: { kind: string; version: number };
   slots: {
     slot: V3SlotKey;

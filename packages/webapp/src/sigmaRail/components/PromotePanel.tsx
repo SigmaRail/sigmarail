@@ -36,6 +36,7 @@ import {
 import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
+import { DecisionTimelineFor } from "./DecisionTimeline";
 import { NEXT_FOR_CODE, StageBar } from "./StageBar";
 import { approvalApplies, nextFromLines, useRunApproval } from "../lib/runApproval";
 import { deployVerdict, gateCode } from "../lib/deployVerdict";
@@ -913,6 +914,10 @@ export function PromotePanel({
                     <dt className="text-ink-muted">First decision</dt>
                     <dd>The next trading session, after that day's data loads</dd>
                   </dl>
+                  {/* When it decides and fills on paper against the backtest, before Start (ADR 0101, #946). */}
+                  <div className="mt-3">
+                    <DecisionTimelineFor decide={selectedRun.schedule?.decide ?? "before_open"} />
+                  </div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       type="button"

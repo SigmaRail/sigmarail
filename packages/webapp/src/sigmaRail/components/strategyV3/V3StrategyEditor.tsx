@@ -1,13 +1,15 @@
-import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
+import { DecisionTimelineView } from "../DecisionTimeline";
+import { timelineFor } from "../../lib/decisionTimeline";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
 import { SpecInline } from "../../learn/SpecText";
+import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
 import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
@@ -783,6 +785,7 @@ function SettingsEditor({
   // Minutes come back as they were when the author returns to trading at the open; the Spec
   // accepts only 30 today, which a new choice starts from.
   const lastMinutes = useRef(doc.schedule.minutes ?? 30);
+  const timeline = timelineFor(authoring.decision_timeline, doc.schedule.decide);
   const paramTypeField = authoring.param.fields.find((f) => f.name === "type");
   const paramTypes = (authoring.param.fields.find((f) => f.name === "type")?.values ?? ["number"]) as V3Param["type"][];
   return (
@@ -855,6 +858,8 @@ function SettingsEditor({
             </label>
           </Learnable>
         ) : null}
+        {/* The chosen timing's timeline, from the Spec (ADR 0101, #946). */}
+        {timeline ? <DecisionTimelineView timeline={timeline} /> : null}
       </fieldset>
 
       <section aria-label="Parameters" className="space-y-1.5">

@@ -1,0 +1,167 @@
+import { useQuery } from "@tanstack/react-query";
+import { fetchV3Authoring } from "../api/strategyV3";
+import {
+  isUnavailable,
+  timelineFor,
+  type DecisionTimeline,
+  type TimelineCite,
+  type TimelineDifference,
+  type TimelineStage,
+  type TimelineStageEntry,
+} from "../lib/decisionTimeline";
+import { RecordLink } from "./RecordLink";
+
+/*
+ * The decision timeline (ADR 0101, #946): one decision session, step by step, for the backtest,
+ * paper and live, drawn from the strategy-authoring read. Every time, rule and difference is the
+ * served text with its records; Studio adds only the column names and the frame.
+ */
+
+const STAGE_TITLE: Record<TimelineStage, string> = { backtest: "Backtest", paper: "Paper", live: "Live" };
+const STAGES: TimelineStage[] = ["backtest", "paper", "live"];
+
+/** The served timeline for a decide value, from the authoring read every editor already loads. */
+export function useDecisionTimeline(decide: string | null | undefined): DecisionTimeline | null {
+  const authoring = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
+  return timelineFor(authoring.data?.decision_timeline, decide);
+}
+
+function Cites({ cites }: { cites?: TimelineCite[] }) {
+  if (!cites?.length) return null;
+  return (
+    <span className="text-[10px] text-ink-muted">
+      {cites.map((cite, i) => (
+        <span key={`${cite.record}-${cite.rule ?? ""}-${i}`}>
+          {i ? ", " : ""}
+          <RecordLink record={cite.record} rule={cite.rule} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Entry({
+  stage,
+  entry,
+  differences,
+}: {
+  stage: TimelineStage;
+  entry: TimelineStageEntry;
+  differences: Map<string, TimelineDifference>;
+}) {
+  if (isUnavailable(entry)) {
+    return (
+      <div data-testid={`timeline-${stage}`} className="text-[11px] italic text-ink-muted">
+        {entry.text}
+      </div>
+    );
+  }
+  const named = (entry.differences ?? []).map((id) => differences.get(id)).filter((d): d is TimelineDifference => !!d);
+  return (
+    <div data-testid={`timeline-${stage}`} className="min-w-0 space-y-1 text-[11px]">
+      {entry.time ? <div className="font-semibold text-ink">{entry.time}</div> : null}
+      <p className="text-ink">{entry.text}</p>
+      <Cites cites={entry.cites} />
+      {named.length ? (
+        <ul className="space-y-1 border-l-2 border-amber-400 pl-2" aria-label="How paper differs from the backtest">
+          {named.map((difference) => (
+            <li key={difference.id} data-testid="timeline-difference" className="text-ink">
+              <span className="font-semibold text-amber-700 dark:text-amber-300">Differs: </span>
+              {difference.text} <Cites cites={difference.cites} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function StageRow({
+  label,
+  entries,
+  differences,
+}: {
+  label?: string;
+  entries: Record<TimelineStage, TimelineStageEntry>;
+  differences: Map<string, TimelineDifference>;
+}) {
+  return (
+    <div className="space-y-1">
+      {label ? <div className="font-mono text-[11px] font-semibold text-ink">{label}</div> : null}
+      <div className="grid gap-2 sm:grid-cols-[1fr_1fr_8rem]">
+        {STAGES.map((stage) => (
+          <div key={stage} className="min-w-0 rounded border border-line/70 px-2 py-1.5">
+            {/* The column names repeat in each cell on a phone, where the columns stack. */}
+            <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted sm:hidden">{STAGE_TITLE[stage]}</div>
+            <Entry stage={stage} entry={entries[stage]} differences={differences} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One decide value's timeline; collapsed to its one-line summary unless `defaultOpen`. */
+export function DecisionTimelineView({ timeline, defaultOpen = false }: { timeline: DecisionTimeline; defaultOpen?: boolean }) {
+  const differences = new Map(timeline.differences.map((d) => [d.id, d]));
+  const paper = timeline.paper;
+  return (
+    <details
+      data-testid="decision-timeline"
+      open={defaultOpen}
+      className="rounded border border-line bg-surface px-3 py-2 text-[12px]"
+    >
+      <summary className="cursor-pointer select-none font-semibold text-ink">
+        Decision timeline: {timeline.title}
+        <span className="ml-2 font-normal text-ink-muted">
+          one decision session ({timeline.session}) in a backtest, on paper and live, with every way paper differs
+        </span>
+      </summary>
+      <div className="mt-2 space-y-3">
+        {paper && !paper.available ? (
+          <p data-testid="timeline-paper-unavailable" className="rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            {paper.text} <Cites cites={paper.cites} />
+          </p>
+        ) : null}
+        <div className="hidden gap-2 px-0 text-[10px] font-semibold uppercase tracking-wide text-ink-muted sm:grid sm:grid-cols-[1fr_1fr_8rem]">
+          {STAGES.map((stage) => (
+            <div key={stage} className="px-2">
+              {STAGE_TITLE[stage]}
+            </div>
+          ))}
+        </div>
+        <ol className="space-y-3">
+          {timeline.steps.map((step, index) => (
+            <li key={step.id} data-testid={`timeline-step-${step.id}`} className="space-y-1.5">
+              <h4 className="text-[12px] font-semibold text-ink">
+                {index + 1}. {step.title}
+              </h4>
+              {step.slots?.length ? <div className="text-[11px] text-ink-muted">{step.slots.join(" → ")}</div> : null}
+              {step.orders?.length ? (
+                step.orders.map((row) => (
+                  <StageRow key={row.order} label={row.order.replace(":", " · ")} entries={row} differences={differences} />
+                ))
+              ) : (
+                <StageRow entries={step} differences={differences} />
+              )}
+              {step.measurement ? (
+                <div data-testid="timeline-measurement" className="rounded border border-line bg-background px-2 py-1.5 text-[11px] text-ink">
+                  <span className="font-semibold capitalize">{step.measurement.label}</span>
+                  {step.measurement.source ? <span className="text-ink-muted"> ({step.measurement.source})</span> : null}
+                  {": "}
+                  {step.measurement.text} <Cites cites={step.measurement.cites} />
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </details>
+  );
+}
+
+/** The timeline for a decide value, or nothing while it loads or from an older server. */
+export function DecisionTimelineFor({ decide, defaultOpen }: { decide: string | null | undefined; defaultOpen?: boolean }) {
+  const timeline = useDecisionTimeline(decide);
+  return timeline ? <DecisionTimelineView timeline={timeline} defaultOpen={defaultOpen} /> : null;
+}
