@@ -29,6 +29,7 @@ import type {
   WorkbenchTab,
 } from "../types";
 import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
+import { StageBar } from "./StageBar";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -514,6 +515,11 @@ function ReportPanel({
             {onPromote && report.ir_id ? <PaperButton runId={report.run_id} irId={report.ir_id} run={run} schedule={report.schedule ?? schedule} onOpen={onPromote} /> : null}
           </div>
         </div>
+        {report.ir_id ? (
+          <div className="mt-2">
+            <StageBar irId={report.ir_id} current="backtests" />
+          </div>
+        ) : null}
         {report.period || timing ? (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[12px] text-ink-muted">
             {report.period ? (

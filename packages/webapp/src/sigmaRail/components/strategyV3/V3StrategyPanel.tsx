@@ -34,6 +34,7 @@ import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { Learnable } from "../../learn/Learnable";
+import { StageBar } from "../StageBar";
 import { V3NameInput } from "./V3NameInput";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
@@ -1150,6 +1151,7 @@ export function V3StrategyPanel({
           />
         ) : null}
 
+        {loaded?.ir_id ? <StageBar irId={loaded.ir_id} current="strategy" /> : null}
         {queuedRunId ? (
           <div
             role="status"

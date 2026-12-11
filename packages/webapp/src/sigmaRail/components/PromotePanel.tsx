@@ -33,6 +33,7 @@ import { fetchStrategyEvidence } from "../api/evidence";
 import { approvalLines } from "../lib/approvalChecklist";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
+import { StageBar } from "./StageBar";
 import { deployVerdict, gateCode } from "../lib/deployVerdict";
 import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
@@ -746,6 +747,11 @@ export function PromotePanel({
               <p className="mt-0.5 text-[12px] text-ink-muted">
                 {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
               </p>
+              {selectedRun.ir_id ? (
+                <div className="mt-2">
+                  <StageBar irId={selectedRun.ir_id} current="paper" />
+                </div>
+              ) : null}
               <div className="mt-1">
                 <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
               </div>
