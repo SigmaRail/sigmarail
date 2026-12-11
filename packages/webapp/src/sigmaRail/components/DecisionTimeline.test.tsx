@@ -62,8 +62,11 @@ describe("DecisionTimelineView", () => {
     const sent = screen.getByTestId("timeline-step-orders_sent");
     const stopsNumber = atClose.steps.findIndex((s) => s.id === "stops") + 1;
     expect(within(sent).getByTestId("timeline-difference-pointer")).toHaveTextContent(
-      `Differs: see step ${stopsNumber}, ${atClose.steps[stopsNumber - 1]!.title}.`,
+      `See also: step ${stopsNumber}, ${atClose.steps[stopsNumber - 1]!.title}.`,
     );
+    // Each "Differs:" line is one difference, so the lines match the closed line's count.
+    const differs = (screen.getByTestId("decision-timeline").textContent ?? "").match(/Differs: /g) ?? [];
+    expect(differs).toHaveLength(atClose.differences.length);
     const waits = atClose.differences.find((d) => d.id === "sale_waits_for_stop_change")!;
     expect(within(screen.getByTestId("timeline-step-stops")).getByText(waits.text, { exact: false })).toBeInTheDocument();
   });

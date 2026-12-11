@@ -78,8 +78,9 @@ function Entry({
             const home = difference.step !== stepId ? steps.get(difference.step) : undefined;
             return home ? (
               <li key={difference.id} data-testid="timeline-difference-pointer" className="text-ink-muted">
-                <span className="font-semibold text-amber-700 dark:text-amber-300">Differs: </span>
-                see step {home.number}, {home.title}.
+                {/* "See also", not "Differs": the count in the closed line counts each difference once. */}
+                <span className="font-semibold">See also: </span>
+                step {home.number}, {home.title}.
               </li>
             ) : (
               <li key={difference.id} data-testid="timeline-difference" className="text-ink">
