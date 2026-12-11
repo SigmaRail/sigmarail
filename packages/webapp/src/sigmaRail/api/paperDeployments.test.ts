@@ -8,6 +8,7 @@ import {
   alertWords,
   canRestart,
   canSell,
+  hasEnded,
   salePending,
   clockSkew,
   orderWords,
@@ -86,6 +87,8 @@ describe("paper deployments client (#883)", () => {
     const asked = { ...base, requested_at: "2026-12-10T14:58:00Z" };
     const heard = { ...asked, heartbeat_at: "2026-12-10T14:59:30Z" };
     expect(runnerWords(asked, now).text).toBe("Requested, waiting for the runner");
+    expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
+      .toMatch(/some positions weren't sold\. Sell can be asked for again$/);
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -137,6 +140,16 @@ describe("paper deployments client (#883)", () => {
     expect(canSell(running, [{ ...account, active: false }])).toBe(false);
     expect(canSell(running, [{ ...account, environment: "live" }])).toBe(false);
     expect(canSell(running, [])).toBe(false);
+
+    // A sale the broker refused in part ends the deployment, and another can be asked for (#917 item 1).
+    const partial = { ...running, requested_action: "stop_and_liquidate" as const, runner_status: "partially_liquidated" };
+    expect(canSell(partial, [account])).toBe(true);
+    expect(salePending(partial)).toBe(false);
+    expect(hasEnded(partial)).toBe(true);
+    const words = alertWords({ at: "", source: "runner", kind: "partially_liquidated",
+      message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
+    expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
+    expect(words.act).toBe(true);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "stopped" })).toBe(true);
     expect(salePending({ ...d, requested_action: "stop_and_liquidate", runner_status: "liquidated" })).toBe(false);
     expect(salePending({ ...d, requested_action: "stop", runner_status: "stopped" })).toBe(false);
