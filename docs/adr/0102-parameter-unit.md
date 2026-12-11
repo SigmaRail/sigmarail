@@ -1,6 +1,6 @@
 # 0102. A number parameter may carry a unit, so its value reads correctly
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-11, by the Lead, ADR 0065 rule 8; scope check LATER overruled on the owner's teaching priority of 2026-12-08)
 - **Date:** 2026-12-11
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Strategy document version 3"; `packages/sigmarail-spec/src/sigmarail_spec/document.py` (`ParamSpec`), `lang/schema.py` (`Unit`, ADR 0082). Builds on [0009](0009-strategy-document-v3.md), [0026](0026-shared-strategy-editing.md) and [0082](0082-field-and-action-text.md).
 - **Need:** #33 M3, paper trading the all-slots MVP from the same document: the person promoting it reads its parameters in Studio, and a risk setting shown 100 times too small misleads that decision. The owner's teaching priority of 2026-12-08: Studio teaches the slots as a person walks them (#673). The Product designer's #671 check on 4300 ([comment](https://github.com/SigmaRail/sigmarail/issues/671#issuecomment-7611165533)) found that "parameter risk_pct (0.01)" reads as 0.01 percent when it is 1 percent. A parameter has no unit, so Studio shows a wrong value to the person reading the strategy.
