@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fetchBacktestSpecs, submitBacktest } from "../api/backtests";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
+import { LearnProvider, useLearn } from "../learn/LearnProvider";
+import { learnContentFromSpec } from "../learn/specContent";
 
 jest.mock("../api/backtests", () => ({ fetchBacktestSpecs: jest.fn(), submitBacktest: jest.fn() }));
 jest.mock("../api/screens", () => ({ fetchAsOfRange: jest.fn().mockResolvedValue(["2026-12-04", "2026-12-03"]) }));
@@ -131,5 +133,45 @@ describe("BacktestRunSetupDialog from a strategy (#436)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("backtest-setup-strategy")).toHaveTextContent("Leaders · strat-1 (not runnable: 2 problems)"),
     );
+  });
+
+  describe("with Learn (#918)", () => {
+    const content = learnContentFromSpec({
+      glossary: [{ id: "run_backtest", term: "Running a backtest", definition: "Save, then run.", records: [] }],
+    });
+    function LearnState() {
+      const learn = useLearn();
+      return <output data-testid="learn-state">{learn?.enabled ? `on:${learn.entry?.topic ?? ""}` : "off"}</output>;
+    }
+    function renderWithLearn(initialEnabled: boolean) {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      return render(
+        <QueryClientProvider client={client}>
+          <LearnProvider content={content} storage={null} initialEnabled={initialEnabled}>
+            <BacktestRunSetupDialog open onOpenChange={() => undefined} initialIrId="strat-1" lastRun={LAST} />
+            <LearnState />
+          </LearnProvider>
+        </QueryClientProvider>,
+      );
+    }
+
+    it("Explain this form turns Learn on, opens the form's topic, and keeps the form and what it holds", async () => {
+      renderWithLearn(false);
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      await screen.findByTestId("backtest-setup-filled");
+      fireEvent.click(screen.getByRole("button", { name: "Explain this form" }));
+      expect(screen.getByTestId("learn-state")).toHaveTextContent("on:glossary:run_backtest");
+      const inline = await screen.findByTestId("backtest-setup-inline");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(inline).toHaveTextContent("Settings from the last run (2025-01-02 to 2025-12-31), costs included.");
+    });
+
+    it("in Learn mode the form sits in the page with its heading as a tour target", async () => {
+      renderWithLearn(true);
+      const inline = await screen.findByTestId("backtest-setup-inline");
+      expect(inline.querySelector('[data-learn-id="backtest-form"]')).toHaveTextContent("New backtest");
+      expect(inline.querySelector('[data-learn-id="backtest-form:costs"]')).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 });

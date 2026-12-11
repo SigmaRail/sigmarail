@@ -129,6 +129,8 @@ describe("Learn targets on the strategy editor (#684)", () => {
     const missing: string[] = [];
     for (const [index, step] of tour.steps.entries()) {
       if (!step.route?.startsWith("strategy/")) continue;
+      // Save and Run backtest sit in the panel's header, not the editor; V3StrategyPanel's tests cover them (#918).
+      if (step.target.startsWith("strategy:")) continue;
       const tab = step.route.slice("strategy/".length) as Tab;
       // The running step opens the condition it points inside; nothing else does.
       const { container, unmount } = renderRisk(true, content, tab, { tour, step: index });

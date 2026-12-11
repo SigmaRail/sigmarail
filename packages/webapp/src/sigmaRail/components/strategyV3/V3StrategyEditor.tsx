@@ -788,9 +788,11 @@ function SettingsEditor({
         <legend className="sr-only">{decideField?.title ?? "decide"}</legend>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {/* On a phone the label has its own line and the modes line up under it (#816 review). */}
-          <span className="shrink-0 font-semibold text-ink-muted max-sm:w-full sm:w-40" title="schedule.decide">
-            {decideField?.title ?? "decide"}
-          </span>
+          <Learnable topic="glossary:when_it_trades" id="settings:when-it-trades">
+            <span className="shrink-0 font-semibold text-ink-muted max-sm:w-full sm:w-40" title="schedule.decide">
+              {decideField?.title ?? "decide"}
+            </span>
+          </Learnable>
           {/* The served values with their served titles and meanings (ADR 0096); each is a Learn target. */}
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {decideValues.map((value) => {

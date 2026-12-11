@@ -229,6 +229,7 @@ function LearnHost({ children }: { children: ReactNode }) {
           strategy: (tab) => at(`${strategy}?slot=${tab}`),
           results: runId ? at(backtestRunPath(runId, "overview")) : undefined,
           trades: runId ? at(backtestRunPath(runId, "trades")) : undefined,
+          runForm: at(`${strategy}?slot=execution&backtest=new`),
         },
         content,
         walkSettled,

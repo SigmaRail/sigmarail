@@ -503,14 +503,23 @@ describe("Learnable targets", () => {
 });
 
 describe("Tours", () => {
-  it("walks the example in 26 steps with a run, and ends at Execution without one (#715 C2)", () => {
+  it("walks the example in 29 steps with a run and the form, and ends at Run backtest without them (#715 C2, #918)", () => {
     const strategy = (tab: string) => `s/${tab}`;
-    const full = exampleWalkTour({ home: "home", strategy, results: "results", trades: "trades" });
-    expect(full.steps).toHaveLength(26);
-    expect(full.steps.map((s) => s.topic).slice(13, 19)).toEqual(["glossary:stop", "glossary:unknown", "action:set_stop", "glossary:priority", "glossary:r", "glossary:once"]);
+    const full = exampleWalkTour({ home: "home", strategy, results: "results", trades: "trades", runForm: "s/execution?backtest=new" });
+    expect(full.steps).toHaveLength(29);
+    expect(full.steps.map((s) => s.topic).slice(14, 20)).toEqual(["glossary:stop", "glossary:unknown", "action:set_stop", "glossary:priority", "glossary:r", "glossary:once"]);
     const noRun = exampleWalkTour({ home: "home", strategy });
-    expect(noRun.steps).toHaveLength(21);
-    expect(noRun.steps.at(-1)!.topic).toBe("glossary:decision");
+    expect(noRun.steps).toHaveLength(23);
+    expect(noRun.steps.at(-1)!.target).toBe("strategy:run-backtest");
+  });
+
+  it("teaches the decision third, in Settings, and goes from Save through Run backtest to the form before any result (#918)", () => {
+    const strategy = (tab: string) => `s/${tab}`;
+    const steps = exampleWalkTour({ home: "home", strategy, results: "results", trades: "trades", runForm: "form" }).steps;
+    expect(steps[2]).toEqual({ route: "s/settings", target: "settings:when-it-trades", topic: "glossary:decision" });
+    expect(steps.filter((s) => s.topic === "glossary:decision")).toHaveLength(1);
+    expect(steps.slice(21, 25).map((s) => s.target)).toEqual(["strategy:save", "strategy:run-backtest", "backtest-form", "model:run.costs"]);
+    expect(steps[23]).toEqual({ route: "form", target: "backtest-form", topic: "glossary:run_backtest" });
   });
 
   it("skips a step whose topic has no served text, keeping the rest in order", () => {
