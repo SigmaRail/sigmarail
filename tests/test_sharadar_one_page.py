@@ -57,6 +57,8 @@ class FakeVendor:
                     keep &= str(row[key[:-4]]) >= str(value)
                 elif key.endswith(".lte"):
                     keep &= str(row[key[:-4]]) <= str(value)
+                elif key.endswith(".lt"):
+                    keep &= str(row[key[:-3]]) < str(value)
                 elif key == "ticker":
                     keep &= row["ticker"] in str(value).split(",")
             if keep:
@@ -86,11 +88,12 @@ def fixed_today(monkeypatch):
     monkeypatch.setattr(sharadar_client.time, "sleep", lambda _s: None)
 
 
-def _download(vendor, monkeypatch, tmp_path, table="SEP", params=None, page_limit=10):
+def _download(vendor, monkeypatch, tmp_path, table="SEP", params=None, page_limit=10, split_tickers=None):
     monkeypatch.setattr(sharadar_client.requests, "get", vendor)
     out = tmp_path / f"{table}.csv"
+    extra = {"split_tickers": split_tickers} if split_tickers is not None else {}
     n = download_table_with_pagination(table, out, api_key="secret-key", params=params or {},
-                                       base_url=BASE, page_limit=page_limit)
+                                       base_url=BASE, page_limit=page_limit, **extra)
     return n, out
 
 
@@ -197,3 +200,50 @@ def test_a_download_that_fits_in_one_page_makes_one_request(monkeypatch, tmp_pat
     vendor = FakeVendor(_prices([TODAY], _tickers(4)))
     n, _ = _download(vendor, monkeypatch, tmp_path, params={"lastupdated.gte": TODAY.isoformat()})
     assert n == 4 and len(vendor.requests) == 1
+
+
+# --- review follow-ups (#921) ---------------------------------------------------------------------
+
+def test_a_table_without_a_known_trade_date_is_never_split_by_date(monkeypatch, tmp_path):
+    # SF3 and its kin serve no rows to this subscription, so their trade-date column is not
+    # known; a full piece of one is not split by a ``date`` filter it may not have.
+    day = TODAY.isoformat()
+    rows = [{"ticker": t, "calendardate": day, "date": day} for t in _tickers(12)]
+    vendor = FakeVendor(rows)
+    with pytest.raises(SharadarDownloadError, match="fills a page"):
+        _download(vendor, monkeypatch, tmp_path, table="SF3A",
+                  params={"calendardate.gte": day, "calendardate.lte": day})
+    assert not any(k == "date" or k.startswith("date.") for p in vendor.requests for k in p)
+
+
+def test_one_trade_date_that_still_fills_a_page_is_split_into_ticker_ranges(monkeypatch, tmp_path):
+    # METRICS on 2026-12-08: 12,264 rows stamped that day for that one trade date. The split
+    # points come from the stored ticker list; the pieces are ranges, so a ticker the list does
+    # not know yet (a new listing) is still fetched.
+    tickers = _tickers(24)
+    rows = _prices([TODAY], tickers + ["ZNEW"])
+    vendor = FakeVendor(rows)
+    calls = []
+
+    def known():
+        calls.append(1)
+        return list(reversed(tickers[::3]))  # any subset, in any order, gives split points
+
+    day = TODAY.isoformat()
+    n, out = _download(vendor, monkeypatch, tmp_path, table="METRICS",
+                       params={"lastupdated.gte": day, "lastupdated.lte": day}, split_tickers=known)
+
+    assert n == 25
+    assert _keys(pd.read_csv(out)) == sorted((r["ticker"], r["date"]) for r in rows)
+    assert calls == [1]  # read once per download
+    assert any("ticker.lt" in p or "ticker.gte" in p for p in vendor.requests)
+    assert all("skip" not in p for p in vendor.requests)
+
+
+def test_without_a_ticker_list_a_full_single_trade_date_still_fails_loudly(monkeypatch, tmp_path):
+    rows = _prices([TODAY], _tickers(12))
+    vendor = FakeVendor(rows)
+    day = TODAY.isoformat()
+    with pytest.raises(SharadarDownloadError, match="fills a page"):
+        _download(vendor, monkeypatch, tmp_path, table="METRICS",
+                  params={"lastupdated.gte": day, "lastupdated.lte": day})

@@ -354,6 +354,7 @@ class DataLoader:
                         api_key=self.api_key,
                         params=params,
                         base_url=self.base_url,
+                        split_tickers=self._stored_tickers,
                     )
             earliest = earliest_date_from_csv(output_path, date_field)
             return output_path, record_count, earliest
@@ -368,6 +369,20 @@ class DataLoader:
                 _redact_sensitive_text(e),
             )
             raise
+
+    def _stored_tickers(self) -> List[str]:
+        """Every stored ticker, read once, for the download's ticker-range split points (#921).
+
+        Read-only. Only consulted when one trade date of a table still fills a page.
+        """
+        cached = getattr(self, "_stored_ticker_list", None)
+        if cached is None:
+            result = self.client.query(
+                f"SELECT DISTINCT ticker FROM {get_database_config().database}.tickers"
+            )
+            cached = [str(row[0]) for row in result.result_rows or []]
+            self._stored_ticker_list = cached
+        return cached
 
     def _scoped_ticker_output_path(
         self,
@@ -463,6 +478,7 @@ class DataLoader:
                     api_key=self.api_key,
                     params=part_params,
                     base_url=self.base_url,
+                    split_tickers=self._stored_tickers,
                 )
                 total += n
                 if part_path.is_file() and part_path.stat().st_size > 0:

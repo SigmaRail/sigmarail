@@ -14,7 +14,7 @@ import zipfile
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
 import pandas as pd
 import requests
@@ -35,8 +35,15 @@ MAX_REQUESTS_PER_DOWNLOAD = 2_000
 #: The lower bound of a trade-date split the request did not bound itself. No Sharadar table
 #: starts earlier, and an explicit bound keeps the vendor's one-year default ``from`` away.
 SPLIT_DATE_FLOOR = date(1900, 1, 1)
-#: Tables without a trade ``date`` column: a full piece of one is not split by trade date.
-NO_TRADE_DATE_TABLES = frozenset({"TICKERS"})
+#: Each table's trade-date column, for splitting a full piece by trade date. Only tables whose
+#: downloads show the column (the 2026-12 backups) are listed; TICKERS has none, and SF3, SF3A
+#: and SF3B serve no rows to this subscription, so theirs is not known (#921). A table not
+#: listed goes straight to the ticker-range split.
+TRADE_DATE_FIELD = {table: "date" for table in (
+    "SEP", "SFP", "DAILY", "METRICS", "SF1", "SF2", "EVENTS", "ACTIONS", "SP500")}
+
+#: Where the stored ticker list comes from, for ticker-range split points (#921).
+TickerSource = Callable[[], Sequence[str]]
 
 #: Transient vendor failures retried with bounded backoff (#542): server errors, rate limiting,
 #: and connection or read failures. Any other status (a 4xx such as a bad key) fails at once.
@@ -202,7 +209,7 @@ def _range_fields(params: Dict[str, Any]) -> List[str]:
         if op in ("gte", "lte") and field and field not in fields:
             fields.append(field)
     other_ops = {key.rpartition(".")[0] for key in params if key.rpartition(".")[2] in ("gt", "lt")}
-    return [f for f in fields if f not in other_ops and f not in params]
+    return [f for f in fields if f not in other_ops and f not in params and f != "ticker"]
 
 
 def _with_range(params: Dict[str, Any], field: str, lo: Optional[date], hi: Optional[date]) -> Dict[str, Any]:
@@ -237,30 +244,49 @@ def _halve_range(params: Dict[str, Any], field: str) -> Optional[Tuple[Dict[str,
     return _with_range(params, field, lo, mid), _with_range(params, field, mid + timedelta(days=1), hi)
 
 
-def _split(table: str, params: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+def _split_ticker_range(params: Dict[str, Any], tickers: Sequence[str]) -> Optional[List[Dict[str, Any]]]:
+    """Two ticker ranges, ``[lo, s)`` and ``[s, hi)``, split at a stored ticker ``s``.
+
+    The ranges cover every ticker between their bounds, listed or not, so a symbol the stored
+    list does not know yet (a new listing) is still fetched; the list only picks split points.
+    """
+    lo, hi = params.get("ticker.gte"), params.get("ticker.lt")
+    inside = sorted({t for t in tickers if t and (lo is None or t > lo) and (hi is None or t < hi)})
+    if not inside:
+        return None
+    point = inside[len(inside) // 2]
+    return [{**params, "ticker.lt": point}, {**params, "ticker.gte": point}]
+
+
+def _split(table: str, params: Dict[str, Any],
+           tickers: Optional[Callable[[], Sequence[str]]] = None) -> Optional[List[Dict[str, Any]]]:
     """Smaller pieces whose answers together are ``params``' answer, or None if it cannot split.
 
     In order: halve a date range the request already has (the nightly's ``lastupdated``, or
-    ``date``); halve a comma-separated ticker list; then halve the trade date, which the request
-    did not filter yet.
+    ``date``); halve a comma-separated ticker list; halve the table's trade date, which the
+    request did not filter yet; then, given the stored ticker list, split into ticker ranges.
     """
     for field in _range_fields(params):
         halves = _halve_range(params, field)
         if halves is not None:
             return list(halves)
-    tickers = [t for t in str(params.get("ticker") or "").split(",") if t]
-    if len(tickers) > 1:
-        half = len(tickers) // 2
-        return [{**params, "ticker": ",".join(tickers[:half])},
-                {**params, "ticker": ",".join(tickers[half:])}]
-    if table not in NO_TRADE_DATE_TABLES and not any(k == "date" or k.startswith("date.") for k in params):
-        halves = _halve_range(_with_range(params, "date", SPLIT_DATE_FLOOR, None), "date")
+    tickers_named = [t for t in str(params.get("ticker") or "").split(",") if t]
+    if len(tickers_named) > 1:
+        half = len(tickers_named) // 2
+        return [{**params, "ticker": ",".join(tickers_named[:half])},
+                {**params, "ticker": ",".join(tickers_named[half:])}]
+    trade_date = TRADE_DATE_FIELD.get(table)
+    if trade_date and not any(k == trade_date or k.startswith(f"{trade_date}.") for k in params):
+        halves = _halve_range(_with_range(params, trade_date, SPLIT_DATE_FLOOR, None), trade_date)
         if halves is not None:
             return list(halves)
+    if tickers is not None and "ticker" not in params:
+        return _split_ticker_range(params, tickers())
     return None
 
 
-def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any]) -> List[pd.DataFrame]:
+def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
+                                 split_tickers: Optional[TickerSource] = None) -> List[pd.DataFrame]:
     """Fetch ``query``'s rows with requests that each come back in one page (#915).
 
     A full page may be cut short, so it is thrown away and the request split (``_split``); a
@@ -268,6 +294,13 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any]) ->
     The pieces are disjoint, so no row is fetched twice.
     """
     limit = int(query["limit"])
+    known: List[Sequence[str]] = []
+
+    def stored_tickers() -> Sequence[str]:
+        if not known:  # read once per download, and only when a piece needs it
+            known.append(list(split_tickers() or []) if split_tickers else [])
+        return known[0]
+
     frames: List[pd.DataFrame] = []
     pending = [query]
     made = splits = rows_total = 0
@@ -288,7 +321,7 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any]) ->
                 frames.append(pd.DataFrame(rows))
                 rows_total += len(rows)
             continue
-        parts = _split(table, piece)
+        parts = _split(table, piece, stored_tickers if split_tickers else None)
         if parts is None:
             logger.error("Sharadar request %s fills a page of %s rows and cannot be split further", what, limit)
             raise SharadarDownloadError(
@@ -310,6 +343,7 @@ def download_table_with_pagination(
     *,
     base_url: Optional[str] = None,
     page_limit: int = DEFAULT_PAGE_LIMIT,
+    split_tickers: Optional[TickerSource] = None,
 ) -> int:
     """
     Download a Sharadar table via REST JSON, each request in one page (#915), or bulk zip.
@@ -317,11 +351,15 @@ def download_table_with_pagination(
     When ``params`` contains ``years`` (5|10|full), follow the 302 zip redirect
     instead of paging (llms.txt: do not page a full table with limit/skip).
 
+    ``split_tickers`` returns the stored ticker list; it picks the split points when a piece of
+    one trade date still fills a page (#921).
+
     A failed download removes any file already at ``output_path`` (#562), so a CSV from an
     earlier run is not loaded or spliced as if it were this run's download.
     """
     try:
-        return _download_table(code, output_path, api_key, params, base_url=base_url, page_limit=page_limit)
+        return _download_table(code, output_path, api_key, params, base_url=base_url, page_limit=page_limit,
+                               split_tickers=split_tickers)
     except Exception:
         output_path.unlink(missing_ok=True)
         raise
@@ -335,6 +373,7 @@ def _download_table(
     *,
     base_url: Optional[str],
     page_limit: int,
+    split_tickers: Optional[TickerSource] = None,
 ) -> int:
     if params is None:
         params = {}
@@ -364,7 +403,7 @@ def _download_table(
     query["format"] = query.get("format") or "json"
     query["limit"] = int(query.get("limit") or page_limit)
 
-    all_frames = _download_in_one_page_pieces(url, table, query)
+    all_frames = _download_in_one_page_pieces(url, table, query, split_tickers)
     if not all_frames:
         logger.warning("No data was downloaded for %s with the given parameters.", table)
         output_path.parent.mkdir(parents=True, exist_ok=True)
