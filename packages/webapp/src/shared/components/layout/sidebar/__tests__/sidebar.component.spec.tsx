@@ -108,7 +108,7 @@ describe('Sidebar: Component', () => {
           await waitForApolloMocks();
           const navigation = within(screen.getByRole('navigation'));
           expect(navigation.getByText('Backtests')).toBeInTheDocument();
-          expect(navigation.getByText('Live Trading')).toBeInTheDocument();
+          expect(navigation.getByText('Paper Trading')).toBeInTheDocument();
           expect(navigation.getByRole('link', { name: 'Profile' })).toHaveAttribute(
             'href',
             expect.stringContaining('/profile')
