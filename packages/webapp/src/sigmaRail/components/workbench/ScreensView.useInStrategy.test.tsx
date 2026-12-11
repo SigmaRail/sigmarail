@@ -201,6 +201,23 @@ describe("Use in strategy sends the loaded screen (#515)", () => {
       expect(screen.queryByTestId("use-in-strategy-refusal")).toBeNull();
     });
 
+    it("shows a reason served as a full sentence as it is, with one full stop", async () => {
+      // Field refusals are served as complete sentences (362b2a17); other codes are not.
+      jest.mocked(fetchScreenToV3Query).mockResolvedValue({
+        usable: false,
+        code: "not_point_in_time",
+        reason:
+          "Its filter “Passes the quarterly EPS growth screen” uses company financial figures from before the day they were published, so a backtest would see the future.",
+        field: "screen_eps_quarterly",
+        place: "filter 1",
+      });
+      renderScreens(LIQUIDITY);
+      await useInStrategy();
+      expect(screen.getByTestId("use-in-strategy-refusal").textContent).toBe(
+        "The screen “Liquidity” can't be used in a strategy yet. Its filter “Passes the quarterly EPS growth screen” uses company financial figures from before the day they were published, so a backtest would see the future.Dismiss",
+      );
+    });
+
     it("says it could not check when the request fails, and goes nowhere", async () => {
       jest.mocked(fetchScreenToV3Query).mockRejectedValue(new Error("Server error (502)"));
       const send = renderScreens(LIQUIDITY);
