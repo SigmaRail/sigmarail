@@ -15,7 +15,7 @@
     "lang/values.py": "8a6bf33686c1612ae977c99d35ca2de535ab2377b2c955b965b758adeb799a18",
     "lean_framework_parameters.py": "c5cd8dc452373832f92c5a8bd4baafcca7b7ff4c0e541e51d2390affb3c6fd17",
     "rules/__init__.py": "ae8df10085d07ea6d545cbff82cda3c59c632a95345bf101fb438543b7019ab1",
-    "rules/actions.py": "4c8df5854f14c20a026dbb81559a21e4f592916b0c21decd449e13b2f858a969",
+    "rules/actions.py": "1486e3d9f83be684470d9bf899057102c8cdbda2db4d9f5175237f89c4c31498",
     "rules/effects.py": "a81c6c7b152851bcc3c7d73b972fd3dc52014fd12d0cf39fc17e1a45e403ce72",
     "rules/rule.py": "b58e2e3fe5103e903bfad2309e0e6a298d665d1626b19420f58260a55a4655b1",
     "rules/slot_profiles.py": "21aa9ecf34ce941e68fa81bd9258fd75325d0525f7acd32762cfd4df248a61db",

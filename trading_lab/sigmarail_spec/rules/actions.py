@@ -152,7 +152,7 @@ class InsightAction(Action):
     type: Literal["insight"] = "insight"
     title: ClassVar[str] = "Emit an insight"
     meaning: ClassVar[str] = (
-        "Flags the stock as a candidate for its next few sessions, so Portfolio rules can size it. A flag "
+        "Flags the stock as a candidate for the sessions its life sets, so Portfolio rules can size it. A flag "
         "buys nothing by itself. Later Alpha rules don't run for the stock. The flag lasts its whole life "
         "even if the stock leaves the universe, and when it ends nothing is sold.")
     direction: fx.Direction = Field(**text(
@@ -298,8 +298,8 @@ class SetStopAction(Action):
     meaning: ClassVar[str] = (
         "Records the price below which you mean to sell. It sends no order by itself: your Risk rule that "
         "compares the price with the stop does the selling. That sale is ordered at the decision and fills "
-        "as its Execution order does, at the next open under Trade at the open, or at that close under "
-        "Trade at the close. If the entry attached a stop (Execution), that resting order moves to the new "
+        "as its Execution order does: a market order at the open fills at the next open; one at the close, "
+        "under Trade at the close, at that close. If the entry attached a stop (Execution), that resting order moves to the new "
         "price from the next session. In one pass every rule reads the stop as it stood when the pass "
         "started, the last stop set wins, and Risk rules not yet matched run again on the new stop.")
     price: Expr = Field(**text("Stop price", "price", "The stop price, as traded (not adjusted)."))
