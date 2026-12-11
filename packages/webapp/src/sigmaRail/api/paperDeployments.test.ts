@@ -221,7 +221,10 @@ describe("a version check that fails after a start (#942 point 2)", () => {
       runner_status: "running", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null } as import("./paperDeployments").PaperDeployment;
     expect(failingVersionCheck(d)).toBeNull();
     expect(failingVersionCheck({ ...d, version_check: { code: "risk_sign_off_withdrawn", message: "x" } })?.code).toBe("risk_sign_off_withdrawn");
-    expect(failingVersionCheck({ ...d, version_check: { code: "costs_not_stated" as never, message: "x" } })).toBeNull();
+    // A code Studio has no words for still shows the served sentence (Architect, #947); with none, nothing.
+    expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "Not approved for paper: something new." } })?.message)
+      .toBe("Not approved for paper: something new.");
+    expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "" } })).toBeNull();
     expect(versionCheckWords({ code: "validator_accept_missing", message: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy." })).toBe(
       "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. It keeps running until you stop it.",
     );

@@ -39,7 +39,7 @@ const WHAT_CHANGED: Record<VersionCheckCode, string> = {
 };
 
 /** The stage bar's Paper chip, in a few words. */
-export const VERSION_CHECK_CHIP: Record<VersionCheckCode, string> = {
+export const VERSION_CHECK_CHIP: Record<string, string> = {
   risk_sign_off_withdrawn: "sign-off withdrawn",
   validator_rejected: "Validator rejected",
   validator_accept_missing: "no Validator accept",
@@ -58,10 +58,19 @@ export function versionCheckWords(check: VersionCheck): string {
   return `${said} It keeps running until you stop it.`;
 }
 
-/** The deployment's version check, when the backend says one fails and Studio knows its code. */
+/**
+ * The deployment's failing version check: any served sentence is shown, even for a code Studio has
+ * no words of its own for (Architect, #947); a code with neither is left out.
+ */
 export function failingVersionCheck(deployment: PaperDeployment): VersionCheck | null {
   const check = deployment.version_check;
-  return check?.code && check.code in WHAT_CHANGED ? check : null;
+  if (!check?.code) return null;
+  return check.message?.trim() || check.code in WHAT_CHANGED ? check : null;
+}
+
+/** The stage bar chip's few words for a failing check. */
+export function versionCheckChip(check: VersionCheck): string {
+  return VERSION_CHECK_CHIP[check.code] ?? "approval changed";
 }
 
 export type PaperDeployment = {

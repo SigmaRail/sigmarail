@@ -7,7 +7,7 @@ import {
   failingVersionCheck,
   fetchPaperDeployments,
   holdsSlot,
-  VERSION_CHECK_CHIP,
+  versionCheckChip,
   versionCheckWords,
   type VersionCheck,
 } from "../api/paperDeployments";
@@ -80,7 +80,7 @@ export function stagesFor({
       title: "Paper",
       state:
         paperRunning > 0
-          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${VERSION_CHECK_CHIP[paperLapse.code]}` : ""}`
+          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${versionCheckChip(paperLapse)}` : ""}`
           : paperEver > 0
             ? "Stopped"
             : finished === 0
