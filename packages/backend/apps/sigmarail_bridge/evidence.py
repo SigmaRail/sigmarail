@@ -111,9 +111,29 @@ def standing_sign_off(tenant, ir_id: str, content_hash: str) -> RiskSignOff | No
 
 
 def standing_decision(tenant, ir_id: str, content_hash: str) -> ValidatorDecision | None:
-    """The latest Validator decision on the version, which stands (ADR 0037 rule 2)."""
-    return (ValidatorDecision.objects.filter(tenant=tenant, ir_id=ir_id, content_hash=content_hash)
-            .order_by("-created_at").first())
+    """The Validator decision that stands on the version (ADR 0037 rule 2, amended by #936)."""
+    return _standing(ValidatorDecision.objects.filter(tenant=tenant, ir_id=ir_id, content_hash=content_hash)
+                     .order_by("-created_at").prefetch_related("overrides"))
+
+
+def _standing(decisions) -> ValidatorDecision | None:
+    """Of one version's decisions, newest first: its latest rejection that no owner override
+    names, which stands even over a later accept (#936); otherwise its latest decision."""
+    decisions = list(decisions)
+    standing = next((d for d in decisions if d.decision == "reject" and not d.overrides.all()), None)
+    return standing or (decisions[0] if decisions else None)
+
+
+def validator_verdict(tenant, ir_id: str, content_hash: str) -> tuple[bool, bool]:
+    """``(rejection_stands, accepted)`` on the version, for the promotion gate. Paper needs the
+    Validator's accept on the run's exact irId and hash, or an owner override of its rejection
+    (owner, 2026-12-11; 0037 rule 4); a rejection no override names stands over any accept."""
+    standing = standing_decision(tenant, ir_id, content_hash)
+    if standing is None:
+        return False, False
+    if standing.decision == "reject" and not standing.overrides.all():
+        return True, False
+    return False, True
 
 
 def admission_evidence(tenant, ir_id: str, content_hash: str) -> dict[str, Any]:
@@ -251,9 +271,10 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
     if content_hash:
         sign_offs = sign_offs.filter(content_hash=content_hash)
         decisions = decisions.filter(content_hash=content_hash)
-    versions = {}
-    for row in decisions:  # newest first: the first decision seen on a hash stands
-        versions.setdefault(row.content_hash, row)
+    by_hash: dict[str, list[ValidatorDecision]] = {}
+    for row in decisions.order_by("-created_at"):
+        by_hash.setdefault(row.content_hash, []).append(row)
+    versions = {h: _standing(rows) for h, rows in by_hash.items()}
     hashes = sorted({*sign_offs.values_list("content_hash", flat=True), *versions})
     return {
         "ok": True,
@@ -267,7 +288,7 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
                 "standing_decision": versions[h].decision if h in versions else None,
                 "standing_decision_id": str(versions[h].id) if h in versions else None,
                 "rejection_overridden": bool(h in versions and versions[h].decision == "reject"
-                                             and versions[h].overrides.exists()),
+                                             and versions[h].overrides.all()),
             }
             for h in hashes
         ],
@@ -286,4 +307,5 @@ def _uuid(value) -> str | None:
 
 
 __all__ = ["admission_evidence", "override_rejection", "record_sign_off", "record_validator_decision",
-           "run_evidence", "standing_decision", "standing_sign_off", "version_records", "withdraw_sign_off"]
+           "run_evidence", "standing_decision", "standing_sign_off", "validator_verdict", "version_records",
+           "withdraw_sign_off"]

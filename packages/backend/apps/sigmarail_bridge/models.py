@@ -244,7 +244,8 @@ class RiskSignOff(AppendOnlyModel):
 class ValidatorDecision(AppendOnlyModel):
     """The Validator's ``accept`` or ``reject`` on one strategy version (ADR 0037 rules 1-2).
 
-    The latest decision on a version stands. A rejection lists one or more reasons.
+    A rejection stands until an owner override names it; a later accept doesn't clear it (#936).
+    Paper needs an accept or that override. A rejection lists one or more reasons.
     """
 
     DECISIONS = ("accept", "reject")

@@ -72,7 +72,11 @@ REFUSAL_WORDS = {
     "risk_sign_off_missing": ("Not approved for paper: this run wasn't made under a Risk sign-off on its version. "
                               "Once Risk signs off, run a new backtest of it."),
     "risk_sign_off_withdrawn": "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
-    "validator_rejected": "Not approved for paper: the Validator rejected this version of the strategy.",
+    # A rejection stands until the owner overrides it; a later accept doesn't clear it (#936).
+    "validator_rejected": ("Not approved for paper: the Validator rejected this version of the strategy. "
+                           "Only the owner's override lets it through."),
+    "validator_accept_missing": ("Not approved for paper yet: the Validator hasn't accepted this version of the "
+                                 "strategy."),
     "costs_not_stated": "Not approved for paper yet: this run's trading costs haven't been stated.",
     "nothing_to_sell": "This deployment has never had a paper account, so it has nothing to sell.",
     "already_sold": "This deployment's positions were already sold. Nothing was changed.",

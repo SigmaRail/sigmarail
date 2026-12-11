@@ -180,9 +180,10 @@ def test_only_the_owner_overrides_a_rejection(setup, user_factory, tenant_member
 
 # --- ADR 0037 rule 3: the gate reads the stores -----------------------------------------------
 
-def test_a_signed_off_run_with_stated_costs_and_no_rejection_starts(setup):
+def test_a_signed_off_accepted_run_with_stated_costs_starts(setup):
     _sign_off(setup)
     _admit(setup, "approval")
+    _decide(setup, "accept", ["approval"])
 
     started = _start(setup, "approval")
 
@@ -194,6 +195,7 @@ def test_a_signed_off_run_with_stated_costs_and_no_rejection_starts(setup):
     ("no_sign_off", "risk_sign_off_missing"),
     ("withdrawn", "risk_sign_off_withdrawn"),
     ("rejected", "validator_rejected"),
+    ("no_accept", "validator_accept_missing"),
     ("no_costs", "costs_not_stated"),
     ("bad_costs", "costs_not_stated"),
 ])
@@ -206,6 +208,8 @@ def test_anything_else_is_refused_with_its_plain_reason(setup, case, code):
         evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=sign_off_id, reason="r", label="risk")
     if case == "rejected":
         _decide(setup, "reject", ["approval"], ["Not reproduced."])
+    elif case not in ("no_sign_off", "no_accept"):
+        _decide(setup, "accept", ["approval"])
 
     refused = _start(setup, "approval")
 
@@ -214,21 +218,51 @@ def test_anything_else_is_refused_with_its_plain_reason(setup, case, code):
     assert not WorkspaceDeploymentReference.objects.exists()
 
 
-def test_the_latest_decision_stands_and_an_override_lets_a_rejection_through(setup):
+def _gate(run):
+    refused = promotion_records.refusal(promotion_records.load(run))
+    return refused[0] if refused else None
+
+
+def test_paper_needs_an_accept_and_a_rejection_stands_until_an_override_names_it(setup):
+    """ADR 0037 rule 2 as amended (#936), and the owner's decision of 2026-12-11: paper needs the
+    Validator's accept on the run's version; a rejection stands until the owner overrides it, and
+    a later accept is recorded but doesn't clear it."""
+    _sign_off(setup)
+    run = _admit(setup, "approval")
+    assert _gate(run) == "validator_accept_missing"
+
+    rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]["decision_id"]
+    assert _gate(run) == "validator_rejected"
+
+    accepted = _decide(setup, "accept", ["approval"])
+    assert accepted["ok"]  # recorded
+    assert _gate(run) == "validator_rejected"  # but it doesn't clear the rejection
+    stands = evidence.version_records(setup.tenant, setup.user, ir_id="leaders")["versions"][0]
+    assert (stands["standing_decision"], stands["standing_decision_id"]) == ("reject", rejected)
+
+    evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejected, reason="Owner's call.")
+    assert _gate(run) is None
+
+    again = _decide(setup, "reject", ["approval"], ["Overfit after all."])["decision"]["decision_id"]
+    assert _gate(run) == "validator_rejected"  # a new rejection needs its own override
+    evidence.override_rejection(setup.tenant, setup.user, rejection_id=again, reason="Owner's call again.")
+    assert _gate(run) is None
+
+
+def test_an_owner_override_counts_without_an_accept(setup):
     _sign_off(setup)
     run = _admit(setup, "approval")
     rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]["decision_id"]
-    assert promotion_records.refusal(promotion_records.load(run))[0] == "validator_rejected"
+    evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejected, reason="Owner's call.")
+    assert _gate(run) is None
 
+
+def test_an_accept_on_another_version_doesnt_count(setup):
+    _sign_off(setup)
+    run = _admit(setup, "approval")
     _decide(setup, "accept", ["approval"])
-    assert promotion_records.refusal(promotion_records.load(run)) is None
-
-    _decide(setup, "reject", ["approval"], ["Overfit after all."])
-    assert promotion_records.refusal(promotion_records.load(run))[0] == "validator_rejected"
-    latest = ValidatorDecision.objects.order_by("-created_at").first()
-    evidence.override_rejection(setup.tenant, setup.user, rejection_id=str(latest.id), reason="Owner's call.")
-    assert promotion_records.refusal(promotion_records.load(run)) is None
-    assert str(latest.id) != rejected  # the override names the rejection that stands
+    ValidatorDecision.objects.update(content_hash="f" * 64)  # the accept names another version
+    assert _gate(run) == "validator_accept_missing"
 
 
 # --- GraphQL and the MCP: record, never promote ----------------------------------------------

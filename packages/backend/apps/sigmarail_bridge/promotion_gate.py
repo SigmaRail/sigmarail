@@ -43,7 +43,7 @@ LIVE_DECIDE = frozenset({"before_open"})
 
 #: The refusals of ADR 0037 rule 3's checks (``promotion_records``): the run isn't approved.
 PROMOTION_CODES = frozenset({"not_promoted", "risk_sign_off_missing", "risk_sign_off_withdrawn",
-                             "validator_rejected", "costs_not_stated"})
+                             "validator_rejected", "validator_accept_missing", "costs_not_stated"})
 
 
 def _denied(code: str, error: str, **extra: Any) -> dict[str, Any]:

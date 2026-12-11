@@ -1976,8 +1976,8 @@ class Mutation(graphene.ObjectType):
         description=(
             "Record the Validator's decision on one strategy version (ADR 0037): accept or reject, the runs "
             "of that version it reproduced or examined (runIds), and, for a rejection, one or more reasons. "
-            "The latest decision on a version stands: a rejection blocks paper until a later accept or an "
-            "owner override. Records only; it never promotes or trades."
+            "Paper needs the Validator's accept on the version; a rejection blocks paper until the owner "
+            "overrides it, and a later accept doesn't clear it. Records only; it never promotes or trades."
         ),
     )
     sigmarail_override_validator_rejection = GenericScalar(
