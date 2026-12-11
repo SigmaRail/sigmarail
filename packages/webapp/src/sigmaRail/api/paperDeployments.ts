@@ -67,7 +67,7 @@ export function versionCheckWords(check: VersionCheck): string {
  */
 const NEXT_FOR_CHECK: Record<VersionCheckCode, string> = {
   risk_sign_off_withdrawn:
-    "Stop it on Deploy. To trade this version on paper again, Risk signs off again and you deploy a new backtest made after that.",
+    "Stop it on Deploy. To start this version on paper again after you stop it, Risk signs off again and you deploy a new backtest made after that.",
   validator_rejected: "Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.",
   validator_accept_missing: "Stop it on Deploy, or the Validator accepts this version. It keeps running until then.",
 };
