@@ -81,7 +81,7 @@ A backtest that reads a quarter's numbers a month early buys on earnings nobody 
   - the TICKERS columns `ticker_classification_daily` reads.
 
   A second record settles them, with the audit's findings (#995) and #996. Until it is built, the point-in-time `screener_fundamentals_daily` columns join the catalog and the `screener_ratings` columns stay out, each with its failing input on #482. #983 stays open until both are built.
-- **The column move waits for the owner.** Moving the 90 columns to `daily_fundamentals_restated` (rule 5) is reported to the owner, and its build step waits for the owner's word. The filing-date steps (rules 1 to 4) don't wait. Until the move is built, the fundamentals count from their filing date but still fail 0071 rule 5, because `daily_fundamentals` still reads restated inputs.
+- **The column move has the owner's yes.** Owner, 2026-12-11: "yes to both" ([#983](https://github.com/SigmaRail/sigmarail/issues/983#issuecomment-7636092548)), the first being the move of the 90 columns to `daily_fundamentals_restated` (rule 5). It is built with rules 1 to 4.
 - **Done when:**
   - AAPL's FY24 Q4 ARQ row first shows on the session after 2024-11-01;
   - LCNB's 2026-09-30 quarter shows `arq_datekey` 2026-11-04 and `arq_filings` 1 from the session after 2026-11-04, then 2026-11-19 and 2 from the session after 2026-11-19;
