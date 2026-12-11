@@ -10,6 +10,7 @@ import {
   canSell,
   canRestart,
   salePending,
+  NOT_APPROVED_WORDS,
   fetchPaperDeployment,
   fetchPaperDeployments,
   holdsSlot,
@@ -26,10 +27,12 @@ import {
   type PaperDeployment,
   type RunnerState,
 } from "../api/paperDeployments";
-import { fetchBacktestRuns } from "../api/backtests";
+import { fetchBacktestJob, fetchBacktestRuns } from "../api/backtests";
+import { fetchStrategyEvidence } from "../api/evidence";
+import { approvalLines } from "../lib/approvalChecklist";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
-import { deployVerdict } from "../lib/deployVerdict";
+import { deployVerdict, gateCode } from "../lib/deployVerdict";
 import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
@@ -622,6 +625,30 @@ export function PromotePanel({
     : null;
   const canDeploy = verdict?.kind === "can_deploy";
 
+  // What the run still needs, each part on its own line (#904); the gate names only the first.
+  // Only for an approval refusal or a pass: a technical refusal is about the run, not its sign-offs.
+  const refusalCode = gateQuery.isLoading ? undefined : gateCode(gateQuery.data, gateQuery.error);
+  const showApproval =
+    Boolean(selectedRunId && irId) &&
+    (refusalCode === null || (refusalCode !== undefined && refusalCode !== "not_promoted" && Boolean(NOT_APPROVED_WORDS[refusalCode])));
+  const jobQuery = useQuery({
+    queryKey: ["backtest-job", selectedRunId],
+    queryFn: () => fetchBacktestJob(selectedRunId!),
+    enabled: showApproval,
+    staleTime: 60_000,
+  });
+  const contentHash = String(jobQuery.data?.strategy_content_hash ?? "");
+  const evidenceQuery = useQuery({
+    queryKey: ["strategy-evidence", irId, contentHash],
+    queryFn: () => fetchStrategyEvidence(irId, contentHash),
+    enabled: showApproval && Boolean(contentHash),
+    staleTime: 60_000,
+  });
+  const approval =
+    showApproval && jobQuery.data && evidenceQuery.data
+      ? approvalLines({ evidence: jobQuery.data.evidence, records: evidenceQuery.data, contentHash, gateCode: refusalCode ?? null })
+      : null;
+
   // --- WebMCP action bindings (agent control of the deploy panel). Starting a paper
   // deployment is a person's step in Studio only (ADR 0100), so agents can only select a run.
   useEffect(() => {
@@ -729,6 +756,23 @@ export function PromotePanel({
                   {verdict.text}
                 </p>
                 </Learnable>
+              ) : null}
+              {approval ? (
+                <ul data-testid="approval-checklist" aria-label="What this run needs for paper" className="mt-2 space-y-1 text-[12px]">
+                  {approval.map((line) => (
+                    <li key={line.id} data-testid={`approval-${line.id}`} data-met={line.met === null ? "none" : String(line.met)} className="flex gap-2">
+                      <span aria-hidden="true" className={line.met === false ? "font-semibold text-danger" : line.met ? "text-accent" : "text-ink-muted"}>
+                        {line.met === false ? "✕" : line.met ? "✓" : "–"}
+                      </span>
+                      <span className={line.met === false ? "text-ink" : "text-ink-muted"}>
+                        <span className="sr-only">{line.met === false ? "Missing: " : line.met ? "Done: " : "Not required: "}</span>
+                        {line.text}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : showApproval && (jobQuery.isError || evidenceQuery.isError) ? (
+                <p className="mt-2 text-[11px] text-ink-muted">This run's sign-offs couldn't be read just now.</p>
               ) : null}
               {canDeploy ? (
                 <>

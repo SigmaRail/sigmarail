@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
+import * as evidence from "../api/evidence";
 import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
 import { LearnProvider } from "../learn/LearnProvider";
@@ -10,6 +11,7 @@ import { learnContentFromSpec } from "../learn/specContent";
 import { DEPLOY_TOPICS, DEPLOY_TOUR_ID, deployTours } from "../learn/tours";
 
 jest.mock("../api/live");
+jest.mock("../api/evidence");
 jest.mock("../api/backtests");
 jest.mock("../api/paperDeployments", () => ({
   ...jest.requireActual("../api/paperDeployments"),
@@ -59,7 +61,15 @@ function renderPanel({
   deployments = [] as PaperDeployment[],
   learn = null as ReturnType<typeof learnContentFromSpec> | null,
   gate = { ok: true } as Record<string, unknown>,
+  job = { job_id: "j", status: "done", strategy_content_hash: "h1", evidence: { status: "evidence", sign_off_id: "s1" } } as Record<string, unknown>,
+  records = {
+    versions: [{ content_hash: "h1", standing_sign_off_id: "s1", standing_decision: null, standing_decision_id: null, rejection_overridden: false }],
+    sign_offs: [{ sign_off_id: "s1", content_hash: "h1", withdrawn: false }],
+    decisions: [],
+  } as Record<string, unknown>,
 } = {}) {
+  jest.mocked(backtests.fetchBacktestJob).mockResolvedValue(job as never);
+  jest.mocked(evidence.fetchStrategyEvidence).mockResolvedValue(records as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run as never]);
   jest.mocked(live.fetchLiveAccountProfiles).mockResolvedValue(accounts as never);
   jest.mocked(live.fetchPromotionGate).mockResolvedValue(gate as never);
@@ -338,6 +348,34 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^Not approved for paper yet: Risk sign-offs/);
     expect(await screen.findByTestId("no-deployments")).toHaveTextContent("None can start until a run is approved for paper.");
     expect(screen.getByTestId("no-deployments")).not.toHaveTextContent("deploy it to paper");
+  });
+});
+
+describe("what a run still needs for paper (#904)", () => {
+  it("lists each part under the gate's sentence: the missing sign-off and the Validator's reasons", async () => {
+    renderPanel({
+      gate: { ok: false, code: "risk_sign_off_missing", message: "Not approved for paper yet: Risk hasn't signed off this run's limits." },
+      job: { job_id: "j", status: "done", strategy_content_hash: "h1", evidence: { status: "exploratory", sign_off_id: null } },
+      records: {
+        versions: [{ content_hash: "h1", standing_sign_off_id: null, standing_decision: "reject", standing_decision_id: "d1", rejection_overridden: false }],
+        sign_offs: [],
+        decisions: [{ decision_id: "d1", content_hash: "h1", decision: "reject", reasons: ["too few trades"] }],
+      },
+    });
+    expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("Risk hasn't signed off this run's limits.");
+    const list = await screen.findByTestId("approval-checklist");
+    expect(within(list).getByTestId("approval-risk")).toHaveAttribute("data-met", "false");
+    expect(within(list).getByTestId("approval-risk")).toHaveTextContent("Missing: Risk hasn't signed off this version's limits.");
+    expect(within(list).getByTestId("approval-validator")).toHaveTextContent("The Validator rejected this version: too few trades");
+    expect(evidence.fetchStrategyEvidence).toHaveBeenCalledWith(RUN.ir_id, "h1");
+  });
+
+  it("shows no checklist while the sign-off records aren't kept (not_promoted)", async () => {
+    renderPanel({ gate: { ok: false, code: "not_promoted" } });
+    await screen.findByTestId("deploy-verdict");
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper yet"));
+    expect(screen.queryByTestId("approval-checklist")).toBeNull();
+    expect(backtests.fetchBacktestJob).not.toHaveBeenCalled();
   });
 });
 

@@ -108,6 +108,11 @@ export const REQUEST_DEPLOYMENT_MUTATION = `mutation SigmaRailRequestDeployment(
 
 type GraphQLResponse = { data?: Record<string, unknown>; errors?: Array<{ message?: string }> };
 
+/** One SigmaRail GraphQL field in the active workspace; shared with the evidence reads (#904). */
+export async function sigmarailGraphql(query: string, variables: Record<string, unknown>, field: string): Promise<unknown> {
+  return graphql(query, variables, field);
+}
+
 async function graphql(query: string, variables: Record<string, unknown>, field: string): Promise<unknown> {
   const tenantId = getActiveTenantId();
   if (!tenantId) throw new Error("No active workspace");

@@ -34,6 +34,14 @@ export function gateCode(gate: PromotionGateResult | undefined, error: unknown):
   return error ? "" : null;
 }
 
+/** The gate's own sentence for a refusal (#904): the backend's words, so Studio and the MCP agree. */
+function servedMessage(gate: PromotionGateResult | undefined, error: unknown): string {
+  const fromGate = gate && !gate.ok ? gate.message : undefined;
+  const fromError = error instanceof ApiError ? error.body?.message : undefined;
+  const text = typeof fromGate === "string" ? fromGate : typeof fromError === "string" ? fromError : "";
+  return text.trim();
+}
+
 /**
  * Refusals that aren't about the run but about its approval (ADR 0065 rule 8, ADR 0100 rule 6):
  * said whole, since "Run a new backtest" isn't the way out of them.
@@ -55,7 +63,7 @@ export function deployVerdict({
   if (gateLoading) return { kind: "checking", text: "Checking whether this run can approve a deployment…" };
   const code = gateCode(gate, gateError);
   if (code === "live_schedule_not_built") return { kind: "at_close", text: AT_CLOSE };
-  if (code !== null && NOT_APPROVED[code]) return { kind: "gate_failed", text: NOT_APPROVED[code] };
+  if (code !== null && NOT_APPROVED[code]) return { kind: "gate_failed", text: servedMessage(gate, gateError) || NOT_APPROVED[code] };
   if (code !== null) {
     const reason = GATE_REASONS[code] ?? "it didn't pass the deployment check";
     return {
