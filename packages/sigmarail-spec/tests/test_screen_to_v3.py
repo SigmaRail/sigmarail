@@ -154,3 +154,8 @@ def test_a_flag_compared_with_1_or_0_compares_with_true_or_false():
 def test_no_screen_is_not_usable():
     assert screen_to_v3_query({})["code"] == "no_query"
     assert screen_to_v3_query(None)["code"] == "no_query"
+
+
+def test_the_screeners_own_spine_is_not_a_custom_one():
+    assert screen_to_v3_query({**HIGH_RS, "spine": "screener_price_tech_daily"})["usable"]
+    assert screen_to_v3_query({**HIGH_RS, "spine": "daily_fundamentals"})["reason"] == "it uses a custom row spine"

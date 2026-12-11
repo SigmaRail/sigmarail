@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .lang import FieldCatalog, check_query, parse_query, screener_catalog
+from .lang import SCREENER_TABLE, FieldCatalog, check_query, parse_query, screener_catalog
 
 SCREENER_SOURCES = frozenset({"screener", "daily_screener"})
 _ARITH = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
@@ -198,7 +198,9 @@ def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[s
     source = spec.get("from")
     if source and str(source) not in SCREENER_SOURCES:
         return _refusal("other_source", f"it reads “{source}”; version 3 queries read the screener")
-    unsupported = [label for key, label in UNSUPPORTED_KEYS.items() if _present(spec.get(key))]
+    # The screener's own spine is the default, not a custom one.
+    unsupported = [label for key, label in UNSUPPORTED_KEYS.items()
+                   if _present(spec.get(key)) and not (key == "spine" and spec.get(key) == SCREENER_TABLE)]
     if unsupported:
         return _refusal("unsupported_part", f"it uses {' and '.join(unsupported)}")
 
