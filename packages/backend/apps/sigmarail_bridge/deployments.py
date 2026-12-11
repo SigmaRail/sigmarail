@@ -33,12 +33,17 @@ MAX_RUNNING = 2
 
 #: Runner statuses that mean the deployment's container is not running and won't be restarted.
 #: The paper runner writes one of these when a deployment stops or it gives up on one.
-RUNNER_ENDED = frozenset({"stopped", "failed", "liquidated", "partially_liquidated"})
+RUNNER_ENDED = frozenset({"stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"})
 
 #: The runner's report that a stop-and-sell closed every position, and that it closed only some
 #: (#917 review 1). Only a full sale is done; another sale may be asked for after a partial one.
 SOLD = "liquidated"
 PARTLY_SOLD = "partially_liquidated"
+#: The runner gave up on a stop-and-sell it couldn't carry out (#942): nothing was sold. Like a
+#: partial sale, it ends that sale; a person may ask for another, and the account stays held.
+SALE_GAVE_UP = "liquidation_failed"
+#: A stop-and-sell the runner ended without selling everything; a new one clears the status.
+SALE_NOT_DONE = frozenset({PARTLY_SOLD, SALE_GAVE_UP})
 
 #: Every start takes this transaction-scoped advisory lock before it counts slots, so two
 #: starts can't both see a free slot (a row lock doesn't stop a concurrent insert).
@@ -46,7 +51,7 @@ START_LOCK = 8830100
 
 #: Requests that reopen an ended deployment. The runner lists a stop-and-sell whatever its
 #: status (until it reports ``liquidated``), so only a start needs its status cleared; a new
-#: stop-and-sell clears a partial sale's, so it shows as pending again.
+#: stop-and-sell clears a partial or given-up sale's, so it shows as pending again.
 REOPENS = frozenset({"start"})
 
 
@@ -180,16 +185,16 @@ def _record(row: WorkspaceDeploymentReference, action: str) -> None:
     row.requested_action, row.requested_at = action, timezone.now()
     fields = ["requested_action", "requested_at", "updated_at"]
     if (action in REOPENS and row.runner_status in RUNNER_ENDED) or (
-            action == "stop_and_liquidate" and row.runner_status == PARTLY_SOLD):
+            action == "stop_and_liquidate" and row.runner_status in SALE_NOT_DONE):
         row.runner_status, row.heartbeat_at = "", None
         fields += ["runner_status", "heartbeat_at"]
     row.save(update_fields=fields)
 
 
 def _sale_pending(row: WorkspaceDeploymentReference) -> bool:
-    """A stop-and-sell the runner hasn't reported on; a new request replaces it. A partial sale
-    was reported: a start after it cancels nothing (#917 review 1)."""
-    return row.requested_action == "stop_and_liquidate" and row.runner_status not in (SOLD, PARTLY_SOLD)
+    """A stop-and-sell the runner hasn't reported on; a new request replaces it. A partial or
+    given-up sale was reported: a start after it cancels nothing (#917 review 1, #942)."""
+    return row.requested_action == "stop_and_liquidate" and row.runner_status not in (SOLD, *SALE_NOT_DONE)
 
 
 def _uses_account(row: WorkspaceDeploymentReference) -> bool:
@@ -355,5 +360,5 @@ def request_deployment_action(
             "cancelled_sale": cancels_sale}
 
 
-__all__ = ["MAX_RUNNING", "PARTLY_SOLD", "RUNNER_ENDED", "SOLD", "deployment_fields", "holds_slot",
+__all__ = ["MAX_RUNNING", "PARTLY_SOLD", "RUNNER_ENDED", "SALE_GAVE_UP", "SOLD", "deployment_fields", "holds_slot",
            "request_deployment_action"]

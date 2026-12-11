@@ -197,7 +197,7 @@ def test_a_sale_is_refused_while_another_deployment_holds_its_account(setup):
     assert other.requested_action == "start"
 
 
-@pytest.mark.parametrize("runner_status", ["", "failed", "partially_liquidated"])
+@pytest.mark.parametrize("runner_status", ["", "failed", "partially_liquidated", "liquidation_failed"])
 def test_an_account_with_a_sale_still_to_finish_is_in_use(setup, runner_status):
     """A pending sale sells everything in the account, and a partial one leaves shares there:
     another deployment started on it would count them as its own."""
@@ -348,27 +348,29 @@ def test_a_start_cancels_a_pending_sale_only_when_asked_to(setup):
     assert (row.requested_action, row.runner_status) == ("start", "")
 
 
-def test_after_a_partial_sale_another_sale_may_be_asked_for(setup):
-    """#917 review 1: a sale that closed only some positions isn't done; already_sold is only
-    for a full one. Asking again clears the partial status, so the new sale shows as pending."""
+@pytest.mark.parametrize("ended_sale", ["partially_liquidated", "liquidation_failed"])
+def test_after_a_partial_or_given_up_sale_another_sale_may_be_asked_for(setup, ended_sale):
+    """#917 review 1, #942: a sale that closed only some positions, or that the runner gave up on,
+    isn't done; already_sold is only for a full one. Asking again clears the runner's status, so
+    the runner lists the new sale and it shows as pending."""
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
     WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(
-        runner_status="partially_liquidated")
+        runner_status=ended_sale, heartbeat_at=timezone.now())
 
     again = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
 
     assert again["ok"], again
     row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
-    assert (row.requested_action, row.runner_status) == ("stop_and_liquidate", "")
+    assert (row.requested_action, row.runner_status, row.heartbeat_at) == ("stop_and_liquidate", "", None)
     assert not holds_slot(row)
 
 
-def test_a_start_after_a_partial_sale_cancels_nothing_pending(setup):
+@pytest.mark.parametrize("ended_sale", ["partially_liquidated", "liquidation_failed"])
+def test_a_start_after_a_partial_or_given_up_sale_cancels_nothing_pending(setup, ended_sale):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(
-        runner_status="partially_liquidated")
+    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status=ended_sale)
 
     started = _ask(setup, action="start", deployment_id=deployment_id)
 
