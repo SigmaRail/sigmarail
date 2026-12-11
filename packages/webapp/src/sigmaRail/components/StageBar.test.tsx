@@ -29,10 +29,10 @@ describe("a strategy's stages (#929)", () => {
   });
 
   it("says a running deployment's approval was withdrawn, and that it keeps running (#942)", () => {
-    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: "risk_sign_off_withdrawn" }));
+    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: { code: "risk_sign_off_withdrawn", message: "Not approved for paper: Risk withdrew its sign-off on this run's limits." } }));
     expect(s.paper).toMatchObject({ state: "Running, sign-off withdrawn", status: "reached" });
     expect(s.paper!.gate).toBe(
-      "Since this deployment started, Risk withdrew its sign-off on this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
+      "Not approved for paper: Risk withdrew its sign-off on this run's limits. It keeps running until you stop it.",
     );
   });
 

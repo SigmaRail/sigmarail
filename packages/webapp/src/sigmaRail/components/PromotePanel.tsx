@@ -14,7 +14,7 @@ import {
   failingVersionCheck,
   hasPaperAccount,
   versionCheckWords,
-  type VersionCheckCode,
+  type VersionCheck,
   releasesAccount,
   NOT_APPROVED_WORDS,
   fetchPaperDeployment,
@@ -150,7 +150,7 @@ export function DeploymentRow({
       <div className="mt-1 whitespace-normal text-[10px]">
         <RunnerBadge deployment={deployment} />
       </div>
-      {lapse ? <ApprovalLapsed code={lapse} compact /> : null}
+      {lapse ? <ApprovalLapsed check={lapse} compact /> : null}
       {failure ? (
         <p data-testid="sale-failed-alert" className="mt-1 whitespace-normal text-[10px] text-ink">
           The runner said: {failure}
@@ -161,13 +161,13 @@ export function DeploymentRow({
 }
 
 /** A running deployment whose approval was withdrawn after it started (#942 point 2). */
-function ApprovalLapsed({ code, compact = false }: { code: VersionCheckCode; compact?: boolean }) {
+function ApprovalLapsed({ check, compact = false }: { check: VersionCheck; compact?: boolean }) {
   return (
     <p
       data-testid="approval-lapsed"
       className={compact ? "mt-1 whitespace-normal text-[10px] font-medium text-warn" : "rounded border border-warn bg-surface-sunk px-2 py-1.5 text-ink"}
     >
-      {versionCheckWords(code)}
+      {versionCheckWords(check)}
     </p>
   );
 }
@@ -395,7 +395,7 @@ function DeploymentMonitor({
         </div>
       </div>
 
-      {lapse ? <ApprovalLapsed code={lapse} /> : null}
+      {lapse ? <ApprovalLapsed check={lapse} /> : null}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
         <dt className="text-ink-muted">Status</dt>
         <dd><RunnerBadge deployment={deployment} /></dd>

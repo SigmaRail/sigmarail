@@ -45,15 +45,23 @@ export const VERSION_CHECK_CHIP: Record<VersionCheckCode, string> = {
   validator_accept_missing: "no Validator accept",
 };
 
-/** A running deployment whose version now fails the gate: what changed, and what that means (Architect, #942). */
-export function versionCheckWords(code: VersionCheckCode): string {
-  return `${WHAT_CHANGED[code]} It keeps running until you stop it. A new start will be refused until this is resolved.`;
+export type VersionCheck = { code: VersionCheckCode; message: string };
+
+/**
+ * A running deployment whose version now fails the gate: the gate's own sentence, as served, then
+ * what that means for the deployment (Architect, #942). The served sentence is used as is, since
+ * validator_accept_missing can be on a deployment started before the accept rule; Studio's own
+ * words are only the fallback when none is served.
+ */
+export function versionCheckWords(check: VersionCheck): string {
+  const said = check.message?.trim() || `${WHAT_CHANGED[check.code]} A new start will be refused until this is resolved.`;
+  return `${said} It keeps running until you stop it.`;
 }
 
-/** The deployment's version check, when the backend says one fails and Studio has words for it. */
-export function failingVersionCheck(deployment: PaperDeployment): VersionCheckCode | null {
-  const code = deployment.version_check?.code;
-  return code && code in WHAT_CHANGED ? code : null;
+/** The deployment's version check, when the backend says one fails and Studio knows its code. */
+export function failingVersionCheck(deployment: PaperDeployment): VersionCheck | null {
+  const check = deployment.version_check;
+  return check?.code && check.code in WHAT_CHANGED ? check : null;
 }
 
 export type PaperDeployment = {

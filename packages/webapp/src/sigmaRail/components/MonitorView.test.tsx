@@ -96,10 +96,10 @@ describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
 });
 
 describe("Monitor: a version check that fails after a start (#942 point 2)", () => {
-  it("names what changed, says it keeps running and that a new start will be refused, from the backend's version_check", async () => {
+  it("shows the gate's served sentence and says it keeps running, from the backend's version_check", async () => {
     renderMonitor([{ ...running, version_check: { code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version." } }]);
     expect(await screen.findByTestId("approval-lapsed")).toHaveTextContent(
-      "Since this deployment started, the Validator rejected this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
+      "Not approved for paper: the Validator rejected this version. It keeps running until you stop it.",
     );
   });
 });

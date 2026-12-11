@@ -215,15 +215,18 @@ describe("paper deployments client (#883)", () => {
 });
 
 describe("a version check that fails after a start (#942 point 2)", () => {
-  it("reads the backend's code and words it as the Architect decided", () => {
+  it("shows the gate's served sentence, then that it keeps running; Studio's words only when none is served", () => {
     const { failingVersionCheck, versionCheckWords } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
     const d = { deployment_id: "d", ir_id: "s", approval_run_id: "r", status: null, requested_action: "start", requested_at: null,
       runner_status: "running", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null } as import("./paperDeployments").PaperDeployment;
     expect(failingVersionCheck(d)).toBeNull();
-    expect(failingVersionCheck({ ...d, version_check: { code: "risk_sign_off_withdrawn", message: "x" } })).toBe("risk_sign_off_withdrawn");
+    expect(failingVersionCheck({ ...d, version_check: { code: "risk_sign_off_withdrawn", message: "x" } })?.code).toBe("risk_sign_off_withdrawn");
     expect(failingVersionCheck({ ...d, version_check: { code: "costs_not_stated" as never, message: "x" } })).toBeNull();
-    expect(versionCheckWords("risk_sign_off_withdrawn")).toBe(
-      "Since this deployment started, Risk withdrew its sign-off on this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
+    expect(versionCheckWords({ code: "validator_accept_missing", message: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy." })).toBe(
+      "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. It keeps running until you stop it.",
+    );
+    expect(versionCheckWords({ code: "risk_sign_off_withdrawn", message: "" })).toBe(
+      "Since this deployment started, Risk withdrew its sign-off on this version. A new start will be refused until this is resolved. It keeps running until you stop it.",
     );
   });
 });

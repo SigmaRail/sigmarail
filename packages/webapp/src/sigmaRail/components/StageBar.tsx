@@ -9,7 +9,7 @@ import {
   holdsSlot,
   VERSION_CHECK_CHIP,
   versionCheckWords,
-  type VersionCheckCode,
+  type VersionCheck,
 } from "../api/paperDeployments";
 import { AT_CLOSE, type DeployVerdict } from "../lib/deployVerdict";
 import { usePaperReadiness, type PaperReadiness } from "../lib/paperReadiness";
@@ -50,7 +50,7 @@ export function stagesFor({
   paperRunning: number;
   paperEver: number;
   /** What changed on a running deployment's version since it started (#942), or null. */
-  paperLapse?: VersionCheckCode | null;
+  paperLapse?: VersionCheck | null;
 }): Stage[] {
   const done = (runs ?? []).filter((run) => run.status === "done");
   const finished = done.length;
@@ -80,7 +80,7 @@ export function stagesFor({
       title: "Paper",
       state:
         paperRunning > 0
-          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${VERSION_CHECK_CHIP[paperLapse]}` : ""}`
+          ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${VERSION_CHECK_CHIP[paperLapse.code]}` : ""}`
           : paperEver > 0
             ? "Stopped"
             : finished === 0
@@ -173,7 +173,7 @@ export function StageBar({
   });
   const readiness = usePaperReadiness(id ? runsQuery.data : []);
   const mine = (deploymentsQuery.data ?? []).filter((d) => d.ir_id?.trim() === id);
-  const lapses = mine.filter(holdsSlot).map(failingVersionCheck).filter((code): code is VersionCheckCode => code !== null);
+  const lapses = mine.filter(holdsSlot).map(failingVersionCheck).filter((check): check is VersionCheck => check !== null);
   const stages = stagesFor({
     saved: saved && Boolean(id),
     runs: id ? runsQuery.data : [],
