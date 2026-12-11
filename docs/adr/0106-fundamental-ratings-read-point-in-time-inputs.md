@@ -1,9 +1,9 @@
 # 0106. The fundamental ratings read only point-in-time inputs
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-11, #1013), by the Lead (ADR 0065 rule 8), with the owner's yes for rule 4 ([#983](https://github.com/SigmaRail/sigmarail/issues/983#issuecomment-7636092548))
 - **Date:** 2026-12-11
 - **Context doc:** [data-sources.md](../architecture/data-sources.md), Point in time and DAILY; [contracts.md](../architecture/contracts.md), Screener and catalog fields, and ClickHouse tables and transforms. Follows [0105](0105-fundamentals-on-their-filing-date.md), which left the ratings' other inputs to this record. Applies 0003, 0047 (labels as of the data date) and 0071 rule 5. Issues #983, #995 and #996.
-- **Need:** the owner's request, 2026-12-11: "Fix fundamentals first" ([#983](https://github.com/SigmaRail/sigmarail/issues/983#issuecomment-7635476985)). The MVP strategy itself reads no rating. The built-in trend-template screen reads `high_growth_momentum_rating`, `overall_score` and `classification`, and its conversion to a version 3 query is refused with `not_point_in_time` at that filter (#482, M3). After 0105, every `screener_ratings` column still fails 0071 rule 5 on four inputs outside the as-reported fundamentals. The same request is the yes ADR 0066 rule 5 asks for where a rating's value changes because its input becomes point in time. One removal is beyond it and is listed under Consequences.
+- **Need:** the owner's request, 2026-12-11: "Fix fundamentals first" ([#983](https://github.com/SigmaRail/sigmarail/issues/983#issuecomment-7635476985)). The MVP strategy itself reads no rating. The built-in trend-template screen reads `high_growth_momentum_rating`, `overall_score` and `classification`, and its conversion to a version 3 query is refused with `not_point_in_time` at that filter (#482, M3). After 0105, every `screener_ratings` column still fails 0071 rule 5 on four inputs outside the as-reported fundamentals. The same request is the yes ADR 0066 rule 5 asks for where a rating's value changes because its input becomes point in time. One removal is beyond it and has the owner's own yes (Consequences).
 - **Cost:**
   - No new table and no new source load.
   - Four new columns in `daily_fundamentals`, not delivered to Screens or the catalog.
@@ -47,9 +47,9 @@ A rating is only as point in time as its worst input. 0105 fixes the growth inpu
 
 ## Consequences
 
-- **Rule 4's build step waits for the owner.** `screener_ratings` is a registered core dataset (`sigmarail.core.screener_ratings`), and rule 4 removes `is_bull_market` from it. The column stays served on `screener_ratings_daily`. The Lead has asked the owner, and that step waits for the owner's word. Rules 1 to 3 don't wait, but no rating column passes the check until rule 4 is in.
+- **Rule 4 has the owner's yes.** `screener_ratings` is a registered core dataset (`sigmarail.core.screener_ratings`), and rule 4 removes `is_bull_market` from it. The column stays served on `screener_ratings_daily`. Owner, 2026-12-11: "yes to both" ([#983](https://github.com/SigmaRail/sigmarail/issues/983#issuecomment-7636092548)), the second being this removal.
 - **Rules 1 and 2 are covered by the owner's request.** They replace inputs that were not known on the day, which is the defect. Seven served rating fields change value, and the Lead reports them to the owner. Rule 3 is already decided by 0047 rule 1.
-- **Depends on 0105's column move.** Until the restated columns leave `daily_fundamentals` (0105 rule 5, waiting for the owner's word), every rating still fails on that table's restated inputs, whatever this record fixes.
+- **Depends on 0105's column move** (0105 rule 5, which has the owner's yes). Until the restated columns leave `daily_fundamentals`, every rating still fails on that table's restated inputs.
 - **Done when:**
   - the lineage check passes 23 `screener_ratings` columns, `high_growth_momentum_rating` among them, and fails `is_bull_market` on the market lineage;
   - the built-in trend-template screen converts to a version 3 query (`usable_in_strategy`);
