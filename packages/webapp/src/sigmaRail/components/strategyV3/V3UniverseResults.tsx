@@ -29,6 +29,7 @@ import {
 import { errorText as plainErrorText } from "../RequestState";
 import { PanelState, panelStatus, UpdatingBadge, type PanelStatus } from "../PanelState";
 import { formatValue } from "./v3Format";
+import { formatDate, formatDateRange, formatNumber } from "../../lib/format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
 import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
@@ -63,30 +64,9 @@ function withVerdict(row: Record<string, unknown>, verdict: RowVerdict | undefin
   };
 }
 
-/** "3 Jun", or "3 Jun 2026" with the year, for an ISO date. */
-function shortDay(iso: string, withYear = false): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!m) return iso;
-  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    ...(withYear ? { year: "numeric" as const } : {}),
-    timeZone: "UTC",
-  });
-}
-
-/** "2 Jun – 30 Jun 2025", or "2 Dec 2025 – 5 Jan 2026" across a year end (#810 review). */
-function dayRange(first: string, last: string): string {
-  const sameYear = first.slice(0, 4) === last.slice(0, 4);
-  return `${shortDay(first, !sameYear)} – ${shortDay(last, true)}`;
-}
-
-/** "3 June 2026" for an ISO date; the date itself when it isn't one. */
+/** "3 Jun 2026" for an ISO date, as every Studio page writes dates (#1003); the text itself when it isn't one. */
 export function longDate(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return iso;
-  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? formatDate(iso) : iso;
 }
 
 function compareValues(left: unknown, right: unknown): number {
@@ -224,7 +204,7 @@ export function V3UniverseResults({
     const days = [...runCounts.counts.keys()].sort();
     const first = matchingRun.start || days[0]!;
     const last = matchingRun.end || days[days.length - 1]!;
-    const covers = dayRange(first, last);
+    const covers = formatDateRange(first.slice(0, 10), last.slice(0, 10));
     return {
       counts: runCounts.counts,
       label: `Members after rules (from run ${run}, ${covers})`,
@@ -388,7 +368,7 @@ export function V3UniverseResults({
           onSelectSector={setSector}
           membersOf={membersOf}
           compactOnPhone
-          caption={`Share of ${members.sectors.count.toLocaleString()} rows${
+          caption={`Share of ${formatNumber(members.sectors.count)} rows${
             rsMedian != null ? ` · RS median ${formatRating(rsMedian)}` : ""}`}
         />
       ) : null}
@@ -401,14 +381,14 @@ export function V3UniverseResults({
                 <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
                 {runMembers != null ? (
                   <span data-testid="v3-universe-run-members" className="font-semibold text-ink">
-                    {` · ${runMembers.toLocaleString()} members`}
+                    {` · ${formatNumber(runMembers)} members`}
                   </span>
                 ) : null}
               </>
             ) : membersStatus.kind !== "ready" ? null : (
-              `${(members?.count ?? 0).toLocaleString()} matches`
+              `${formatNumber(members?.count ?? 0)} matches`
             )}
-            {sector ? ` · showing ${sectorRows.length.toLocaleString()} in ${sector}` : ""}
+            {sector ? ` · showing ${formatNumber(sectorRows.length)} in ${sector}` : ""}
             {/* Beside the count it updates, not at the line's end (designer on ade12acd). */}
             <UpdatingBadge
               className="ml-2 align-middle"

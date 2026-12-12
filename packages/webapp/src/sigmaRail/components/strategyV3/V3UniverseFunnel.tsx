@@ -5,8 +5,9 @@ import { fetchUniverseFunnel, type UniverseFunnel, type UniverseFunnelLine } fro
 import { cn } from "../../lib/utils";
 import { useLearn } from "../../learn/LearnProvider";
 import type { V3Document } from "./v3Document";
+import { formatDate, formatNumber } from "../../lib/format";
 
-const count = (n: number) => n.toLocaleString("en-US");
+const count = (n: number) => formatNumber(n);
 
 /** "412 matched, limit keeps 50", or "412 matched" when the limit cuts nothing. */
 export function describeMatched(funnel: Pick<UniverseFunnel, "matched" | "limit">): string {
@@ -154,15 +155,9 @@ function CountsButton({ children, className, testId, label }: { children: ReactN
   );
 }
 
+/** An ISO day as every Studio page writes dates (#1003); the text itself when it isn't one. */
 function longDay(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!m) return iso;
-  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  return /^\d{4}-\d{2}-\d{2}/.test(iso) ? formatDate(iso.slice(0, 10)) : iso;
 }
 
 /** The results' session picker, which the scanned line's date scrolls to. */

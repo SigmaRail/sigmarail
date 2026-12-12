@@ -4,6 +4,7 @@
  */
 import { isV3Document, type V3Expr } from "../strategyV3/v3Document";
 import type { BacktestSpecSummary } from "../../types";
+import { formatDate, MISSING } from "../../lib/format";
 
 /** `rs_rating` -> "rs rating". */
 function words(field: string): string {
@@ -78,16 +79,14 @@ export function describeTrades(spec: BacktestSpecSummary): string {
   return "What it trades isn't recorded.";
 }
 
-const DATE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-
 /** "Saved 7 Dec 2026", or null when the strategy carries no date. */
 export function describeSaved(spec: BacktestSpecSummary): string | null {
   const iso = spec.last_saved?.at ?? spec.updated_at ?? spec.created_at;
   if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
+  const day = formatDate(iso);
+  if (day === MISSING) return null;
   const by = spec.last_saved?.source === "mcp" ? " by a SigmaRail MCP agent" : "";
-  return `Saved ${DATE.format(date)}${by}`;
+  return `Saved ${day}${by}`;
 }
 
 /** What kind of library item this is, or null for an ordinary strategy. */

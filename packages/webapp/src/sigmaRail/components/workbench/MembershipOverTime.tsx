@@ -22,6 +22,7 @@ import { SectorMembershipAreaChart } from "./SectorMembershipAreaChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { PanelState, UpdatingBadge } from "../PanelState";
+import { formatDateRange, formatNumber } from "../../lib/format";
 
 interface MembershipOverTimeProps {
   /** The screen being charted — only its `where` matters (the summary leans the spec itself). */
@@ -201,12 +202,12 @@ export function MembershipOverTime({
       ) : null}
       {rangeQuery.data && (
         <>
-          <p className="font-mono text-[10px] text-ink-muted">
-            {/* Plain words, naming the line as its legend does (#810 review). */}
-            Average {String(rangeQuery.data.summary?.avg_members_per_day ?? "—")} {(memberLabel ?? "Members").toLowerCase()} ·{" "}
-            {String(rangeQuery.data.summary?.points ?? rangeQuery.data.summary?.trading_days ?? dates.length)}
-            {rangeQuery.data.summary?.sampled ? ` of ${rangeQuery.data.summary.trading_days}` : ""} sessions shown ·{" "}
-            {rangeFrom} → {rangeTo}
+          <p data-testid="membership-summary" className="text-[10px] text-ink-muted">
+            {/* Plain words, naming the line as its legend does (#810 review); values by the shared helper (#1003). */}
+            Average {formatNumber(rangeQuery.data.summary?.avg_members_per_day, { digits: 1 })} {(memberLabel ?? "Members").toLowerCase()} ·{" "}
+            {formatNumber(rangeQuery.data.summary?.points ?? rangeQuery.data.summary?.trading_days ?? dates.length)}
+            {rangeQuery.data.summary?.sampled ? ` of ${formatNumber(rangeQuery.data.summary.trading_days)}` : ""} sessions shown ·{" "}
+            {formatDateRange(rangeFrom || null, rangeTo || null)}
           </p>
           {priceTicker ? (
             <MembershipPriceChart

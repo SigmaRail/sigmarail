@@ -21,6 +21,7 @@ import {
 } from "../lib/tablePreferences";
 import { cn } from "../lib/utils";
 import type { ScreenField, IrOperand } from "../types";
+import { formatMoney, formatNumber, formatPercent } from "../lib/format";
 import { FieldInfoPopover } from "./workbench/FieldInfoPopover";
 import { PanelState, UpdatingBadge, type PanelStatus } from "./PanelState";
 import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
@@ -166,11 +167,11 @@ function formatCell(
   if (value == null || value === "" ) return "—";
   switch (format) {
     case "num":
-      return formatNum(value, 1);
+      return formatNumber(finiteOrNull(value), { digits: 1 });
     case "int":
-      return formatNum(value, 0);
+      return formatNumber(finiteOrNull(value));
     case "price":
-      return `$${formatNum(value, 2)}`;
+      return formatMoney(finiteOrNull(value), { digits: 2 });
     case "vol": {
       const n = Number(value);
       if (!Number.isFinite(n)) return "—";
@@ -180,9 +181,9 @@ function formatCell(
       return String(Math.round(n));
     }
     case "pct": {
-      const n = Number(value);
-      if (!Number.isFinite(n)) return "—";
-      return `${n.toFixed(1)}%`;
+      // Served in percent units (12.3 is 12.3%), so the helper gets the fraction.
+      const n = finiteOrNull(value);
+      return formatPercent(n == null ? null : n / 100);
     }
     case "bool":
       return value === true || Number(value) === 1 ? "✓" : "—";
@@ -191,9 +192,10 @@ function formatCell(
   }
 }
 
-function formatNum(value: unknown, digits: number): string {
+/** A served value as a number, or null when it isn't one, so the helper writes the missing mark. */
+function finiteOrNull(value: unknown): number | null {
   const n = Number(value);
-  return Number.isFinite(n) ? n.toFixed(digits) : "—";
+  return Number.isFinite(n) ? n : null;
 }
 
 /* ---- Component --------------------------------------------------------- */

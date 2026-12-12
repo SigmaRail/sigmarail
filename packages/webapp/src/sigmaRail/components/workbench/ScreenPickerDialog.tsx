@@ -13,6 +13,7 @@ import { Input } from '@sb/webapp-core/components/ui/input';
 import { deleteSavedScreen } from '../../api/screens';
 import { PanelState } from '../PanelState';
 import type { SavedScreen, ScreenTemplateSummary } from '../../types';
+import { formatDate } from "../../lib/format";
 
 interface ScreenPickerDialogProps {
   isOpen: boolean;
@@ -276,7 +277,7 @@ export function ScreenPickerDialog({
                     </span>
                   ) : screen.created_at ? (
                     <span className="text-xs font-normal text-muted-foreground">
-                      Saved {new Date(screen.created_at).toLocaleDateString()}
+                      Saved {formatDate(screen.created_at)}
                     </span>
                   ) : null}
                 </Button>

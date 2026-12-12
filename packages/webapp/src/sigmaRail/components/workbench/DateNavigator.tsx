@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@sb/webapp-core/compone
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
+import { formatDate } from "../../lib/format";
 
 interface DateNavigatorProps {
   currentDate: string;
@@ -152,11 +153,11 @@ export function DateNavigator({
             <Button
               type="button"
               variant="ghost"
-              aria-label={`Choose as-of date, currently ${currentDate || "not set"}`}
-              className="h-8 min-w-0 gap-1 px-2 font-mono text-[11px]"
+              aria-label={`Choose as-of date, currently ${currentDate ? formatDate(currentDate) : "not set"}`}
+              className="h-8 min-w-0 gap-1 px-2 text-[11px]"
             >
               <span aria-hidden="true">📅</span>
-              <span className="truncate">{currentDate || "Select date"}</span>
+              <span className="truncate">{currentDate ? formatDate(currentDate) : "Select date"}</span>
               <span aria-hidden="true">▾</span>
             </Button>
           </PopoverTrigger>
@@ -171,7 +172,7 @@ export function DateNavigator({
                 <h3 className="text-sm font-semibold">As-of date</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {availableDates.length} trading sessions
-                  {oldestDate && latestDate ? ` · ${oldestDate} to ${latestDate}` : ""}
+                  {oldestDate && latestDate ? ` · ${formatDate(oldestDate)} to ${formatDate(latestDate)}` : ""}
                 </p>
               </div>
               <Button

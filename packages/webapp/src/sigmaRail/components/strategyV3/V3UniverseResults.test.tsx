@@ -150,9 +150,11 @@ test("membership chart, then the sector table for the session, then the rows wit
   expect(await screen.findByTestId("v3-universe-after-rules-refused")).toHaveTextContent(ONCE_REASON);
   // The chart's stats line names its line as the legend does, in plain words (#810 review).
   expect(screen.getByTestId("v3-universe-membership")).toHaveTextContent("Average 2.5 query rows · 2 of 251 sessions shown");
+  // The window it covers, written as every Studio page writes dates (#1003); its ends follow today, so the form is checked.
+  expect(screen.getByTestId("membership-summary").textContent).toMatch(/· \d{1,2} [A-Z][a-z]{2} \d{4} → \d{1,2} [A-Z][a-z]{2} \d{4}$/);
 
   // The session named above the sector table.
-  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 27 November 2026");
+  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 27 Nov 2026");
   const sectorTable = await screen.findByTestId("universe-sector-mix");
   expect(within(sectorTable).getByText(/Share of 3 rows/)).toBeTruthy();
   expect(within(sectorTable).queryByText("Score median")).toBeNull();
@@ -207,7 +209,7 @@ test("a click on the chart picks the session for the sectors and rows", async ()
   chart.getBoundingClientRect = () => ({ left: 0, width: 1000, top: 0, height: 100, right: 1000, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
   fireEvent.click(chart, { clientX: 0 });
   await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
-  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 26 November 2026 (picked)");
+  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 26 Nov 2026 (picked)");
 });
 
 test("sorting by a field reorders the rows", async () => {
@@ -387,7 +389,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
   test("with the preview refused, draws the run's line, says why, and words each row's outcome (#812)", async () => {
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules (from run 7bbffb95, 27 Nov – 30 Nov 2026)",
+      "Members after rules (from run 7bbffb95, 27 Nov 2026 → 30 Nov 2026)",
     );
     expect(fetchBacktestRuns).toHaveBeenCalledWith(expect.objectContaining({ irId: "rs-leaders", irContentHash: "sha256:rev1" }));
     expect(await screen.findByTestId("v3-universe-after-rules-refused")).toHaveTextContent(
@@ -452,7 +454,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     } as any);
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules: run 7bbffb95 covers 27 Nov – 30 Nov 2026; widen the window",
+      "Members after rules: run 7bbffb95 covers 27 Nov 2026 → 30 Nov 2026; widen the window",
     );
     expect(screen.queryByTestId("sector-chart-after-rules")).toBeNull();
   });

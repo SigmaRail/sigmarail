@@ -18,7 +18,7 @@ describe("defaultAsOfDate", () => {
 describe("asOfDefaultNote", () => {
   it("says which date is shown when today has no session", () => {
     expect(asOfDefaultNote("2026-12-04", "2026-12-04", "2026-12-07")).toBe(
-      "Showing 2026-12-04, the latest loaded session. 2026-12-07 has no data loaded yet.",
+      "Showing 4 Dec 2026, the latest loaded session. 7 Dec 2026 has no data loaded yet.",
     );
   });
 
