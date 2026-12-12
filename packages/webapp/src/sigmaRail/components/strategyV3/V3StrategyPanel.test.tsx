@@ -547,8 +547,8 @@ describe("V3StrategyPanel: loading another tab's edit to the Universe query (iss
 
   /** The limit as the editor shows it, collapsed or open. */
   const shownLimit = () => {
-    const collapsed = document.querySelector('[data-path="universe.query.limit:open"]');
-    if (collapsed) return collapsed.textContent;
+    const collapsed = document.querySelector('[data-testid="query-keep-text"]');
+    if (collapsed) return collapsed.textContent?.replace(/^top /, "") ?? null;
     const input = document.querySelector('[data-path="universe.query.limit"]')?.closest("span")?.querySelector("input");
     return (input as HTMLInputElement | null)?.value ?? null;
   };

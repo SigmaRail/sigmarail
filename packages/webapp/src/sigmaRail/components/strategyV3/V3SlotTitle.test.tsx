@@ -70,11 +70,11 @@ describe("V3SlotTitle: one title row per slot page (#810)", () => {
     expect(container.textContent).not.toContain("Rules can read");
   });
 
-  it("Universe's query reads Screen for, Sort by, Keep the top, with the raw names on hover; no Return list (#833)", () => {
+  it("Universe's query reads Screen for, Sort by, Keep, with the raw names on hover; no Return list (#833)", () => {
     render(
       <V3StrategyEditor doc={example} onChange={() => {}} authoring={authoring} diagnostics={[]} activeTab="universe" onTabChange={() => {}} />,
     );
-    for (const [label, raw] of [["Screen for", "where"], ["Sort by", "order_by"], ["Keep the top", "limit"]]) {
+    for (const [label, raw] of [["Screen for", "where"], ["Sort by", "order_by"], ["Keep", "limit"]]) {
       expect(screen.getByText(label, { selector: "span" }).getAttribute("title")).toBe(raw);
     }
     expect(screen.queryByText("Return", { selector: "span" })).toBeNull();

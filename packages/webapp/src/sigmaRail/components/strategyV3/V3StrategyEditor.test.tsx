@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
@@ -147,25 +147,30 @@ describe("collapsed expressions (issue #152)", () => {
       activeTab: "universe",
       expressionDescriptions: exprDescriptions[name],
     });
-    // A top-level `all` reads one condition per line, each its part of the sentence (#833).
-    const where = at(container, "universe.query.where.items[0]:open") as HTMLButtonElement;
+    // A top-level `all` reads one condition per row, each its part of the sentence (#833, #1091).
+    const sentence = (path: string) =>
+      container.querySelector(`[data-condition-path="${path}"] [data-testid="query-condition-text"]`)?.textContent;
     // Row fields read by their served plain names (#831).
-    expect(where.textContent).toBe('Security type (category) equals "etf"');
-    expect(at(container, "universe.query.where.items[1]:open")?.textContent).toBe("Average daily dollar volume, 20 sessions (USD) is at least 50,000,000");
-    expect(where.getAttribute("aria-expanded")).toBe("false");
+    expect(sentence("universe.query.where.items[0]")).toBe('Security type (category) equals "etf"');
+    expect(sentence("universe.query.where.items[1]")).toBe("Average daily dollar volume, 20 sessions (USD) is at least 50,000,000");
+    const edit = screen.getByRole("button", { name: "Edit condition 1" });
+    expect(edit.getAttribute("data-path")).toBe("universe.query.where.items[0]:open");
+    expect(edit.getAttribute("aria-expanded")).toBe("false");
     // Collapsed: none of the form controls are rendered.
     expect(at(container, "universe.query.where.items[0]")).toBeNull();
-    expect(at(container, "universe.query.limit:open")?.textContent).toBe("20");
+    expect(screen.getByTestId("query-keep-text").textContent).toBe("top 20");
 
-    fireEvent.click(where);
+    fireEvent.click(edit);
     expect(at(container, "universe.query.where.items[0]")).not.toBeNull();
+    expect(edit.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(at(container, "universe.query.where.items[0]:close") as HTMLButtonElement);
     expect(at(container, "universe.query.where.items[0]")).toBeNull();
   });
 
   it("shows a stand-in until the description arrives", () => {
     const { container } = renderEditor(example("spy-buy-and-hold"), { activeTab: "universe" });
-    expect(at(container, "universe.query.where:open")?.textContent).toBe("Ticker (text) equals SPY"); // in words, never the node type (#1004)
+    const row = container.querySelector('[data-condition-path="universe.query.where"]');
+    expect(row?.querySelector('[data-testid="query-condition-text"]')?.textContent).toBe("Ticker (text) equals SPY"); // in words, never the node type (#1004)
     expect(at(container, "universe.query.fields.ticker:open")).toBeNull(); // ticker is always returned
   });
 

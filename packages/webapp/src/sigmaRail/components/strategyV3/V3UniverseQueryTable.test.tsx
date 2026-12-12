@@ -67,7 +67,8 @@ function Harness() {
       diagnostics={[]}
       activeTab="universe"
       onTabChange={() => undefined}
-      expressionDescriptions={exprText}
+      // Like the strategy panel, descriptions are only ever for the document shown: an edit drops them.
+      expressionDescriptions={d === doc ? exprText : undefined}
       universeResults={
         <V3UniverseResults
           doc={d}
@@ -134,7 +135,7 @@ describe("funnel counts on each query condition (#833)", () => {
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left · −300 alone · 130 unknown"));
     expect(within(lines()[1]!).getByTestId("query-condition-counts")).toHaveTextContent(/^412 left · none alone$/);
     expect(within(lines()[2]!).queryByTestId("query-condition-counts")).toBeNull();
-    expect(screen.getByTestId("query-limit-counts")).toHaveTextContent("keeps 50 of 412");
+    expect(screen.getByTestId("query-keep-row")).toHaveTextContent(/^Keep top 50 of 412$/);
     // The separate funnel block is gone; the table's top line stays.
     expect(screen.queryByText("Funnel by condition")).toBeNull();
     expect(screen.getByTestId("v3-universe-funnel-line")).toHaveTextContent("412 matched, limit keeps 50");
@@ -186,7 +187,7 @@ describe("funnel counts on each query condition (#833)", () => {
   test("a cleared filter shows an empty state with + Condition, never a bare select (#836)", async () => {
     renderPage();
     for (let n = 5; n >= 1; n--) fireEvent.click(screen.getByRole("button", { name: `Remove condition ${n}` }));
-    expect(screen.getByTestId("query-conditions-empty")).toHaveTextContent("No conditions yet.");
+    expect(screen.getByTestId("query-conditions-empty")).toHaveTextContent(/^No conditions yet\. The query keeps every symbol\.$/);
     expect(screen.queryByLabelText("Query filter")).toBeNull();
     // The last removal can still be undone from the empty state.
     expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 1.");
@@ -199,16 +200,9 @@ describe("funnel counts on each query condition (#833)", () => {
     expect(screen.queryByTestId("query-conditions-empty")).toBeNull();
   });
 
-  test("the conditions combine as all or any, and can be wrapped in not and unwrapped (#834 review)", async () => {
+  test("there is no Combine control on the page (#1091)", () => {
     renderPage();
-    const items = (current.universe.query!.where as unknown as { items: unknown[] }).items;
-    fireEvent.change(screen.getByLabelText("How the conditions combine"), { target: { value: "any" } });
-    expect(current.universe.query!.where).toMatchObject({ type: "any", items });
-    fireEvent.change(screen.getByLabelText("How the conditions combine"), { target: { value: "not" } });
-    expect(current.universe.query!.where).toMatchObject({ type: "not", item: { type: "any", items } });
-    fireEvent.click(screen.getByRole("button", { name: "Unwrap not" }));
-    fireEvent.change(screen.getByLabelText("How the conditions combine"), { target: { value: "all" } });
-    expect(current.universe.query!.where).toEqual(doc.universe.query!.where);
+    expect(screen.queryByLabelText("How the conditions combine")).toBeNull();
   });
 
   test("another edit disarms a condition's undo (#834 review)", async () => {
@@ -219,6 +213,154 @@ describe("funnel counts on each query condition (#833)", () => {
     // The newest removal is the one undo offers; undoing it keeps the earlier one.
     fireEvent.click(within(screen.getByTestId("condition-undo")).getByRole("button", { name: "Undo" }));
     expect((current.universe.query!.where as unknown as { items: unknown[] }).items).toHaveLength(4);
+  });
+});
+
+type Where = { type: string; items: unknown[] };
+const whereItems = () => (current.universe.query!.where as unknown as Where).items;
+const docItems = (doc.universe.query!.where as unknown as Where).items;
+const sentences = () => lines().map((line) => within(line).getByTestId("query-condition-text").textContent);
+
+describe("one readable row per condition (#1091)", () => {
+  test("each row reads handle, sentence, counts, Move up, Move down, Edit and Remove, with no selects", () => {
+    renderPage();
+    const first = lines()[0]!;
+    expect(within(first).getByRole("img", { name: "Drag to reorder condition 1" })).toBeTruthy();
+    expect(within(first).getByTestId("query-condition-text").textContent).toBe("Trend Template, all 8 conditions met (yes/no)");
+    // The first row has no Up and the last no Down.
+    expect(within(first).queryByRole("button", { name: "Move condition 1 up" })).toBeNull();
+    expect(within(first).getByRole("button", { name: "Move condition 1 down" })).toBeTruthy();
+    expect(within(lines()[4]!).getByRole("button", { name: "Move condition 5 up" })).toBeTruthy();
+    expect(within(lines()[4]!).queryByRole("button", { name: "Move condition 5 down" })).toBeNull();
+    expect(within(first).getByRole("button", { name: "Edit condition 1" })).toBeTruthy();
+    expect(within(first).getByRole("button", { name: "Remove condition 1" })).toBeTruthy();
+    expect(document.querySelectorAll("[data-condition-path] select")).toHaveLength(0);
+    for (const line of lines()) expect(line.textContent).not.toMatch(/\bfield\b|\bRow\b/);
+  });
+
+  test("Move down and Move up change only the order of the where items", () => {
+    renderPage();
+    const before = sentences();
+    fireEvent.click(screen.getByRole("button", { name: "Move condition 1 down" }));
+    expect(whereItems()).toEqual([docItems[1], docItems[0], docItems[2], docItems[3], docItems[4]]);
+    // Everything else in the strategy is unchanged.
+    expect({ ...current.universe.query!, where: null }).toEqual({ ...doc.universe.query!, where: null });
+    expect({ ...current, universe: null }).toEqual({ ...doc, universe: null });
+    // The sentences move with their conditions.
+    expect(sentences()).toEqual([before[1], before[0], before[2], before[3], before[4]]);
+    fireEvent.click(screen.getByRole("button", { name: "Move condition 5 up" }));
+    expect(whereItems()).toEqual([docItems[1], docItems[0], docItems[2], docItems[4], docItems[3]]);
+  });
+
+  test("dragging a row by its handle onto another row moves it there", () => {
+    renderPage();
+    const data = { effectAllowed: "", dropEffect: "", setData: () => undefined };
+    fireEvent.dragStart(within(lines()[0]!).getByTestId("condition-handle"), { dataTransfer: data });
+    fireEvent.dragOver(lines()[2]!, { dataTransfer: data });
+    fireEvent.drop(lines()[2]!, { dataTransfer: data });
+    expect(whereItems()).toEqual([docItems[1], docItems[2], docItems[0], docItems[3], docItems[4]]);
+  });
+
+  test("after a move every row says Counting…, never the old numbers beside the new order", async () => {
+    let answer: (funnel: UniverseFunnel) => void = () => undefined;
+    renderPage();
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left"));
+    const calls = jest.mocked(fetchUniverseFunnel).mock.calls.length;
+    jest.mocked(fetchUniverseFunnel).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByRole("button", { name: "Move condition 1 down" }));
+    for (const line of lines()) expect(within(line).queryByTestId("query-condition-counts")).toBeNull();
+    expect(within(lines()[0]!).getByTestId("query-condition-counting")).toHaveTextContent(/^Counting…$/);
+    expect(within(lines()[1]!).getByTestId("query-condition-counting")).toHaveTextContent(/^Counting…$/);
+    await waitFor(() => expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBeGreaterThan(calls), { timeout: 3_000 });
+    answer({
+      ...FUNNEL,
+      lines: [
+        { ...FUNNEL.lines[1]!, path: "universe.query.where.items[0]", after: 4900 },
+        { ...FUNNEL.lines[0]!, path: "universe.query.where.items[1]", after: 412 },
+      ],
+    });
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent(/^4,900 left · none alone$/));
+    expect(within(lines()[1]!).getByTestId("query-condition-counts")).toHaveTextContent(/^412 left · −300 alone · 130 unknown$/);
+  });
+
+  test("the date in the scanned line is the results' session picker", async () => {
+    renderPage();
+    const date = await screen.findByRole("button", { name: /^counts for 27 Nov 2026/ });
+    fireEvent.click(date);
+    const picker = within(screen.getByRole("dialog", { name: "Counts date" })).getByLabelText("Counts date") as HTMLInputElement;
+    expect(picker.value).toBe("2026-11-27");
+    fireEvent.change(picker, { target: { value: "2026-11-26" } });
+    // The results move to the same session.
+    expect((screen.getByLabelText("Results date") as HTMLInputElement).value).toBe("2026-11-26");
+    // Changing the results' date changes the scanned line's.
+    fireEvent.change(screen.getByLabelText("Results date"), { target: { value: "2026-11-27" } });
+    fireEvent.click(screen.getByRole("button", { name: /^counts for/ }));
+    expect((within(screen.getByRole("dialog", { name: "Counts date" })).getByLabelText("Counts date") as HTMLInputElement).value).toBe("2026-11-27");
+  });
+
+  test("Edit opens the editor for that condition only, and Done closes it", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition 2" }));
+    expect(document.querySelector('[data-path="universe.query.where.items[1]"]')).not.toBeNull();
+    expect(document.querySelector('[data-path="universe.query.where.items[0]"]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-path="universe.query.where.items[1]:close"]')!);
+    expect(document.querySelector('[data-path="universe.query.where.items[1]"]')).toBeNull();
+  });
+
+  test("Cancel after + Condition adds nothing", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "+ Condition" }));
+    expect(screen.getByLabelText("New condition")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("New condition")).toBeNull();
+    expect(whereItems()).toEqual(docItems);
+  });
+
+  test("Sort by and Keep each read as one row with an Edit button", async () => {
+    renderPage();
+    expect(screen.getByTestId("query-sort-text").textContent).toBe("Relative strength rating (percentile 0-100), descending · Ticker (text), ascending");
+    fireEvent.click(screen.getByRole("button", { name: "Edit sort order" }));
+    expect(document.querySelector('[data-path="universe.query.order_by:close"]')).not.toBeNull();
+    await waitFor(() => expect(screen.getByTestId("query-keep-row")).toHaveTextContent(/^Keep top 50 of 412$/));
+    fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
+    expect(document.querySelector('[data-path="universe.query.limit"]')).not.toBeNull();
+  });
+
+  test("a filter that is not one all reads as one row with its matched total, and no handle", async () => {
+    const anyDoc: V3Document = {
+      ...doc,
+      universe: { ...doc.universe, query: { ...doc.universe.query!, where: { ...(doc.universe.query!.where as object), type: "any" } as never } },
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function AnyHarness() {
+      const [d, setD] = useState<V3Document>(anyDoc);
+      current = d;
+      return (
+        <V3StrategyEditor
+          doc={d}
+          onChange={setD}
+          authoring={authoring}
+          diagnostics={[]}
+          activeTab="universe"
+          onTabChange={() => undefined}
+          universeResults={<V3UniverseResults doc={d} authoring={authoring} onFieldsChange={() => undefined} />}
+        />
+      );
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <LearnProvider content={CONTENT} storage={null}>
+          <AnyHarness />
+        </LearnProvider>
+      </QueryClientProvider>,
+    );
+    expect(lines()).toHaveLength(1);
+    expect(screen.queryByTestId("condition-handle")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Move condition/ })).toBeNull();
+    await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent(/^412 matched$/));
+    expect(screen.getByRole("button", { name: "Edit condition 1" }).getAttribute("data-path")).toBe("universe.query.where:open");
+    fireEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
+    expect(current.universe.query!.where).toBeNull();
   });
 });
 

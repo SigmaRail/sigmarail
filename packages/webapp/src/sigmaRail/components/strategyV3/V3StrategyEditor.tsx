@@ -3,20 +3,21 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
+import { ArrowDown, ArrowUp, GripVertical, Pencil, X } from "lucide-react";
 import { DecisionTimelineView } from "../DecisionTimeline";
 import { timelineFor } from "../../lib/decisionTimeline";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
 import { SpecInline } from "../../learn/SpecText";
+import { servedLabel } from "../../lib/servedTitle";
 import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
 import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
 import { ConditionCounts, FunnelScannedLine, LimitCounts, MatchedCounts, UniverseFunnelProvider } from "./V3UniverseFunnel";
-import { nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
-import { servedLabel } from "../../lib/servedTitle";
+import { DescribedText, fallbackDescription, nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
 import { V3SlotTitle } from "./V3SlotTitle";
 import { problemCount,
@@ -400,31 +401,9 @@ function UniverseQueryEditor({
         authoring={authoring}
         doc={doc}
       />
-      <OrderKeysEditor
-        label="Sort by"
-        rawName="order_by"
-        path="universe.query.order_by"
-        keys={query.order_by}
-        onChange={(order_by) => setQuery({ order_by })}
-        namespaces={namespaces}
-        authoring={authoring}
-        doc={doc}
-      />
+      <SortRow keys={query.order_by} onChange={(order_by) => setQuery({ order_by })} namespaces={namespaces} authoring={authoring} doc={doc} />
       <div className="space-y-0.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="limit">Keep the top</span>
-          <V3ExprEditor
-            label="Query limit"
-            path="universe.query.limit"
-            value={query.limit}
-            onChange={(limit) => setQuery({ limit })}
-            expect="number"
-            namespaces={["param"]}
-            authoring={authoring}
-            doc={doc}
-          />
-          <LimitCounts />
-        </div>
+        <KeepRow limit={query.limit ?? null} onChange={(limit) => setQuery({ limit })} authoring={authoring} doc={doc} />
         <BeforeRulesNote authoring={authoring} />
       </div>
       <V3DiagnosticList diagnostics={queryDiagnostics} />
@@ -436,10 +415,77 @@ function UniverseQueryEditor({
 
 /** `universe.query.where.items[2]` */
 const conditionPath = (i: number) => `universe.query.where.items[${i}]`;
+const ORDER_PATH = "universe.query.order_by";
+const LIMIT_PATH = "universe.query.limit";
+
+/** The query's labels column: "Screen for", "Sort by", "Keep". */
+const rowLabel = "w-20 shrink-0 pt-1 text-[11px] font-semibold text-ink-muted";
+/** Row buttons: at least 44px square below 1024px wide, where they are tapped (#1091). */
+const rowButton =
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-surface-raised hover:text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-accent lg:h-7 lg:w-7";
 
 /**
- * Screen for (#833): a top-level `all` reads one condition per line, each with its funnel counts
- * for the results' session beside it; any other query reads as one line with its total.
+ * Each expression's served sentence, remembered by the expression itself (#1091): a moved
+ * condition keeps its sentence while the check that describes it again runs, and a sentence
+ * never sits beside another condition. Descriptions shown are always for the current document
+ * (`currentDescriptions`), so what is remembered is never another document's.
+ */
+function useSentences() {
+  const view = useExprView();
+  const known = useRef(new Map<string, string>());
+  return (value: V3Expr | null | undefined, path: string): ReactNode => {
+    if (!value) return null;
+    const key = JSON.stringify(value);
+    const served = view?.descriptions[path];
+    if (served) known.current.set(key, served);
+    const text = served ?? known.current.get(key);
+    if (text) return <DescribedText text={text} />;
+    return <span className="italic text-ink-muted">{fallbackDescription(value, view?.fieldTitles, view?.nodeWords)}</span>;
+  };
+}
+
+/** Edit: opens the existing editor for that line under it (the dialog comes later, ADR 0107). */
+function EditButton({ path, label }: { path: string; label: string }) {
+  const view = useExprView();
+  const open = view?.isOpen(path) ?? false;
+  return (
+    <button
+      type="button"
+      data-learn-pass=""
+      data-path={`${path}:open`}
+      aria-label={label}
+      aria-expanded={open}
+      title={label}
+      className={rowButton}
+      onClick={() => view?.setOpen(path, true)}
+    >
+      <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+    </button>
+  );
+}
+
+/** Done, under an editor that has no Done of its own (an empty value). */
+function DoneButton({ path, label }: { path: string; label: string }) {
+  const view = useExprView();
+  return (
+    <button
+      type="button"
+      data-learn-pass=""
+      data-path={`${path}:close`}
+      aria-label={`Done editing ${label}`}
+      className="text-[10px] text-accent hover:underline"
+      onClick={() => view?.setOpen(path, false)}
+    >
+      Done
+    </button>
+  );
+}
+
+/**
+ * Screen for (#833, #1091): a top-level `all` reads one row per condition: a drag handle, the
+ * condition's sentence, its funnel counts for the session in the scanned line, then Move up,
+ * Move down, Edit and Remove. Any other filter reads as one row with its total. Reordering and
+ * removing change only the order and the items of the `where` list.
  */
 function ScreenForEditor({
   where,
@@ -454,7 +500,11 @@ function ScreenForEditor({
   authoring: V3Authoring;
   doc: V3Document;
 }) {
+  const view = useExprView();
+  const learn = useLearn();
+  const sentence = useSentences();
   const [adding, setAdding] = useState(false);
+  const [dragged, setDragged] = useState<number | null>(null);
   // A removed condition can be put back for about 8 seconds (#833 review).
   // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
   const [undo, setUndo] = useState<{ before: V3Expr; after: V3Expr | null; n: number } | null>(null);
@@ -472,92 +522,170 @@ function ScreenForEditor({
     where == null ? [] : where.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
   const setItems = (next: V3Expr[]) =>
     onChange(where?.type === "all" ? { ...where, items: next } : { type: "all", items: next });
+  // An editor open on a line belongs to the condition there: one that moves or goes closes them.
+  const closeEditors = () => items?.forEach((_, i) => view?.setOpen(conditionPath(i), false));
   const removeItem = (i: number) => {
     const rest = items!.filter((_, j) => j !== i);
     // An `all` needs at least one condition: removing the last clears the filter (#834 review).
     const next = rest.length ? { ...where!, items: rest } : null;
+    closeEditors();
     setUndo({ before: where!, after: next, n: i + 1 });
     onChange(next);
   };
+  const moveTo = (from: number, to: number) => {
+    if (!items || from === to || to < 0 || to >= items.length) return;
+    const next = [...items];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved!);
+    closeEditors();
+    // Only the order of the `where` items changes; every other key of the `all` stays (#1091).
+    onChange({ ...where!, items: next });
+  };
+  const toured = (path: string) => {
+    const target = learn?.enabled ? learn.activeStep?.target : undefined;
+    return Boolean(target && (target === path || target.startsWith(`${path}.`)));
+  };
+  const editorOpen = (path: string) => Boolean(view?.isOpen(path) || toured(path) || !view);
+
+  const undoLine = undo ? (
+    <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
+      Removed condition {undo.n}.{" "}
+      <button
+        type="button"
+        className="text-accent hover:underline"
+        onClick={() => {
+          onChange(undo.before);
+          setUndo(null);
+        }}
+      >
+        Undo
+      </button>
+    </p>
+  ) : null;
+
   return (
     <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-      <span className="mt-1.5 w-20 shrink-0 text-[11px] font-semibold text-ink-muted" title="where">Screen for</span>
+      <span className={rowLabel} title="where">Screen for</span>
       <div className="min-w-0 flex-1 space-y-1">
         <FunnelScannedLine />
-        <CombineControl where={where} onChange={onChange} />
         {items ? (
           <>
             {items.length === 0 ? (
               <p data-testid="query-conditions-empty" className="mt-1 text-[11px] text-ink-muted">
-                No conditions yet.
+                No conditions yet. The query keeps every symbol.
               </p>
             ) : null}
             <ol data-testid="query-conditions" className="space-y-1">
-              {items.map((item, i) => (
-                <li
-                  key={i}
-                  data-condition-path={conditionPath(i)}
-                  className="flex min-w-0 items-start gap-1"
-                >
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-end sm:gap-3">
-                    <V3ExprEditor
-                      label={`Condition ${i + 1}`}
-                      path={conditionPath(i)}
-                      value={item}
-                      onChange={(next) =>
-                        next ? setItems(items.map((it, j) => (j === i ? next : it))) : removeItem(i)
-                      }
-                      expect="bool"
-                      namespaces={namespaces}
-                      authoring={authoring}
-                      doc={doc}
-                    />
-                    <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
-                      <ConditionCounts path={conditionPath(i)} />
-                    </span>
-                  </span>
-                  {/* The ×s line up in their own column at the line's end (#833 review). */}
-                  <button
-                    type="button"
-                    aria-label={`Remove condition ${i + 1}`}
-                    className="mt-1 w-5 shrink-0 text-center text-[11px] text-ink-muted hover:text-danger"
-                    onClick={() => removeItem(i)}
+              {items.map((item, i) => {
+                const path = conditionPath(i);
+                const n = i + 1;
+                return (
+                  <li
+                    key={i}
+                    data-condition-path={path}
+                    className={cn("min-w-0 rounded", dragged !== null && dragged !== i && "outline-dashed outline-1 outline-line")}
+                    onDragOver={(event) => {
+                      if (dragged === null) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      if (dragged !== null) moveTo(dragged, i);
+                      setDragged(null);
+                    }}
                   >
-                    ×
-                  </button>
-                </li>
-              ))}
+                    <div className="flex min-w-0 items-start gap-1">
+                      <span
+                        draggable
+                        role="img"
+                        aria-label={`Drag to reorder condition ${n}`}
+                        title={`Drag to reorder condition ${n}`}
+                        data-testid="condition-handle"
+                        className="mt-1 inline-flex h-5 w-4 shrink-0 cursor-grab items-center justify-center text-ink-faint hover:text-ink active:cursor-grabbing"
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = "move";
+                          event.dataTransfer.setData("text/plain", String(i));
+                          setDragged(i);
+                        }}
+                        onDragEnd={() => setDragged(null)}
+                      >
+                        <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                      </span>
+                      {/* Counts beside the sentence from 1280px wide; under it on a tablet or beside the sidecar. */}
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
+                        <span data-testid="query-condition-text" className="min-w-0 flex-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
+                          {sentence(item, path)}
+                        </span>
+                        <span className="shrink-0 xl:text-right">
+                          <ConditionCounts path={path} />
+                        </span>
+                      </div>
+                      <span className="flex shrink-0 items-start">
+                        {i > 0 ? (
+                          <button type="button" data-learn-pass="" aria-label={`Move condition ${n} up`} title={`Move condition ${n} up`}
+                            className={rowButton} onClick={() => moveTo(i, i - 1)}>
+                            <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          <span aria-hidden="true" className={cn(rowButton, "invisible")} />
+                        )}
+                        {i < items.length - 1 ? (
+                          <button type="button" data-learn-pass="" aria-label={`Move condition ${n} down`} title={`Move condition ${n} down`}
+                            className={rowButton} onClick={() => moveTo(i, i + 1)}>
+                            <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          <span aria-hidden="true" className={cn(rowButton, "invisible")} />
+                        )}
+                        <EditButton path={path} label={`Edit condition ${n}`} />
+                        <button type="button" data-learn-pass="" aria-label={`Remove condition ${n}`} title={`Remove condition ${n}`}
+                          className={cn(rowButton, "hover:text-danger")} onClick={() => removeItem(i)}>
+                          <X aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    </div>
+                    {editorOpen(path) ? (
+                      <div className="pb-1 pl-5">
+                        <V3ExprEditor
+                          label={`Condition ${n}`}
+                          path={path}
+                          value={item}
+                          onChange={(next) =>
+                            next ? setItems(items.map((it, j) => (j === i ? next : it))) : removeItem(i)
+                          }
+                          expect="bool"
+                          namespaces={namespaces}
+                          authoring={authoring}
+                          doc={doc}
+                        />
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ol>
-            {undo ? (
-              <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
-                Removed condition {undo.n}.{" "}
-                <button
-                  type="button"
-                  className="text-accent hover:underline"
-                  onClick={() => {
-                    onChange(undo.before);
-                    setUndo(null);
-                  }}
-                >
-                  Undo
-                </button>
-              </p>
-            ) : null}
+            {undoLine}
             {adding ? (
-              <V3ExprEditor
-                label="New condition"
-                // The path the condition takes once added, so its editor stays open there.
-                path={conditionPath(items.length)}
-                value={null}
-                onChange={(next) => {
-                  if (next) setItems([...items, next]);
-                  setAdding(false);
-                }}
-                expect="bool"
-                namespaces={namespaces}
-                authoring={authoring}
-                doc={doc}
-              />
+              <span className="flex flex-wrap items-center gap-2 pl-5">
+                <V3ExprEditor
+                  label="New condition"
+                  // The path the condition takes once added, so its editor stays open there.
+                  path={conditionPath(items.length)}
+                  value={null}
+                  onChange={(next) => {
+                    if (next) setItems([...items, next]);
+                    setAdding(false);
+                  }}
+                  expect="bool"
+                  namespaces={namespaces}
+                  authoring={authoring}
+                  doc={doc}
+                />
+                <button type="button" data-learn-pass="" className="text-[11px] text-accent hover:underline" onClick={() => setAdding(false)}>
+                  Cancel
+                </button>
+              </span>
             ) : (
               <button
                 type="button"
@@ -570,70 +698,151 @@ function ScreenForEditor({
             )}
           </>
         ) : (
-          <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-end sm:gap-3">
-            <V3ExprEditor
-              label="Query filter"
-              path="universe.query.where"
-              value={where}
-              onChange={onChange}
-              expect="bool"
-              namespaces={namespaces}
-              authoring={authoring}
-              doc={doc}
-            />
-            <span className="pl-1.5 sm:pb-1 sm:pl-0 sm:text-right">
-              <MatchedCounts />
-            </span>
-          </div>
+          // A filter that isn't one top-level `all` (#1091 item 9): one row, its total, Edit and Remove.
+          <>
+            <div data-condition-path="universe.query.where" className="min-w-0">
+              <div className="flex min-w-0 items-start gap-1">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
+                  <span data-testid="query-condition-text" className="min-w-0 flex-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
+                    {sentence(where, "universe.query.where")}
+                  </span>
+                  <span className="shrink-0 xl:text-right">
+                    <MatchedCounts />
+                  </span>
+                </div>
+                <span className="flex shrink-0 items-start">
+                  <EditButton path="universe.query.where" label="Edit condition 1" />
+                  <button type="button" data-learn-pass="" aria-label="Remove condition 1" title="Remove condition 1"
+                    className={cn(rowButton, "hover:text-danger")}
+                    onClick={() => {
+                      view?.setOpen("universe.query.where", false);
+                      setUndo({ before: where!, after: null, n: 1 });
+                      onChange(null);
+                    }}>
+                    <X aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              </div>
+              {editorOpen("universe.query.where") ? (
+                <div className="pb-1">
+                  <V3ExprEditor
+                    label="Query filter"
+                    path="universe.query.where"
+                    value={where}
+                    onChange={onChange}
+                    expect="bool"
+                    namespaces={namespaces}
+                    authoring={authoring}
+                    doc={doc}
+                  />
+                </div>
+              ) : null}
+            </div>
+            {undoLine}
+          </>
         )}
       </div>
     </div>
   );
 }
 
-/**
- * How the top-level conditions combine (#834 review): all or any, keeping the conditions, or
- * wrapped in `not`; a wrapped filter can be unwrapped. Nothing for any other filter, whose own
- * editor changes it.
- */
-function CombineControl({ where, onChange }: { where: V3Expr | null; onChange: (where: V3Expr | null) => void }) {
-  const select = "rounded border border-line bg-background px-1 py-0.5 text-[11px]";
-  if (where?.type === "all" || where?.type === "any") {
-    return (
-      <label className="flex items-center gap-1.5 text-[11px] text-ink-muted">
-        <span>Match</span>
-        <select
-          aria-label="How the conditions combine"
-          data-path="universe.query.where:combine"
-          className={select}
-          value={where.type}
-          onChange={(e) => {
-            const next = e.target.value;
-            if (next === "not") onChange({ type: "not", item: where });
-            else onChange({ ...where, type: next });
-          }}
-        >
-          <option value="all">all of these</option>
-          <option value="any">any of these</option>
-          <option value="not">{where.type === "all" ? "not all of these" : "none of these"} (wrap in not)</option>
-        </select>
-      </label>
-    );
-  }
-  const inner = where?.type === "not" ? (where.item as V3Expr | null | undefined) : null;
-  if (inner && (inner.type === "all" || inner.type === "any")) {
-    return (
-      <button
-        type="button"
-        data-path="universe.query.where:unwrap"
-        className="text-[11px] text-accent hover:underline"
-        onClick={() => onChange(inner)}
-      >
-        Unwrap not
-      </button>
-    );
-  }
-  return null;
+/** "Relative strength rating, descending · Ticker, ascending" (#1091 item 8). */
+function SortRow({
+  keys,
+  onChange,
+  namespaces,
+  authoring,
+  doc,
+}: {
+  keys: V3OrderKey[];
+  onChange: (keys: V3OrderKey[]) => void;
+  namespaces: string[];
+  authoring: V3Authoring;
+  doc: V3Document;
+}) {
+  const view = useExprView();
+  const sentence = useSentences();
+  const open = view ? view.isOpen(ORDER_PATH) : true;
+  const set = keys.filter((key) => key.expr);
+  return (
+    <div className="space-y-1">
+      <div data-testid="query-sort-row" className="flex min-w-0 items-start gap-x-2">
+        <span className={rowLabel} title="order_by">Sort by</span>{" "}
+        <span data-testid="query-sort-text" className="min-w-0 flex-1 py-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
+          {set.length
+            ? keys.map((key, i) =>
+                key.expr ? (
+                  <span key={i}>
+                    {i > 0 ? " · " : null}
+                    {sentence(key.expr, `${ORDER_PATH}[${i}].expr`)}, {key.direction === "asc" ? "ascending" : "descending"}
+                  </span>
+                ) : null,
+              )
+            : <span className="text-ink-faint">none</span>}
+        </span>
+        <EditButton path={ORDER_PATH} label="Edit sort order" />
+      </div>
+      {open ? (
+        <div className="space-y-1 pl-[5.5rem] max-sm:pl-0">
+          <OrderKeysEditor
+            label="Sort by"
+            rawName="order_by"
+            path={ORDER_PATH}
+            keys={keys}
+            onChange={onChange}
+            namespaces={namespaces}
+            authoring={authoring}
+            doc={doc}
+          />
+          {view ? <DoneButton path={ORDER_PATH} label="Sort by" /> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** "Keep top 50 of 342", or "Keep all of 342" with no limit (#1091 item 8). */
+function KeepRow({
+  limit,
+  onChange,
+  authoring,
+  doc,
+}: {
+  limit: V3Expr | null;
+  onChange: (limit: V3Expr | null) => void;
+  authoring: V3Authoring;
+  doc: V3Document;
+}) {
+  const view = useExprView();
+  const sentence = useSentences();
+  const open = view ? view.isOpen(LIMIT_PATH) : true;
+  return (
+    <div className="space-y-1">
+      <div data-testid="query-keep-row" className="flex min-w-0 items-start gap-x-2">
+        <span className={rowLabel} title="limit">Keep</span>{" "}
+        <span className="min-w-0 flex-1 py-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
+          <span data-testid="query-keep-text">{limit ? <>top {sentence(limit, LIMIT_PATH)}</> : "all"}</span>{" "}
+          <LimitCounts />
+        </span>
+        <EditButton path={LIMIT_PATH} label="Edit limit" />
+      </div>
+      {open ? (
+        <div className="flex flex-wrap items-center gap-2 pl-[5.5rem] max-sm:pl-0">
+          <V3ExprEditor
+            label="Query limit"
+            path={LIMIT_PATH}
+            value={limit}
+            onChange={onChange}
+            expect="number"
+            namespaces={["param"]}
+            authoring={authoring}
+            doc={doc}
+          />
+          {view && !limit ? <DoneButton path={LIMIT_PATH} label="Keep" /> : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**
