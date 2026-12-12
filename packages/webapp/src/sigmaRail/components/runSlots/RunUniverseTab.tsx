@@ -5,8 +5,9 @@ import { cell, RunSlotShell, SessionCell, SessionDetail } from "./RunSlotShell";
 import { universeExcludedBy, universeSummaries, type SlotRow, type UniverseSessionSummary, type UniverseTrace } from "./runSlotModel";
 import { useRuleName, type RuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatPercent } from "../../lib/format";
 
-const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
+const pct = (v: number | null) => formatPercent(v);
 
 function includedBy(trace: UniverseTrace): string | null {
   const rule = trace.rules?.find((r) => r.status === "matched" && (r.effects ?? []).some((e) => e.kind === "include"));

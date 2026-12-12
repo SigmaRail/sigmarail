@@ -1,3 +1,9 @@
+import { formatDate, formatMoney, formatPercent } from "../../lib/format";
+
+/** A share of equity held in percent units (85.3 means 85.3%), to one decimal (#1003). */
+export function exposurePercent(value: number | null | undefined): string {
+  return formatPercent(value == null ? value : value / 100);
+}
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { runExposureQuery } from "../../lib/runDetailQueries";
@@ -95,16 +101,16 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
       {activePoint ? (
         <div className="mt-2.5 flex items-center justify-between font-mono text-[10.5px] text-ink-muted">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-ink">{activePoint.date}</span>
+            <span className="font-semibold text-ink">{formatDate(activePoint.date)}</span>
             <span>·</span>
-            <span>Equity: ${activePoint.equity.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span>Equity: {formatMoney(activePoint.equity)}</span>
           </div>
           <div className="flex items-center gap-3">
             <span className="text-sky-400 font-semibold">
-              Long: {activePoint.long_pct}% (${activePoint.long_value.toLocaleString(undefined, { maximumFractionDigits: 0 })})
+              Long: {exposurePercent(activePoint.long_pct)} ({formatMoney(activePoint.long_value)})
             </span>
             <span className="text-emerald-400 font-semibold">
-              Cash: {activePoint.cash_pct}% (${activePoint.cash_value.toLocaleString(undefined, { maximumFractionDigits: 0 })})
+              Cash: {exposurePercent(activePoint.cash_pct)} ({formatMoney(activePoint.cash_value)})
             </span>
             <span>Holdings: {activePoint.holdings_count}</span>
           </div>

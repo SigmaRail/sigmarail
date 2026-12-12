@@ -185,6 +185,7 @@ export function RankingsTable({
       getRowId={(r) => `${r.ticker}-${r.rank}-${r.delta}`}
       onRowClick={onSelect}
       loading={loading}
+      status={loading ? { kind: "loading", what: "the ranked stocks" } : undefined}
       emptyLabel={emptyLabel}
       rowClassName={(r: RankedRow) =>
         r.delta === "dropped" ? "opacity-55" : undefined

@@ -1,3 +1,4 @@
+import { formatNumber, formatPercent } from "../lib/format";
 import { useState } from "react";
 import type { OptimizerHeatmapData } from "../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -41,9 +42,8 @@ function getCellColor(metric: MetricChoice, val: number | null | undefined): str
 }
 
 function formatVal(metric: MetricChoice, val: number | null | undefined): string {
-  if (val == null) return "—";
-  if (metric === "sharpe") return val.toFixed(2);
-  return `${(val * 100).toFixed(1)}%`;
+  if (metric === "sharpe") return formatNumber(val, { digits: 2 });
+  return formatPercent(val);
 }
 
 export function OptimizerHeatmapChart({

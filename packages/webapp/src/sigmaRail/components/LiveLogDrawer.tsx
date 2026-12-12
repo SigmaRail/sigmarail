@@ -1,3 +1,6 @@
+import { errorText } from "./RequestState";
+import { IdBadge } from "./IdBadge";
+import { runStatusWord } from "../lib/runListWords";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchBacktestJobLog } from "../api/backtests";
@@ -16,11 +19,14 @@ import {
 export function LiveLogDrawer({
   jobId,
   irId,
+  strategyName,
   status,
   onClose,
 }: {
   jobId: string;
   irId?: string | null;
+  /** The strategy's saved name, when Studio has it. */
+  strategyName?: string | null;
   status?: string;
   onClose: () => void;
 }) {
@@ -62,16 +68,16 @@ export function LiveLogDrawer({
                 aria-hidden="true"
                 className={isLive ? "h-2.5 w-2.5 rounded-full bg-emerald-500" : "h-2.5 w-2.5 rounded-full bg-muted-foreground"}
               />
-              <DialogTitle className="text-sm font-semibold">
-                Execution log · {jobId.slice(0, 8)}…{jobId.slice(-4)}
-              </DialogTitle>
-              <Badge variant={isLive ? "success" : "muted"} className="font-mono text-[10px]">
-                {status || "running"}
+              <DialogTitle className="text-sm font-semibold">Execution log</DialogTitle>
+              <IdBadge kind="backtest" id={jobId} />
+              <Badge variant={isLive ? "success" : "muted"} className="text-[10px]">
+                {runStatusWord(status || "running")}
               </Badge>
             </div>
             {irId ? (
-              <DialogDescription className="mt-1 truncate font-mono text-xs">
-                Strategy: {irId}
+              <DialogDescription className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                <span className="truncate">Strategy: {strategyName || "name not recorded"}</span>
+                <IdBadge kind="strategy" id={irId} />
               </DialogDescription>
             ) : null}
           </div>
@@ -109,9 +115,18 @@ export function LiveLogDrawer({
         >
           {logQuery.isLoading && lines.length === 0 ? (
             <div className="text-slate-400">Connecting to execution output…</div>
+          ) : logQuery.isError && lines.length === 0 ? (
+            // A failed read says nothing about the run: never "No log was recorded" (#1040, Architect).
+            <div className="text-slate-400">
+              {`The log couldn't be loaded. ${errorText(logQuery.error, "Try again in a moment.")}`}
+            </div>
           ) : lines.length === 0 ? (
             <div className="text-slate-400">
-              {filterText ? "No log lines match this filter." : "Waiting for initial engine logs…"}
+              {filterText
+                ? "No log lines match this filter."
+                : isLive
+                  ? "Waiting for the first log lines…"
+                  : "No log was recorded for this run."}
             </div>
           ) : (
             lines.map((line, index) => {
@@ -136,10 +151,7 @@ export function LiveLogDrawer({
         </div>
 
         <div className="flex flex-col gap-1 border-t px-4 py-2 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <span className="min-w-0 break-all font-mono">
-            Output: {logQuery.data?.log_path || `results/${jobId}/lean-backtest.log`}
-          </span>
-          <span className="shrink-0">{isLive ? "Streaming live output" : "Run finished"}</span>
+          <span className="shrink-0 sm:ml-auto">{isLive ? "Streaming live output" : "Run finished"}</span>
         </div>
       </DialogContent>
     </Dialog>

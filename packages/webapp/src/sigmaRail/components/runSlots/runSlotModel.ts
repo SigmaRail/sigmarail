@@ -1,3 +1,4 @@
+import { plainCode } from "../../lib/servedTitle";
 import type { OrderEventWithCosts } from "../../lib/costWords";
 /**
  * What a version 3 run's slot tabs show, read from runFacts rows (ADR 0061 rule 4, issue #330).
@@ -340,18 +341,6 @@ export function noRiskRules(rows: SlotRow[]): boolean {
   return heldIntoDecision && !anyTrace;
 }
 
-/** A skipped session's recorded reason, or that none was recorded (#566). */
-export function skippedReason(skipped: string): string {
-  const text = skipped.trim();
-  if (!text) return "reason not recorded";
-  // The runtime's words for a data date with no captured universe rows (#871).
-  const noUniverse = /^no captured universe for (\S+)$/.exec(text);
-  if (noUniverse) {
-    return `the run had no universe rows for ${noUniverse[1]}, so there was nothing to choose from. This usually means that day's data wasn't loaded when the run was set up; a run ending a day earlier avoids it`;
-  }
-  return text;
-}
-
 // -- Execution --------------------------------------------------------------------------------
 
 /** An order as the run recorded it (sigmarail_lab.v3.lean_algorithm). */
@@ -460,14 +449,14 @@ const ORDER_TYPE_WORDS: Record<string, string> = {
   stop_limit_day: "Stop limit, for the day",
   stop: "Stop",
   limit: "Limit",
+  trailing_stop: "Trailing stop",
 };
 
 /** An order type in words (#536): "moo" is "Market on open". */
 export function orderTypeWords(orderType: string): string {
   const words = ORDER_TYPE_WORDS[orderType];
   if (words) return words;
-  const plain = orderType.replace(/_/g, " ");
-  return plain.charAt(0).toUpperCase() + plain.slice(1);
+  return plainCode(orderType);
 }
 
 /** What an order was for (#566). */

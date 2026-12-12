@@ -1,3 +1,4 @@
+import { formatAxisDate, formatDate, formatMoney, formatPercent, MISSING } from "../../lib/format";
 import { useMemo, useState } from "react";
 import type { AnnualGrowthPoint, BeatMissStatus, QuarterlyGrowthPoint } from "../../types";
 import { cn } from "../../lib/utils";
@@ -25,16 +26,15 @@ interface ChartPoint {
 }
 
 function formatRevenue(val: number | null): string {
-  if (val === null) return "—";
+  if (val === null) return MISSING;
   if (Math.abs(val) >= 1000) {
-    return `$${(val / 1000).toFixed(2)}B`;
+    return `${formatMoney(val / 1000, { digits: 2 })}B`;
   }
-  return `$${val.toFixed(1)}M`;
+  return `${formatMoney(val, { digits: 1 })}M`;
 }
 
 function formatEps(val: number | null): string {
-  if (val === null) return "—";
-  return `$${val.toFixed(2)}`;
+  return formatMoney(val, { digits: 2 });
 }
 
 interface SingleForecastPaneProps {
@@ -356,7 +356,7 @@ export function QuarterlyForecastAccuracyChart({
 
     for (const q of list) {
       const dateStr = q.report_date || "";
-      const periodLabel = dateStr ? dateStr.slice(2, 7) : "—";
+      const periodLabel = dateStr ? formatAxisDate(dateStr, Infinity) : MISSING;
 
       revPoints.push({
         periodLabel,
@@ -443,7 +443,7 @@ export function QuarterlyForecastAccuracyChart({
           </span>
           {asOfDate && (
             <span className="rounded bg-surface-raised px-1.5 py-0.5 text-[10px] text-ink-muted">
-              As-of {asOfDate}
+              As of {formatDate(asOfDate)}
             </span>
           )}
         </div>
@@ -581,7 +581,7 @@ export function QuarterlyForecastAccuracyChart({
                   )}
                 >
                   {activeRevPoint.surprisePct > 0 ? "+" : ""}
-                  {activeRevPoint.surprisePct.toFixed(1)}%{" "}
+                  {formatPercent(activeRevPoint.surprisePct / 100, { sign: "always" })}{" "}
                   {activeRevPoint.beatMiss ? activeRevPoint.beatMiss.toUpperCase() : ""}
                 </span>
               )}
@@ -608,7 +608,7 @@ export function QuarterlyForecastAccuracyChart({
                   )}
                 >
                   {activeEpsPoint.surprisePct > 0 ? "+" : ""}
-                  {activeEpsPoint.surprisePct.toFixed(1)}%{" "}
+                  {formatPercent(activeEpsPoint.surprisePct / 100, { sign: "always" })}{" "}
                   {activeEpsPoint.beatMiss ? activeEpsPoint.beatMiss.toUpperCase() : ""}
                 </span>
               )}

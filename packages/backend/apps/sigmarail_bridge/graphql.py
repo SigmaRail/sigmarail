@@ -36,8 +36,21 @@ def _runner_fields(row, user, reads=None) -> dict:
 
     fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
-            ("requested_action", "requested_at", "runner_status", "container_name", "heartbeat_at",
-             "ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
+            ("strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
+             "heartbeat_at", "ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
+
+
+def _first_saved_by_run(tenant, rows) -> dict:
+    """Each backtest record's version's first save time, by its primary key (ADR 0026 rule 7):
+    one strategy read and one grouped history lookup, through the workspace's own strategy records."""
+    from .models import WorkspaceStrategyReference
+    from .strategy_store import first_saved
+
+    strategies = {s.ir_id: s for s in WorkspaceStrategyReference.objects.filter(
+        tenant=tenant, ir_id__in={row.ir_id for row in rows})}
+    versions = {row.pk: (strategies.get(row.ir_id), row.strategy_content_hash) for row in rows}
+    saved = first_saved(versions.values())
+    return {pk: saved.get((s.pk, h)) if s is not None else None for pk, (s, h) in versions.items()}
 
 
 def _authorize_tenant(info, tenant_id):
@@ -370,7 +383,9 @@ class Query(graphene.ObjectType):
             "owner override covers a rejection. Each record, withdrawal and override gives recorded_at and "
             "recorded_by (the member's name, else their email) beside its declared label. "
             "contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its "
-            "version when it was admitted; backtest job, run and report reads give each run's evidence."
+            "version when it was admitted; backtest job, run and report reads give each run's evidence. "
+            "versions[].saved_at and current_saved_at are when that version was first saved, in UTC (ISO 8601), "
+            "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7)."
         ),
     )
     sigmarail_strategy_validate = GenericScalar(
@@ -416,13 +431,23 @@ class Query(graphene.ObjectType):
     sigmarail_backtest_job = GenericScalar(
         job_id=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
-        description="Read one tenant-owned backtest job, its progress snapshot and its document's schedule (Trade at the open or Trade at the close).",
+        description=(
+            "Read one tenant-owned backtest job, its progress snapshot and its document's schedule (Trade at the "
+            "open or Trade at the close). strategy_content_saved_at is when the job's version "
+            "(strategy_content_hash) was first saved, in UTC (ISO 8601), or null when no save of it is on record; "
+            "match versions by the hash, never by the time (ADR 0026 rule 7)."
+        ),
     )
     sigmarail_backtest_runs = GenericScalar(
         ir_id=graphene.String(),
         limit=graphene.Int(),
         tenant_id=graphene.ID(required=True),
-        description="List tenant-owned backtest runs, their stored result summaries and each document's schedule.",
+        description=(
+            "List tenant-owned backtest runs, their stored result summaries and each document's schedule. "
+            "strategy_content_saved_at is when each run's version (strategy_content_hash) was first saved, in UTC "
+            "(ISO 8601), or null when no save of it is on record; match versions by the hash, never by the time "
+            "(ADR 0026 rule 7)."
+        ),
     )
     sigmarail_backtest_report = GenericScalar(
         run_id=graphene.String(required=True),
@@ -475,7 +500,9 @@ class Query(graphene.ObjectType):
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
             "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
-            "doesn't). It keeps running until stopped."
+            "doesn't). It keeps running until stopped. "
+            "strategy_content_saved_at is when the deployment's version was first saved, in UTC (ISO 8601), or "
+            "null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7)."
         ),
     )
     sigmarail_live_deployment = GenericScalar(
@@ -502,7 +529,9 @@ class Query(graphene.ObjectType):
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
             "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
-            "doesn't). It keeps running until stopped."
+            "doesn't). It keeps running until stopped. "
+            "strategy_content_saved_at is when the deployment's version was first saved, in UTC (ISO 8601), or "
+            "null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7)."
         ),
     )
     sigmarail_live_performance = GenericScalar(
@@ -1372,6 +1401,7 @@ class Query(graphene.ObjectType):
         ).first()
         if row is None:
             return {"error": "Backtest job not found.", "code": "not_found"}
+        saved_at = _first_saved_by_run(tenant, [row])
         return {
             "job_id": row.job_id,
             "run_id": row.run_id or row.job_id,
@@ -1382,6 +1412,7 @@ class Query(graphene.ObjectType):
             "error_message": row.error_message,
             "failure": failure_reason(row.status, row.error_message),
             "strategy_content_hash": row.strategy_content_hash,
+            "strategy_content_saved_at": saved_at.get(row.pk),
             "schedule": run_schedule(row.strategy_snapshot),
             "result_summary": row.result_summary,
             "evidence": run_evidence(row),
@@ -1402,8 +1433,10 @@ class Query(graphene.ObjectType):
             rows = rows.filter(ir_id=str(ir_id).strip())
         rows = rows.order_by("-created_at")
         bounded_limit = min(max(int(limit or 50), 1), 200)
+        rows = list(rows[:bounded_limit])
+        saved_at = _first_saved_by_run(tenant, rows)
         runs = []
-        for row in rows[:bounded_limit]:
+        for row in rows:
             runs.append({
                 "run_id": row.run_id or row.job_id,
                 "job_id": row.job_id,
@@ -1413,6 +1446,7 @@ class Query(graphene.ObjectType):
                 "configuration": row.configuration if isinstance(row.configuration, dict) else {},
                 "result_summary": row.result_summary,
                 "strategy_content_hash": row.strategy_content_hash,
+                "strategy_content_saved_at": saved_at.get(row.pk),
                 "schedule": run_schedule(row.strategy_snapshot),
                 "failure": failure_reason(row.status, row.error_message),
                 "evidence": run_evidence(row),
@@ -1585,7 +1619,7 @@ class Query(graphene.ObjectType):
             rows = rows.filter(status=str(status).strip().lower()[:24])
         bounded_limit = min(max(int(limit or 50), 1), 200)
         deployments = []
-        for row in rows[:bounded_limit]:
+        for row in reads.prime_saved(rows[:bounded_limit]):
             config = row.configuration if isinstance(row.configuration, dict) else {}
             deployments.append({
                 "deployment_id": row.deployment_id,

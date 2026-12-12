@@ -9,7 +9,8 @@
  * must give the same results. Nothing here defines strategy semantics.
  */
 
-import { V3_SLOTS, type V3Document, type V3Regime, type V3Rule, type V3SlotKey } from "./v3Document";
+import { V3_SLOTS, type V3Document, type V3FieldMeta, type V3Regime, type V3Rule, type V3SlotKey } from "./v3Document";
+import { modelFieldName, servedLabel } from "../../lib/servedTitle";
 
 export const ALLOCATION_FIELDS = [
   "order_by",
@@ -219,13 +220,18 @@ export function resolveConflicts(
   return fromItems(values, Object.keys(result.document.params), Object.keys(result.document.defs));
 }
 
-/** Human-readable name for an item key, for the conflict panel and highlights. */
-export function describeItemKey(key: string): string {
+/**
+ * Human-readable name for an item key, for the conflict panel and highlights. An allocation field
+ * reads by its served title (#1004), given the served allocation fields.
+ */
+export function describeItemKey(key: string, allocationFields?: V3FieldMeta[]): string {
   const rule = /^(universe|alpha|portfolio|risk|execution)\.rule\.(.+)$/.exec(key);
   if (rule) return `${rule[1]![0]!.toUpperCase()}${rule[1]!.slice(1)} rule ${rule[2]}`;
   if (key.startsWith("params.")) return `Parameter ${key.slice(7)}`;
   if (key.startsWith("defs.")) return `Definition ${key.slice(5)}`;
-  if (key.startsWith("portfolio.allocation.")) return `Allocation ${key.slice(21).replace(/_/g, " ")}`;
+  if (key.startsWith("portfolio.allocation.")) {
+    return `Allocation: ${servedLabel(modelFieldName(allocationFields, "allocation", key.slice(21)))}`;
+  }
   if (key === "universe.query") return "Universe query";
   if (key === "risk.mode") return "Risk mode";
   return key[0]!.toUpperCase() + key.slice(1);

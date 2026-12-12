@@ -1,27 +1,22 @@
 import { useMemo, useState } from "react";
 import type { TradeAnalyticsResponse, TradeExcursionPoint } from "../types";
 import { EXPECTANCY_LABEL, expectancyDefinition, expectancyWords } from "../lib/expectancyWords";
+import { PanelState, type PanelStatus } from "./PanelState";
+import { formatDuration, formatMoney, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 
 const SCATTER_W = 600;
 const SCATTER_H = 220;
 const PAD = { top: 16, right: 24, bottom: 32, left: 48 };
 
-function formatDuration(dur: string): string {
-  if (!dur || dur === "—") return "—";
-  // Convert LEAN duration format "3.19:46:36" to "3.8 days"
-  if (dur.includes(".")) {
-    const parts = dur.split(".");
-    const days = parseInt(parts[0], 10);
-    if (parts[1]) {
-      const timeParts = parts[1].split(":");
-      const hours = parseInt(timeParts[0], 10) || 0;
-      const frac = (days + hours / 24).toFixed(1);
-      return `${frac} days`;
-    }
-    return `${days} days`;
-  }
-  return dur;
+/** LEAN's "days.hours:minutes:seconds" as the page writes durations: "3.8 days" (#1003). */
+function heldFor(duration: string | null | undefined): string {
+  const seconds = parseLeanDuration(duration);
+  return seconds == null ? MISSING : formatDuration({ seconds });
 }
+
+/** Account money in a card: whole dollars, signed (#1003). */
+const gain = (v: number) => formatMoney(Math.abs(v), { sign: "always" });
+const loss = (v: number) => formatMoney(-Math.abs(v), { sign: "always" });
 
 /** A streak in words (#598): "63 won in a row", or not recorded when LEAN didn't record it. */
 export function streakWords(count: number | null | undefined, outcome: "won" | "lost"): string {
@@ -31,10 +26,11 @@ export function streakWords(count: number | null | undefined, outcome: "won" | "
 
 export function TradeAnalyticsPanel({
   data,
-  isLoading,
+  status,
 }: {
   data: TradeAnalyticsResponse | undefined;
-  isLoading?: boolean;
+  /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
+  status?: PanelStatus;
 }) {
   const [hoveredTrade, setHoveredTrade] = useState<TradeExcursionPoint | null>(null);
 
@@ -71,10 +67,10 @@ export function TradeAnalyticsPanel({
     };
   }, [excursions]);
 
-  if (isLoading) {
+  if (status && status.kind !== "ready" && status.kind !== "empty") {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
-        Loading trade analytics…
+      <div className="mb-4 rounded border border-line bg-surface">
+        <PanelState size="inline" testId="trade-analytics-state" status={status} />
       </div>
     );
   }
@@ -90,7 +86,7 @@ export function TradeAnalyticsPanel({
   return (
     <section className="mb-6 space-y-4">
       {/* Top Metrics Row */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+      <div data-testid="trade-analytics-cards" className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
         <div className="rounded border border-line bg-surface px-3 py-2" title={expectancyDefinition(stats.expectancy)}>
           <div className="text-[10px] text-ink-muted">{EXPECTANCY_LABEL}</div>
           <div
@@ -102,27 +98,27 @@ export function TradeAnalyticsPanel({
         </div>
 
         <div className="rounded border border-line bg-surface px-3 py-2">
-          <div className="text-[10px] text-ink-muted">Avg closed-trade win / loss, before fees</div>
+          <div className="text-[10px] text-ink-muted">Average closed-trade win / loss, before fees</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-emerald-400">+${stats.average_profit.toFixed(0)}</span>
+            <span className="text-emerald-400">{gain(stats.average_profit)}</span>
             <span className="text-ink-faint"> / </span>
-            <span className="text-rose-400">-${Math.abs(stats.average_loss).toFixed(0)}</span>
+            <span className="text-rose-400">{loss(stats.average_loss)}</span>
           </div>
         </div>
 
         <div className="rounded border border-line bg-surface px-3 py-2">
-          <div className="text-[10px] text-ink-muted">Largest Win / Loss</div>
+          <div className="text-[10px] text-ink-muted">Largest win / loss</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-emerald-400">+${stats.largest_profit.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span className="text-emerald-400">{gain(stats.largest_profit)}</span>
             <span className="text-ink-faint"> / </span>
-            <span className="text-rose-400">-${Math.abs(stats.largest_loss).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span className="text-rose-400">{loss(stats.largest_loss)}</span>
           </div>
         </div>
 
         <div className="rounded border border-line bg-surface px-3 py-2">
-          <div className="text-[10px] text-ink-muted">Avg Holding Time</div>
+          <div className="text-[10px] text-ink-muted">Average time held</div>
           <div className="mt-0.5 text-[13px] font-semibold text-ink">
-            {formatDuration(stats.average_trade_duration)}
+            {heldFor(stats.average_trade_duration)}
           </div>
         </div>
 
@@ -140,11 +136,11 @@ export function TradeAnalyticsPanel({
         </div>
 
         <div className="rounded border border-line bg-surface px-3 py-2">
-          <div className="text-[10px] text-ink-muted">Avg MAE / MFE</div>
+          <div className="text-[10px] text-ink-muted">Average worst / best while open</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-rose-400">-${Math.abs(stats.average_mae).toFixed(0)}</span>
+            <span className="text-rose-400">{loss(stats.average_mae)}</span>
             <span className="text-ink-faint"> / </span>
-            <span className="text-emerald-400">+${stats.average_mfe.toFixed(0)}</span>
+            <span className="text-emerald-400">{gain(stats.average_mfe)}</span>
           </div>
         </div>
       </div>
@@ -158,19 +154,19 @@ export function TradeAnalyticsPanel({
                 How far each trade went against you and for you
               </h4>
               <p className="text-[10px] text-ink-faint">
-                For {scatterGeometry.valid.length} closed trades: the worst loss while open (across) against the best gain while open (up)
+                For {plural(scatterGeometry.valid.length, "closed trade")}: the worst loss while open (across) against the best gain while open (up)
               </p>
             </div>
             {hoveredTrade ? (
               <div className="rounded border border-line bg-surface-sunk px-2.5 py-1 text-[11px] font-mono">
                 <span className="font-bold text-ink">{hoveredTrade.symbol}</span> ·{" "}
                 <span className={hoveredTrade.profit_loss >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                  {hoveredTrade.profit_loss >= 0 ? "+" : ""}${hoveredTrade.profit_loss.toFixed(2)} ({(hoveredTrade.return_pct * 100).toFixed(1)}%)
+                  {formatMoney(hoveredTrade.profit_loss, { digits: 2, sign: "always" })} ({formatPercent(hoveredTrade.return_pct, { sign: "always" })})
                 </span>{" "}
-                · MAE: {(hoveredTrade.mae_pct * 100).toFixed(1)}% · MFE: {(hoveredTrade.mfe_pct * 100).toFixed(1)}%
+                · worst {formatPercent(hoveredTrade.mae_pct, { sign: "always" })} · best {formatPercent(hoveredTrade.mfe_pct, { sign: "always" })}
               </div>
             ) : (
-              <span className="text-[10px] text-ink-faint">Hover a trade dot to inspect</span>
+              <span className="text-[10px] text-ink-faint">Pick a trade dot to see it</span>
             )}
           </div>
 
@@ -219,7 +215,7 @@ export function TradeAnalyticsPanel({
                 fontSize="9"
                 fontFamily="ui-monospace, monospace"
               >
-                Best gain while open, up to {scatterGeometry.maxY.toFixed(0)}%
+                Best gain while open, up to {formatPercent(scatterGeometry.maxY / 100, { digits: 0 })}
               </text>
               <text
                 x={SCATTER_W - PAD.right}
@@ -229,7 +225,7 @@ export function TradeAnalyticsPanel({
                 fontSize="9"
                 fontFamily="ui-monospace, monospace"
               >
-                Worst loss while open, up to {scatterGeometry.maxX.toFixed(0)}%
+                Worst loss while open, up to {formatPercent(scatterGeometry.maxX / 100, { digits: 0 })}
               </text>
               <text
                 x={PAD.left}
@@ -259,6 +255,7 @@ export function TradeAnalyticsPanel({
                     }`}
                     strokeWidth={isHovered ? 2 : 0.5}
                     onMouseEnter={() => setHoveredTrade(t)}
+                    onClick={() => setHoveredTrade(t)}
                     onMouseLeave={() => setHoveredTrade(null)}
                   />
                 );

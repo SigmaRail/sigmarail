@@ -1,19 +1,19 @@
+import { servedLabel } from "./servedTitle";
 import type { BacktestSection } from "../routes";
 
 /**
- * A backtest report highlight as Studio shows it (#536, #552). The report keeps
- * "Model ir_id: <id>" as it returns it to every client, MCP included; Studio names the strategy
- * by its title instead, and leaves the line out when the title isn't known or is the id itself (the id is under the
- * run header's Details). Returns null for a line not to show.
+ * The served highlights Studio leaves out, by their served name (#536, #1003): those that repeat
+ * a measure the Metrics grid shows in the measures table's form, and "Model ir_id: <id>", whose
+ * strategy the run's heading names (the id is under the run header's Details). The report keeps
+ * every line as it returns it to every client, MCP included.
  */
-export function highlightWords(highlight: string, strategyTitle?: string | null): string | null {
-  const id = /^Model ir_id:\s*(.*)$/.exec(highlight);
-  if (id) {
-    // A strategy saved without a title is served with its id as the title: that is still an id.
-    const title = strategyTitle?.trim();
-    return title && title !== id[1]!.trim() ? `Strategy: ${title}` : null;
-  }
-  return highlight;
+// A stopgap until the data area serves values here, not text (#1045): delete it with that fix;
+// "Worst drawdown" covers #1005's rename of the measure.
+const SHOWN_ELSEWHERE = /^(Total return|Sharpe|Max drawdown|Worst drawdown|Orders|Model ir_id):/;
+
+/** A backtest report highlight as Studio shows it; null for a line not to show. */
+export function highlightWords(highlight: string): string | null {
+  return SHOWN_ELSEWHERE.test(highlight) ? null : highlight;
 }
 
 /**
@@ -30,21 +30,18 @@ export function developerWarning(warning: string): string | null {
   return null;
 }
 
-/** Plain names for the report's provenance keys (#552); an unknown key reads with spaces. */
+/** Plain names for the report's provenance keys (#552); an unknown key reads as its exact name, marked (#1004). */
 const PROVENANCE_NAMES: Record<string, string> = {
   git_commit: "Code commit",
   git_branch: "Code branch",
   image: "Runtime image",
   ir_schema_version: "Strategy schema version",
-  ir_content_hash: "Strategy revision",
+  ir_content_hash: "Version id",
   strategy_lineage: "Strategy lineage",
 };
 
 export function provenanceName(key: string): string {
-  const name = PROVENANCE_NAMES[key];
-  if (name) return name;
-  const spaced = key.replace(/_/g, " ");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  return PROVENANCE_NAMES[key] ?? servedLabel({ text: key, exact: key, source: "none" });
 }
 
 /** A provenance value as text: objects and lists as JSON, never "[object Object]". */

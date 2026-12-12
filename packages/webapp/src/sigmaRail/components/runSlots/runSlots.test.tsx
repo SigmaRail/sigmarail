@@ -5,6 +5,7 @@ import { fetchRunFacts, type RunFacts } from "../../api/runFacts";
 import { RunAlphaTab } from "./RunAlphaTab";
 import { RunPortfolioTab } from "./RunPortfolioTab";
 import { alphaSessionSummary, alphaTickerOutcome, decisionOutcome, portfolioSessionSummary } from "./runSlotModel";
+import { formatDate } from "../../lib/format";
 
 jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
 const facts = jest.mocked(fetchRunFacts);
@@ -142,13 +143,13 @@ describe("RunAlphaTab (#330)", () => {
     wrap(<RunAlphaTab runId="run-1" />);
     const table = await screen.findByTestId("run-alpha-sessions");
     expect(facts).toHaveBeenCalledWith({ run: "run-1", view: "alpha", cursor: undefined });
-    expect(screen.getByTestId("run-facts-progress")).toHaveTextContent("2 of 2 sessions loaded (2026-11-02 to 2026-11-03).");
-    const first = within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!;
+    expect(screen.getByTestId("run-facts-progress")).toHaveTextContent("2 of 2 sessions loaded (2 Nov 2026 → 3 Nov 2026).");
+    const first = within(table).getByRole("button", { name: "2 Nov 2026" }).closest("tr")!;
     // Traced, a1, a2, no rule matched, shadowed.
     expect([...first.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["3", "1", "1", "1", "1"]);
-    expect(within(table).getByRole("button", { name: "2026-11-03" }).closest("tr")).toHaveTextContent("skipped");
+    expect(within(table).getByRole("button", { name: "3 Nov 2026" }).closest("tr")).toHaveTextContent("skipped");
 
-    fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
+    fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
     const session = screen.getByTestId("alpha-session");
     const aaa = session.querySelector('[data-alpha-ticker="AAA"]')!;
     expect(aaa).toHaveTextContent("signal from rule a1 · up · 20 days · setup breakout");
@@ -159,7 +160,7 @@ describe("RunAlphaTab (#330)", () => {
     expect(session.querySelector('[data-alpha-ticker="CCC"]')).toHaveTextContent("signal from rule a2 · up · 10 days");
     expect(screen.getByText(/values each rule compared are not recorded for this run/)).toBeTruthy();
 
-    fireEvent.click(within(table).getByRole("button", { name: "2026-11-03" }));
+    fireEvent.click(within(table).getByRole("button", { name: "3 Nov 2026" }));
     expect(screen.getByTestId("alpha-session")).toHaveTextContent("The session decided nothing: no data for the session.");
   });
 
@@ -168,7 +169,8 @@ describe("RunAlphaTab (#330)", () => {
     facts.mockResolvedValue(page("alpha", [ALPHA_ROWS[0]!, { ...ALPHA_ROWS[1]!, skipped: "" }]));
     wrap(<RunAlphaTab runId="run-1" />);
     const table = await screen.findByTestId("run-alpha-sessions");
-    const day = ALPHA_ROWS[1]!.session;
+    // The session's button is named by its date as the page writes it (#1003).
+    const day = formatDate(ALPHA_ROWS[1]!.session);
     expect(within(table).getByRole("button", { name: day }).closest("tr")).toHaveTextContent("skipped: reason not recorded");
     fireEvent.click(within(table).getByRole("button", { name: day }));
     const session = screen.getByTestId("alpha-session");
@@ -196,7 +198,7 @@ describe("RunAlphaTab (#330)", () => {
     wrap(<RunAlphaTab runId="run-1" />);
     await screen.findByTestId("run-alpha-sessions");
     fireEvent.click(screen.getByRole("button", { name: "Load the next sessions" }));
-    expect(await screen.findByText(/Could not load the next sessions/)).toBeTruthy();
+    expect(await screen.findByText(/^Couldn't load the next sessions\./)).toBeTruthy();
     expect(screen.getByTestId("run-alpha-sessions")).toBeTruthy();
     expect(screen.queryByTestId("run-alpha-error")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -211,7 +213,7 @@ describe("RunAlphaTab (#330)", () => {
     unmount();
     facts.mockRejectedValueOnce(new Error("no version 3 session record for run run-2"));
     wrap(<RunAlphaTab runId="run-2" />);
-    expect(await screen.findByTestId("run-alpha-error")).toHaveTextContent("Could not load the run's Alpha record");
+    expect(await screen.findByTestId("run-alpha-error")).toHaveTextContent(/^Couldn't load the run's Alpha record\./);
   });
 });
 
@@ -242,10 +244,10 @@ describe("RunPortfolioTab (#330)", () => {
     wrap(<RunPortfolioTab runId="run-1" />);
     const table = await screen.findByTestId("run-portfolio-sessions");
     expect(facts).toHaveBeenCalledWith({ run: "run-1", view: "overview", from: "2026-11-02", to: "2026-11-02" });
-    const row = within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!;
+    const row = within(table).getByRole("button", { name: "2 Nov 2026" }).closest("tr")!;
     expect([...row.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["1", "0", "1", "1", "0", "AAA 30.0%", "$41,000", "59.0%", "3.1%"]);
 
-    fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
+    fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
     const session = screen.getByTestId("portfolio-session");
     // In words, with percentages (#536).
     expect(session.querySelector('[data-testid="portfolio-limits"]')).toHaveTextContent(
@@ -265,7 +267,7 @@ describe("RunPortfolioTab (#330)", () => {
     wrap(<RunPortfolioTab runId="run-1" />);
     const table = await screen.findByTestId("run-portfolio-sessions");
     expect(screen.getByText(/Cash, exposure and drawdown could not be loaded/)).toBeTruthy();
-    const row = within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!;
+    const row = within(table).getByRole("button", { name: "2 Nov 2026" }).closest("tr")!;
     expect([...row.querySelectorAll("td")].slice(-3).map((td) => td.textContent)).toEqual(["—", "—", "—"]);
   });
 
@@ -274,7 +276,7 @@ describe("RunPortfolioTab (#330)", () => {
       view === "overview" ? page("overview", []) : page("portfolio", [{ session: "2026-11-02", skipped: null, traces: [], allocation: null }]),
     );
     wrap(<RunPortfolioTab runId="run-1" />);
-    fireEvent.click(await screen.findByRole("button", { name: "2026-11-02" }));
+    fireEvent.click(await screen.findByRole("button", { name: "2 Nov 2026" }));
     expect(screen.getByTestId("portfolio-session")).toHaveTextContent("No allocation was recorded this session.");
     expect(screen.getByText("No allocation decisions are recorded for these sessions.")).toBeTruthy();
   });

@@ -1,3 +1,5 @@
+import { formatNumber, formatPercent } from "../lib/format";
+import { shortId } from "./IdBadge";
 import { useMemo } from "react";
 import type { MultiRunCompareRunItem } from "../types";
 
@@ -14,9 +16,10 @@ const W = 680;
 const H = 240;
 const PAD = { top: 20, right: 30, bottom: 36, left: 52 };
 
-function truncateId(id: string, head = 6, tail = 4): string {
-  if (id.length <= head + tail + 1) return id;
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
+
+/** A growth-of-100 axis tick: the value and its change, with a true minus: "90 (−10%)" (#1003). */
+export function growthTick(value: number): string {
+  return `${formatNumber(value)} (${formatPercent((value - 100) / 100, { digits: 0, sign: "always" })})`;
 }
 
 export function MultiEquityCurveChart({
@@ -118,11 +121,11 @@ export function MultiEquityCurveChart({
                 style={{ backgroundColor: p.color.hex }}
               />
               <span className="font-semibold text-ink" title={`Run ${p.run.run_id}`}>
-                {labels[p.run.run_id] ?? truncateId(p.run.run_id)}
+                {labels[p.run.run_id] ?? `Backtest ${shortId(p.run.run_id)}`}
               </span>
               {p.run.metrics.total_return != null ? (
                 <span className={p.run.metrics.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                  ({(p.run.metrics.total_return * 100).toFixed(2)}%)
+                  ({formatPercent(p.run.metrics.total_return, { sign: "always" })})
                 </span>
               ) : null}
             </div>
@@ -167,7 +170,7 @@ export function MultiEquityCurveChart({
             textAnchor="end"
             className="fill-ink-faint font-mono text-[9px]"
           >
-            {seriesData.yMax.toFixed(0)} ({seriesData.yMax > 100 ? `+${(seriesData.yMax - 100).toFixed(0)}%` : `${(seriesData.yMax - 100).toFixed(0)}%`})
+            {growthTick(seriesData.yMax)}
           </text>
           <text
             x={PAD.left - 6}
@@ -175,7 +178,7 @@ export function MultiEquityCurveChart({
             textAnchor="end"
             className="fill-ink-faint font-mono text-[9px]"
           >
-            {seriesData.yMin.toFixed(0)} ({seriesData.yMin > 100 ? `+${(seriesData.yMin - 100).toFixed(0)}%` : `${(seriesData.yMin - 100).toFixed(0)}%`})
+            {growthTick(seriesData.yMin)}
           </text>
 
           {/* X-axis Date Labels */}

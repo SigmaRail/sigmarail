@@ -1,20 +1,20 @@
+import { formatDate, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
 import type { AnnualGrowthPoint, QuarterlyGrowthPoint } from "../../types";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@sb/webapp-core/components/ui/table";
 
 function pct(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+  return formatPercent(value == null ? value : value / 100, { sign: "always" });
 }
 
 function money(value: number | null | undefined, digits = 2): string {
-  return value == null || !Number.isFinite(value) ? "—" : `$${value.toFixed(digits)}`;
+  return formatMoney(value, { digits });
 }
 
 function sales(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return Math.abs(value) >= 1000 ? `$${(value / 1000).toFixed(1)}B` : `$${value.toFixed(0)}M`;
+  if (value == null || !Number.isFinite(value)) return MISSING;
+  return Math.abs(value) >= 1000 ? `${formatMoney(value / 1000, { digits: 1 })}B` : `${formatMoney(value)}M`;
 }
 
 function beatLabel(status: QuarterlyGrowthPoint["eps_beat_miss"] | QuarterlyGrowthPoint["revenue_beat_miss"]) {
@@ -35,7 +35,7 @@ function QuarterlyCard({ point }: { point: QuarterlyGrowthPoint }) {
   return (
     <Card className="rounded-md p-2 text-[10px] shadow-none">
       <header className="mb-1.5 flex items-center justify-between gap-2 border-b border-line pb-1">
-        <span className="font-bold text-ink">{point.report_date || "Undated quarter"}</span>
+        <span className="font-bold text-ink">{point.report_date ? formatDate(point.report_date) : "Undated quarter"}</span>
         <span className="flex gap-1 text-[9px]">
           {point.is_estimate && <span className="rounded bg-sky-500/10 px-1 text-sky-500">Estimate</span>}
           {epsStatus && <span className="rounded bg-muted px-1 text-muted-foreground">EPS {epsStatus}</span>}
@@ -83,11 +83,11 @@ function AnnualRows({ rows }: { rows: AnnualGrowthPoint[] }) {
             <TableRow key={row.year}>
               <TableCell className="px-1 py-1 text-foreground">{String(row.year).replace(/e$/i, "")}{row.is_estimate ? " e" : ""}</TableCell>
               <TableCell className="px-1 py-1 text-right font-semibold text-foreground" title={row.eps_actual != null && row.eps_estimate != null ? `Actual ${money(row.eps_actual)} · estimate ${money(row.eps_estimate)}` : undefined}>
-                {row.eps !== null ? row.eps.toFixed(2) : "—"}
+                {formatNumber(row.eps, { digits: 2 })}
               </TableCell>
               <TableCell className="px-1 py-1 text-right text-foreground">{pct(row.eps_chg_pct)}</TableCell>
               <TableCell className="px-1 py-1 text-right font-semibold text-foreground" title={row.sales_actual != null && row.sales_estimate != null ? `Actual ${sales(row.sales_actual)} · estimate ${sales(row.sales_estimate)}` : undefined}>
-                {row.sales_m !== null ? row.sales_m.toFixed(0) : "—"}
+                {formatNumber(row.sales_m)}
               </TableCell>
               <TableCell className="px-1 py-1 text-right text-foreground">{pct(row.sales_chg_pct)}</TableCell>
             </TableRow>

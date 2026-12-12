@@ -70,6 +70,39 @@ describe("ReportPartBoundary (#860)", () => {
         <Throws />
       </ReportPartBoundary>,
     );
-    expect(screen.getByTestId("run-report-failed")).toHaveTextContent("The report couldn't be loaded.");
+    expect(screen.getByTestId("run-report-failed")).toHaveTextContent(/^Couldn't load this run's report\./);
+  });
+});
+
+describe("the benchmark comparison writes figures with the shared helper (#1003 step 4)", () => {
+  // jsdom gives the chart no size, so Recharts warns; any other warning still shows.
+  const warn = console.warn;
+  beforeEach(() =>
+    jest.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+      if (!String(args[0]).includes("of chart should be greater than 0")) warn(...args);
+    }),
+  );
+  afterEach(() => jest.mocked(console.warn).mockRestore());
+
+  it("writes returns signed to one decimal, ratios to two, and captures as percents, all with a true minus", async () => {
+    jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
+      series: [
+        { date: "2026-09-01", strategy_equity: 100, benchmark_equity: 100 },
+        { date: "2026-09-02", strategy_equity: 99, benchmark_equity: 98 },
+      ],
+      metrics: {
+        strategy_total_return: -0.028, benchmark_total_return: -0.0354, beta: 0.8123, correlation: -0.4567,
+        up_market_capture: 92.34, down_market_capture: 101.2, alpha_annualized: -0.0123, information_ratio: -0.3912,
+      },
+    } as never);
+    renderPanel();
+    const figure = async (label: string | RegExp) => (await screen.findByText(label)).parentElement!;
+    expect(await figure("Strategy return")).toHaveTextContent(/^Strategy return−2\.8%$/);
+    expect(await figure("SPY return")).toHaveTextContent(/^SPY return−3\.5%$/);
+    expect(await figure("Beta / correlation")).toHaveTextContent(/^Beta \/ correlation0\.81 \/ −0\.46$/);
+    expect(await figure("Up-market capture")).toHaveTextContent(/^Up-market capture92\.3%$/);
+    expect(await figure("Down-market capture")).toHaveTextContent(/^Down-market capture101\.2%$/);
+    expect(await figure(/^Alpha \(annualised/)).toHaveTextContent(/−1\.2%$/);
+    expect(await figure("Information ratio")).toHaveTextContent(/^Information ratio−0\.39$/);
   });
 });

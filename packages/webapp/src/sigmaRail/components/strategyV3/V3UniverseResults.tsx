@@ -27,7 +27,9 @@ import {
   sectorSummariesFromServer,
 } from "../workbench/UniverseSectorSummaryTable";
 import { errorText as plainErrorText } from "../RequestState";
+import { PanelState, panelStatus, UpdatingBadge, type PanelStatus } from "../PanelState";
 import { formatValue } from "./v3Format";
+import { formatDate, formatDateRange, formatNumber } from "../../lib/format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
 import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
@@ -62,30 +64,9 @@ function withVerdict(row: Record<string, unknown>, verdict: RowVerdict | undefin
   };
 }
 
-/** "3 Jun", or "3 Jun 2026" with the year, for an ISO date. */
-function shortDay(iso: string, withYear = false): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!m) return iso;
-  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    ...(withYear ? { year: "numeric" as const } : {}),
-    timeZone: "UTC",
-  });
-}
-
-/** "2 Jun – 30 Jun 2025", or "2 Dec 2025 – 5 Jan 2026" across a year end (#810 review). */
-function dayRange(first: string, last: string): string {
-  const sameYear = first.slice(0, 4) === last.slice(0, 4);
-  return `${shortDay(first, !sameYear)} – ${shortDay(last, true)}`;
-}
-
-/** "3 June 2026" for an ISO date; the date itself when it isn't one. */
+/** "3 Jun 2026" for an ISO date, as every Studio page writes dates (#1003); the text itself when it isn't one. */
 export function longDate(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return iso;
-  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? formatDate(iso) : iso;
 }
 
 function compareValues(left: unknown, right: unknown): number {
@@ -152,6 +133,11 @@ export function V3UniverseResults({
     retry: false,
   });
   const members = membersQuery.data;
+  // The rows' first-load state (#1000). A failed load shows the failure, never the last date's rows.
+  const membersStatus: PanelStatus =
+    hasQuery && asOf
+      ? panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" })
+      : { kind: "ready" };
 
   // The funnel counts the session the rows are for: a picked date with no session (a weekend,
   // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
@@ -214,15 +200,14 @@ export function V3UniverseResults({
   const runVerdicts = useRunUniverseSession(runId, runSession).data ?? null;
   const runAfterRules = useMemo(() => {
     if (!matchingRun || !runCounts?.counts.size) return null;
-    const run = matchingRun.runId.slice(0, 8);
     const days = [...runCounts.counts.keys()].sort();
     const first = matchingRun.start || days[0]!;
     const last = matchingRun.end || days[days.length - 1]!;
-    const covers = dayRange(first, last);
+    const covers = formatDateRange(first.slice(0, 10), last.slice(0, 10));
     return {
       counts: runCounts.counts,
-      label: `Members after rules (from run ${run}, ${covers})`,
-      outsideLabel: `Members after rules: run ${run} covers ${covers}; widen the window`,
+      label: `Members after rules (from this version's backtest, ${covers})`,
+      outsideLabel: `Members after rules: this version's backtest covers ${covers}; widen the window`,
     };
   }, [matchingRun, runCounts]);
   const previewAfterRules = useMemo(() => {
@@ -263,7 +248,7 @@ export function V3UniverseResults({
     for (const [name, expr] of Object.entries(doc.universe.query?.fields ?? {})) {
       const plain = expr.type === "ref" && expr.ns === "row" ? authoring?.fields.find((f) => f.ns === "row" && f.name === expr.field) : undefined;
       if (plain?.title && name !== "ticker") labels[name] = plain.title;
-      titles[name] = `${name} = ${view?.descriptions[`universe.query.fields.${name}`] ?? fallbackDescription(expr, view?.fieldTitles)}`;
+      titles[name] = `${name} = ${view?.descriptions[`universe.query.fields.${name}`] ?? fallbackDescription(expr, view?.fieldTitles, view?.nodeWords)}`;
     }
     return { columnLabels: labels, columnTitles: titles };
   }, [doc.universe.query?.fields, authoring, view?.descriptions]);
@@ -322,9 +307,7 @@ export function V3UniverseResults({
             onWindowChange={setChartWindow}
           />
         ) : (
-          <p className="font-mono text-[10px] text-ink-faint">
-            {datesQuery.isError ? "Could not load market dates." : "Loading market dates…"}
-          </p>
+          <PanelState size="inline" testId="v3-universe-dates-state" status={panelStatus(datesQuery, { what: "the market dates" })} />
         )}
         <AfterRulesNote
           preview={preview}
@@ -374,11 +357,6 @@ export function V3UniverseResults({
         </p>
       ) : null}
 
-      {membersQuery.error ? (
-        <p role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[11px] text-danger">
-          {errorText(membersQuery.error)}
-        </p>
-      ) : null}
 
       {sectors.length > 0 && members?.sectors ? (
         <UniverseSectorSummaryTable
@@ -389,7 +367,7 @@ export function V3UniverseResults({
           onSelectSector={setSector}
           membersOf={membersOf}
           compactOnPhone
-          caption={`Share of ${members.sectors.count.toLocaleString()} rows${
+          caption={`Share of ${formatNumber(members.sectors.count)} rows${
             rsMedian != null ? ` · RS median ${formatRating(rsMedian)}` : ""}`}
         />
       ) : null}
@@ -402,17 +380,19 @@ export function V3UniverseResults({
                 <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
                 {runMembers != null ? (
                   <span data-testid="v3-universe-run-members" className="font-semibold text-ink">
-                    {` · ${runMembers.toLocaleString()} members`}
+                    {` · ${formatNumber(runMembers)} members`}
                   </span>
                 ) : null}
               </>
-            ) : membersQuery.isLoading ? (
-              "Loading…"
-            ) : (
-              `${(members?.count ?? 0).toLocaleString()} matches`
+            ) : membersStatus.kind !== "ready" ? null : (
+              `${formatNumber(members?.count ?? 0)} matches`
             )}
-            {sector ? ` · showing ${sectorRows.length.toLocaleString()} in ${sector}` : ""}
-            {membersQuery.isFetching && !membersQuery.isLoading ? " · updating…" : ""}
+            {sector ? ` · showing ${formatNumber(sectorRows.length)} in ${sector}` : ""}
+            {/* Beside the count it updates, not at the line's end (designer on ade12acd). */}
+            <UpdatingBadge
+              className="ml-2 align-middle"
+              active={membersQuery.isFetching && membersStatus.kind === "ready" && Boolean(members)}
+            />
           </span>
           {editColumns?.phoneAdd}
           {sector ? (
@@ -425,7 +405,8 @@ export function V3UniverseResults({
         <div data-testid="v3-universe-rows" className="min-w-0">
           <MembershipAsOfTable
             columns={tableColumns}
-            rows={verdicts ? shown.map((row) => withVerdict(row, verdictOf(row), ruleLabel)) : shown}
+            // A failure or first load shows its state alone, never rows it can't vouch for.
+            rows={membersStatus.kind !== "ready" ? [] : verdicts ? shown.map((row) => withVerdict(row, verdictOf(row), ruleLabel)) : shown}
             sortField={sortField}
             sortDir={sortDir}
             sortableCols={new Set(members?.fields ?? [])}
@@ -446,7 +427,8 @@ export function V3UniverseResults({
             formatCell={(column, value) =>
               column === INCLUDED ? (value === true ? "Included" : value === false ? "Excluded" : "—") : formatValue(value)
             }
-            loading={membersQuery.isLoading}
+            // While the rows' state shows below, the table says nothing of its own.
+            loading={membersStatus.kind !== "ready"}
             headerMenu={editColumns?.headerMenu}
             headerEnd={editColumns?.headerEnd}
             columnLabels={editColumns ? columnLabels : undefined}
@@ -456,6 +438,9 @@ export function V3UniverseResults({
             hint="Select a ticker for a quick look. Rows are in the query's order until you sort."
             tickerLink={{ asOf: members?.as_of ?? asOf, from: chartOrigin }}
           />
+          {membersStatus.kind !== "ready" ? (
+            <PanelState size="row" testId="v3-universe-rows-state" status={membersStatus} />
+          ) : null}
         </div>
         {visible < sectorRows.length ? (
           <Button

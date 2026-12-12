@@ -8,6 +8,8 @@ import {
 } from "@sb/webapp-core/components/ui/table";
 import { useMemo } from "react";
 import type { MonthlyReturnsResponse } from "../types";
+import { formatNumber, formatPercent } from "../lib/format";
+import { PanelState, type PanelStatus } from "./PanelState";
 
 const MONTH_NAMES = [
   "Jan",
@@ -35,29 +37,33 @@ function getCellColor(val: number | undefined): string {
   return "text-ink-muted bg-surface/40";
 }
 
+/** A month's return as the page writes returns: one decimal, signed, zero unsigned (#1003). */
 function formatCell(val: number | undefined): string {
-  if (val == null) return "—";
-  const pct = val * 100;
-  const prefix = pct > 0 ? "+" : "";
-  return `${prefix}${pct.toFixed(2)}%`;
+  return formatPercent(val, { sign: "always" });
+}
+
+/** A month cell: empty for a month outside the run, which has no return to miss (designer, #1003). */
+function monthCell(val: number | undefined): string {
+  return val == null ? "" : formatCell(val);
 }
 
 export function MonthlyReturnsHeatmap({
   data,
-  isLoading,
+  status,
 }: {
   data: MonthlyReturnsResponse | undefined;
-  isLoading?: boolean;
+  /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
+  status?: PanelStatus;
 }) {
   const years = useMemo(() => {
     if (!data?.years || data.years.length === 0) return [];
     return [...data.years].sort((a, b) => b - a); // Descending years
   }, [data]);
 
-  if (isLoading) {
+  if (status && status.kind !== "ready" && status.kind !== "empty") {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
-        Loading monthly returns…
+      <div className="mb-4 rounded border border-line bg-surface">
+        <PanelState size="inline" testId="monthly-returns-state" status={status} />
       </div>
     );
   }
@@ -70,18 +76,17 @@ export function MonthlyReturnsHeatmap({
     );
   }
 
-  const winPct = (data.win_rate_months * 100).toFixed(1);
 
   return (
     <section className="mb-4">
       <div className="flex items-center justify-between">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-          Monthly Returns
+          Monthly returns
         </h3>
         <span className="text-[11px] text-ink-muted">
           Profitable months:{" "}
           <span className="font-semibold text-emerald-400">
-            {data.win_months} / {data.total_months} ({winPct}%)
+            {formatNumber(data.win_months)} of {formatNumber(data.total_months)} ({formatPercent(data.win_rate_months, { digits: 0 })})
           </span>
         </span>
       </div>
@@ -97,7 +102,7 @@ export function MonthlyReturnsHeatmap({
                 </WorkspaceTableHead>
               ))}
               <WorkspaceTableHead className="border-l border-line px-2 py-1.5 font-semibold text-ink">
-                YTD
+                Total
               </WorkspaceTableHead>
             </WorkspaceTableRow>
           </WorkspaceTableHeader>
@@ -122,7 +127,7 @@ export function MonthlyReturnsHeatmap({
                         )}`}
                         title={val != null ? `${MONTH_NAMES[idx]} ${yr}: ${formatCell(val)}` : undefined}
                       >
-                        {formatCell(val)}
+                        {monthCell(val)}
                       </WorkspaceTableCell>
                     );
                   })}
@@ -130,7 +135,7 @@ export function MonthlyReturnsHeatmap({
                     className={`border-l border-line px-2 py-1 font-mono text-[11px] font-bold tabular-nums ${getCellColor(
                       ytd,
                     )}`}
-                    title={`Year ${yr} Total: ${formatCell(ytd)}`}
+                    title={`${yr} total: ${formatCell(ytd)}`}
                   >
                     {formatCell(ytd)}
                   </WorkspaceTableCell>

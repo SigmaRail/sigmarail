@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
 import { ApiError } from "../api/httpErrors";
 import * as backtests from "../api/backtests";
@@ -71,18 +71,23 @@ function renderPanel({
   deployments = [] as PaperDeployment[],
   learn = null as ReturnType<typeof learnContentFromSpec> | null,
   gate = { ok: true } as Record<string, unknown>,
+  // Every caller's request for the list or a deployment answers this way (StageBar asks too).
+  deploymentsAnswer = null as null | (() => Promise<PaperDeployment[]>),
 } = {}) {
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run as never]);
   jest.mocked(live.fetchLiveAccountProfiles).mockResolvedValue(accounts as never);
   jest.mocked(live.fetchPromotionGate).mockResolvedValue(gate as never);
   jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments);
   jest.mocked(paper.fetchPaperDeployment).mockImplementation(async (id) => deployments.find((d) => d.deployment_id === id) ?? deployment({ deployment_id: id }));
+  if (deploymentsAnswer) jest.mocked(paper.fetchPaperDeployments).mockImplementation(deploymentsAnswer);
   const panel = <PromotePanel />;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       {learn ? <LearnProvider content={learn} storage={null}>{panel}</LearnProvider> : panel}
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
@@ -123,7 +128,7 @@ describe("Deploy says first whether a run can be deployed (#869)", () => {
     renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" }, run_timestamp: "2026-12-09 23:58:00" } });
     const list = await screen.findByTestId("deploy-runs");
     expect(list.className).not.toMatch(/overflow-x-auto/);
-    await waitFor(() => expect(list).toHaveTextContent(/ran 2026-12-(09|10) \d\d:58/));
+    await waitFor(() => expect(list).toHaveTextContent(/ran (9|10) Dec 2026, \d\d:58/));
     await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/border-warn bg-surface-sunk text-ink/));
   });
 });
@@ -142,10 +147,18 @@ describe("Deploy to paper (#883)", () => {
   it("reviews the start in one step, then asks through the request mutation", async () => {
     const started = deployment({ runner_status: null, heartbeat_at: null });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: started });
-    renderPanel({ run: { ...RUN, schedule: AT_OPEN, ir_content_hash: "0123456789abcdef", run_timestamp: "2026-12-09 19:17:00" } });
+    renderPanel({
+      run: {
+        ...RUN,
+        schedule: AT_OPEN,
+        ir_content_hash: "0123456789abcdef",
+        ir_content_saved_at: new Date(2026, 11, 9, 18, 5).toISOString(),
+        run_timestamp: "2026-12-09 19:17:00",
+      },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
     const review = screen.getByTestId("deploy-review");
-    for (const words of ["RS leaders", "revision #01234567", "Alpaca paper: paper account, no real money", "Trade at the open", "The next trading session, after that day's data loads"]) {
+    for (const words of ["RS leaders", "version saved 9 Dec 2026, 18:05", "Alpaca paper: paper account, no real money", "Trade at the open", "The next trading session, after that day's data loads"]) {
       expect(review).toHaveTextContent(words);
     }
     expect(paper.requestDeployment).not.toHaveBeenCalled();
@@ -157,6 +170,17 @@ describe("Deploy to paper (#883)", () => {
     );
     expect(await screen.findByTestId("deploy-outcome")).toHaveTextContent("Requested.");
     expect(screen.queryByTestId("deploy-review")).toBeNull();
+  });
+
+  it("writes an approved run's figures as the run report does, under the same names (#1003 step 5)", async () => {
+    renderPanel({ gate: { ok: true, run_summary: { total_return: -0.062, sharpe_ratio: -1.104, max_drawdown: -0.0812, annual_return: -0.0456 } } });
+    const figures = await screen.findByTestId("gate-metrics");
+    expect(within(figures).getAllByTestId("gate-metric").map((m) => m.textContent)).toEqual([
+      "Total return−6.2%",
+      "Sharpe−1.10",
+      "Max drawdown8.1%",
+      "Annual return−4.6%",
+    ]);
   });
 
   it("says a gate or cap refusal in the server's words, never the code", async () => {
@@ -197,6 +221,14 @@ describe("Deploy to paper (#883)", () => {
 });
 
 describe("Monitor and stop a paper deployment (#883)", () => {
+  it("names the deployment's version by when it was saved, its id in the Version badge (#1035)", async () => {
+    renderPanel({ deployments: [deployment({ strategy_content_saved_at: new Date(2026, 11, 10, 23, 26).toISOString() })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    expect(within(monitor).getByTestId("deployment-version")).toHaveTextContent(/^version saved 10 Dec 2026, 23:26$/);
+    expect(within(monitor).getByTestId("id-badge-version")).toHaveTextContent(/^Versionabcdef01Copy$/);
+    expect(monitor.textContent).not.toMatch(/version #/);
+  });
+
   it("shows the runner's status, how long since it reported, and the account", async () => {
     renderPanel({ deployments: [deployment({ runner_status: "clock_alert", configuration: { account_profile_id: "acct-1" } })] });
     const monitor = await screen.findByTestId("deployment-monitor");
@@ -235,13 +267,13 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
-    expect(skip).toHaveTextContent("Skipped 12-11: that day's members file was missing");
+    expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
     expect(skip).toHaveTextContent("resting orders and stops kept");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
     const skipped = within(monitor).getByTestId("deployment-skipped");
     expect(skipped).toHaveTextContent("Skipped sessions (1)");
-    expect(skipped).toHaveTextContent("2026-12-11: that day's members file was missing");
+    expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
 
@@ -427,7 +459,11 @@ describe("while the gate is checked or can't be (#923 review)", () => {
     renderPanel();
     jest.mocked(live.fetchPromotionGate).mockImplementation(() => new Promise(() => undefined));
     expect(await screen.findByTestId("paper-checking")).toHaveTextContent("Checking whether any run can go to paper…");
-    expect(await screen.findByTestId("no-deployments")).toHaveTextContent(/^No paper deployments yet\.$/);
+    // The empty list holds its sentence until the check answers, so it reads once (designer on 7e58d8fc).
+    // Wait until the deployments list has loaded and drawn: its loading state is gone.
+    expect(await screen.findByTestId("deployments-state")).toHaveTextContent(/^Loading your paper deployments…$/);
+    await waitFor(() => expect(screen.queryByTestId("deployments-state")).toBeNull());
+    expect(screen.queryByTestId("no-deployments")).toBeNull();
   });
 
   it("a failed check says Studio couldn't check, not that the run failed the check", async () => {
@@ -524,7 +560,7 @@ describe("The engine's report and each session's record (#883)", () => {
     renderPanel({ deployments: [deployment({ open_positions: 2, next_session: "2026-12-11" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("2"));
-    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("2026-12-11, after that day's data loads");
+    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, after that day's data loads");
   });
 
   it("says unknown, not zero, when the engine hasn't reported", async () => {
@@ -553,7 +589,7 @@ describe("The engine's report and each session's record (#883)", () => {
     const sessions = await screen.findByTestId("deployment-sessions");
     expect(sessions).toHaveTextContent("Sessions, newest first (2)");
     const [decided, skipped] = within(sessions).getAllByTestId("session-line");
-    expect(skipped).toHaveTextContent("2026-12-10: skipped, that day's market data hadn't loaded");
+    expect(skipped).toHaveTextContent("10 Dec 2026: skipped, that day's market data hadn't loaded");
     fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
     const record = await within(decided).findByTestId("session-record");
     expect(record).toHaveTextContent("Members (1): AAPL");
@@ -591,5 +627,88 @@ describe("The engine's report and each session's record (#883)", () => {
     } finally {
       window.history.pushState({}, "", "/");
     }
+  });
+});
+
+describe("Deploy's lists in the shared states (#1000 step 6)", () => {
+  const TIMEOUT = new ApiError("Gateway Timeout", 504, null);
+  const FAILED = (what: string) => new RegExp(`^Couldn't load ${what}\\. The server took too long to answer\\.Retry$`);
+
+  it("a failed list of finished runs says so with Retry, never No completed runs", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockRejectedValueOnce(TIMEOUT);
+    renderPanel();
+    await screen.findByText(/^Couldn't load the finished runs\./);
+    const failed = screen.getByTestId("deploy-runs-state");
+    expect(failed).toHaveTextContent(FAILED("the finished runs"));
+    expect(screen.queryByText(/No completed runs/)).toBeNull();
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("deploy-selected-run")).toBeInTheDocument();
+  });
+
+  it("says it is loading the finished runs, and with none, says to run a backtest first", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockReturnValueOnce(new Promise(() => undefined));
+    renderPanel();
+    expect(await screen.findByTestId("deploy-runs-state")).toHaveTextContent(/^Loading the finished runs…$/);
+  });
+
+  it("with no finished runs, says to run a backtest first", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValueOnce([]);
+    renderPanel();
+    await screen.findByText(/^No finished runs yet\./);
+    expect(screen.getByTestId("deploy-runs-state")).toHaveTextContent(/^No finished runs yet\. Run a backtest from a strategy first\.$/);
+  });
+
+  it("a failed list of paper accounts says so with Retry, never that the server has none", async () => {
+    jest.mocked(live.fetchLiveAccountProfiles).mockRejectedValueOnce(TIMEOUT);
+    renderPanel();
+    await screen.findByText(/^Couldn't load the paper accounts\./);
+    expect(screen.getByTestId("paper-accounts-state")).toHaveTextContent(FAILED("the paper accounts"));
+    expect(screen.queryByTestId("no-paper-account")).toBeNull();
+  });
+
+  it("a failed list of deployments says so with Retry", async () => {
+    renderPanel({ deploymentsAnswer: () => Promise.reject(TIMEOUT) });
+    await screen.findByText(/^Couldn't load your paper deployments\./);
+    expect(screen.getByTestId("deployments-state")).toHaveTextContent(FAILED("your paper deployments"));
+  });
+
+  it("says it is loading your paper deployments", async () => {
+    renderPanel({ deploymentsAnswer: () => new Promise(() => undefined) });
+    expect(await screen.findByTestId("deployments-state")).toHaveTextContent(/^Loading your paper deployments…$/);
+  });
+
+  it("a failed refetch keeps the runs and accounts on screen (Architect on 7e58d8fc)", async () => {
+    const client = renderPanel();
+    expect(await screen.findByTestId("deploy-selected-run")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Paper account")).toBeInTheDocument();
+    jest.mocked(backtests.fetchBacktestRuns).mockRejectedValue(TIMEOUT);
+    jest.mocked(live.fetchLiveAccountProfiles).mockRejectedValue(TIMEOUT);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["backtest-runs", "deploy"] });
+      await client.refetchQueries({ queryKey: ["live-account-profiles"] });
+    });
+    // React Query tells the page on a zero-length timer: let it draw the failed refetch.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(client.getQueryState(["backtest-runs", "deploy"])?.status).toBe("error");
+    expect(client.getQueryState(["live-account-profiles"])?.status).toBe("error");
+    expect(within(screen.getByTestId("deploy-runs")).getByText("RS leaders")).toBeInTheDocument();
+    expect(screen.getByLabelText("Paper account")).toBeInTheDocument();
+    expect(screen.queryByTestId("deploy-runs-state")).toBeNull();
+    expect(screen.queryByTestId("paper-accounts-state")).toBeNull();
+  });
+});
+
+
+describe("Deploy's run rows never cut off a measure (#1003 step 2)", () => {
+  it("puts the three measures first, each whole, then the schedule and time", async () => {
+    renderPanel({ run: { ...RUN, schedule: AT_OPEN, run_timestamp: "2026-12-10T22:58:00+00:00" } });
+    const list = await screen.findByTestId("deploy-runs");
+    const measures = await within(list).findAllByTestId("deploy-run-measure");
+    expect(measures.map((m) => m.textContent)).toEqual(["Total return +12.0%", "Sharpe 1.10", "Max drawdown 8.0%"]);
+    const after = within(list).getByTestId("deploy-run-after");
+    // The time first, on a line of its own: it alone tells same-named runs apart (designer on c2b3f1a7).
+    expect(after).toHaveTextContent(/^ran (10|11) Dec 2026, \d\d:58 · Trade at the open$/);
+    expect(after).toHaveClass("basis-full");
+    expect(measures[2]!.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

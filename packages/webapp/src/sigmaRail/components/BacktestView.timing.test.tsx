@@ -57,11 +57,26 @@ describe("run pages show the run's timing (#842)", () => {
     renderRun("/en/backtests/run-close-1/overview");
     expect(within(await rowFor("At the close")).getByTestId("run-timing")).toHaveTextContent("Trade at the close");
     expect(within(await rowFor("Older run")).queryByTestId("run-timing")).toBeNull();
+    // Each row carries its run id for tests to find, since the id is no longer in its text (#1004).
+    expect(await rowFor("At the close")).toHaveAttribute("data-run-id", "run-close-1");
   });
 
   it("shows the timing on the run page, next to its period", async () => {
     renderRun("/en/backtests/run-close-1/overview");
     const timing = await screen.findByTestId("report-timing");
     expect(timing).toHaveTextContent("Timing: Trade at the close");
+  });
+});
+
+describe("a stopped run's log button (#1004 step 6, designer)", () => {
+  it("is named for the log, not an error, on a cancelled run", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([
+      ...RUNS,
+      { run_id: "run-stopped-3", ir_id: "ir-3", spec_title: "Stopped run", status: "cancelled" },
+    ]);
+    renderRun("/en/backtests/run-close-1/overview");
+    const row = await rowFor("Stopped run");
+    expect(within(row).getByRole("button", { name: "View log" })).toHaveTextContent("Log");
+    expect(within(row).queryByRole("button", { name: /error/i })).toBeNull();
   });
 });

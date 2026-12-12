@@ -473,7 +473,7 @@ export function AlphaMembershipProbe({
                   size="sm"
                   className="h-auto p-0 font-mono text-[10px]"
                 >
-                  {rangeQuery.isFetching ? "Loading…" : `Load earlier (+${chunkDays}d)`}
+                  {rangeQuery.isFetching ? "Loading earlier days…" : `Load earlier (+${chunkDays}d)`}
                 </Button>
               ) : null}
             </>

@@ -1,6 +1,7 @@
 import { useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import type { SavedScreen, ScreenPreset, ScreenTemplateSummary } from "../types";
+import { PanelState } from "./PanelState";
 
 const FEATURED_PRESETS = new Set(["minervini_tt", "canslim", "julian_komar"]);
 
@@ -77,7 +78,7 @@ export function LeftRail({
           Show deprecated
         </label>
         {loading && templateList.length === 0 ? (
-          <p className="px-2 py-2 text-xs text-ink-muted">Loading…</p>
+          <PanelState size="row" testId="rail-templates-state" status={{ kind: "loading", what: "the screen templates" }} />
         ) : null}
         {!loading && templateList.length === 0 ? (
           <p className="px-2 py-2 text-xs text-ink-muted">No IR templates</p>
@@ -120,7 +121,7 @@ export function LeftRail({
 
         <SectionLabel>Saved</SectionLabel>
         {savedLoading && savedScreens.length === 0 ? (
-          <p className="px-2 py-2 text-xs text-ink-muted">Loading…</p>
+          <PanelState size="row" testId="rail-saved-state" status={{ kind: "loading", what: "your saved screens" }} />
         ) : null}
         {!savedLoading && savedScreens.length === 0 ? (
           <p className="px-2 py-2 text-xs text-ink-muted">

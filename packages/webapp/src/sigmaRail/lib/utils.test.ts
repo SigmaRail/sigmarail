@@ -1,4 +1,4 @@
-import { moveIndex, swapIndex } from "./utils";
+import { formatNum, moveIndex, swapIndex } from "./utils";
 
 describe("moveIndex", () => {
   it("moves an item to a new index", () => {
@@ -15,5 +15,19 @@ describe("moveIndex", () => {
 describe("swapIndex", () => {
   it("swaps two indices", () => {
     expect(swapIndex(["a", "b", "c", "d"], 1, 3)).toEqual(["a", "d", "c", "b"]);
+  });
+});
+
+describe("formatNum (#1003: one number format)", () => {
+  it("writes a screener value with thousands separators and the true minus sign", () => {
+    expect(formatNum(12345.67)).toBe("12,345.7");
+    expect(formatNum(-2.814, 2)).toBe("−2.81");
+    expect(formatNum("1500", 0)).toBe("1,500");
+  });
+
+  it("gives the missing mark for anything that isn't a number", () => {
+    expect(formatNum(null)).toBe("—");
+    expect(formatNum("")).toBe("—");
+    expect(formatNum("n/a")).toBe("—");
   });
 });

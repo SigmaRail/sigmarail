@@ -293,13 +293,16 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
         by_hash.setdefault(row.content_hash, []).append(row)
     versions = {h: _standing(rows) for h, rows in by_hash.items()}
     hashes = sorted({*sign_offs.values_list("content_hash", flat=True), *versions})
+    saved = strategy_store.first_saved((strategy, h) for h in [*hashes, strategy.content_hash])  # ADR 0026 rule 7
     return {
         "ok": True,
         "ir_id": strategy.ir_id,
         "current_content_hash": strategy.content_hash,
+        "current_saved_at": saved.get((strategy.pk, strategy.content_hash)),
         "versions": [
             {
                 "content_hash": h,
+                "saved_at": saved.get((strategy.pk, h)),
                 "standing_sign_off_id": (lambda s: str(s.id) if s else None)(
                     standing_sign_off(tenant, strategy.ir_id, h)),
                 "standing_decision": versions[h].decision if h in versions else None,

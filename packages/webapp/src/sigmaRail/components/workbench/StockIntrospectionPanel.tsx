@@ -9,6 +9,7 @@ import { WeeklyPriceChart } from "./WeeklyPriceChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { StrategyDecisionTimeline } from "./StrategyDecisionTimeline";
 import type { StrategyDecisionEvent } from "../../types";
+import { PanelState } from "../PanelState";
 
 /** Shared compact stock context used by screener and strategy membership review. */
 export function StockIntrospectionPanel({
@@ -104,7 +105,9 @@ export function StockIntrospectionPanel({
           <div className="border-b border-line px-3 py-1.5 font-mono text-[9px] text-ink-muted sm:px-4">{contextLabel}</div>
         ) : null}
         {overviewQuery.isLoading && !data ? (
-          <div className="flex h-36 items-center justify-center font-mono text-xs text-ink-muted animate-pulse">Loading weekly price history…</div>
+          <div className="flex h-36">
+            <PanelState testId="weekly-history-state" status={{ kind: "loading", what: "the weekly price history" }} />
+          </div>
         ) : overviewQuery.isError ? (
           <div className="flex h-36 items-center justify-center px-4 text-center font-mono text-xs text-rose-500">
             {overviewQuery.error instanceof Error ? overviewQuery.error.message : "Failed to load stock context"}

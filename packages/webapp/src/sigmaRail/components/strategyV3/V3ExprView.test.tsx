@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { DescribedText, V3ExprViewProvider, fallbackDescription } from "./V3ExprView";
+import { DescribedText, V3ExprViewProvider, fallbackDescription, nodeWordsOf, paramValueWords } from "./V3ExprView";
 
 describe("rules read as sentences (#671)", () => {
   it("shows each parameter's value beside its name, which stays as written", () => {
@@ -16,6 +16,17 @@ describe("rules read as sentences (#671)", () => {
     expect(screen.getAllByTestId("param-inline").map((e) => e.getAttribute("title"))).toEqual(["parameter exit_rs = 70", "parameter top_n = 5"]);
   });
 
+  it("quotes a parameter's value by the number rule: digits grouped, decimals as written (#1003)", () => {
+    expect(paramValueWords(20000000)).toBe("20,000,000");
+    expect(paramValueWords(0.1)).toBe("0.1");
+    expect(paramValueWords(1e-7)).toBe("0.0000001");
+    expect(paramValueWords(2.5e-8)).toBe("0.000000025");
+    expect(paramValueWords(-2.5)).toBe("−2.5");
+    expect(paramValueWords(true)).toBe("true");
+    render(<p data-testid="s"><DescribedText text="when parameter min_dollar_vol is met" params={{ min_dollar_vol: { type: "number", value: 20000000 } }} /></p>);
+    expect(screen.getByTestId("s")).toHaveTextContent("when parameter min_dollar_vol (20,000,000) is met");
+  });
+
   it("leaves a parameter the strategy doesn't have, and text with none, as it is", () => {
     render(<p data-testid="s"><DescribedText text="when parameter missing is true" params={{}} /></p>);
     expect(screen.getByTestId("s")).toHaveTextContent("when parameter missing is true");
@@ -27,5 +38,16 @@ describe("rules read as sentences (#671)", () => {
     expect(fallbackDescription({ type: "ref", ns: "row", field: "closeunadj" }, titles)).toBe("Close, unadjusted as traded (price)");
     expect(fallbackDescription({ type: "ref", ns: "row", field: "volume" }, titles)).toBe("volume");
     expect(fallbackDescription({ type: "ref", ns: "param", field: "risk_pct" }, titles)).toBe("parameter risk_pct");
+  });
+
+  it("before the description arrives, a node reads by its served word and never by its type (#1004)", () => {
+    const titles = { "row.rs_rating": "Relative strength rating" };
+    const words = nodeWordsOf([{ type: "gte", label: "is at least" }, { type: "lag" }, { type: "not", title: "Not" }]);
+    expect(words).toEqual({ gte: "is at least", not: "Not" });
+    const gte = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 80 } } as never;
+    expect(fallbackDescription(gte, titles, words)).toBe("Relative strength rating is at least 80");
+    expect(fallbackDescription({ type: "not", item: gte } as never, titles, words)).toBe("Not …");
+    expect(fallbackDescription({ type: "lag", of: gte, sessions: { type: "lit", value: 1 } } as never, titles, words)).toBe("…");
+    expect(fallbackDescription({ type: "all", items: [gte] } as never, titles, words)).toBe("…");
   });
 });

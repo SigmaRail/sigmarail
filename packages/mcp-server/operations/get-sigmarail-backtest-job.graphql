@@ -1,4 +1,6 @@
 # Get status, progress and the document's schedule (Trade at the open or Trade at the close) for one backtest job owned by the selected tenant.
+# strategy_content_saved_at is when the job's version (strategy_content_hash) was first saved, in UTC, or null when
+# no save of it is on record; name the version by it and match versions by the hash (ADR 0026 rule 7).
 query GetSigmaRailBacktestJob($tenantId: ID!, $jobId: String!) {
   sigmarailBacktestJob(tenantId: $tenantId, jobId: $jobId)
 }

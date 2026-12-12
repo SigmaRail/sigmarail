@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
-import { DayZeroShiftedTimelinePanel, sessionDates } from "./DayZeroShiftedTimelinePanel";
+import { DayZeroShiftedTimelinePanel, pct, sessionDates } from "./DayZeroShiftedTimelinePanel";
+import { formatDate } from "../../lib/format";
 
 jest.mock("../../api/backtests", () => ({ fetchRunEquityCurve: jest.fn(), fetchRunOrders: jest.fn() }));
 jest.mock("../../api/screens", () => ({ fetchAsOfRange: jest.fn() }));
@@ -79,15 +80,16 @@ describe("DayZeroShiftedTimelinePanel (issue #444)", () => {
     renderPanel({ isV3: true });
     await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
     const rows = dayRows();
-    expect(rows.map(([, date]) => date)).toEqual(SESSIONS);
+    // Dates read as the page writes them (#1003 step 7); lib/format's own tests pin that form.
+    expect(rows.map(([, date]) => date)).toEqual(SESSIONS.map((d) => formatDate(d)));
     expect(rows.slice(0, 7)).toEqual([
-      ["Day 0", "2025-02-07"],
-      ["Day 1", "2025-02-10"],
-      ["Day 2", "2025-02-11"],
-      ["Day 3", "2025-02-12"],
-      ["Day 4", "2025-02-13"],
-      ["Day 5", "2025-02-14"],
-      ["Day 6", "2025-02-18"],
+      ["Day 0", "7 Feb 2025"],
+      ["Day 1", "10 Feb 2025"],
+      ["Day 2", "11 Feb 2025"],
+      ["Day 3", "12 Feb 2025"],
+      ["Day 4", "13 Feb 2025"],
+      ["Day 5", "14 Feb 2025"],
+      ["Day 6", "18 Feb 2025"],
     ]);
     expect(screen.queryByText(/Time-Stop/)).toBeNull();
   });
@@ -95,13 +97,13 @@ describe("DayZeroShiftedTimelinePanel (issue #444)", () => {
   it("starts Day 0 at the next session when the first buy's date isn't one", async () => {
     renderPanel({ isV3: true, buyAt: "2025-02-15T01:00:00Z" });
     await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
-    expect(dayRows()[0]).toEqual(["Day 0", "2025-02-18"]);
+    expect(dayRows()[0]).toEqual(["Day 0", "18 Feb 2025"]);
   });
 
   it("keeps sessions after the calendar's newest date", async () => {
     renderPanel({ isV3: true, sessions: SESSIONS.filter((d) => d <= "2025-02-20") });
     await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
-    expect(dayRows().map(([, date]) => date).slice(-3)).toEqual(["2025-02-21", "2025-02-24", "2025-02-25"]);
+    expect(dayRows().map(([, date]) => date).slice(-3)).toEqual(["21 Feb 2025", "24 Feb 2025", "25 Feb 2025"]);
   });
 
   it("waits for the calendar before numbering a version 3 run", async () => {
@@ -114,8 +116,16 @@ describe("DayZeroShiftedTimelinePanel (issue #444)", () => {
   it("keeps the schema 2 panel as it was", async () => {
     renderPanel({ isV3: false });
     await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
-    expect(dayRows()[1]).toEqual(["Day 1", "2025-02-08"]);
+    expect(dayRows()[1]).toEqual(["Day 1", "8 Feb 2025"]);
     expect(screen.getAllByText(/Time-Stop/).length).toBeGreaterThan(0);
     expect(fetchAsOfRange).not.toHaveBeenCalled();
+  });
+});
+
+describe("the days-since-first-buy panel writes returns by the shared rule (#1003 step 7)", () => {
+  it("signs a percent-unit return to one decimal with a true minus", () => {
+    expect(pct(1.234)).toBe("+1.2%");
+    expect(pct(-0.402)).toBe("−0.4%");
+    expect(pct(null)).toBe("—");
   });
 });

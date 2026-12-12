@@ -2,16 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { PageHeadline } from '@sb/webapp-core/components/pageHeadline';
 import { Button } from '@sb/webapp-core/components/ui/button';
 import { Card } from '@sb/webapp-core/components/ui/card';
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from '@sb/webapp-core/components/ui/alert';
 import { fetchBacktestRuns } from '../api/backtests';
 import { NONE_APPROVED, NONE_APPROVED_LEAD, READINESS_CHECKING, usePaperReadiness } from '../lib/paperReadiness';
 import { fetchPaperDeployments } from '../api/paperDeployments';
 import type { StudioMode } from '../types';
 import { DeploymentRow } from './PromotePanel';
+import { PanelState, panelStatus } from './PanelState';
 
 export function MonitorView({
   onModeChange,
@@ -35,6 +31,8 @@ export function MonitorView({
   const strategyNames: Record<string, string> = {};
   for (const run of runsQuery.data ?? []) if (run.ir_id && run.spec_title) strategyNames[run.ir_id] = run.spec_title;
   const deployments = deploymentsQuery.data ?? [];
+  // The list's first-load state (#1000); a failed refetch keeps the rows on screen.
+  const deploymentsStatus = panelStatus(deploymentsQuery, { what: 'your paper deployments' });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -63,25 +61,9 @@ export function MonitorView({
               What the paper runner last said about each one. Its alerts, skipped sessions and Stop are on Deploy.
             </p>
           </div>
-          {deploymentsQuery.isLoading ? (
-            <p className="px-4 py-6 text-sm text-muted-foreground">Loading…</p>
-          ) : deploymentsQuery.isError ? (
+          {deploymentsStatus.kind !== 'ready' ? (
             <div className="p-3 sm:p-4">
-              <Alert variant="destructive">
-                <AlertTitle>Paper deployments can't be read just now</AlertTitle>
-                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                  <span>{(deploymentsQuery.error as Error).message}</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void deploymentsQuery.refetch()}
-                    disabled={deploymentsQuery.isFetching}
-                  >
-                    Retry
-                  </Button>
-                </AlertDescription>
-              </Alert>
+              <PanelState size="inline" testId="monitor-deployments-state" status={deploymentsStatus} />
             </div>
           ) : deployments.length === 0 ? (
             <div className="px-4 py-8 text-center">

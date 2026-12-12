@@ -1,3 +1,5 @@
+import { formatDateTime } from "../../lib/format";
+import { IdBadge } from "../IdBadge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -24,10 +26,11 @@ import {
 } from "../../api/backtests";
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
-import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
+import { validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
+import { useAuthoringQuery } from "../../lib/useAuthoring";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
-import { CopyIdBadge } from "../CopyIdBadge";
-import { errorText, RequestError, RequestPending, useSlowPending } from "../RequestState";
+import { errorText, useSlowPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
@@ -95,12 +98,10 @@ function draftDiffers(draft: V3Draft, loadedDoc: V3Document): boolean {
   return canonical(draft.doc) !== canonical(loadedDoc);
 }
 
-function formatTime(iso: string | null | undefined): string {
+export function formatTime(iso: string | null | undefined): string {
   if (!iso) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  // One date form everywhere (#1003): "10 Dec 2026, 23:26".
+  return formatDateTime(iso);
 }
 
 /** The last document the server has, and the hash the next save must name (ADR 0026). */
@@ -219,7 +220,7 @@ export function V3StrategyPanel({
   docRef.current = doc;
   pendingRef.current = pending;
 
-  const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
+  const authoringQuery = useAuthoringQuery();
 
   const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);
@@ -423,9 +424,9 @@ export function V3StrategyPanel({
       const kept = earlier?.conflicts.filter((c) => !result.conflicts.some((n) => n.key === c.key)) ?? [];
       const conflicts = [...kept, ...result.conflicts];
       setPending(conflicts.length ? { conflicts, mine: earlier?.mine ?? result.mine } : null);
-      const what = [...result.changed].map(describeItemKey).join(", ");
+      const what = [...result.changed].map((key) => describeItemKey(key, authoringQuery.data?.allocation.fields)).join(", ");
       setRemoteNotice(
-        `Updated by ${describeSaver(detail.last_saved)} at ${formatTime(detail.last_saved?.at ?? detail.updated_at)}` +
+        `Updated by ${describeSaver(detail.last_saved)} on ${formatTime(detail.last_saved?.at ?? detail.updated_at)}` +
           (what ? `. Changed: ${what}.` : "."),
       );
     } catch (err) {
@@ -433,7 +434,7 @@ export function V3StrategyPanel({
     } finally {
       pulling.current = false;
     }
-  }, [loaded?.ir_id, applyDetail]);
+  }, [loaded?.ir_id, applyDetail, authoringQuery.data]);
 
   const headQuery = useQuery({
     queryKey: ["strategy-head", loaded?.ir_id],
@@ -672,8 +673,8 @@ export function V3StrategyPanel({
     if (otherTab && base && savedDoc && !otherTabPending) setOtherTab(null);
   }, [otherTab, base, savedDoc, otherTabPending]);
   const otherTabChanges = useMemo(
-    () => (otherTab && base && savedDoc ? describeTabChanges(otherTab.base ?? base.doc, otherTab.doc, savedDoc) : ""),
-    [otherTab, base, savedDoc],
+    () => (otherTab && base && savedDoc ? describeTabChanges(otherTab.base ?? base.doc, otherTab.doc, savedDoc, 3, authoringQuery.data?.allocation.fields) : ""),
+    [otherTab, base, savedDoc, authoringQuery.data],
   );
 
   /** Keep this tab's edits: they are written now, and the other tab is told in turn. */
@@ -989,7 +990,7 @@ export function V3StrategyPanel({
             <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
               {isLegacy ? "Legacy" : opening ? "Opening…" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
-            {loaded?.ir_id && showBody ? <CopyIdBadge id={loaded.ir_id} label="ID" truncate={false} /> : null}
+            {loaded?.ir_id && showBody ? <IdBadge kind="strategy" id={loaded.ir_id} /> : null}
             {status && showBody ? (
               <span data-testid="strategy-status" className={problems || validateError ? "text-[11px] text-warn" : "text-[11px] text-ink-muted"}>
                 {status}
@@ -1011,31 +1012,30 @@ export function V3StrategyPanel({
               <span
                 data-testid="last-saved"
                 className="min-w-0 flex-1 basis-24 truncate text-[10px] text-ink-muted"
-                title={`Last saved by ${describeSaver(lastSaved)} at ${formatTime(lastSaved.at)}`}
+                title={`Last saved by ${describeSaver(lastSaved)} on ${formatTime(lastSaved.at)}`}
               >
-                Last saved by {describeSaver(lastSaved)} at {formatTime(lastSaved.at)}
+                Last saved by {describeSaver(lastSaved)} on {formatTime(lastSaved.at)}
               </span>
             ) : null}
           </div>
         </Card>
 
         {opening ? (
-          <Card className="px-3 py-6 shadow-none">
-            <RequestPending
-              testId="strategy-opening"
-              label="Opening the strategy…"
-              slowLabel="Still waiting for the server to send the saved strategy."
-              className="justify-center"
-            />
+          <Card className="flex shadow-none">
+            <PanelState testId="strategy-opening" status={{ kind: "loading", what: "this strategy", waitingOn: "the saved strategy" }} />
           </Card>
         ) : null}
         {loadError ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-load-error"
-            what="Could not open the strategy"
-            error={loadError}
-            retrying={Boolean(loadingId)}
-            onRetry={() => setLoadAttempt((n) => n + 1)}
+            status={{
+              kind: "failed",
+              what: "this strategy",
+              error: loadError,
+              retrying: Boolean(loadingId),
+              onRetry: () => setLoadAttempt((n) => n + 1),
+            }}
           />
         ) : null}
         {choosingScreen && pendingScreen && showBody ? (
@@ -1109,21 +1109,31 @@ export function V3StrategyPanel({
           </div>
         ) : null}
         {validateError && doc && showBody ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-check-error"
-            what="Could not check the strategy"
-            error={validateError}
-            retrying={validating}
-            onRetry={() => setValidateAttempt((n) => n + 1)}
+            status={{
+              kind: "failed",
+              verb: "check",
+              what: "the strategy",
+              error: validateError,
+              retrying: validating,
+              onRetry: () => setValidateAttempt((n) => n + 1),
+            }}
           />
         ) : null}
         {headQuery.isError && showBody ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-head-error"
-            what="Can't check for saves made elsewhere"
-            error={headQuery.error}
-            retrying={headQuery.isFetching}
-            onRetry={() => void headQuery.refetch()}
+            status={{
+              kind: "failed",
+              verb: "check for",
+              what: "saves made elsewhere",
+              error: headQuery.error,
+              retrying: headQuery.isFetching,
+              onRetry: () => void headQuery.refetch(),
+            }}
           />
         ) : null}
 
@@ -1164,7 +1174,7 @@ export function V3StrategyPanel({
             {remoteNotice}
           </div>
         ) : null}
-        {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} /> : null}
+        {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} allocationFields={authoringQuery.data?.allocation.fields} /> : null}
         {error ? (
           <div role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">
             {error}
@@ -1174,12 +1184,15 @@ export function V3StrategyPanel({
         {isLegacy && loaded && showBody ? <StoredStrategyReadOnly spec={loaded} /> : null}
 
         {doc && editable && authoringQuery.isPending ? (
-          <Card className="px-3 py-6 shadow-none">
-            <RequestPending
+          <Card className="flex shadow-none">
+            <PanelState
               testId="authoring-pending"
-              label="Loading the strategy editor…"
-              slowLabel="Still waiting for the server to send the fields and rule types the editor needs."
-              className="justify-center"
+              status={{
+                kind: "loading",
+                what: "the strategy editor",
+                waitingOn: "the fields and rule types the editor needs",
+                onRetry: () => void authoringQuery.refetch(),
+              }}
             />
           </Card>
         ) : null}
@@ -1220,12 +1233,16 @@ export function V3StrategyPanel({
           />
         ) : null}
         {doc && editable && authoringQuery.isError && !authoringQuery.data ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="authoring-error"
-            what="Could not load the strategy editor"
-            error={authoringQuery.error}
-            retrying={authoringQuery.isFetching}
-            onRetry={() => void authoringQuery.refetch()}
+            status={{
+              kind: "failed",
+              what: "the strategy editor",
+              error: authoringQuery.error,
+              retrying: authoringQuery.isFetching,
+              onRetry: () => void authoringQuery.refetch(),
+            }}
           />
         ) : null}
       </div>

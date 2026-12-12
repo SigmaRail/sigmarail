@@ -1,4 +1,8 @@
+import { plainCode } from "../lib/servedTitle";
+import { versionName } from "../lib/versionWords";
 import { tradingCostsLine } from "../lib/costWords";
+import { formatDateRange, formatMoney, formatNumber, MISSING, plural } from "../lib/format";
+import { formatMeasure, measureLabel, NOT_RECORDED_HOVER, notRecordedLabel, useMeasureTerms } from "../lib/measures";
 import type { BacktestReport } from "../types";
 import { Learnable } from "../learn/Learnable";
 
@@ -8,9 +12,13 @@ import { Learnable } from "../learn/Learnable";
  * run didn't record reads as not recorded, never as zero (principles: missing is unknown).
  */
 
-const pct = (v: number, digits = 1) => `${(v * 100).toFixed(digits)}%`;
-const signedPts = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)} points`;
-const money = (v: number, digits = 2) => `$${v.toLocaleString(undefined, { maximumFractionDigits: digits })}`;
+/** A difference of two returns in a sentence: "+2.1 points". */
+const signedPoints = (v: number) => `${formatNumber(v * 100, { digits: 1, sign: "always" })} points`;
+/** A per-share commission with the cents it needs and no more: "$0.005", "$0.0035", "$0.01". */
+function perShareMoney(v: number): string {
+  const digits = [2, 3, 4].find((d) => Math.abs(Number(v.toFixed(d)) - v) < 1e-9) ?? 4;
+  return formatMoney(v, { digits });
+}
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** One-line definitions for metrics the report serves no definition for. */
@@ -70,7 +78,7 @@ export function runSessions(report: BacktestReport): number | null {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
 }
 
-const sessionsWord = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
+const sessionsWord = (n: number) => plural(n, "session");
 
 /**
  * A label for annual return that says when it is scaled up from a run shorter than a year. LEAN
@@ -81,7 +89,7 @@ export function annualReturnLabel(report: BacktestReport): string {
   const days = runDays(report);
   if (days == null || days >= 365) return "Annual return";
   const sessions = runSessions(report);
-  return `Annual return (annualised from ${days} calendar days${sessions != null ? `, ${sessionsWord(sessions)}` : ""})`;
+  return `Annual return (annualised from ${plural(days, "calendar day")}${sessions != null ? `, ${sessionsWord(sessions)}` : ""})`;
 }
 
 /** Metrics LEAN scales to a year of 252 sessions from daily returns. */
@@ -111,6 +119,33 @@ function benchmarkOf(report: BacktestReport): Benchmark | null {
   return b && typeof b === "object" ? (b as Benchmark) : null;
 }
 
+/**
+ * Why the benchmark isn't available, in words. No text is served for these codes (#1004 gap list),
+ * so Studio words the ones the report writes; any other reads as its exact name, marked.
+ */
+const BENCHMARK_REASON_WORDS: Record<string, string> = {
+  benchmark_chart_mismatch: "its chart doesn't match the run's dates",
+  benchmark_read_failed: "it couldn't be read",
+  corporate_action_without_close: "a corporate action has no close",
+  invalid_market_observations: "some of its prices are invalid",
+  invalid_observation: "a price is invalid",
+  invalid_period: "the run's period is invalid",
+  invalid_price: "a price is invalid",
+  invalid_price_basis: "its prices are on the wrong basis",
+  invalid_series: "its series is invalid",
+  missing_market_observation: "a session's price is missing",
+  missing_market_observations: "some sessions' prices are missing",
+  missing_period: "the run's period wasn't recorded",
+  missing_series: "it has no series",
+  short_series: "too few sessions to compare",
+  stale_series: "its series is out of date",
+  unaligned_or_duplicate_dates: "its dates don't line up with the run's",
+};
+
+export function benchmarkReasonWords(reason: string): string {
+  return BENCHMARK_REASON_WORDS[reason] ?? plainCode(reason);
+}
+
 /** What the run's costs were, in one phrase, from the recorded cost model. */
 export function costsPhrase(report: BacktestReport): string {
   const costs = report.costs;
@@ -119,7 +154,7 @@ export function costsPhrase(report: BacktestReport): string {
   if (costs.terms) {
     const terms = Object.entries(costs.terms).map(([term, v]) => {
       const said = v && typeof v === "object" ? (v as { describe?: unknown }).describe : undefined;
-      return typeof said === "string" && said.trim() ? `${term.replace(/_/g, " ")}: ${said.trim()}` : term.replace(/_/g, " ");
+      return typeof said === "string" && said.trim() ? `${plainCode(term)}: ${said.trim()}` : plainCode(term);
     });
     return `costs as stated expressions (${terms.join("; ")})`;
   }
@@ -127,7 +162,7 @@ export function costsPhrase(report: BacktestReport): string {
   const perShare = num(costs.commission_per_share);
   const minimum = num(costs.commission_minimum);
   const slip = num(costs.slippage_bps);
-  if (perShare != null) parts.push(`commission ${money(perShare, 4)}/share${minimum != null ? `, ${money(minimum)} minimum` : ""}`);
+  if (perShare != null) parts.push(`commission ${perShareMoney(perShare)}/share${minimum != null ? `, ${formatMoney(minimum, { digits: 2 })} minimum` : ""}`);
   if (slip != null) parts.push(`slippage ${slip} bps`);
   return parts.length ? parts.join("; ") : "costs stated";
 }
@@ -147,12 +182,20 @@ export function totalCosts(report: BacktestReport): { value: number; title: stri
 function Metric({ label, value, definition, note, topic }: { label: string; value: string; definition?: string; note?: string; topic: string }) {
   return (
     <Learnable topic={topic} value={value}>
-    <div className="min-w-0" title={definition}>
+    <div
+      data-testid="verdict-metric"
+      className="min-w-0"
+      title={definition}
+      aria-label={value === MISSING ? notRecordedLabel(label) : undefined}
+    >
       <div className="text-[10px] text-ink-muted">
         {label}
         {definition ? <span className="ml-1 cursor-help text-ink-faint" aria-label={`${label}: ${definition}`}>ⓘ</span> : null}
       </div>
-      <div className="text-[14px] font-semibold tabular-nums text-ink">{value}</div>
+      {/* A card is a cell: a value the run didn't record is the missing mark, said on hover (#1003). */}
+      <div className="text-[14px] font-semibold tabular-nums text-ink" title={value === MISSING ? NOT_RECORDED_HOVER : undefined}>
+        {value}
+      </div>
       {note ? <div className="text-[10px] text-ink-muted">{note}</div> : null}
     </div>
     </Learnable>
@@ -164,7 +207,18 @@ function Metric({ label, value, definition, note, topic }: { label: string; valu
  * pending, and null when the run's trades could not be read (unknown, not zero).
  * A failed or running run never reaches the report: its status card takes this place.
  */
-export function RunVerdict({ report, trades }: { report: BacktestReport; trades: number | "loading" | null }) {
+export function RunVerdict({
+  report,
+  trades,
+  versionSavedAt,
+}: {
+  report: BacktestReport;
+  trades: number | "loading" | null;
+  /** When the run's version was first saved, from the runs list (#1035); "loading" while it is looked up. */
+  versionSavedAt?: string | null | "loading";
+}) {
+  // Names come from the served glossary, loaded once with the app shell (#1003).
+  const terms = useMeasureTerms() ?? {};
   const m = report.metrics ?? {};
   const total = num(m.total_return);
   const benchReturn = num(m.benchmark_return);
@@ -179,19 +233,22 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
   let sentence: string;
   if (total == null) sentence = "The run recorded no total return.";
   else if (benchReturn != null && relative != null)
-    sentence = `Returned ${pct(total)} against ${pct(benchReturn)} for ${ticker ?? "the benchmark"} over the same sessions (${signedPts(relative)}).`;
+    sentence = `Returned ${formatMeasure("total_return", total)} against ${formatMeasure("benchmark_return", benchReturn)} for ${ticker ?? "the benchmark"} over the same sessions (${signedPoints(relative)}).`;
   else
-    sentence = `Returned ${pct(total)}. ${ticker ? `${ticker} as benchmark` : "The benchmark"} isn't available for this run${bench?.reason ? ` (${bench.reason.replace(/_/g, " ")})` : ""}.`;
+    sentence = `Returned ${formatMeasure("total_return", total)}. ${ticker ? `${ticker} as benchmark` : "The benchmark"} isn't available for this run${bench?.reason ? ` (${benchmarkReasonWords(bench.reason)})` : ""}.`;
 
   // Each run setting is a Learn target (#684); the line reads the same either way.
   const settings: [string, string][] = [];
-  if (report.period?.start || report.period?.end) settings.push(["model:run.period", `${report.period?.start || "?"} → ${report.period?.end || "?"}`]);
+  if (report.period?.start || report.period?.end) settings.push(["model:run.period", formatDateRange(report.period?.start, report.period?.end)]);
   const start = num(m.start_equity);
-  settings.push(["model:run.start_equity", start != null ? `starting equity ${money(start)}` : "starting equity not recorded"]);
+  settings.push(["model:run.start_equity", start != null ? `starting equity ${formatMeasure("start_equity", start)}` : "starting equity not recorded"]);
   settings.push(["model:run.costs", costsPhrase(report)]);
   settings.push(["model:run.benchmark", ticker ? `benchmark ${ticker}` : "no benchmark recorded"]);
   const hash = report.provenance?.ir_content_hash;
-  settings.push(["glossary:revision", hash ? `strategy revision ${hash.slice(0, 12)}` : "strategy revision not recorded"]);
+  settings.push([
+    "glossary:revision",
+    versionSavedAt === "loading" ? "version (save time loading)" : (versionName(versionSavedAt, hash) ?? "version not recorded"),
+  ]);
 
   return (
     <section data-testid="run-verdict" className="mb-4 space-y-2 rounded border border-line bg-surface px-3 py-2.5">
@@ -199,19 +256,19 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
         <p data-testid="run-verdict-sentence" className="text-[13px] font-medium text-ink">{sentence}</p>
       </Learnable>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Metric topic="glossary:max_drawdown" label="Worst drawdown" value={drawdown != null ? pct(Math.abs(drawdown)) : "not recorded"} definition={metricDefinition(report, "max_drawdown")} />
-        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : trades != null ? String(trades) : "not recorded"} definition="Closed trades as LEAN counts them: each sale that reduces a position closes one, so a position sold in two parts counts twice." />
+        <Metric topic="glossary:max_drawdown" label={measureLabel("max_drawdown", terms)} value={formatMeasure("max_drawdown", drawdown)} definition={metricDefinition(report, "max_drawdown")} />
+        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : formatNumber(trades)} definition="Closed trades: each sale is matched to the purchases it closes, oldest first, and each matched pair counts as one, so a position bought or sold in parts counts more than once." />
         <Metric
           topic="glossary:win_rate"
-          label="Win rate"
-          value={winRate != null ? pct(winRate, 0) : "not recorded"}
+          label={measureLabel("win_rate", terms)}
+          value={formatMeasure("win_rate", winRate)}
           note={WIN_RATE_BASIS.win_rate}
           definition={metricDefinition(report, "win_rate")}
         />
         <Metric
           topic="model:run.costs"
           label={costs?.title ?? "Costs"}
-          value={costs ? money(costs.value) : "not recorded"}
+          value={costs ? formatMoney(costs.value, { digits: 2 }) : MISSING}
           definition={costs?.label}
         />
       </div>

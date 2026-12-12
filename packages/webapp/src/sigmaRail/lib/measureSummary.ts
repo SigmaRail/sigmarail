@@ -1,6 +1,7 @@
 import type { FilterCondition, FilterNode, FilterTree } from "../components/strategy/StrategyDocument";
 import { isFilterGroup, isFilterNot } from "../components/strategy/StrategyDocument";
 import type { IrOperand, ScreenField } from "../types";
+import { plainCode, screenFieldName, servedLabel } from "./servedTitle";
 
 const OPERATOR_WORDS: Record<FilterCondition["op"], string> = {
   gt: "is above",
@@ -26,26 +27,10 @@ function fieldFor(name: string, fields: ScreenField[]): ScreenField | undefined 
   );
 }
 
-function humanizeName(name: string): string {
-  const prefixes: Record<string, string> = {
-    arq: "Quarterly",
-    ary: "Annual",
-    mrt: "Most recent year",
-    mrq: "Most recent quarter",
-  };
-  const match = /^(arq|ary|mrt|mrq)_(.+)$/i.exec(name);
-  const prefix = match ? `${prefixes[match[1]!.toLowerCase()]} ` : "";
-  const body = (match ? match[2]! : name)
-    .replace(/_/g, " ")
-    .replace(/\b3y\b/gi, "3-year")
-    .replace(/\bqoq\b/gi, "quarter over quarter")
-    .replace(/\byoy\b/gi, "year over year")
-    .replace(/\bfy\b/gi, "fiscal year");
-  return `${prefix}${body}`.replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
 
 function fieldLabel(name: string, fields: ScreenField[]): string {
-  return fieldFor(name, fields)?.label || humanizeName(name);
+  // The served title, else the served comment, else the exact name marked; never made-up words (#1004).
+  return servedLabel(screenFieldName(fields, fieldFor(name, fields)?.name ?? name));
 }
 
 function isBooleanField(name: string, fields: ScreenField[]): boolean {
@@ -82,7 +67,7 @@ function operandText(operand: unknown, fields: ScreenField[]): string {
     const label = fieldLabel(node.field, fields);
     return namespace ? `${namespace} ${label}` : label;
   }
-  if (node.type === "pos" && typeof node.field === "string") return `position ${humanizeName(node.field)}`;
+  if (node.type === "pos" && typeof node.field === "string") return `position ${plainCode(node.field)}`;
   if (node.type === "lit") return displayLiteral(node.value, "", fields);
   if (node.type === "formula" && Array.isArray(node.args)) {
     const operator = String(node.op ?? "?");

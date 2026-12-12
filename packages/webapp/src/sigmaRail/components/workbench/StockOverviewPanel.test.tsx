@@ -13,11 +13,11 @@ describe("formatMarketCap", () => {
   });
 
   it("shows a cap under a million in dollars", () => {
-    expect(formatMarketCap(0.75)).toBe("$750000");
+    expect(formatMarketCap(0.75)).toBe("$750,000");
   });
 
-  it("shows a dash when the cap is unknown", () => {
+  it("shows a dash only when the cap is unknown; zero is a value", () => {
     expect(formatMarketCap(null)).toBe("—");
-    expect(formatMarketCap(0)).toBe("—");
+    expect(formatMarketCap(0)).toBe("$0");
   });
 });

@@ -147,6 +147,7 @@ def deployment_fields(row: WorkspaceDeploymentReference, user, reads: Reads | No
     (ADR 0103 rule 2): each from the function the request checks use, for ``user``. Pass one
     :class:`Reads` for a list of deployments, so each lookup is read once (#958 point 3)."""
     config = row.configuration if isinstance(row.configuration, dict) else {}
+    reads = reads or Reads(row.tenant, user)
 
     def when(value):
         return value.isoformat() if value else None
@@ -155,6 +156,7 @@ def deployment_fields(row: WorkspaceDeploymentReference, user, reads: Reads | No
         "deployment_id": row.deployment_id,
         "ir_id": row.ir_id,
         "strategy_content_hash": row.strategy_content_hash,
+        "strategy_content_saved_at": reads.saved_at(row),
         "approval_run_id": row.approval_run_id or None,
         "account_profile_id": config.get("account_profile_id"),
         "status": row.status,
@@ -304,6 +306,8 @@ class Reads:
         self._accounts: dict[str, WorkspaceBrokerAccountReference] | None = None
         self._holders: list[tuple[Any, str]] | None = None
         self._slots: list[Any] | None = None
+        self._saved: dict[tuple[Any, str], str] = {}
+        self._saved_read: set[tuple[str, str]] = set()
 
     def strategy(self, ir_id: str) -> WorkspaceStrategyReference | None:
         if ir_id not in self._strategies:
@@ -314,6 +318,25 @@ class Reads:
         if (ir_id, run_id) not in self._runs:
             self._runs[(ir_id, run_id)] = _approval_run(self.tenant, ir_id, run_id)
         return self._runs[(ir_id, run_id)]
+
+    def prime_saved(self, rows):
+        """Read the first save time of every row's version in one grouped lookup (ADR 0026
+        rule 7), through the strategies this user may use; returns ``rows``."""
+        rows = list(rows)
+        wanted = {(row.ir_id, row.strategy_content_hash) for row in rows} - self._saved_read
+        self._saved.update(strategy_store.first_saved(
+            (self.strategy(ir_id), content_hash) for ir_id, content_hash in wanted))
+        self._saved_read |= wanted
+        return rows
+
+    def saved_at(self, row: WorkspaceDeploymentReference) -> str | None:
+        """When the deployment's version was first saved, or ``None`` with no history entry."""
+        strategy = self.strategy(row.ir_id)
+        if strategy is None:
+            return None
+        if (row.ir_id, row.strategy_content_hash) not in self._saved_read:
+            self.prime_saved([row])
+        return self._saved.get((strategy.pk, row.strategy_content_hash))
 
     def active_account(self, profile_id: str) -> WorkspaceBrokerAccountReference | None:
         """The workspace's paper account with that profile, if it is active on this server."""

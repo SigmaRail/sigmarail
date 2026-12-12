@@ -15,7 +15,8 @@ import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
 import { ConditionCounts, FunnelScannedLine, LimitCounts, MatchedCounts, UniverseFunnelProvider } from "./V3UniverseFunnel";
-import { useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
+import { nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
+import { servedLabel } from "../../lib/servedTitle";
 import { V3RuleListEditor } from "./V3RuleListEditor";
 import { V3SlotTitle } from "./V3SlotTitle";
 import { problemCount,
@@ -113,13 +114,14 @@ export function V3StrategyEditor({
     for (const field of authoring.fields) if (field.title) out[`${field.ns}.${field.name}`] = field.title;
     return out;
   }, [authoring.fields]);
+  const nodeWords = useMemo(() => nodeWordsOf(authoring.nodes), [authoring.nodes]);
 
   // One title row per slot page; the teaching lives in the Learn sidecar (#810).
   const header = (slot: V3SlotKey) => <V3SlotTitle slot={slot} authoring={authoring} />;
 
   return (
     <UniverseFunnelProvider doc={doc}>
-    <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} params={doc.params}>
+    <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} nodeWords={nodeWords} params={doc.params}>
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
           part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
@@ -249,6 +251,15 @@ function slotCounts(doc: V3Document): string {
 /** Path under which the open/closed state of the whole Universe query is kept. */
 const QUERY_SECTION = "universe.query";
 
+/**
+ * A query's source in words. No title is served for a source yet (#1004 gap list), so Studio names
+ * the one source there is; any other reads by its exact name, marked.
+ */
+const SOURCE_WORDS: Record<string, string> = { screener: "the Screener" };
+function sourceWords(source: string): string {
+  return SOURCE_WORDS[source] ?? servedLabel({ text: source, exact: source, source: "none" });
+}
+
 function OrderKeysEditor({
   keys,
   onChange,
@@ -370,7 +381,7 @@ function UniverseQueryEditor({
           <span aria-hidden="true">{hidden ? "▸" : "▾"}</span>
           Query
         </button>{" "}
-        <span className="font-normal normal-case">from {query.from}</span>
+        <span className="font-normal normal-case" title={`Exact name: ${query.from}`}>from {sourceWords(query.from)}</span>
       </h3>
       </Learnable>
       {hidden ? (

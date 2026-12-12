@@ -1,11 +1,13 @@
+import { formatNumber, formatPercent } from "../lib/format";
+import { IdBadge } from "./IdBadge";
 import { useQuery } from "@tanstack/react-query";
 import { fetchBacktestReport } from "../api/backtests";
 import { EquityCurveChart } from "./EquityCurveChart";
 import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
-import { CopyIdBadge } from "./CopyIdBadge";
 import type { OptimizerRunPoint } from "../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runMonthlyReturnsQuery } from "../lib/runDetailQueries";
+import { PanelState, panelStatus } from "./PanelState";
 
 export function OptimizerRunInspector({
   runPoint,
@@ -71,20 +73,10 @@ export function OptimizerRunInspector({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[13px] font-bold text-ink">Variant Diagnostics</span>
-            <CopyIdBadge
-              id={runId}
-              label="Run ID"
-              head={8}
-              tail={6}
-            />
+            <IdBadge kind="backtest" id={runId} />
           </div>
           <div className="mt-1">
-            <CopyIdBadge
-              id={runPoint.ir_id}
-              label="Variant strategy ID"
-              head={16}
-              tail={6}
-            />
+            <IdBadge kind="strategy" id={runPoint.ir_id} />
           </div>
         </div>
 
@@ -144,37 +136,37 @@ export function OptimizerRunInspector({
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Sharpe</span>
           <span className="block text-[14px] font-bold text-emerald-400">
-            {metrics.sharpe != null ? metrics.sharpe.toFixed(2) : "—"}
+            {formatNumber(metrics.sharpe, { digits: 2 })}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Return</span>
           <span className={`block text-[14px] font-bold ${metrics.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-            {metrics.total_return != null ? `${(metrics.total_return * 100).toFixed(1)}%` : "—"}
+            {formatPercent(metrics.total_return, { sign: "always" })}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Max Drawdown</span>
           <span className="block text-[14px] font-bold text-rose-400">
-            {metrics.max_drawdown != null ? `${(metrics.max_drawdown * 100).toFixed(1)}%` : "—"}
+            {formatPercent(metrics.max_drawdown == null ? null : Math.abs(metrics.max_drawdown))}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Win Rate</span>
           <span className="block text-[14px] font-bold text-ink">
-            {metrics.win_rate != null ? `${(metrics.win_rate * 100).toFixed(1)}%` : "—"}
+            {formatPercent(metrics.win_rate)}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Sortino</span>
           <span className="block text-[13px] font-bold text-ink">
-            {metrics.sortino != null ? metrics.sortino.toFixed(2) : "—"}
+            {formatNumber(metrics.sortino, { digits: 2 })}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Profit Factor</span>
           <span className="block text-[13px] font-bold text-ink">
-            {metrics.profit_factor != null ? metrics.profit_factor.toFixed(2) : "—"}
+            {formatNumber(metrics.profit_factor, { digits: 2 })}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
@@ -186,7 +178,7 @@ export function OptimizerRunInspector({
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Stability</span>
           <span className={`block text-[13px] font-bold ${isPlateau ? "text-emerald-400" : "text-amber-400"}`}>
-            {(stability * 100).toFixed(0)}% {isPlateau ? "🛡️" : "⚠️"}
+            {formatPercent(stability, { digits: 0 })} {isPlateau ? "🛡️" : "⚠️"}
           </span>
         </div>
       </div>
@@ -195,10 +187,10 @@ export function OptimizerRunInspector({
       {oosDays > 0 && runPoint.oos_sharpe_ratio != null && (
         <div className="flex items-center justify-between rounded border border-accent/30 bg-accent/10 px-3 py-1.5 text-[11px]">
           <span className="text-ink-muted">
-            OOS Validation ({oosDays} days): <span className="font-bold text-ink">Sharpe {runPoint.oos_sharpe_ratio.toFixed(2)}</span>
+            OOS Validation ({oosDays} days): <span className="font-bold text-ink">Sharpe {formatNumber(runPoint.oos_sharpe_ratio, { digits: 2 })}</span>
           </span>
           <span className="font-bold text-accent">
-            Efficiency: {((runPoint.oos_efficiency ?? 0.85) * 100).toFixed(0)}%
+            Efficiency: {formatPercent(runPoint.oos_efficiency ?? 0.85, { digits: 0 })}
           </span>
         </div>
       )}
@@ -209,7 +201,9 @@ export function OptimizerRunInspector({
           <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
             Cumulative Equity Curve {oosDays > 0 ? "(IS vs OOS Forward Test)" : ""}
           </span>
-          {equityQuery.isLoading && <span className="text-[10px] text-ink-faint">Loading…</span>}
+          {equityQuery.isLoading ? (
+            <PanelState size="row" testId="optimizer-equity-state" status={{ kind: "loading", what: "the equity curve" }} />
+          ) : null}
         </div>
         <div className="h-44 w-full rounded border border-line bg-surface-sunk p-1">
           {equityQuery.data?.points && equityQuery.data.points.length > 0 ? (
@@ -228,7 +222,7 @@ export function OptimizerRunInspector({
           Monthly Returns Matrix
         </span>
         {monthlyQuery.data ? (
-          <MonthlyReturnsHeatmap data={monthlyQuery.data} isLoading={monthlyQuery.isLoading} />
+          <MonthlyReturnsHeatmap data={monthlyQuery.data} status={panelStatus(monthlyQuery, { what: "the monthly returns" })} />
         ) : (
           <div className="rounded border border-line bg-surface-sunk p-3 text-center text-[11px] text-ink-faint">
             {monthlyQuery.isLoading ? "Loading monthly returns…" : "Monthly matrix pending"}

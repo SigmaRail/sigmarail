@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import type { V3Document } from "./v3Document";
 import { describeTabChanges, mergeOtherTab } from "./v3Tabs";
+import { describeItemKey } from "./v3Merge";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const example = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
@@ -85,5 +86,23 @@ describe("describeTabChanges for the Universe query (issue #513)", () => {
   it("names the part of the query that changed", () => {
     expect(describeTabChanges(example, withQuery({ where: null }), example)).toBe("Universe filters");
     expect(describeTabChanges(example, withQuery({ limit: null }), example)).toBe("limit 100 → none");
+  });
+});
+
+describe("allocation and query parts by their served names (#1004)", () => {
+  const ALLOCATION = [{ name: "max_positions", title: "Most positions", required: true, kind: "expr" }] as never;
+  const withMax = (value: number): V3Document =>
+    ({
+      ...example,
+      portfolio: { ...example.portfolio, allocation: { ...example.portfolio.allocation, max_positions: { type: "lit", value } } },
+    }) as V3Document;
+
+  it("names an allocation change by the field's served title", () => {
+    expect(describeTabChanges(withMax(5), withMax(6), withMax(5), 3, ALLOCATION)).toBe("Most positions 5 → 6");
+    expect(describeItemKey("portfolio.allocation.max_positions", ALLOCATION)).toBe("Allocation: Most positions");
+  });
+
+  it("marks a name with no served title instead of swapping its underscores for spaces", () => {
+    expect(describeItemKey("portfolio.allocation.cash_buffer")).toBe("Allocation: allocation.cash_buffer (no plain name yet)");
   });
 });

@@ -1,3 +1,4 @@
+import { formatDate, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
 import { useEffect, useRef, useState, useMemo } from "react";
 import {
   createChart,
@@ -1392,7 +1393,7 @@ export function StockChartEngine({
         // In wide zoom, text numbers go away completely, leaving clean non-overlapping arrows!
         let label = "";
         if (!isWideZoom && pct != null) {
-          label = `${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%`;
+          label = formatPercent(pct / 100, { digits: 0, sign: "always" });
         }
 
         flagPoints.push({ time: candle.time as Time, value: 1 });
@@ -1621,38 +1622,38 @@ export function StockChartEngine({
           {activeCandle && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] sm:gap-x-2.5 sm:text-[10.5px]">
               <span className={cn("whitespace-nowrap rounded border px-1.5 py-0.5 font-semibold", activeCandleIsForecast ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300" : isAtScreenDate ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-border bg-background text-muted-foreground")}>
-                {activeCandleIsForecast ? "Forecast" : isAtScreenDate ? (compact ? "Screen" : "Screen date") : "Inspected"} · {activeCandle.time}
+                {activeCandleIsForecast ? "Forecast" : isAtScreenDate ? (compact ? "Screen" : "Screen date") : "Inspected"} · {formatDate(activeCandle.time)}
               </span>
               {activeCandleIsForecast ? (
                 <span className="whitespace-nowrap text-muted-foreground">No traded OHLC or volume</span>
               ) : (
                 <>
                   <span className={cn("whitespace-nowrap text-foreground", compact && "hidden sm:inline")}>
-                    <strong className="text-ink-muted">O: </strong>${typeof activeCandle.open === "number" ? activeCandle.open.toFixed(2) : "—"}
+                    <strong className="text-ink-muted">O: </strong>{formatMoney(activeCandle.open, { digits: 2 })}
                   </span>
                   <span className={cn("whitespace-nowrap text-foreground", compact && "hidden sm:inline")}>
-                    <strong className="text-ink-muted">H: </strong>${typeof activeCandle.high === "number" ? activeCandle.high.toFixed(2) : "—"}
+                    <strong className="text-ink-muted">H: </strong>{formatMoney(activeCandle.high, { digits: 2 })}
                   </span>
                   <span className={cn("whitespace-nowrap text-foreground", compact && "hidden sm:inline")}>
-                    <strong className="text-ink-muted">L: </strong>${typeof activeCandle.low === "number" ? activeCandle.low.toFixed(2) : "—"}
+                    <strong className="text-ink-muted">L: </strong>{formatMoney(activeCandle.low, { digits: 2 })}
                   </span>
                   <span className={cn("whitespace-nowrap font-semibold", typeof activeCandle.close === "number" && typeof activeCandle.open === "number" && activeCandle.close >= activeCandle.open ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
-                    <strong className="text-ink-muted font-normal">C: </strong>${typeof activeCandle.close === "number" ? activeCandle.close.toFixed(2) : "—"}
+                    <strong className="text-ink-muted font-normal">C: </strong>{formatMoney(activeCandle.close, { digits: 2 })}
                   </span>
                   <span className="text-ink-muted hidden xl:inline">
-                    Vol: {typeof activeCandle.volume === "number" ? `${(activeCandle.volume / 1e6).toFixed(2)}M` : "—"}
+                    Vol: {typeof activeCandle.volume === "number" ? `${formatNumber(activeCandle.volume / 1e6, { digits: 2 })}M` : MISSING}
                   </span>
                 </>
               )}
               {typeof activeCandle.rs_rating === "number" && (
                 <span className="text-sky-400 font-bold hidden sm:inline" title="Relative strength rating / ratio">
-                  RS: {activeCandle.rs_rating.toFixed(0)}
-                  {typeof activeCandle.rs_line === "number" && <span className="text-ink-muted font-normal text-[9.5px] ml-1">({activeCandle.rs_line.toFixed(1)})</span>}
+                  RS: {formatNumber(activeCandle.rs_rating)}
+                  {typeof activeCandle.rs_line === "number" && <span className="text-ink-muted font-normal text-[9.5px] ml-1">({formatNumber(activeCandle.rs_line, { digits: 1 })})</span>}
                 </span>
               )}
               {typeof activeCandle.eps_trailing_12m === "number" && (
                 <span className="text-emerald-400 font-bold hidden lg:inline" title="Trailing 12-Month EPS">
-                  EPS (TTM): ${activeCandle.eps_trailing_12m.toFixed(2)}
+                  EPS (TTM): {formatMoney(activeCandle.eps_trailing_12m, { digits: 2 })}
                 </span>
               )}
             </div>
@@ -1701,9 +1702,7 @@ export function StockChartEngine({
           {/* Range Jump Selector & Lazy Loading Indicator */}
           <div className="flex items-center gap-2">
             {isLoadingMoreHistory && (
-              <span className="text-[10px] text-accent animate-pulse font-mono flex items-center gap-1">
-                <span>⏳</span> Loading historical depth…
-              </span>
+              <span role="status" className="font-mono text-[10px] text-ink-muted">Loading earlier prices…</span>
             )}
             {visibleRange ? null : (
             <Select value={activeRange} onValueChange={(value) => handleRangePreset(value as ChartRangePreset)}>

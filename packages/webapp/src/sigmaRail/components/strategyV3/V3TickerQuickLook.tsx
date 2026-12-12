@@ -1,3 +1,4 @@
+import { formatPercent } from "../../lib/format";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
@@ -5,7 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { fetchStockIntrospection } from "../../api/screens";
 import { type ChartOrigin, stockChartPath } from "../../routes";
 import type { ChartCandlePoint } from "../../types";
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { useLocaleHref } from "../TickerLink";
 import { StockOverviewPanel } from "../workbench/StockOverviewPanel";
 import { formatValue } from "./v3Format";
@@ -260,17 +261,15 @@ export function V3TickerQuickLook({
           </section>
           {overview.isError ? (
             <div className="px-3 py-2">
-              <RequestError
+              <PanelState
+                size="inline"
                 testId="v3-quick-look-error"
-                what={`Could not load ${ticker}'s summary`}
-                error={overview.error}
-                retrying={overview.isFetching}
-                onRetry={() => void overview.refetch()}
+                status={{ kind: "failed", what: `${ticker}'s summary`, error: overview.error, retrying: overview.isFetching, onRetry: () => void overview.refetch() }}
               />
             </div>
           ) : overview.isPending ? (
             <div className="px-3 py-2 text-[12px]">
-              <RequestPending label={`Loading ${ticker}'s summary…`} slowLabel={`Still loading ${ticker}'s summary…`} />
+              <PanelState size="inline" status={{ kind: "loading", what: `${ticker}'s summary`, onRetry: () => void overview.refetch() }} />
             </div>
           ) : (
             <>
@@ -295,7 +294,7 @@ export function V3TickerQuickLook({
                                 : "font-mono text-rose-500"
                           }
                         >
-                          {value === null ? "—" : `${value > 0 ? "+" : ""}${value.toFixed(1)}%`}
+                          {formatPercent(value === null ? null : value / 100, { sign: "always" })}
                         </dd>
                       </div>
                     );

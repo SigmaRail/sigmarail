@@ -106,7 +106,7 @@ describe("RunFunnelPanel (#439)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show each session" }));
     const table = screen.getByTestId("run-funnel-sessions");
     const skipped = [...table.querySelectorAll("tbody tr")][1]!;
-    expect(skipped).toHaveTextContent("2026-11-03skipped: no data for the session————2");
+    expect(skipped).toHaveTextContent("3 Nov 2026 skipped: no data for the session————2");
   });
 
   it("says when no loaded session decided anything", async () => {
@@ -118,6 +118,6 @@ describe("RunFunnelPanel (#439)", () => {
   it("shows a failed record with Retry", async () => {
     facts.mockRejectedValue(new Error("boom"));
     wrap(<RunFunnelPanel runId="run-1" />);
-    expect(await screen.findByTestId("run-funnel-error")).toHaveTextContent("Could not load the run's funnel");
+    expect(await screen.findByTestId("run-funnel-error")).toHaveTextContent(/^Couldn't load the run's funnel\./);
   });
 });

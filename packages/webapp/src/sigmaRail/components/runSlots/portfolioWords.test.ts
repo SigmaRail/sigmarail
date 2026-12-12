@@ -22,7 +22,7 @@ describe("Portfolio decisions in words (#536)", () => {
       "clipped to the room left 0.05 in sector 'Energy' under its max_weight 0.3 (overflow=clip)",
       "cut to the 5% left in sector Energy, which allows 30% in all",
     ],
-    ["some_future_reason here", "some future reason here"],
+    ["some_future_reason here", "some_future_reason here (no plain name yet)"], // never spaces for underscores (#1004)
   ])("%s", (recorded, words) => {
     expect(reasonWords(recorded)).toBe(words);
   });

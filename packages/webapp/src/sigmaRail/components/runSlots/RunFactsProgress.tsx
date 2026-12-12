@@ -1,4 +1,5 @@
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { formatDateRange, formatNumber, plural } from "../../lib/format";
 
 /** Which sessions are loaded, and the button for the next page (#330, #418). */
 export function RunFactsProgress({
@@ -23,7 +24,7 @@ export function RunFactsProgress({
       <span>
         {total === 0
           ? "This run recorded no sessions."
-          : `${loaded.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} sessions loaded${from && to ? ` (${from} to ${to})` : ""}.`}
+          : `${formatNumber(loaded)} of ${plural(total, "session")} loaded${from && to ? ` (${formatDateRange(from, to)})` : ""}.`}
       </span>
       {hasNext ? (
         <Button type="button" size="sm" variant="outline" disabled={loadingNext} onClick={onNext}>

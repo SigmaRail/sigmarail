@@ -1,3 +1,4 @@
+import { formatNumber, formatPercent } from "../lib/format";
 import { useMemo, useState } from "react";
 import type { OptimizerHeatmapData, OptimizerRunPoint } from "../types";
 import { OptimizerHeatmapChart } from "./OptimizerHeatmapChart";
@@ -193,7 +194,7 @@ export function OptimizerScatterChart({
                               textAnchor="middle"
                               className="text-[10px] fill-ink font-bold"
                             >
-                              {pt.avgSharpe.toFixed(2)}
+                              {formatNumber(pt.avgSharpe, { digits: 2 })}
                             </text>
                           </g>
                         );
@@ -300,7 +301,7 @@ export function OptimizerScatterChart({
                       />
 
                       {/* Tooltip on hover title */}
-                      <title>{`Run: ${pt.run_id}\n${param_x_name}: ${px}\n${param_y_name ? `${param_y_name}: ${py}\n` : ""}Sharpe: ${pt.sharpe_ratio.toFixed(2)}\nReturn: ${(pt.total_return * 100).toFixed(1)}%\nDrawdown: ${(pt.max_drawdown * 100).toFixed(1)}%\nStability: ${(pt.stability_score ?? 1).toFixed(2)}\nConstraints: ${passesConstraints ? "PASS" : "FAIL"}`}</title>
+                      <title>{`${param_x_name}: ${px}\n${param_y_name ? `${param_y_name}: ${py}\n` : ""}Sharpe: ${formatNumber(pt.sharpe_ratio, { digits: 2 })}\nReturn: ${formatPercent(pt.total_return, { sign: "always" })}\nMax drawdown: ${formatPercent(Math.abs(pt.max_drawdown))}\nStability: ${formatPercent(pt.stability_score ?? 1, { digits: 0 })}\nConstraints: ${passesConstraints ? "met" : "not met"}`}</title>
                     </g>
                   );
                 })}

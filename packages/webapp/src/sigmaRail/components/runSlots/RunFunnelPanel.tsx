@@ -2,15 +2,16 @@ import { useMemo, useState } from "react";
 
 import { Button } from "@sb/webapp-core/components/ui/button";
 
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
 import { FUNNEL_STAGES, funnelSessions, funnelSummary } from "./runFunnel";
-import { skippedReason } from "./runSlotModel";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatDate, formatNumber, formatPercent } from "../../lib/format";
+import { skipReasonWords } from "../../lib/skipReasonWords";
 
 const cell = "px-2 py-1 text-right tabular-nums";
-const avg = (v: number | null) => (v == null ? "—" : v >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(1));
-const share = (v: number | null) => (v == null ? "" : `${(v * 100).toFixed(1)}% of the stage before`);
+const avg = (v: number | null) => formatNumber(v, { digits: v != null && v >= 100 ? 0 : 1 });
+const share = (v: number | null) => (v == null ? "" : `${formatPercent(v)} of the stage before`);
 
 /**
  * Where a version 3 run's result comes from, as a funnel (issue #439): the Universe rows, the
@@ -28,15 +29,13 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
 
   let body: React.ReactNode;
   if (query.isPending) {
-    body = <RequestPending testId="run-funnel-pending" label="Loading the run's funnel…" slowLabel="Still reading the run's record; long runs take a while." />;
+    body = <PanelState size="inline" testId="run-funnel-pending" status={{ kind: "loading", what: "the run's funnel", onRetry: () => void query.refetch() }} />;
   } else if (query.isError && !query.data) {
     body = (
-      <RequestError
+      <PanelState
+        size="inline"
         testId="run-funnel-error"
-        what="Could not load the run's funnel"
-        error={query.error}
-        retrying={query.isFetching}
-        onRetry={() => void query.refetch()}
+        status={{ kind: "failed", what: "the run's funnel", error: query.error, retrying: query.isFetching, onRetry: () => void query.refetch() }}
       />
     );
   } else {
@@ -52,7 +51,7 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
           onNext={() => void query.fetchNextPage()}
         />
         {query.isFetchNextPageError ? (
-          <RequestError what="Could not load the next sessions" error={query.error} onRetry={() => void query.fetchNextPage()} />
+          <PanelState size="inline" status={{ kind: "failed", what: "the next sessions", error: query.error, onRetry: () => void query.fetchNextPage() }} />
         ) : null}
         {facts.failure ? (
           <p role="alert" className="text-danger">
@@ -83,7 +82,7 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
         ) : null}
         {summary.sessions ? (
           <p className="text-[11px] text-ink-muted">
-            Averages per session over the {summary.sessions.toLocaleString("en-US")} loaded sessions that decided. Alpha picks
+            Averages per session over the {formatNumber(summary.sessions)} loaded sessions that decided. Alpha picks
             count members and holdings an Alpha rule matched, so a holding can be a pick again; Targeted counts the candidates
             Portfolio added, increased, retargeted, scaled or kept; Positions are those held after the close.
           </p>
@@ -110,8 +109,8 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
                 {sessions.map((s) => (
                   <tr key={s.session} className="border-t border-line/60">
                     <th scope="row" className="px-2 py-1 text-left font-mono font-normal">
-                      {s.session}
-                      {s.skipped != null ? <span className="ml-1 font-sans text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
+                      {formatDate(s.session)}
+                      {s.skipped != null ? <> <span className="font-sans text-ink-muted">skipped: {skipReasonWords(s.skipped, "backtest")}</span></> : null}
                     </th>
                     {FUNNEL_STAGES.map((stage) => (
                       <td key={stage.key} className={cell}>

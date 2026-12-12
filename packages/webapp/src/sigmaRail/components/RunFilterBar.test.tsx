@@ -11,9 +11,10 @@ beforeAll(() => {
 });
 
 describe("Backtests filters (#553)", () => {
-  it("says the runs are loading, not 0 / 0 runs, before the list answers (#874 live check)", () => {
+  it("shows no count, not 0 / 0 runs, before the list answers; the list says it is loading (#874, #1000)", () => {
     render(<RunFilterBar filters={INITIAL_RUN_FILTERS} onChange={() => undefined} runs={[]} filteredCount={0} loading />);
-    expect(screen.getByTestId("run-count-loading")).toHaveTextContent("Loading runs…");
+    expect(screen.queryByText(/Loading/)).toBeNull();
+    expect(screen.queryByText(/\d+ \/ \d+ runs/)).toBeNull();
     expect(screen.queryByText(/0 \/ 0 runs/)).toBeNull();
   });
 

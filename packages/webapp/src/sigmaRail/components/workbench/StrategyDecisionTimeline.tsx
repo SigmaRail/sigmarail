@@ -1,3 +1,5 @@
+import { IdBadge } from "../IdBadge";
+import { formatDate } from "../../lib/format";
 import type { StrategyDecisionEvent, StrategyDecisionStage } from "../../types";
 
 const STAGE_LABELS: Record<StrategyDecisionStage, string> = {
@@ -12,6 +14,22 @@ function display(value: unknown): string {
   if (value == null || value === "") return "—";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
   return JSON.stringify(value);
+}
+
+const day = (value: string) => formatDate(value.slice(0, 10));
+
+/** A decision's recorded time as the page writes it: "14 Oct 2026, 15:59", as recorded, never shifted. */
+function observedAt(value: string): string {
+  const time = value.slice(11, 16);
+  return time ? `${day(value)}, ${time}` : day(value);
+}
+
+/** The window the note speaks of, in words: " from 14 Oct 2026 to 20 Nov 2026", " on 2 Nov 2026". */
+function windowWords(asOf?: string, startAt?: string, endAt?: string): string {
+  if (startAt && endAt) return ` from ${day(startAt)} to ${day(endAt)}`;
+  if (startAt) return ` from ${day(startAt)}`;
+  if (endAt) return ` up to ${day(endAt)}`;
+  return asOf ? ` on ${day(asOf)}` : "";
 }
 
 export function StrategyDecisionTimeline({
@@ -42,8 +60,9 @@ export function StrategyDecisionTimeline({
     <section className="border-b border-line bg-surface px-3 py-3 sm:px-4" aria-label="Strategy decision timeline">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-xs font-semibold text-ink">Strategy decisions</h2>
-        <div className="font-mono text-[9px] text-ink-muted">
-          {sourceLabel}{strategyHash ? ` · spec ${strategyHash.slice(0, 12)}` : " · strategy hash unavailable"}
+        <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-ink-muted">
+          <span>{sourceLabel}</span>
+          {strategyHash ? <IdBadge kind="version" id={strategyHash} /> : <span>version not recorded</span>}
         </div>
       </div>
       {filtered.length ? (
@@ -52,7 +71,7 @@ export function StrategyDecisionTimeline({
             <li key={event.event_id ?? `${event.stage}-${event.observed_at}-${index}`} className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 rounded border border-line/70 px-2.5 py-2 text-[10px] sm:grid-cols-[6.5rem_minmax(0,1fr)]">
               <div>
                 <div className="font-semibold text-ink">{STAGE_LABELS[event.stage] ?? event.stage}</div>
-                <time className="font-mono text-[9px] text-ink-muted" dateTime={event.observed_at}>{event.observed_at.replace("T", " ").slice(0, 16)}</time>
+                <time className="text-[9px] text-ink-muted" dateTime={event.observed_at}>{observedAt(event.observed_at)}</time>
               </div>
               <div className="min-w-0">
                 <div className="font-semibold text-ink">{event.outcome}{event.rule_name ? ` · ${event.rule_name}` : ""}</div>
@@ -70,8 +89,8 @@ export function StrategyDecisionTimeline({
       ) : (
         <p className="mt-2 rounded border border-dashed border-line px-2.5 py-3 text-[10px] text-ink-muted">
           {events.length
-            ? `No recorded decisions match this symbol and selection${startAt || endAt ? ` from ${startAt ?? "start"} through ${endAt ?? "now"}` : asOf ? ` for ${asOf}` : ""}. Other strategy evidence exists outside this selection.`
-            : `No recorded decision events are available${startAt || endAt ? ` from ${startAt ?? "start"} through ${endAt ?? "now"}` : asOf ? ` for ${asOf}` : ""}. This record may predate decision evidence capture.`}
+            ? `No decisions match this symbol and selection${windowWords(asOf, startAt, endAt)}. The run recorded other decisions outside it.`
+            : `No decisions were recorded for this run${windowWords(asOf, startAt, endAt)}.`}
         </p>
       )}
     </section>

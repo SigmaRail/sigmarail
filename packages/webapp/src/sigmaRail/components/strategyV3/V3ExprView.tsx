@@ -1,3 +1,4 @@
+import { formatNumber } from "../../lib/format";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { V3Expr, V3Param } from "./v3Document";
 
@@ -8,6 +9,8 @@ export type V3ExprView = {
   descriptions: V3ExprDescriptions;
   /** Served field titles keyed `ns.field` (ADR 0082), for the stand-in before a description arrives. */
   fieldTitles: Record<string, string>;
+  /** Each expression node's served title or word ("is at least"), for the same stand-in (#1004). */
+  nodeWords: Record<string, string>;
   /** The document's parameters, so a sentence shows each one's value beside its name (#671). */
   params: Record<string, V3Param>;
   isOpen: (path: string) => boolean;
@@ -26,11 +29,13 @@ const NO_PARAMS: Record<string, V3Param> = {};
 export function V3ExprViewProvider({
   descriptions,
   fieldTitles = NO_TITLES,
+  nodeWords = NO_TITLES,
   params = NO_PARAMS,
   children,
 }: {
   descriptions: V3ExprDescriptions;
   fieldTitles?: Record<string, string>;
+  nodeWords?: Record<string, string>;
   params?: Record<string, V3Param>;
   children: ReactNode;
 }) {
@@ -45,8 +50,8 @@ export function V3ExprViewProvider({
     });
   }, []);
   const value = useMemo<V3ExprView>(
-    () => ({ descriptions, fieldTitles, params, isOpen: (path) => open.has(path), setOpen }),
-    [descriptions, fieldTitles, params, open, setOpen],
+    () => ({ descriptions, fieldTitles, nodeWords, params, isOpen: (path) => open.has(path), setOpen }),
+    [descriptions, fieldTitles, nodeWords, params, open, setOpen],
   );
   return <ExprViewContext.Provider value={value}>{children}</ExprViewContext.Provider>;
 }
@@ -58,9 +63,15 @@ export function useExprView(): V3ExprView | null {
 
 /**
  * A short stand-in until the Spec's description arrives, or while the expression doesn't parse.
- * A field reads by its served title, as the description will (#671); names otherwise.
+ * A field reads by its served title, as the description will (#671); names otherwise. A node reads
+ * by its served title or word, a comparison as "<left> is at least <right>"; a node with neither
+ * reads "…" and never by its type (#1004).
  */
-export function fallbackDescription(value: V3Expr, fieldTitles: Record<string, string> = NO_TITLES): string {
+export function fallbackDescription(
+  value: V3Expr,
+  fieldTitles: Record<string, string> = NO_TITLES,
+  nodeWords: Record<string, string> = NO_TITLES,
+): string {
   if (value.type === "ref") {
     if (typeof value.field !== "string" || !value.field) return "field…";
     if (value.ns === "param") return `parameter ${value.field}`;
@@ -68,7 +79,40 @@ export function fallbackDescription(value: V3Expr, fieldTitles: Record<string, s
     return fieldTitles[`${String(value.ns)}.${value.field}`] || value.field;
   }
   if (value.type === "lit") return value.value === undefined || value.value === "" ? "value…" : String(value.value);
-  return `${value.type} …`;
+  const word = nodeWords[String(value.type)];
+  if (!word) return "…";
+  const { left, right } = value as { left?: unknown; right?: unknown };
+  if (isExpr(left) && isExpr(right)) {
+    return `${fallbackDescription(left, fieldTitles, nodeWords)} ${word} ${fallbackDescription(right, fieldTitles, nodeWords)}`;
+  }
+  return `${word} …`;
+}
+
+function isExpr(value: unknown): value is V3Expr {
+  return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
+}
+
+/** Each node's served title, else the Spec's word for it; a node with neither is left out. */
+export function nodeWordsOf(nodes: { type: string; title?: string; label?: string }[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const node of nodes) {
+    const word = node.title || node.label;
+    if (word) out[node.type] = word;
+  }
+  return out;
+}
+
+/**
+ * A parameter's value as a sentence quotes it (#1003 number rule): digits grouped and decimals as
+ * written ("20,000,000", "0.1"). A parameter carries no unit in the Spec, so none is guessed.
+ */
+export function paramValueWords(value: V3Param["value"]): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return String(value);
+  // Decimals as written, read from exponent form too: String(1e-7) is "1e-7", which has 7.
+  const [mantissa, exponent] = String(value).split("e");
+  const written = (mantissa!.split(".")[1] ?? "").length - Number(exponent ?? 0);
+  const decimals = Math.min(12, Math.max(0, written));
+  return formatNumber(value, { digits: decimals });
 }
 
 /**
@@ -88,7 +132,7 @@ export function DescribedText({ text, params }: { text: string; params?: Record<
         if (!match || !param) return part;
         return (
           <span key={i} data-testid="param-inline" className="underline decoration-dotted underline-offset-2" title={`${part} = ${String(param.value)}`}>
-            {part} ({String(param.value)})
+            {part} ({paramValueWords(param.value)})
           </span>
         );
       })}

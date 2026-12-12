@@ -169,10 +169,10 @@ describe("funnel counts on each query condition (#833)", () => {
     renderPage();
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
-    // The old line 2's counts would now sit on line 1: every line says counting… instead.
+    // The old line 2's counts would now sit on line 1: every line says Counting… instead.
     expect(within(lines()[0]!).queryByTestId("query-condition-counts")).toBeNull();
-    expect(within(lines()[0]!).getByTestId("query-condition-counting")).toHaveTextContent("counting…");
-    expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent("counting…");
+    expect(within(lines()[0]!).getByTestId("query-condition-counting")).toHaveTextContent(/^Counting…$/);
+    expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent(/ · Counting…$/);
     // Once the edited filter is counted, the numbers come back.
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy(), { timeout: 3_000 });
   });
@@ -242,8 +242,9 @@ describe("returned fields are the table's columns (#833)", () => {
       fireEvent.click(screen.getAllByTestId("add-column")[0]!);
       fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "ema" } });
       const choices = within(screen.getByTestId("add-column-choices"));
-      expect(choices.queryByText("ema130d")).toBeNull();
-      expect(choices.getByText("ema21d")).toBeInTheDocument();
+      // Choices read by their served titles; the exact name is in the hover (#1004).
+      expect(choices.queryByText("130-day exponential moving average (price)")).toBeNull();
+      expect(choices.getByText("21-day exponential moving average (price)").closest("button")).toHaveAttribute("title", expect.stringMatching(/Exact name: ema21d$/));
     } finally {
       delete ema.built;
     }
@@ -254,7 +255,9 @@ describe("returned fields are the table's columns (#833)", () => {
     await screen.findByTestId("v3-universe-rows");
     fireEvent.click(screen.getAllByTestId("add-column")[0]!);
     fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "adv20" } });
-    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("adv20_dollar"));
+    const adv = within(screen.getByTestId("add-column-choices")).getByText("Average daily dollar volume, 20 sessions (USD)");
+    expect(adv.closest("button")).toHaveAttribute("data-field", "adv20_dollar"); // e2e finds a choice by it
+    fireEvent.click(adv);
     expect(fieldNames().at(-1)).toBe("adv20_dollar");
     expect(current.universe.query!.fields.adv20_dollar).toEqual({ type: "ref", ns: "row", field: "adv20_dollar" });
   });
@@ -288,7 +291,7 @@ describe("returned fields are the table's columns (#833)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
     fireEvent.click(screen.getAllByTestId("add-column")[0]!);
     fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "adv20" } });
-    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("adv20_dollar"));
+    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("Average daily dollar volume, 20 sessions (USD)"));
     expect(screen.queryByTestId("column-undo")).toBeNull();
     expect(fieldNames()).toContain("adv20_dollar");
   });
@@ -300,7 +303,7 @@ describe("returned fields are the table's columns (#833)", () => {
     const rowsBefore = jest.mocked(fetchV3UniverseMembers).mock.calls.length;
     fireEvent.click(screen.getAllByTestId("add-column")[0]!);
     fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "adv20" } });
-    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("adv20_dollar"));
+    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("Average daily dollar volume, 20 sessions (USD)"));
     // The rows refetch with the new column; the funnel does not.
     await waitFor(() => expect(jest.mocked(fetchV3UniverseMembers).mock.calls.length).toBeGreaterThan(rowsBefore), { timeout: 3_000 });
     expect(jest.mocked(fetchUniverseFunnel).mock.calls.length).toBe(before);

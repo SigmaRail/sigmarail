@@ -162,10 +162,8 @@ export async function buildDocument(page: Page, doc: Json): Promise<void> {
       await page.getByLabel('Find a field').fill(name);
       // The picker is a fixed popover, so a choice can sit below the viewport where no scroll
       // reaches it: focus its button and press Enter, as a keyboard user would.
-      const choice = page
-        .getByTestId('add-column-choices')
-        .getByRole('button')
-        .filter({ has: page.getByText(name, { exact: true }) });
+      // A choice shows the field's title; its exact name is the data-field it carries (#1004).
+      const choice = page.getByTestId('add-column-choices').locator(`button[data-field="${name}"]`);
       await choice.focus();
       await choice.press('Enter');
     } else {

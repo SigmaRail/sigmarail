@@ -165,7 +165,7 @@ describe("collapsed expressions (issue #152)", () => {
 
   it("shows a stand-in until the description arrives", () => {
     const { container } = renderEditor(example("spy-buy-and-hold"), { activeTab: "universe" });
-    expect(at(container, "universe.query.where:open")?.textContent).toBe("eq …");
+    expect(at(container, "universe.query.where:open")?.textContent).toBe("Ticker (text) equals SPY"); // in words, never the node type (#1004)
     expect(at(container, "universe.query.fields.ticker:open")).toBeNull(); // ticker is always returned
   });
 
@@ -272,7 +272,7 @@ describe("the caption under a field picker (#715 C4)", () => {
   it("falls back to the basis and description from a server that sends no title", () => {
     renderRef("closeunadj", authoring.fields.map(({ title: _t, meaning: _m, ...f }) => f));
     const close = authoring.fields.find((f) => f.ns === "row" && f.name === "closeunadj")!;
-    expect(screen.getByTestId("field-description").textContent).toBe(`raw · ${close.description}`);
+    expect(screen.getByTestId("field-description").textContent).toBe(`as traded · ${close.description}`); // the basis in words, never its code (#1004)
   });
 });
 
@@ -470,5 +470,38 @@ describe("problem groups (#863)", () => {
     const group = screen.getByTestId("problem-group");
     expect(group).toHaveTextContent("Set the five limits");
     expect(within(group).getAllByRole("listitem")).toHaveLength(5);
+  });
+});
+
+describe("served names, never raw identifiers (#1004)", () => {
+  const at = (container: HTMLElement, path: string) => container.querySelector(`[data-path="${path}"]`);
+  const optionTexts = (select: Element | null) => Array.from(select?.querySelectorAll("option") ?? []).map((o) => o.textContent);
+
+  it("heads each rule action by its served title, with the exact name on hover", () => {
+    const { container } = renderEditor(example("trend-template-breakout"), { activeTab: "risk" });
+    const head = screen.getAllByText("Sell part of the position")[0]!;
+    expect(head).toHaveAttribute("title", "Exact name: exit_fraction");
+    expect(screen.getAllByText("Start a cooldown").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Remove Sell part of the position" }).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/exit_fraction|set_stop|cooldown\b/);
+    const add = screen.getAllByRole("combobox", { name: "Add action" })[0]!;
+    expect(optionTexts(add)).toContain("Set the stop");
+    expect(optionTexts(add)).not.toContain("set_stop");
+  });
+
+  it("lists nodes, namespaces and fields by their served words; two fields with one title read apart", () => {
+    const { container } = renderEditor(example("etf-momentum-rotation"), { activeTab: "universe" });
+    fireEvent.click(at(container, "universe.query.where.items[1]:open") as HTMLButtonElement);
+    const nodes = optionTexts(at(container, "universe.query.where.items[1]"));
+    expect(nodes).toContain("is at least");
+    expect(nodes).toContain("lag (no plain name yet)");
+    expect(nodes).not.toContain("gte");
+    const ns = optionTexts(at(container, "universe.query.where.items[1].left:ns"));
+    expect(ns).toEqual(["ns…", "Row", "Parameter", "Definition"]);
+    const fields = optionTexts(at(container, "universe.query.where.items[1].left:field"));
+    expect(fields).toContain("Relative strength rating (percentile 0-100)");
+    expect(fields).toContain("Close distance from the 50-day moving average (fraction) (sma50d_trend)");
+    expect(fields).toContain("Close distance from the 50-day moving average (fraction) (price_vs_sma50d)");
+    expect(fields).not.toContain("rs_rating");
   });
 });

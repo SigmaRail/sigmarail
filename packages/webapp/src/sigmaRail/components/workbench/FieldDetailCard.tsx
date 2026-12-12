@@ -6,8 +6,25 @@ import FieldEvaluatorDrawer from "./FieldEvaluatorDrawer";
 import { Tabs, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
+import { screenFieldName, servedLabel } from "../../lib/servedTitle";
 
 /** Shared field-info content card with LaTeX math, caveats, and live evaluator. */
+/** A column type that allows a blank value (#1004): said in words; the type itself is under Details. */
+export function mayBeBlank(type: string | null | undefined): boolean {
+  return !!type && /^Nullable\(/.test(type);
+}
+
+/**
+ * The field's served definition. A comment that only names the table ("From technical_ratings")
+ * is a database name, not a definition, so it reads as none (#1004).
+ */
+export function fieldDefinition(field: Pick<ScreenField, "description">): string | null {
+  const text = (field.description ?? "").trim();
+  if (!text) return null;
+  if (/^From [a-z0-9_]+$/.test(text)) return null;
+  return text;
+}
+
 export function FieldDetailCard({
   field,
   className,
@@ -71,16 +88,17 @@ export function FieldDetailCard({
   }, [nodes, selectedStepId]);
 
   if (!field) return null;
+  const exactName = field.prefixed_name || (field.prefix ? `${field.prefix}.${field.name}` : field.name);
 
   return (
     <div className={cn("w-80 text-xs flex flex-col max-h-[600px] overflow-hidden", className)}>
       {/* Header */}
       <div className="flex items-start justify-between gap-2 border-b border-line px-3 py-2 flex-shrink-0 bg-surface">
         <div className="min-w-0">
-          <h4 className="truncate text-[12px] font-bold text-ink">{field.label}</h4>
-          <p className="truncate font-mono text-[10px] text-ink-muted">
-            {field.prefixed_name || (field.prefix ? `${field.prefix}.${field.name}` : field.sql_expr || field.name)}
-          </p>
+          {/* The served title; the exact name is in the hover and under Details (#1004). */}
+          <h4 className="truncate text-[12px] font-bold text-ink" title={`Exact name: ${exactName}`}>
+            {servedLabel(screenFieldName([field], field.name))}
+          </h4>
         </div>
         <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded bg-accent/15 text-accent text-[10px] font-bold">
           S
@@ -94,17 +112,9 @@ export function FieldDetailCard({
             {field.category_label || field.category}
           </span>
         ) : null}
-        {field.type ? (
-          <span className="rounded-full bg-surface-sunk border border-line px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
-            {field.type}
-          </span>
-        ) : null}
-        {field.table ? (
-          <span
-            className="truncate rounded-full bg-surface-sunk border border-line px-1.5 py-0.5 font-mono text-[9px] text-ink-muted max-w-[140px]"
-            title={field.table}
-          >
-            {field.table.replace("screener_", "")}
+        {mayBeBlank(field.type) ? (
+          <span className="rounded-full bg-surface-sunk border border-line px-1.5 py-0.5 text-[9.5px] text-ink-muted">
+            may be blank
           </span>
         ) : null}
       </div>
@@ -156,34 +166,40 @@ export function FieldDetailCard({
                 Definition
               </label>
               <p className="rounded-lg border border-line bg-surface p-2 text-[10.5px] leading-relaxed text-ink">
-                {field.description || "Database screener metric available for universe filtering and sorting."}
+                {fieldDefinition(field) ?? "No definition is served for this field yet."}
               </p>
             </div>
 
-            {/* AST projection mapping */}
-            <div className="space-y-1">
-              <label className="text-[9px] font-bold uppercase tracking-wider text-ink-muted">
-                Projection Mapping
-              </label>
-              <div className="space-y-0.5 rounded border border-line bg-surface-sunk p-2 font-mono text-[9.5px] text-ink-muted">
+            {/* Database names stay behind Details, for someone who needs them for the SigmaRail MCP (#1004). */}
+            <details data-testid="field-details" className="space-y-1">
+              <summary className="cursor-pointer text-[9px] font-bold uppercase tracking-wider text-ink-muted">
+                Details
+              </summary>
+              <div className="space-y-0.5 rounded border border-line bg-surface-sunk p-2 text-[9.5px] text-ink-muted">
                 <div className="flex justify-between gap-2">
-                  <span className="text-ink-muted/70">Column:</span>
-                  <span className="font-semibold text-ink">{field.name}</span>
+                  <span className="text-ink-muted/70">Exact name</span>
+                  <span className="font-mono font-semibold text-ink">{exactName}</span>
                 </div>
+                {field.type && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-ink-muted/70">Type</span>
+                    <span className="truncate font-mono text-ink">{field.type}</span>
+                  </div>
+                )}
                 {field.table && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-ink-muted/70">Table:</span>
-                    <span className="truncate text-ink">{field.table}</span>
+                    <span className="text-ink-muted/70">Table</span>
+                    <span className="truncate font-mono text-ink">{field.table}</span>
                   </div>
                 )}
                 {field.sql_expr && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-ink-muted/70">Expr:</span>
-                    <span className="truncate font-semibold text-accent">{field.sql_expr}</span>
+                    <span className="text-ink-muted/70">Expression</span>
+                    <span className="truncate font-mono font-semibold text-accent">{field.sql_expr}</span>
                   </div>
                 )}
               </div>
-            </div>
+            </details>
           </div>
         )}
 

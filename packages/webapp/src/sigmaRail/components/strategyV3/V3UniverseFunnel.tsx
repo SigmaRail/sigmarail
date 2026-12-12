@@ -5,8 +5,9 @@ import { fetchUniverseFunnel, type UniverseFunnel, type UniverseFunnelLine } fro
 import { cn } from "../../lib/utils";
 import { useLearn } from "../../learn/LearnProvider";
 import type { V3Document } from "./v3Document";
+import { formatDate, formatNumber } from "../../lib/format";
 
-const count = (n: number) => n.toLocaleString("en-US");
+const count = (n: number) => formatNumber(n);
 
 /** "412 matched, limit keeps 50", or "412 matched" when the limit cuts nothing. */
 export function describeMatched(funnel: Pick<UniverseFunnel, "matched" | "limit">): string {
@@ -99,7 +100,7 @@ function FunnelFor({ target, live, children }: { target: FunnelTarget; live: Cou
 
 const counting = (testId: string) => (
   <span data-testid={testId} className="text-[11px] text-ink-faint">
-    counting…
+    Counting…
   </span>
 );
 
@@ -114,7 +115,7 @@ export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
   if (!funnel) {
     return (
       <span data-testid="v3-universe-funnel-line" className="text-ink-muted">
-        {query.isError ? "Could not count the funnel" : "Counting…"}
+        {query.isError ? "Couldn't count the funnel." : "Counting…"}
       </span>
     );
   }
@@ -154,22 +155,16 @@ function CountsButton({ children, className, testId, label }: { children: ReactN
   );
 }
 
+/** An ISO day as every Studio page writes dates (#1003); the text itself when it isn't one. */
 function longDay(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!m) return iso;
-  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  return /^\d{4}-\d{2}-\d{2}/.test(iso) ? formatDate(iso.slice(0, 10)) : iso;
 }
 
 /** The results' session picker, which the scanned line's date scrolls to. */
 export const SESSION_PICKER_ID = "v3-universe-session-picker";
 
 /**
- * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "counting…" while a
+ * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
  * recount runs, or "Couldn't count; retry" on an error. Nothing outside a provider.
  */
 export function FunnelScannedLine() {
@@ -200,7 +195,7 @@ function ScannedLine({ target, query, funnel, whereChanged }: Funnel) {
       >
         counts for {longDay(target.asOf)}
       </button>
-      {query.isFetching || whereChanged ? <span className="text-ink-faint"> · counting…</span> : null}
+      {query.isFetching || whereChanged ? <span className="text-ink-faint"> · Counting…</span> : null}
     </p>
   );
 }

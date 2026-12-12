@@ -1,5 +1,5 @@
 import type { BacktestRunSummary } from "../types";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
 
 const run = (over: Partial<BacktestRunSummary>): BacktestRunSummary => ({ run_id: "r-1", ...over });
 
@@ -18,19 +18,30 @@ describe("Backtests list rows in words (#553)", () => {
   it("leads with the strategy and revision, falling back without inventing a name", () => {
     const r = run({ spec_title: "Breakout v2", ir_id: "ir-1", ir_content_hash: "abcdef1234567890" });
     expect(runStrategyName(r)).toBe("Breakout v2");
-    expect(runRevision(r)).toBe("revision #abcdef12");
+    // A version reads by its save time; with none on record, it says so (#1035).
+    expect(runVersion(r)).toBe("version (save time not on record)");
+    expect(runVersion({ ...r, ir_content_saved_at: new Date(2026, 11, 9, 18, 5).toISOString() })).toBe("version saved 9 Dec 2026, 18:05");
     expect(runStrategyName(run({ ir_id: "ir-1" }))).toBe("ir-1");
     expect(runStrategyName(run({}))).toBe("Strategy not recorded");
-    expect(runRevision(run({}))).toBeNull();
+    expect(runVersion(run({}))).toBeNull();
   });
 
-  it("gives a finished run's headline result, with missing values as not recorded, not zero", () => {
-    expect(runHeadline(run({ status: "done", total_return: 0.1234, sharpe_ratio: 1.2, max_drawdown: -0.08 }))).toBe(
-      "Return +12.3% · Sharpe 1.20 · worst drawdown 8.0%",
-    );
-    expect(runHeadline(run({ status: "done", total_return: -0.05 }))).toBe(
-      "Return -5.0% · Sharpe not recorded · worst drawdown not recorded",
-    );
+  it("gives a finished run's result as its three measures, each its own item, missing ones null, not zero (#1003)", () => {
+    expect(runMeasures(run({ status: "done", total_return: 0.1234, sharpe_ratio: 1.2, max_drawdown: -0.08 }))).toEqual([
+      { key: "total_return", value: 0.1234 },
+      { key: "sharpe_ratio", value: 1.2 },
+      { key: "max_drawdown", value: -0.08 },
+    ]);
+    expect(runMeasures(run({ status: "done", total_return: -0.05 }))).toEqual([
+      { key: "total_return", value: -0.05 },
+      { key: "sharpe_ratio", value: null },
+      { key: "max_drawdown", value: null },
+    ]);
+    // A finished run has no sentence: its measures are its headline.
+    expect(runHeadline(run({ status: "done", total_return: 0.1 }))).toBeNull();
+    // A run that isn't finished has no measures.
+    expect(runMeasures(run({ status: "running" }))).toBeNull();
+    expect(runMeasures(run({ status: "failed" }))).toBeNull();
   });
 
   it("says what queued, running and failed runs are doing", () => {
@@ -52,7 +63,8 @@ describe("run times in one form and order (#596)", () => {
     expect(runTime("2026-12-07T21:19:05+00:00")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
     expect(runTime("2026-12-07 21:19:05")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
     expect(runTimeLabel("2026-12-07T21:19:05+00:00")).toBe(runTimeLabel("2026-12-07 21:19:05"));
-    expect(runTimeLabel("2026-12-07 21:19:05")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    // One form for a date with a time everywhere (#1003): "7 Dec 2026, 21:19".
+    expect(runTimeLabel("2026-12-07 21:19:05")).toMatch(/^\d{1,2} Dec 2026, \d{2}:\d{2}$/);
     expect(runTime(null)).toBeNull();
     expect(runTimeLabel("not a time")).toBeNull();
   });
@@ -95,5 +107,18 @@ describe("where an unfinished run is, in plain words (#861)", () => {
     expect(runProgressFraction({ phase: { code: "preparing" }, progress_pct: 0.4 })).toBeNull();
     expect(runProgressFraction({ status: "running", progress_pct: 0 })).toBeNull();
     expect(runProgressFraction({ status: "running", progress_pct: 0.5 })).toBe(0.5);
+  });
+});
+
+describe("rows only an id tells apart (#1004)", () => {
+  it("marks the runs that match another on strategy, period, timing and time run", () => {
+    const base = { spec_title: "Breakout", period_start: "2025-12-04", period_end: "2026-12-04", run_timestamp: "2026-12-10 21:19:05" };
+    const runs = [
+      run({ ...base, run_id: "a" }),
+      run({ ...base, run_id: "b" }),
+      run({ ...base, run_id: "c", period_start: "2026-09-01" }),
+      run({ ...base, run_id: "d", run_timestamp: "2026-12-11 08:00:00" }),
+    ];
+    expect([...runsAlike(runs)].sort()).toEqual(["a", "b"]);
   });
 });

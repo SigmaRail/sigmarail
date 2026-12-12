@@ -116,7 +116,8 @@ export function saveTabs(storage: Pick<Storage, "setItem"> | undefined, state: S
   }
 }
 
-const SECTION_NAMES: Record<WorkbenchTab, string> = {
+/** Each page's name, as its tab and the rail say it. */
+export const SECTION_NAMES: Record<WorkbenchTab, string> = {
   screens: "Screens",
   charts: "Charts",
   watchlists: "Watchlists",

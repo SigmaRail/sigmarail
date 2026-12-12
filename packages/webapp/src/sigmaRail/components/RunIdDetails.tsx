@@ -1,4 +1,4 @@
-import { CopyIdBadge } from "./CopyIdBadge";
+import { IdBadge } from "./IdBadge";
 
 /**
  * A run's and its strategy's ids, for support and the SigmaRail MCP, behind a plain Details
@@ -9,8 +9,8 @@ export function RunIdDetails({ runId, strategyId }: { runId: string; strategyId?
     <details data-testid="run-details" className="text-[11px] text-ink-muted">
       <summary className="cursor-pointer select-none hover:text-ink">Details</summary>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        <CopyIdBadge id={runId} label="Run ID" truncate={false} />
-        {strategyId ? <CopyIdBadge id={strategyId} label="Strategy ID" head={12} tail={8} /> : null}
+        <IdBadge kind="backtest" id={runId} />
+        <IdBadge kind="strategy" id={strategyId} />
       </div>
     </details>
   );

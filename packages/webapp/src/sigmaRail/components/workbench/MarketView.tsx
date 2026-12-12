@@ -1,3 +1,4 @@
+import { formatMoney, formatNumber, formatPercent } from "../../lib/format";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -219,17 +220,17 @@ export function MarketView({
     if (!metric) return String(val);
     switch (metric.type) {
       case "pct":
-        return typeof val === "number" ? `${(val * 100).toFixed(1)}%` : String(val);
+        return typeof val === "number" ? formatPercent(val) : String(val);
       case "tier":
-        return typeof val === "number" ? `${val}%` : String(val);
+        return typeof val === "number" ? formatPercent(val / 100, { digits: 0 }) : String(val);
       case "flag":
         return typeof val === "number" ? (val ? "●" : "○") : String(val);
       case "score":
-        return typeof val === "number" ? val.toFixed(1) : String(val);
+        return typeof val === "number" ? formatNumber(val, { digits: 1 }) : String(val);
       case "price":
-        return typeof val === "number" ? `$${val.toFixed(2)}` : String(val);
+        return typeof val === "number" ? formatMoney(val, { digits: 2 }) : String(val);
       case "vix":
-        return typeof val === "number" ? val.toFixed(2) : String(val);
+        return typeof val === "number" ? formatNumber(val, { digits: 2 }) : String(val);
       default:
         return String(val);
     }

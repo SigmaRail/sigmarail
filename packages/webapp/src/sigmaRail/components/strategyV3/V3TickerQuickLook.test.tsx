@@ -78,7 +78,7 @@ describe("V3TickerQuickLook (issue #474)", () => {
     expect(returns).toContain(`1 week+${((399 / 394 - 1) * 100).toFixed(1)}%`);
     expect(returns).toContain(`1 year+${((399 / 147 - 1) * 100).toFixed(1)}%`);
     expect(screen.getByText("RS").nextSibling?.textContent).toBe("92");
-    expect(screen.getByText("ROE").nextSibling?.textContent).toBe("+21.0%");
+    expect(screen.getByText("ROE").nextSibling?.textContent).toBe("21.0%");
     // The full chart is the advanced chart, not part of this panel.
     expect(screen.queryByRole("heading", { name: "Yearly earnings" })).toBeNull();
     const why = screen.getByTestId("v3-quick-look-why");
@@ -205,7 +205,7 @@ describe("V3TickerQuickLook (issue #474)", () => {
   it("says when the summary can't load, with Retry", async () => {
     overview.mockRejectedValue(new Error("Server unavailable"));
     renderQuickLook();
-    expect((await screen.findByTestId("v3-quick-look-error")).textContent).toMatch(/Could not load BBB's summary/);
+    expect(await screen.findByTestId("v3-quick-look-error")).toHaveTextContent(/^Couldn't load BBB's summary\./);
     expect(screen.getByRole("button", { name: /Retry/ })).toBeTruthy();
   });
 });

@@ -24,8 +24,8 @@ describe("Rolling statistics never show missing as a number (#598)", () => {
     expect(rollingCell(row, "6M")).toBe("not recorded");
     expect(rollingCell(undefined, "1M")).toBe("not recorded");
     expect(rollingCell({ "1M": "—" }, "1M")).toBe("not recorded");
-    // A real zero stays a zero.
-    expect(rollingCell({ "1M": 0 }, "1M")).toBe("0");
+    // A real zero stays a zero, with the ratio form's two decimals (#1003 step 7).
+    expect(rollingCell({ "1M": 0 }, "1M")).toBe("0.00");
   });
 });
 

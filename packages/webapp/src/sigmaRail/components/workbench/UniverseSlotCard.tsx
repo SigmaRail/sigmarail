@@ -465,7 +465,7 @@ export function UniverseSlotCard({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
           <div className="text-[11px] text-muted-foreground">
             {asofQuery.isLoading || (!effectiveAsOf && datesQuery.isLoading)
-              ? "Loading…"
+              ? "Loading the matches…"
               : asofQuery.error
                 ? "Unable to load universe"
                 : !effectiveAsOf

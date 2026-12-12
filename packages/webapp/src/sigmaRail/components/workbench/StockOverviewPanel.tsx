@@ -1,3 +1,4 @@
+import { formatCompactMoney, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
 import { useId } from "react";
 import type { AnnualGrowthPoint, StockIntrospectionData } from "../../types";
 import { cn } from "../../lib/utils";
@@ -13,14 +14,13 @@ function valueOf(source: Record<string, unknown>, key: string): number | null {
 }
 
 function pct(value: number | null): string {
-  if (value === null) return "—";
+  if (value === null) return MISSING;
   const normalized = Math.abs(value) <= 1.5 ? value * 100 : value;
-  return `${normalized > 0 ? "+" : ""}${normalized.toFixed(1)}%`;
+  return formatPercent(normalized / 100, { sign: "always" });
 }
 
 function pctChange(value: number | null): string {
-  if (value === null) return "—";
-  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+  return formatPercent(value === null ? null : value / 100, { sign: "always" });
 }
 
 function formatVolume(value: number | null): string {
@@ -32,29 +32,24 @@ function formatVolume(value: number | null): string {
 
 /** Market cap as the payload carries it: `as_of_kpis.marketcap` is in USD millions (daily_valuation). */
 export function formatMarketCap(usdMillions: number | null): string {
-  if (usdMillions === null || usdMillions === 0) return "—";
-  const value = usdMillions * 1e6;
-  if (Math.abs(value) >= 1e12) return `$${(value / 1e12).toFixed(2)}T`;
-  if (Math.abs(value) >= 1e9) return `$${(value / 1e9).toFixed(1)}B`;
-  if (Math.abs(value) >= 1e6) return `$${(value / 1e6).toFixed(0)}M`;
-  return `$${value.toFixed(0)}`;
+  return formatCompactMoney(usdMillions === null ? null : usdMillions * 1e6);
 }
 
 function changePct(value: number | null): string {
-  if (value === null) return "—";
+  if (value === null) return MISSING;
   const normalized = Math.abs(value) <= 1.5 ? value * 100 : value;
-  return `${normalized > 0 ? "+" : ""}${normalized.toFixed(1)}%`;
+  return formatPercent(normalized / 100, { sign: "always" });
 }
 
 function plainPct(value: number | null): string {
   if (value === null) return "—";
   const normalized = Math.abs(value) <= 1.5 ? value * 100 : value;
-  return `${normalized.toFixed(1)}%`;
+  return formatPercent(normalized / 100);
 }
 
 function shortSales(value: number | null): string {
-  if (value === null) return "—";
-  return Math.abs(value) >= 1000 ? `$${(value / 1000).toFixed(1)}B` : `$${value.toFixed(0)}M`;
+  if (value === null) return MISSING;
+  return Math.abs(value) >= 1000 ? `${formatMoney(value / 1000, { digits: 1 })}B` : `${formatMoney(value)}M`;
 }
 
 function metric(label: string, value: string) {
@@ -92,14 +87,15 @@ export function StockOverviewPanel({
     String(b.year).localeCompare(String(a.year)),
   );
   const fundamentals = [
-    ["TTM EPS", valueOf(kpis, "mrt_epsdil") == null ? "—" : `$${valueOf(kpis, "mrt_epsdil")!.toFixed(2)}`],
-    ["ROE", pct(valueOf(kpis, "mrt_roe"))],
-    ["ROIC", pct(valueOf(kpis, "mrt_roic"))],
-    ["Net margin", pct(valueOf(kpis, "mrt_netmargin"))],
-    ["Gross margin", pct(valueOf(kpis, "mrt_grossmargin"))],
-    ["Debt / equity", valueOf(kpis, "mrq_de")?.toFixed(2) ?? "—"],
-    ["P/E", valueOf(kpis, "pe")?.toFixed(1) ?? "—"],
-    ["P/S", valueOf(kpis, "ps")?.toFixed(1) ?? "—"],
+    ["TTM EPS", formatMoney(valueOf(kpis, "mrt_epsdil"), { digits: 2 })],
+    // Levels, not changes: no "+" (#1003 step 7).
+    ["ROE", plainPct(valueOf(kpis, "mrt_roe"))],
+    ["ROIC", plainPct(valueOf(kpis, "mrt_roic"))],
+    ["Net margin", plainPct(valueOf(kpis, "mrt_netmargin"))],
+    ["Gross margin", plainPct(valueOf(kpis, "mrt_grossmargin"))],
+    ["Debt / equity", formatNumber(valueOf(kpis, "mrq_de"), { digits: 2 })],
+    ["P/E", formatNumber(valueOf(kpis, "pe"), { digits: 1 })],
+    ["P/S", formatNumber(valueOf(kpis, "ps"), { digits: 1 })],
   ] as const;
 
   return (
@@ -113,7 +109,7 @@ export function StockOverviewPanel({
               {symbol ? <BookmarkButton ticker={symbol} /> : null}
             </div>
             <div className="min-w-0">
-              {metric("Price", close === null ? "—" : `$${close.toFixed(2)}`)}
+              {metric("Price", formatMoney(close, { digits: 2 }))}
               <div className={change === null ? "" : change > 0 ? "text-emerald-500" : change < 0 ? "text-rose-500" : ""}>
                 {metric("5-day change", changePct(change))}
               </div>
@@ -167,7 +163,7 @@ export function StockOverviewPanel({
                     <th scope="row" className="py-1 text-left font-medium text-ink">
                       {String(row.year).replace(/e$/i, "")}{row.is_estimate ? "e" : ""}
                     </th>
-                    <td className="px-1 py-1 text-ink">{row.eps?.toFixed(2) ?? "—"}</td>
+                    <td className="px-1 py-1 text-ink">{formatNumber(row.eps, { digits: 2 })}</td>
                     <td className={cn("px-1 py-1", growthClass(row.eps_chg_pct))}>{pctChange(row.eps_chg_pct)}</td>
                     <td className="px-1 py-1 text-ink">{shortSales(row.sales_m)}</td>
                     <td className={cn("py-1", growthClass(row.sales_chg_pct))}>{pctChange(row.sales_chg_pct)}</td>

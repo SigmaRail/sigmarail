@@ -186,7 +186,8 @@ export type V3Authoring = {
     title?: string;
     meaning?: string;
   }[];
-  nodes: { type: string; returns: "bool" | "number" | "any"; fields: V3FieldMeta[]; label?: string }[];
+  /** `label` is the Spec's word ("is at least"); `title`, `meaning` and `example` are ADR 0088 rule 3 text, absent until served (#730). */
+  nodes: { type: string; returns: "bool" | "number" | "any"; fields: V3FieldMeta[]; label?: string; title?: string; meaning?: string; example?: string }[];
   fields: {
     ns: string;
     name: string;

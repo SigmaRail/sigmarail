@@ -1,3 +1,5 @@
+import { plainCode } from "../../lib/servedTitle";
+
 /**
  * Portfolio allocation decisions and limits in words (#536).
  *
@@ -17,7 +19,7 @@ export function weightPct(value: number | string): string {
   return `${parseFloat((v * 100).toFixed(2))}%`;
 }
 
-const words = (name: string) => name.replace(/_/g, " ");
+const words = (name: string) => plainCode(name);
 /** A recorded group value (`'Technology'`, `"Energy"`) without its Python quotes. */
 const groupValue = (value: string) => value.replace(/^['"]|['"]$/g, "");
 

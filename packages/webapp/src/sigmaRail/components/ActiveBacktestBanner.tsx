@@ -1,3 +1,4 @@
+import { IdBadge } from "./IdBadge";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -90,9 +91,9 @@ export function ActiveBacktestBanner({
                         {runStatusWord(job.status)}
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate font-mono text-[10px] text-ink-faint" title={`Run ${job.job_id}`}>
-                      run {job.job_id.slice(0, 8)}…{job.job_id.slice(-4)}
-                    </p>
+                    <div className="mt-0.5">
+                      <IdBadge kind="backtest" id={job.job_id} />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center">
@@ -110,7 +111,7 @@ export function ActiveBacktestBanner({
                       type="button"
                       disabled={cancellingId === job.job_id}
                       onClick={() => {
-                        if (window.confirm(`Are you sure you want to abort backtest ${job.job_id.slice(0, 8)}?`)) {
+                        if (window.confirm(`Stop the backtest of ${name ?? "this strategy"}?`)) {
                           setCancellingId(job.job_id);
                           cancelMutation.mutate(job.job_id);
                         }
@@ -145,7 +146,8 @@ export function ActiveBacktestBanner({
                     {pct != null ? (
                       <div className="h-full bg-accent transition-all duration-500 ease-out" style={{ width: `${Math.max(pct, 2)}%` }} />
                     ) : (
-                      <div className="h-full w-1/4 animate-pulse rounded-full bg-accent/40" />
+                      // No percent yet: the bar pulses to show the run is live, not a loading placeholder.
+                      <div data-pulse="status" className="h-full w-1/4 animate-pulse rounded-full bg-accent/40" />
                     )}
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-ink-faint">

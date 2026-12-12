@@ -1,6 +1,8 @@
+import { versionCell } from "./versionWords";
 import type { BacktestReport, BacktestRunSummary, MultiRunCompareRunItem } from "../types";
 import { costsPhrase } from "../components/RunVerdict";
 import { tradingCostsLine } from "./costWords";
+import { formatMeasure } from "./measures";
 import { runTimeLabel, runTiming } from "./runListWords";
 
 /** A compared run's label (#868): its strategy's name, when it ran and its timing. */
@@ -14,7 +16,7 @@ export function compareRunLabel(run: MultiRunCompareRunItem, summary: BacktestRu
 
 const period = (run: MultiRunCompareRunItem) => `${run.period_start || "—"} → ${run.period_end || "—"}`;
 const capital = (run: MultiRunCompareRunItem) =>
-  run.metrics.start_equity != null ? `$${Math.round(run.metrics.start_equity).toLocaleString("en-US")}` : "not recorded";
+  run.metrics.start_equity != null ? formatMeasure("start_equity", run.metrics.start_equity) : "not recorded";
 const allSame = (values: string[]) => values.every((v) => v === values[0]);
 
 /**
@@ -54,11 +56,9 @@ export function compareDifferences(
   const rows: CompareDifference[] = [
     { label: "Strategy", values: runs.map((r) => summaries[r.run_id]?.spec_title || "not recorded") },
     {
-      label: "Strategy revision",
-      values: runs.map((r) => {
-        const hash = summaries[r.run_id]?.ir_content_hash;
-        return hash ? `#${hash.slice(0, 8)}` : "not recorded";
-      }),
+      // One word for a hash: a version, by when it was saved (#1004, #1035).
+      label: "Version",
+      values: runs.map((r) => versionCell(summaries[r.run_id]?.ir_content_saved_at, summaries[r.run_id]?.ir_content_hash)),
     },
     { label: "Timing", values: runs.map((r) => runTiming(summaries[r.run_id]?.schedule) ?? "not recorded") },
     { label: "Period", values: runs.map(period) },
@@ -66,24 +66,4 @@ export function compareDifferences(
     ...costRows,
   ];
   return rows.filter((row) => !allSame(row.values));
-}
-
-/** A return with its sign: "+12.00%", "−3.10%". */
-export function signedPct(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  const pct = value * 100;
-  return `${pct < 0 ? "−" : "+"}${Math.abs(pct).toFixed(2)}%`;
-}
-
-/** A drawdown reads as a loss (#868): "−17.90%", whichever sign the server stores. */
-export function lossPct(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  const pct = Math.abs(value * 100);
-  return pct === 0 ? "0.00%" : `−${pct.toFixed(2)}%`;
-}
-
-/** A share with no sign: a win rate is never "+40.00%". */
-export function plainPct(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  return `${(value * 100).toFixed(2)}%`;
 }

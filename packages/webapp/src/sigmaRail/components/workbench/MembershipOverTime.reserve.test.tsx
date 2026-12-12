@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 import { fetchTickerCandles } from "../../api/backtests";
+import { ApiError } from "../../api/httpErrors";
+import { fetchUniverseSectorRangeSummary } from "../../api/screens";
 import type { UniverseQueryV1 } from "../../types";
 import { MembershipOverTime } from "./MembershipOverTime";
 import { PRICE_CHART_HEIGHT_KEY } from "./MembershipPriceChart";
@@ -32,7 +34,7 @@ describe("Membership history holds its space while it loads (#548)", () => {
   it("reserves the sector chart's height with no ticker picked", () => {
     renderIt(null);
     expect(screen.getByTestId("membership-chart-reserve")).toHaveStyle({ height: "160px" });
-    expect(screen.getByText("Loading membership history…")).toBeInTheDocument();
+    expect(screen.getByTestId("membership-loading")).toHaveTextContent(/^Loading the membership history…$/);
   });
 
   it("reserves the price chart's saved height with a ticker picked", () => {
@@ -40,5 +42,17 @@ describe("Membership history holds its space while it loads (#548)", () => {
     renderIt("AAA");
     expect(screen.getByTestId("membership-chart-reserve")).toHaveStyle({ height: "640px" });
     expect(fetchTickerCandles).not.toHaveBeenCalled();
+  });
+});
+
+describe("Membership history's states in the shared form (#1000)", () => {
+  it("names a failed history, with a Retry that asks again", async () => {
+    (fetchUniverseSectorRangeSummary as jest.Mock).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    renderIt(null);
+    const failed = await screen.findByTestId("membership-error");
+    expect(failed).toHaveTextContent(/^Couldn't load the membership history\. The server took too long to answer\.Retry$/);
+    const asked = (fetchUniverseSectorRangeSummary as jest.Mock).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(fetchUniverseSectorRangeSummary).toHaveBeenCalledTimes(asked + 1);
   });
 });

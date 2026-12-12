@@ -1,4 +1,6 @@
 # Read a strategy's Risk sign-offs, Validator decisions and owner overrides, with what stands on each version (ADR 0036, 0037). contentHash narrows it to one version.
+# versions[].saved_at and current_saved_at are when that version was first saved, in UTC, or null when no save of
+# it is on record; name the version by it and match versions by the hash (ADR 0026 rule 7).
 query GetSigmaRailStrategyEvidence($tenantId: ID!, $irId: String!, $contentHash: String) {
   sigmarailStrategyEvidence(tenantId: $tenantId, irId: $irId, contentHash: $contentHash)
 }

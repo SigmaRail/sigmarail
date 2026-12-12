@@ -1,5 +1,6 @@
 import type { ScreenField } from "../types";
 import type { Stage } from "../components/strategy/StrategyDocument";
+import { formatNumber, formatPercent } from "./format";
 
 /** A score-stage measure and whether it maps to a physical factor column. */
 export type MeasureFactor = {
@@ -64,14 +65,11 @@ export function resolveFactorTable(
 }
 
 export function fmtPct(v: number | null | undefined, digits = 2): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  const pct = v * 100;
-  return `${pct >= 0 ? "+" : ""}${pct.toFixed(digits)}%`;
+  return formatPercent(v, { digits, sign: "always" });
 }
 
 export function fmtNum(v: number | null | undefined, digits = 3): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  return v.toFixed(digits);
+  return formatNumber(v, { digits });
 }
 
 /** End − N years, ISO date (UTC-safe). Empty input → empty output. */

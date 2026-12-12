@@ -15,10 +15,9 @@ import {
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import type { ScreenHandoff } from "../../types";
 import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
-import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
-import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
-import { draftKey, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
+import { DRAFT_WRITE_MS, formatTime, V3StrategyPanel } from "./V3StrategyPanel";
+import { draftKey, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
 jest.mock("../../api/backtests", () => ({
@@ -140,7 +139,7 @@ describe("V3StrategyPanel header (issue #419)", () => {
     renderPanel("strat-1");
     expect((await nameInput()).value).toBe(example.name);
     expect(screen.getByText("strat-1")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy ID to clipboard" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy strategy id" })).toBeTruthy(); // the one id badge (#1004)
   });
 });
 
@@ -715,14 +714,21 @@ describe("V3StrategyPanel request states (issue #418)", () => {
   it("says the editor is loading while the authoring metadata is pending", async () => {
     loadAuthoring.mockReturnValue(new Promise(() => undefined));
     renderPanel();
-    expect((await screen.findByTestId("authoring-pending")).textContent).toMatch(/Loading the strategy editor/);
+    expect(await screen.findByTestId("authoring-pending")).toHaveTextContent(/^Loading the strategy editor…$/);
+    expect(screen.getByTestId("authoring-pending")).toHaveAttribute("data-state", "loading");
+  });
+
+  it("says it is loading this strategy while the saved strategy is on its way (#1000)", async () => {
+    detail.mockReturnValue(new Promise(() => undefined));
+    renderPanel("strat-1");
+    expect(await screen.findByTestId("strategy-opening")).toHaveTextContent(/^Loading this strategy…$/);
   });
 
   it("shows a failed authoring request with Retry", async () => {
     loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
     renderPanel();
     const alert = await screen.findByTestId("authoring-error");
-    expect(alert.textContent).toMatch(/Could not load the strategy editor: The server took too long to answer\./);
+    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Retry$/);
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("authoring-error")).toBeNull());
     expect(screen.getByRole("tab", { name: /Universe/ })).toBeTruthy();
@@ -732,7 +738,7 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     detail.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(SAVED);
     renderPanel("strat-1");
     const alert = await screen.findByTestId("strategy-load-error");
-    expect(alert.textContent).toMatch(/Could not open the strategy/);
+    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Retry$/);
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect((await nameInput()).value).toBe(example.name);
@@ -743,24 +749,12 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     validate.mockRejectedValueOnce(new Error("Request failed 502: bad gateway")).mockResolvedValue({ valid: true, diagnostics: [] });
     renderPanel();
     const alert = await screen.findByTestId("strategy-check-error");
+    expect(alert).toHaveTextContent(/^Couldn't check the strategy\. /);
+    expect(alert).toHaveAttribute("data-state", "failed");
     expect(screen.getByTestId("strategy-status").textContent).toBe("Check failed");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable once saved"));
     expect(screen.queryByTestId("strategy-check-error")).toBeNull();
-  });
-});
-
-describe("RequestPending", () => {
-  afterEach(() => jest.useRealTimers());
-
-  it("says what it is waiting for once a request is slow", () => {
-    jest.useFakeTimers();
-    render(<RequestPending label="Loading strategies…" slowLabel="Still waiting for the server." />);
-    expect(screen.getByRole("status").textContent).toBe("Loading strategies…");
-    act(() => {
-      jest.advanceTimersByTime(SLOW_REQUEST_MS);
-    });
-    expect(screen.getByRole("status").textContent).toMatch(/Still waiting for the server/);
   });
 });
 
@@ -945,5 +939,12 @@ describe("V3StrategyPanel: Revert and the check (#852)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
     expect(status()).toMatch(/^Checking…/);
     expect(screen.getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  });
+});
+
+describe("the strategy header's save time (#1003, #1035)", () => {
+  it("uses the one date form, with no seconds or 12-hour clock", () => {
+    expect(formatTime(new Date(2026, 11, 10, 23, 26, 27).toISOString())).toBe("10 Dec 2026, 23:26");
+    expect(formatTime(null)).toBe("");
   });
 });

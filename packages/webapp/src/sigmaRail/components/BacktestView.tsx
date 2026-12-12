@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
+import { formatDateRange } from "../lib/format";
 import { deployVerdict } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +10,8 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { IdBadge } from "./IdBadge";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -53,7 +55,7 @@ import { LiveLogDrawer } from "./LiveLogDrawer";
 import { PromotePanel } from "./PromotePanel";
 import { OptimizerView } from "./OptimizerView";
 import { UniversalCandidateExplorer } from "./workbench/UniversalCandidateExplorer";
-import { OrderDetailsDialog, orderFacts, scrubberCandidates, tradeForOrder, type OrderFact } from "./reportRecorded";
+import { OrderDetailsDialog, orderFacts, orderWords, scrubberCandidates, tradeForOrder, type OrderFact } from "./reportRecorded";
 import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
@@ -64,9 +66,11 @@ import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
 import { RunIdDetails } from "./RunIdDetails";
-import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel, WIN_RATE_BASIS } from "./RunVerdict";
-import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
+import { RunVerdict } from "./RunVerdict";
+import { MeasureRow } from "./MeasureRow";
+import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
+import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -100,10 +104,6 @@ import {
 } from "../lib/runDetailQueries";
 import { DecisionTimelineFor } from "./DecisionTimeline";
 
-function truncateId(id: string, head = 8, tail = 6): string {
-  if (id.length <= head + tail + 1) return id;
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
-}
 
 function localePath(generateLocalePath: (path: string) => string, path: string) {
   return generateLocalePath(path.replace(/^\/+/, ""));
@@ -113,8 +113,7 @@ function formatPeriod(run: BacktestRunSummary): string {
   const start = run.period_start ?? "";
   const end = run.period_end ?? "";
   if (!start && !end) return "—";
-  if (start && end) return `${start} → ${end}`;
-  return start || end;
+  return formatDateRange(start, end);
 }
 
 function RunListItem({
@@ -125,8 +124,11 @@ function RunListItem({
   onSelect,
   onToggleCheck,
   onViewLog,
+  showId = false,
 }: {
   run: BacktestRunSummary;
+  /** Another row matches this one on every word, so this one shows its Backtest badge (#1004). */
+  showId?: boolean;
   /** The run's own address, so a row opens in a new tab and can be shared (#610). */
   href: string;
   selected: boolean;
@@ -139,8 +141,9 @@ function RunListItem({
   const isFailed = run.status === "failed";
   const hasLog = isFailed || run.status === "cancelled";
   const status = runStatusWord(run.status);
-  const revision = runRevision(run);
+  const revision = runVersion(run);
   const headline = runHeadline(run);
+  const measures = runMeasures(run);
   const strategy = runStrategyName(run);
   const timing = runTiming(run.schedule);
 
@@ -148,6 +151,7 @@ function RunListItem({
     <div
       onClick={onSelect}
       data-testid="run-list-item"
+      data-run-id={run.run_id}
       className={`group relative flex w-full cursor-pointer items-start gap-2.5 border-b border-line px-3 py-2.5 text-left transition-colors ${
         selected
           ? "border-l-2 border-l-accent bg-accent-soft/60"
@@ -188,16 +192,16 @@ function RunListItem({
 
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9.5px] text-ink-muted font-mono">
           {revision ? (
-            <span className="text-ink-muted" title={`Strategy revision ${run.ir_content_hash}`}>
+            <span className="font-sans text-ink-muted" title={`Version id: ${run.ir_content_hash}`}>
               {revision}
             </span>
           ) : null}
           {run.revision_stale ? (
             <span
               className="rounded bg-amber-500/15 px-1 py-0.2 text-[8.5px] text-amber-400 border border-amber-500/30"
-              title={`Produced from an earlier revision — ran #${String(run.ir_content_hash ?? "").slice(0, 8)}, spec is now #${String(run.spec_ir_content_hash ?? "").slice(0, 8)}`}
+              title={`Ran an earlier version of the strategy than the one saved now (version ids ${String(run.ir_content_hash ?? "")} and ${String(run.spec_ir_content_hash ?? "")}).`}
             >
-              ⚠ older revision
+              ⚠ older version
             </span>
           ) : null}
           <span>{formatPeriod(run)}</span>
@@ -208,7 +212,9 @@ function RunListItem({
           ) : null}
         </div>
 
-        {headline ? (
+        {measures ? (
+          <MeasureRow testIdPrefix="run" measures={measures} className="mt-1 text-[10.5px]" />
+        ) : headline ? (
           <div
             className={`mt-1 truncate text-[10.5px] ${isFailed ? "text-rose-400" : "text-ink"}`}
             title={headline}
@@ -217,12 +223,18 @@ function RunListItem({
           </div>
         ) : null}
 
-        <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[9px] text-ink-faint">
-          <span className="min-w-0 truncate" title={`Run ${run.run_id}`}>
-            {runTimeLabel(run.run_timestamp) ? `${runTimeLabel(run.run_timestamp)} · ` : ""}run {truncateId(run.run_id)}
-          </span>
-        </div>
+        {runTimeLabel(run.run_timestamp) ? (
+          <div data-testid="run-time" className="mt-1 truncate text-[9px] text-ink-faint">
+            {runTimeLabel(run.run_timestamp)}
+          </div>
+        ) : null}
       </a>
+      {/* Ids stay out of the row's words; a row only its id tells apart shows its badge (#1004). */}
+      {showId ? (
+        <div className="self-end" onClick={(e) => e.stopPropagation()}>
+          <IdBadge kind="backtest" id={run.run_id} />
+        </div>
+      ) : null}
       {hasLog && onViewLog ? (
         <div className="self-end">
           <Button
@@ -234,8 +246,8 @@ function RunListItem({
               onViewLog(run.run_id, run.ir_id, run.status);
             }}
             className="h-6 px-1.5 text-[10px]"
-            title="View error log"
-            aria-label="View error log"
+            title="View log"
+            aria-label="View log"
           >
             Log
           </Button>
@@ -321,11 +333,6 @@ function ReportPanel({
   onPromote?: () => void;
   onEditInComposer?: () => void;
 }) {
-  const metricEntries = useMemo(
-    () => shownMetricEntries(report.metrics as Record<string, number | null | undefined> | undefined),
-    [report.metrics],
-  );
-  const benchmarkTicker = (report.metric_metadata?.benchmark as { ticker?: string | null } | undefined)?.ticker ?? null;
 
   const [expandedArtifact, setExpandedArtifact] = useState<string | null>(null);
   const isV3 = Boolean(report.v3_sessions);
@@ -347,6 +354,21 @@ function ReportPanel({
     window.history.replaceState({}, "", url.toString());
   }, []);
 
+  // A run outside the list's rows has no row to carry its version's save time (#1040 review):
+  // the runs list serves it for one run of the same strategy and version, so ask for that one.
+  const versionHash = report.provenance?.ir_content_hash ?? null;
+  const savedAtQuery = useQuery({
+    queryKey: ["backtest-version-saved-at", report.ir_id, versionHash],
+    queryFn: () => fetchBacktestRuns({ limit: 1, irId: report.ir_id!, irContentHash: versionHash! }),
+    enabled: !run && Boolean(report.ir_id && versionHash),
+    staleTime: Infinity,
+  });
+  const versionSavedAt: string | null | "loading" = run
+    ? (run.ir_content_saved_at ?? null)
+    : savedAtQuery.isLoading && savedAtQuery.fetchStatus !== "idle"
+      ? "loading"
+      : (savedAtQuery.data?.[0]?.ir_content_saved_at ?? null);
+
   const monthlyReturnsQuery = useQuery({
     ...runMonthlyReturnsQuery(report.run_id),
     enabled: Boolean(report.run_id),
@@ -365,6 +387,11 @@ function ReportPanel({
     staleTime: 60_000,
   });
   const strategyTitle = strategyQuery.data?.title ?? null;
+  // The served highlights in words, leaving out those the Metrics grid already shows (#1003).
+  const highlights = (report.highlights ?? []).flatMap((h) => {
+    const words = highlightWords(h);
+    return words == null ? [] : [words];
+  });
   const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
   const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
@@ -479,7 +506,9 @@ function ReportPanel({
         <h2 data-testid="report-strategy-name" className="text-base font-semibold text-ink">
           {run?.spec_title || strategyTitle || "Strategy not recorded"}
         </h2>
-        {run && runHeadline(run) ? (
+        {run && runMeasures(run) ? (
+          <MeasureRow testIdPrefix="report" measures={runMeasures(run)!} className="mb-2 text-[12px]" />
+        ) : run && runHeadline(run) ? (
           <p data-testid="report-headline" className="mb-2 text-[12px] text-ink">
             {runHeadline(run)}
           </p>
@@ -507,11 +536,9 @@ function ReportPanel({
         {report.period || timing ? (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[12px] text-ink-muted">
             {report.period ? (
-              <span>
+              <span data-testid="report-period">
                 Period:{" "}
-                <span className="font-medium text-ink">
-                  {report.period.start || "—"} → {report.period.end || "—"}
-                </span>
+                <span className="font-medium text-ink">{formatDateRange(report.period.start || null, report.period.end || null)}</span>
               </span>
             ) : null}
             {timing ? (
@@ -588,6 +615,7 @@ function ReportPanel({
               order a person asks: against the benchmark, drawdown, where the result came from. */}
           <RunVerdict
             report={report}
+            versionSavedAt={versionSavedAt}
             trades={
               closedTradesQuery.isLoading
                 ? "loading"
@@ -644,36 +672,10 @@ function ReportPanel({
           {/* Monthly Returns Heatmap */}
           <MonthlyReturnsHeatmap
             data={monthlyReturnsQuery.data}
-            isLoading={monthlyReturnsQuery.isLoading}
+            status={panelStatus(monthlyReturnsQuery, { what: "the monthly returns" })}
           />
 
-          {/* Core Metrics Grid */}
-          {metricEntries.length > 0 ? (
-            <section className="mb-4">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-                Metrics
-              </h3>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {metricEntries.map(([key, value]) => (
-                  <div
-                    key={key}
-                    className="rounded border border-line bg-surface px-2.5 py-2"
-                    title={metricDefinition(report, key)}
-                  >
-                    <div className="text-[10px] text-ink-muted">
-                      {key === "annual_return" ? annualReturnLabel(report) : (sessionAnnualisedLabel(report, key) ?? metricLabel(key, benchmarkTicker))}
-                    </div>
-                    <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-                      {formatMetricValue(key, value)}
-                    </div>
-                    {WIN_RATE_BASIS[key] ? (
-                      <div className="text-[10px] text-ink-muted">{WIN_RATE_BASIS[key]}</div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
+          <MetricsGrid report={report} />
         </>
       ) : null}
 
@@ -683,7 +685,7 @@ function ReportPanel({
           {/* Trade Quality Scorecards & MAE/MFE Scatter */}
           <TradeAnalyticsPanel
             data={tradeAnalyticsQuery.data}
-            isLoading={tradeAnalyticsQuery.isLoading}
+            status={panelStatus(tradeAnalyticsQuery, { what: "the trade analytics" })}
           />
 
           {/* Closed & Open Trades DataGrid */}
@@ -692,7 +694,7 @@ function ReportPanel({
             openTrades={closedTradesQuery.data?.open_trades ?? []}
             total={closedTradesQuery.data?.total}
             openTotal={closedTradesQuery.data?.open_count}
-            isLoading={closedTradesQuery.isLoading}
+            status={panelStatus(closedTradesQuery, { what: "the trade log" })}
             onSelectTrade={(t) => handleSelectTrade(t)}
             chartOrigin={
               report.ir_id
@@ -714,14 +716,7 @@ function ReportPanel({
               ) : null}
               <div className="mt-2 md:hidden max-h-56 space-y-2 overflow-auto rounded border border-line bg-surface p-2">
                 {orderRows.map((row, idx) => {
-                  const timeNum = typeof row.time === "number" ? row.time : Number(row.time);
-                  const timeStr = !Number.isNaN(timeNum) && timeNum > 0
-                    ? new Date(timeNum > 1e12 ? timeNum : timeNum * 1000).toISOString().slice(0, 10)
-                    : "—";
-                  const dir = String(row.direction ?? row.Direction ?? "—").toLowerCase();
-                  const qty = row.quantity != null ? Number(row.quantity).toLocaleString() : "—";
-                  const fillPx = row.fillPrice != null && Number(row.fillPrice) > 0 ? `$${Number(row.fillPrice).toFixed(2)}` : "—";
-                  const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
+                  const { isoDay: timeStr, day, dir, side, shares, fillPrice, status, sym } = orderWords(row);
                   return (
                     <Card
                       key={String(row.orderId ?? row.id ?? idx)}
@@ -740,16 +735,16 @@ function ReportPanel({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-mono text-sm font-semibold text-ink">{sym}</div>
-                          <div className="text-xs text-muted-foreground">{timeStr}</div>
+                          <div className="text-xs text-muted-foreground">{day}</div>
                         </div>
-                        <Badge variant={dir === "buy" ? "success" : dir === "sell" ? "destructive" : "muted"} className="shrink-0 uppercase">
-                          {dir}
+                        <Badge variant={dir === "buy" ? "success" : dir === "sell" ? "destructive" : "muted"} className="shrink-0">
+                          {side}
                         </Badge>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                        <span className="text-muted-foreground">Quantity</span><span className="text-right tabular-nums">{qty}</span>
-                        <span className="text-muted-foreground">Fill price</span><span className="text-right tabular-nums">{fillPx}</span>
-                        <span className="text-muted-foreground">Status</span><span className="text-right">{String(row.status ?? row.Status ?? "—")}</span>
+                        <span className="text-muted-foreground">Shares</span><span className="text-right tabular-nums">{shares}</span>
+                        <span className="text-muted-foreground">Fill price</span><span className="text-right tabular-nums">{fillPrice}</span>
+                        <span className="text-muted-foreground">Status</span><span className="text-right">{status}</span>
                       </div>
                       <span className="block text-xs font-medium text-accent-ink">{orderOpensLabel(row, sym)} →</span>
                     </Card>
@@ -760,24 +755,17 @@ function ReportPanel({
                 <WorkspaceTable className="w-full text-left text-[11px]">
                   <WorkspaceTableHeader className="sticky top-0 bg-surface-sunk text-ink-faint">
                     <WorkspaceTableRow>
-                      <WorkspaceTableHead className="px-2 py-1">Time</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Date</WorkspaceTableHead>
                       <WorkspaceTableHead className="px-2 py-1">Symbol</WorkspaceTableHead>
-                      <WorkspaceTableHead className="px-2 py-1">Direction</WorkspaceTableHead>
-                      <WorkspaceTableHead className="px-2 py-1">Quantity</WorkspaceTableHead>
-                      <WorkspaceTableHead className="px-2 py-1">Fill Price</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Side</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Shares</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Fill price</WorkspaceTableHead>
                       <WorkspaceTableHead className="px-2 py-1">Status</WorkspaceTableHead>
                     </WorkspaceTableRow>
                   </WorkspaceTableHeader>
                   <WorkspaceTableBody>
                     {orderRows.map((row, idx) => {
-                      const timeNum = typeof row.time === "number" ? row.time : Number(row.time);
-                      const timeStr = !Number.isNaN(timeNum) && timeNum > 0
-                        ? new Date(timeNum > 1e12 ? timeNum : timeNum * 1000).toISOString().slice(0, 10)
-                        : "—";
-                      const dir = String(row.direction ?? row.Direction ?? "—").toLowerCase();
-                      const qty = row.quantity != null ? Number(row.quantity).toLocaleString() : "—";
-                      const fillPx = row.fillPrice != null && Number(row.fillPrice) > 0 ? `$${Number(row.fillPrice).toFixed(2)}` : "—";
-                      const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
+                      const { isoDay: timeStr, day, dir, side, shares, fillPrice, status, sym } = orderWords(row);
                       return (
                         <WorkspaceTableRow
                           key={String(row.orderId ?? row.id ?? idx)}
@@ -785,18 +773,18 @@ function ReportPanel({
                           className="border-t border-line hover:bg-surface-sunk/60 cursor-pointer transition-colors"
                           title={`${orderOpensLabel(row, sym)}: ${sym}`}
                         >
-                          <WorkspaceTableCell className="px-2 py-1 font-mono text-[10px] text-ink-muted">{timeStr}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-[10px] text-ink-muted">{day}</WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 font-mono font-medium text-ink">
                             {sym}
                           </WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1">
                             <span className={`inline-block font-semibold ${dir === "buy" ? "text-emerald-500" : dir === "sell" ? "text-rose-500" : "text-ink"}`}>
-                              {dir.toUpperCase()}
+                              {side}
                             </span>
                           </WorkspaceTableCell>
-                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{qty}</WorkspaceTableCell>
-                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{fillPx}</WorkspaceTableCell>
-                          <WorkspaceTableCell className="px-2 py-1 text-ink-muted">{String(row.status ?? row.Status ?? "—")}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{shares}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{fillPrice}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1 text-ink-muted">{status}</WorkspaceTableCell>
                         </WorkspaceTableRow>
                       );
                     })}
@@ -902,22 +890,17 @@ function ReportPanel({
         )
       ) : null}
 
-      {report.highlights && report.highlights.length > 0 ? (
+      {highlights.length > 0 ? (
         <section className="mb-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
             Highlights
           </h3>
           <ul className="mt-2 space-y-1">
-            {report.highlights.flatMap((h) => {
-              const words = highlightWords(h, strategyTitle);
-              return words == null
-                ? []
-                : [
-                    <li key={h} className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
-                      {words}
-                    </li>,
-                  ];
-            })}
+            {highlights.map((words) => (
+              <li key={words} className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
+                {words}
+              </li>
+            ))}
           </ul>
         </section>
       ) : null}
@@ -997,12 +980,12 @@ function ReportPanel({
                       </Button>
                       {open ? (
                         <div className="border-t border-line px-2.5 py-2">
-                          {artifactPreviewQuery.isLoading ? (
-                            <p className="text-[11px] text-ink-muted">Loading…</p>
-                          ) : artifactPreviewQuery.isError ? (
-                            <p className="text-[11px] text-danger">
-                              {(artifactPreviewQuery.error as Error).message}
-                            </p>
+                          {artifactPreviewQuery.isPending || artifactPreviewQuery.isError ? (
+                            <PanelState
+                              size="row"
+                              testId="artifact-preview-state"
+                              status={panelStatus(artifactPreviewQuery, { what: "this file's preview" })}
+                            />
                           ) : artifactPreviewQuery.data?.error ? (
                             <p className="text-[11px] text-warn">
                               {artifactPreviewQuery.data.error}
@@ -1223,6 +1206,7 @@ function RunsTab({
       return true;
     });
   }, [runs, filters]);
+  const alikeRunIds = useMemo(() => runsAlike(filteredRuns), [filteredRuns]);
 
   // The bare /backtests list opens on the newest finished run (#567): never a failed or running
   // one. With no finished run, nothing is selected.
@@ -1258,6 +1242,20 @@ function RunsTab({
     (Object.keys(INITIAL_RUN_FILTERS) as (keyof RunFilters)[]).some(
       (key) => key !== "search" && filters[key] !== INITIAL_RUN_FILTERS[key] && !(key === "irId" && filters.irId === "all"),
     );
+  // The runs list's state (#1000): loading, failed, or empty with its next step.
+  const runsListStatus: WholePanelStatus = runsQuery.isError && !runsQuery.data
+    ? { kind: "failed", what: "your backtest runs", error: runsQuery.error, retrying: runsQuery.isFetching, onRetry: () => void runsQuery.refetch() }
+    : runsQuery.isPending
+      ? { kind: "loading", what: "your backtest runs", onRetry: () => void runsQuery.refetch() }
+      : runs.length === 0 && !narrowed
+        ? {
+            kind: "empty",
+            text: "No backtests yet. Run one from a strategy.",
+            next: { label: "Open Strategies", onClick: () => navigate(localePath(generateLocalePath, "/strategies")) },
+          }
+        : filteredRuns.length === 0
+          ? { kind: "empty", text: "No runs match these filters.", next: { label: "Reset the filters", onClick: () => setFilters(INITIAL_RUN_FILTERS) } }
+          : { kind: "ready" };
   const openRunHidden = Boolean(
     selectedRunId && narrowed && runsQuery.isSuccess && !runsUpdating && !filteredRuns.some((r) => r.run_id === selectedRunId),
   );
@@ -1402,39 +1400,16 @@ function RunsTab({
             className={`${narrowShowsRun ? "hidden lg:flex" : "flex"} min-h-0 w-full flex-1 flex-col border-b bg-background lg:w-80 lg:flex-none lg:border-b-0 lg:border-r`}
           >
             <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line/60">
-              {runsQuery.isLoading ? (
-                <div className="px-3 py-6 text-[12px] text-ink-muted">Loading runs…</div>
-              ) : runsQuery.isError ? (
-                <div className="p-2">
-                  <Alert variant="destructive" className="p-2">
-                    <AlertTitle className="text-[11px]">Backtest runs are unavailable</AlertTitle>
-                    <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                      <span>{(runsQuery.error as Error).message}</span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7"
-                        onClick={() => void runsQuery.refetch()}
-                        disabled={runsQuery.isFetching}
-                      >
-                        Retry
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : filteredRuns.length === 0 ? (
-                <div className="px-3 py-8 text-center">
-                  <p className="text-[13px] font-medium text-ink">No matching runs</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                    Adjust or reset filters in the top toolbar to reveal backtest runs.
-                  </p>
+              {runsListStatus.kind !== "ready" ? (
+                <div className="flex min-h-40 p-2">
+                  <PanelState testId="runs-list-state" status={runsListStatus} />
                 </div>
               ) : (
                 filteredRuns.map((run) => (
                   <RunListItem
                     key={run.run_id}
                     run={run}
+                    showId={alikeRunIds.has(run.run_id)}
                     href={localePath(generateLocalePath, backtestRunPath(run.run_id))}
                     selected={run.run_id === selectedRunId && !isCompareMode}
                     checked={checkedRunIds.includes(run.run_id)}
@@ -1481,17 +1456,19 @@ function RunsTab({
                   setIsCompareMode(false);
                 }}
               />
-            ) : runsQuery.isError ? (
-              <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-destructive" role="alert">
-                Run details are unavailable until the run list loads successfully.
+            ) : runsListStatus.kind === "loading" || runsListStatus.kind === "failed" || (!selectedRunId && runsListStatus.kind === "empty") ? (
+              // The list beside it says what is happening; this pane adds no second sign (#1000). On a
+              // phone the list is hidden while a run is open, so this pane carries the list's state there.
+              <div className="flex flex-1">
+                {narrowShowsRun ? (
+                  <div className="flex flex-1 lg:hidden">
+                    <PanelState testId="run-pane-state" status={runsListStatus} />
+                  </div>
+                ) : null}
               </div>
             ) : !selectedRunId ? (
               <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-ink-muted">
-                {runsQuery.isLoading
-                  ? "Loading…"
-                  : filteredRuns.length === 0
-                    ? "No runs match filters. Adjust filters above to inspect runs."
-                    : "Select a run from the list."}
+                Select a run from the list.
               </div>
             ) : openRunHidden ? (
               <div data-testid="run-hidden" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-[13px] text-ink-muted">
@@ -1602,7 +1579,7 @@ function RunsTab({
                 </Card>
               </div>
             ) : reportQuery.isPending || (reportQuery.isError && reportQuery.isFetching) ? (
-              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} />
+              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.isError ? (
               <RunReportFailed error={reportQuery.error} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.data ? (
@@ -1642,6 +1619,7 @@ function RunsTab({
         <LiveLogDrawer
           jobId={logModalJob.jobId}
           irId={logModalJob.irId}
+          strategyName={logModalJob.irId ? strategyNames[logModalJob.irId] : null}
           status={logModalJob.status}
           onClose={() => setLogModalJob(null)}
         />
@@ -1730,7 +1708,7 @@ export function BacktestView({
     const id = run.ir_id || run.run_id;
     setLoadedComposeSpec({
       ir_id: id,
-      title: run.spec_title || `Strategy (${run.run_id.slice(0, 8)})`,
+      title: run.spec_title || "Strategy not recorded",
       alpha_type: run.alpha_type,
       universe_type: run.universe_type,
       risk_type: run.risk_type,
@@ -1745,7 +1723,7 @@ export function BacktestView({
   const handleEditOptimizedInComposer = useCallback((irId: string, runPoint: any) => {
     setLoadedComposeSpec({
       ir_id: irId,
-      title: `Optimized Variant (${runPoint.run_id.slice(0, 8)})`,
+      title: "Optimized variant",
       notes: `Optimal variant from sweep. Sharpe: ${runPoint.sharpe_ratio?.toFixed(2)}, Return: ${((runPoint.total_return || 0) * 100).toFixed(1)}%`,
       algorithm_json: null,
       is_template: false,

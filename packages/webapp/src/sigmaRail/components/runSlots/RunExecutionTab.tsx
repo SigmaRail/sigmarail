@@ -19,9 +19,11 @@ import {
 } from "./runSlotModel";
 import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatMoney } from "../../lib/format";
 
-const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
-const price = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
+// Fees and prices keep their cents (#1003).
+const money = (v: number) => formatMoney(v, { digits: 2 });
+const price = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
 const STATUS_WORDS: Record<string, string> = {
   filled: "Filled",
   partially_filled: "Partly filled",

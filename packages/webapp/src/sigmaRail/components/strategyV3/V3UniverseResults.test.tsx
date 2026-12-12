@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchBacktestRuns, fetchTickerCandles } from "../../api/backtests";
 import { fetchRunFacts } from "../../api/runFacts";
 import { fetchAsOfRange } from "../../api/screens";
@@ -102,7 +102,7 @@ function renderResults(
     </QueryClientProvider>
   );
   const result = render(tree(document));
-  return { ...result, rerenderDoc: (d: V3Document) => result.rerender(tree(d)) };
+  return { ...result, client, rerenderDoc: (d: V3Document) => result.rerender(tree(d)) };
 }
 
 beforeEach(() => {
@@ -150,9 +150,11 @@ test("membership chart, then the sector table for the session, then the rows wit
   expect(await screen.findByTestId("v3-universe-after-rules-refused")).toHaveTextContent(ONCE_REASON);
   // The chart's stats line names its line as the legend does, in plain words (#810 review).
   expect(screen.getByTestId("v3-universe-membership")).toHaveTextContent("Average 2.5 query rows · 2 of 251 sessions shown");
+  // The window it covers, written as every Studio page writes dates (#1003); its ends follow today, so the form is checked.
+  expect(screen.getByTestId("membership-summary").textContent).toMatch(/· \d{1,2} [A-Z][a-z]{2} \d{4} → \d{1,2} [A-Z][a-z]{2} \d{4}$/);
 
   // The session named above the sector table.
-  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 27 November 2026");
+  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 27 Nov 2026");
   const sectorTable = await screen.findByTestId("universe-sector-mix");
   expect(within(sectorTable).getByText(/Share of 3 rows/)).toBeTruthy();
   expect(within(sectorTable).queryByText("Score median")).toBeNull();
@@ -207,7 +209,7 @@ test("a click on the chart picks the session for the sectors and rows", async ()
   chart.getBoundingClientRect = () => ({ left: 0, width: 1000, top: 0, height: 100, right: 1000, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
   fireEvent.click(chart, { clientX: 0 });
   await waitFor(() => expect(fetchV3UniverseMembers).toHaveBeenLastCalledWith(doc, "2026-11-26"));
-  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 26 November 2026 (picked)");
+  expect(await screen.findByTestId("v3-universe-session")).toHaveTextContent("Query rows on 26 Nov 2026 (picked)");
 });
 
 test("sorting by a field reorders the rows", async () => {
@@ -387,7 +389,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
   test("with the preview refused, draws the run's line, says why, and words each row's outcome (#812)", async () => {
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules (from run 7bbffb95, 27 Nov – 30 Nov 2026)",
+      "Members after rules (from this version's backtest, 27 Nov 2026 → 30 Nov 2026)",
     );
     expect(fetchBacktestRuns).toHaveBeenCalledWith(expect.objectContaining({ irId: "rs-leaders", irContentHash: "sha256:rev1" }));
     expect(await screen.findByTestId("v3-universe-after-rules-refused")).toHaveTextContent(
@@ -435,7 +437,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     const line = await screen.findByTestId("sector-chart-after-rules");
     // The run read 2026-11-26 and 2026-11-27; only 11-27 is a session the chart shows.
     expect(line.getAttribute("points")!.trim().split(" ")).toHaveLength(1);
-    expect(screen.getByTestId("sector-chart-after-rules-legend")).toHaveTextContent("Members after rules (from run 7bbffb95");
+    expect(screen.getByTestId("sector-chart-after-rules-legend")).toHaveTextContent("Members after rules (from this version's backtest");
   });
 
   test("a run outside the window keeps its legend, saying to widen the window (#810 review)", async () => {
@@ -452,7 +454,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     } as any);
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules: run 7bbffb95 covers 27 Nov – 30 Nov 2026; widen the window",
+      "Members after rules: this version's backtest covers 27 Nov 2026 → 30 Nov 2026; widen the window",
     );
     expect(screen.queryByTestId("sector-chart-after-rules")).toBeNull();
   });
@@ -520,6 +522,59 @@ describe("members after the rules for the document as edited (ADR 0097, #812)", 
     renderResults();
     await waitFor(() => expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("Fix the Universe's problems"));
     expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("This condition is empty.");
+  });
+});
+
+
+describe("the query's rows and dates in the shared states (#1000)", () => {
+  test("a failed load of the rows says so with Retry, never as an empty table", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null)).mockResolvedValueOnce(MEMBERS);
+    renderResults();
+    await screen.findByText(/^Couldn't load the query's rows\./);
+    const failed = screen.getByTestId("v3-universe-rows-state");
+    expect(failed).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Retry$/);
+    expect(screen.queryByText("No members for this date.")).toBeNull();
+    // The rows table draws no loading text of its own under a failure (Architect on b0906863).
+    expect(screen.getByTestId("v3-universe-rows")).not.toHaveTextContent(/Loading/);
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("AAA")).toBeTruthy();
+  });
+
+  test("a failed refetch of the same date shows the failure, not that date's rows (Architect on ade12acd)", async () => {
+    const { client } = renderResults();
+    expect(await screen.findByText("AAA")).toBeTruthy();
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["v3-universe-members"] });
+    });
+    expect(await screen.findByText(/^Couldn't load the query's rows\./)).toBeTruthy();
+    expect(within(screen.getByTestId("v3-universe-rows")).queryByText("AAA")).toBeNull();
+    expect(screen.getByTestId("v3-universe-rows")).not.toHaveTextContent(/Loading/);
+  });
+
+  test("says it is loading the query's rows while they are on their way", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise(() => undefined));
+    renderResults();
+    expect(await screen.findByTestId("v3-universe-rows-state")).toHaveTextContent(/^Loading the query's rows…$/);
+  });
+
+  test("says it is loading the market dates, and a failed load has Retry", async () => {
+    jest.mocked(fetchAsOfRange).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    renderResults();
+    await screen.findByText(/^Couldn't load the market dates\./);
+    const failed = screen.getByTestId("v3-universe-dates-state");
+    expect(failed).toHaveTextContent(/^Couldn't load the market dates\. The server took too long to answer\.Retry$/);
+  });
+
+  test("while the rows refetch, Updating… sits beside the count, not at the line's end (designer on ade12acd)", async () => {
+    const { client } = renderResults();
+    expect(await screen.findByText("AAA")).toBeTruthy();
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise(() => undefined));
+    act(() => {
+      void client.refetchQueries({ queryKey: ["v3-universe-members"] });
+    });
+    const badge = (await screen.findByText("Updating…")).closest("[role=status]")!;
+    expect(badge.parentElement).toBe(screen.getByTestId("v3-universe-funnel-line").parentElement);
   });
 });
 

@@ -92,13 +92,13 @@ describe("resolveFactorTable", () => {
 describe("formatting", () => {
   it("fmtPct signs and scales", () => {
     expect(fmtPct(0.0050158)).toBe("+0.50%");
-    expect(fmtPct(-0.0123)).toBe("-1.23%");
+    expect(fmtPct(-0.0123)).toBe("−1.23%");
     expect(fmtPct(null)).toBe("—");
     expect(fmtPct(Number.NaN)).toBe("—");
   });
 
   it("fmtNum handles nulls", () => {
-    expect(fmtNum(-0.003566, 3)).toBe("-0.004");
+    expect(fmtNum(-0.003566, 3)).toBe("−0.004");
     expect(fmtNum(null)).toBe("—");
   });
 

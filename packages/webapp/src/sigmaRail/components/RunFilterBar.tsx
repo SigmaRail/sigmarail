@@ -189,9 +189,9 @@ export function RunFilterBar({
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by run status">
           {[
             { id: "all", label: "Any status" },
-            { id: "done", label: "Done", dot: "bg-emerald-400" },
-            { id: "running", label: "Running", dot: "bg-sky-400 animate-pulse" },
-            { id: "failed", label: "Failed", dot: "bg-rose-400" },
+            { id: "done", label: "Done" },
+            { id: "running", label: "Running" },
+            { id: "failed", label: "Failed" },
           ].map((s) => (
             <Button
               key={s.id}
@@ -209,9 +209,8 @@ export function RunFilterBar({
         {/* Filter Count & Reset */}
         <div className="flex items-center gap-2">
             <span className="whitespace-nowrap text-xs text-muted-foreground">
-            {loading ? (
-              <span data-testid="run-count-loading">Loading runs…</span>
-            ) : (
+            {/* While the list loads it says so itself; the count shows nothing (#1000). */}
+            {loading ? null : (
               <>
                 {updating ? "Searching… " : ""}
                 {filteredCount} / {runs.length} runs
