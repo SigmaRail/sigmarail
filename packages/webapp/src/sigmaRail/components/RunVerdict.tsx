@@ -137,7 +137,7 @@ const BENCHMARK_REASON_WORDS: Record<string, string> = {
   missing_market_observations: "some sessions' prices are missing",
   missing_period: "the run's period wasn't recorded",
   missing_series: "it has no series",
-  short_series: "short series",
+  short_series: "too few sessions to compare",
   stale_series: "its series is out of date",
   unaligned_or_duplicate_dates: "its dates don't line up with the run's",
 };

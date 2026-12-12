@@ -1,5 +1,5 @@
 import type { BacktestRunSummary } from "../types";
-import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runsAlike, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
 
 const run = (over: Partial<BacktestRunSummary>): BacktestRunSummary => ({ run_id: "r-1", ...over });
 
@@ -19,11 +19,11 @@ describe("Backtests list rows in words (#553)", () => {
     const r = run({ spec_title: "Breakout v2", ir_id: "ir-1", ir_content_hash: "abcdef1234567890" });
     expect(runStrategyName(r)).toBe("Breakout v2");
     // A version reads by its save time; with none on record, it says so (#1035).
-    expect(runRevision(r)).toBe("version (save time not on record)");
-    expect(runRevision({ ...r, ir_content_saved_at: new Date(2026, 11, 9, 18, 5).toISOString() })).toBe("version saved 9 Dec 2026, 18:05");
+    expect(runVersion(r)).toBe("version (save time not on record)");
+    expect(runVersion({ ...r, ir_content_saved_at: new Date(2026, 11, 9, 18, 5).toISOString() })).toBe("version saved 9 Dec 2026, 18:05");
     expect(runStrategyName(run({ ir_id: "ir-1" }))).toBe("ir-1");
     expect(runStrategyName(run({}))).toBe("Strategy not recorded");
-    expect(runRevision(run({}))).toBeNull();
+    expect(runVersion(run({}))).toBeNull();
   });
 
   it("gives a finished run's result as its three measures, each its own item, missing ones null, not zero (#1003)", () => {

@@ -71,7 +71,7 @@ export function runStrategyName(run: BacktestRunSummary): string {
 }
 
 /** The strategy version a run used, by when it was saved (#1035); null when not recorded. */
-export function runRevision(run: BacktestRunSummary): string | null {
+export function runVersion(run: BacktestRunSummary): string | null {
   return versionName(run.ir_content_saved_at, run.ir_content_hash);
 }
 

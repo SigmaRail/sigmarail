@@ -10,7 +10,7 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
 import { IdBadge } from "./IdBadge";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
@@ -141,7 +141,7 @@ function RunListItem({
   const isFailed = run.status === "failed";
   const hasLog = isFailed || run.status === "cancelled";
   const status = runStatusWord(run.status);
-  const revision = runRevision(run);
+  const revision = runVersion(run);
   const headline = runHeadline(run);
   const measures = runMeasures(run);
   const strategy = runStrategyName(run);

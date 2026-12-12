@@ -36,7 +36,7 @@ import { DecisionTimelineFor } from "./DecisionTimeline";
 import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { deployVerdict } from "../lib/deployVerdict";
-import { runHeadline, runMeasures, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
+import { runHeadline, runMeasures, runVersion, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { MeasureRow } from "./MeasureRow";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
@@ -947,7 +947,7 @@ export function PromotePanel({
                   <h4 className="text-[12px] font-semibold text-ink">Start this on paper?</h4>
                   <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
                     <dt className="text-ink-muted">Strategy</dt>
-                    <dd>{[runStrategyName(selectedRun), runRevision(selectedRun)].filter(Boolean).join(", ")}</dd>
+                    <dd>{[runStrategyName(selectedRun), runVersion(selectedRun)].filter(Boolean).join(", ")}</dd>
                     <dt className="text-ink-muted">Approved by</dt>
                     <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the backtest run ${runTimeLabel(selectedRun.run_timestamp)}` : "this backtest run"}</dd>
                     <dt className="text-ink-muted">Account</dt>

@@ -74,7 +74,7 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
       metric_metadata: { benchmark: { ticker: "SPY", status: "unavailable", reason: "short_series" } },
     };
     renderVerdict(<RunVerdict report={report} trades={null} />);
-    expect(screen.getByTestId("run-verdict-sentence")).toHaveTextContent("Returned −1.0%. SPY as benchmark isn't available for this run (short series).");
+    expect(screen.getByTestId("run-verdict-sentence")).toHaveTextContent("Returned −1.0%. SPY as benchmark isn't available for this run (too few sessions to compare).");
     // The cards are cells: a value the run didn't record is the missing mark, said on hover (#1003).
     for (const label of ["Max drawdown", "Trades", "Costs"]) {
       const value = within(screen.getByText(label).closest("[data-testid=verdict-metric]") as HTMLElement).getByText("—");
@@ -122,7 +122,7 @@ describe("the verdict names its measures as the glossary does (#1003)", () => {
 describe("why the benchmark isn't available, in words (#1004)", () => {
   it("words each reason the report writes and marks any other", () => {
     expect(benchmarkReasonWords("benchmark_read_failed")).toBe("it couldn't be read");
-    expect(benchmarkReasonWords("short_series")).toBe("short series");
+    expect(benchmarkReasonWords("short_series")).toBe("too few sessions to compare");
     expect(benchmarkReasonWords("new_reason")).toBe("new_reason (no plain name yet)");
   });
 });
