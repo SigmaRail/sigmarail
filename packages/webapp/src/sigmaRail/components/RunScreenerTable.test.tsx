@@ -25,15 +25,17 @@ function renderTable() {
 }
 
 describe("the runs table's time and log button (#1004, designer)", () => {
+  // run_timestamp is served in UTC with no zone (#1040, Architect): it reads as that instant in the
+  // viewer's zone, never as the viewer's own clock. In UTC the two agree; run behind UTC they don't.
   it("writes the run's time by the shared rule, never as an ISO stamp", () => {
     renderTable();
-    expect(screen.getAllByText(formatDateTime("2026-12-09T12:21:00")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(formatDateTime(new Date(Date.UTC(2026, 11, 9, 12, 21)))).length).toBeGreaterThan(0);
     expect(screen.queryByText("2026-12-09T12:21")).toBeNull();
   });
 
   it("names the log button by the strategy and time, not the run id", () => {
     renderTable();
-    const name = `View log for Check 816, ${formatDateTime("2026-12-09T12:21:00")}`;
+    const name = `View log for Check 816, ${formatDateTime(new Date(Date.UTC(2026, 11, 9, 12, 21)))}`;
     expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /bab644f2/ })).toBeNull();
   });
