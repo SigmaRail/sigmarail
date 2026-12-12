@@ -328,7 +328,8 @@ def hook() -> str:
             stale = f"Could not refresh ({reason}); this copy is {int(cached_age // 60)} minutes old."
     lines = [
         'SigmaRail work in flight (docs/architecture/working-rules.md, "Development cycle").',
-        f"Session started {time.strftime('%Y-%m-%d %H:%M %Z')}; time limits count from here (run `date` for now).",
+        f"Session started {time.strftime('%Y-%m-%d %H:%M %Z')}; "
+        "time limits count from here (run `date` for now).",
         "Before starting work, check whether an issue below already covers it. If it is claimed,",
         "message the session that holds it instead of starting the same work. Only the Lead claims",
         "a goal (the cycle skill, step 2.1); any other role asks the Lead for its next item.",
