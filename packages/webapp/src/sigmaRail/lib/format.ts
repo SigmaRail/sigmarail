@@ -94,6 +94,31 @@ export function formatDate(value: Date | string | number | null | undefined): st
 }
 
 /**
+ * A chart axis tick: a short form, chosen by how long the axis runs so ticks don't repeat. Up to
+ * about four months a tick is a day ("2 Sep"); longer, a month and two-digit year ("Dec 26").
+ * Only axis ticks use these short forms; labels, rows and sentences use formatDate.
+ */
+export function formatAxisDate(value: Date | string | number | null | undefined, spanDays: number): string {
+  const date = toDate(value);
+  if (!date) return "";
+  if (spanDays <= AXIS_DAY_SPAN) return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return `${MONTHS[date.getMonth()]} ${two(date.getFullYear() % 100)}`;
+}
+
+/** Axes up to this many days long tick by day. */
+export const AXIS_DAY_SPAN = 124;
+
+/** The days an axis runs, from its first and last values; 0 when either is missing. */
+export function axisSpanDays(
+  first: Date | string | number | null | undefined,
+  last: Date | string | number | null | undefined,
+): number {
+  const a = toDate(first);
+  const b = toDate(last);
+  return a && b ? Math.round(Math.abs(b.getTime() - a.getTime()) / 86_400_000) : 0; // whole days, across clock changes
+}
+
+/**
  * A date with a time, in the viewer's time zone on a 24-hour clock: "10 Dec 2026, 14:49".
  * A string with no zone is read as local time; a caller holding a UTC time with no zone
  * makes it a Date first.

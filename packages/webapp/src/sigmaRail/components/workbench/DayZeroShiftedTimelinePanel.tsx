@@ -9,6 +9,12 @@ import {
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
+import { formatDate, formatMoney, formatPercent } from "../../lib/format";
+
+/** A return held in percent units (1.23 means 1.23%), signed to one decimal with a true minus (#1003). */
+export function pct(value: number | null | undefined): string {
+  return formatPercent(value == null ? value : value / 100, { sign: "always" });
+}
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runOrdersQuery } from "../../lib/runDetailQueries";
 
@@ -241,19 +247,19 @@ export function DayZeroShiftedTimelinePanel({
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
             <div className="text-[10px] text-ink-muted font-medium">Day 0 Inception Date</div>
             <div className="font-mono text-[13px] font-bold text-ink">
-              {timelineData.day0DateStr}
+              {formatDate(timelineData.day0DateStr)}
             </div>
           </div>
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
             <div className="text-[10px] text-ink-muted font-medium">Base Capital Deploy</div>
             <div className="font-mono text-[13px] font-bold text-ink">
-              ${timelineData.baseEquity.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+              {formatMoney(timelineData.baseEquity)}
             </div>
           </div>
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
             <div className="text-[10px] text-ink-muted font-medium">Peak Return (Since Buy)</div>
             <div className="font-mono text-[13px] font-bold text-emerald-400">
-              +{timelineData.peakDay?.cumulativeReturnPct.toFixed(2)}%
+              {pct(timelineData.peakDay?.cumulativeReturnPct)}
               <span className="text-[10px] font-normal text-ink-faint ml-1">
                 (Day {timelineData.peakDay?.dayIndex})
               </span>
@@ -264,8 +270,7 @@ export function DayZeroShiftedTimelinePanel({
             <div className={`font-mono text-[13px] font-bold ${
               (timelineData.finalDay?.cumulativeReturnPct ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"
             }`}>
-              {(timelineData.finalDay?.cumulativeReturnPct ?? 0) >= 0 ? "+" : ""}
-              {timelineData.finalDay?.cumulativeReturnPct.toFixed(2)}%
+              {pct(timelineData.finalDay?.cumulativeReturnPct)}
             </div>
           </div>
         </div>
@@ -288,20 +293,20 @@ export function DayZeroShiftedTimelinePanel({
               {hoverDay ? (
                 <div className="flex items-center gap-3">
                   <span className="font-bold text-accent">
-                    Day {hoverDay.dayIndex} ({hoverDay.date})
+                    Day {hoverDay.dayIndex} ({formatDate(hoverDay.date)})
                   </span>
                   <span className="text-ink">
                     Daily: <span className={hoverDay.dailyReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
-                      {hoverDay.dailyReturnPct >= 0 ? "+" : ""}{hoverDay.dailyReturnPct.toFixed(2)}%
+                      {pct(hoverDay.dailyReturnPct)}
                     </span>
                   </span>
                   <span className="text-ink">
                     Cumulative: <span className={hoverDay.cumulativeReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
-                      {hoverDay.cumulativeReturnPct >= 0 ? "+" : ""}{hoverDay.cumulativeReturnPct.toFixed(2)}%
+                      {pct(hoverDay.cumulativeReturnPct)}
                     </span>
                   </span>
                   <span className="text-ink-muted">
-                    Equity: ${hoverDay.equity.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                    Equity: {formatMoney(hoverDay.equity)}
                   </span>
                 </div>
               ) : (
@@ -369,7 +374,7 @@ export function DayZeroShiftedTimelinePanel({
                       fontFamily="monospace"
                       textAnchor="end"
                     >
-                      {v.toFixed(1)}%
+                      {pct(v)}
                     </text>
                   </g>
                 );
@@ -483,7 +488,7 @@ export function DayZeroShiftedTimelinePanel({
                         textAnchor="middle"
                         fontWeight="bold"
                       >
-                        Peak ({d.cumulativeReturnPct > 0 ? "+" : ""}{d.cumulativeReturnPct.toFixed(2)}%)
+                        Peak ({pct(d.cumulativeReturnPct)})
                       </text>
                     )}
                   </g>
@@ -518,20 +523,20 @@ export function DayZeroShiftedTimelinePanel({
                         Day {d.dayIndex}
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-3 py-1 text-ink-muted">
-                        {d.date}
+                        {formatDate(d.date)}
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-3 py-1">
                         <span className={`font-semibold ${d.dailyReturnPct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                          {d.dailyReturnPct >= 0 ? "+" : ""}{d.dailyReturnPct.toFixed(2)}%
+                          {pct(d.dailyReturnPct)}
                         </span>
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-3 py-1">
                         <span className={`font-semibold ${d.cumulativeReturnPct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                          {d.cumulativeReturnPct >= 0 ? "+" : ""}{d.cumulativeReturnPct.toFixed(2)}%
+                          {pct(d.cumulativeReturnPct)}
                         </span>
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-3 py-1 text-right text-ink">
-                        ${d.equity.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                        {formatMoney(d.equity)}
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-3 py-1">
                         {d.isInitial ? (

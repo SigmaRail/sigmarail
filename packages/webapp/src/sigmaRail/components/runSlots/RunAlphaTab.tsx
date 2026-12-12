@@ -53,7 +53,7 @@ function AlphaSession({ row }: { row: SlotRow }) {
     <section data-testid="alpha-session" aria-label={`Alpha on ${row.session}`} className="space-y-1 rounded border border-line bg-surface px-3 py-2 text-[12px]">
       <h4 className="text-[12px] font-semibold text-ink">
         Alpha on {formatDate(row.session)}
-        {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
+        {row.data_through ? <span className="font-normal text-ink-muted"> · data through {formatDate(row.data_through)}</span> : null}
       </h4>
       {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skipReasonWords(row.skipped, "backtest")}.</p> : null}
       {row.skipped == null && !traces.length ? <p className="text-ink-muted">No tickers reached Alpha this session.</p> : null}

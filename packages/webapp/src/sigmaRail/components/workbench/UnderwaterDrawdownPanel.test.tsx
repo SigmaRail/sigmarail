@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 
 import type { DrawdownResponse } from "../../types";
-import { UnderwaterDrawdownPanel } from "./UnderwaterDrawdownPanel";
+import { drawdownTicks, UnderwaterDrawdownPanel } from "./UnderwaterDrawdownPanel";
 
 const mockFetchRunDrawdowns = jest.fn();
 jest.mock("../../api/backtests", () => ({
@@ -65,5 +65,14 @@ describe("the drawdown panel writes values with the shared helper (#1003 step 4)
       .getAllByRole("cell")
       .map((c) => c.textContent);
     expect(cells).toEqual(["#1", "18.5%", "1 Sep 2026", "14 Oct 2026", "—", "1 day", "Active"]);
+  });
+});
+
+describe("the drawdown axis reaches the deepest drawdown (#1003 step 7)", () => {
+  it("ticks on a round step from 0 to the depth, at most six ticks", () => {
+    expect(drawdownTicks(-0.185)).toEqual([0, -0.05, -0.1, -0.15]);
+    expect(drawdownTicks(-0.032)).toEqual([0, -0.01, -0.02, -0.03]);
+    expect(drawdownTicks(-0.6)).toEqual([0, -0.2, -0.4, -0.6]);
+    expect(drawdownTicks(0)).toEqual([0]);
   });
 });

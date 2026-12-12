@@ -1,3 +1,17 @@
+
+const DRAWDOWN_STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5];
+
+/**
+ * Even ticks from 0 down to the axis's deepest point, at most six, on a round step: an 18.5%
+ * drawdown ticks 0, −5%, −10%, −15% (#1003 step 7). A chart below zero keeps its negative ticks.
+ */
+export function drawdownTicks(minPct: number): number[] {
+  const depth = Math.max(0, -minPct);
+  const step = DRAWDOWN_STEPS.find((s) => depth / s <= 5) ?? 0.5;
+  const ticks: number[] = [];
+  for (let i = 0; i * step <= depth + 1e-9; i += 1) ticks.push(i === 0 ? 0 : -Math.round(i * step * 100) / 100);
+  return ticks;
+}
 import {
   Table as WorkspaceTable,
   TableBody as WorkspaceTableBody,
@@ -129,8 +143,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
               </defs>
 
               {/* Grid Lines */}
-              {[0, -0.01, -0.02, -0.03, -0.05].map((dd) => {
-                if (dd < chartData.minPct) return null;
+              {drawdownTicks(chartData.minPct).map((dd) => {
                 const y = chartData.scaleY(dd);
                 return (
                   <g key={dd}>
@@ -150,7 +163,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
                       fontSize="9.5"
                       fontFamily="monospace"
                     >
-                      {(dd * 100).toFixed(1)}%
+                      {formatPercent(dd, { digits: 0 })}
                     </text>
                   </g>
                 );

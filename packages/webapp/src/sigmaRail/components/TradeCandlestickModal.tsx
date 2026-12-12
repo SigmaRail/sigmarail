@@ -31,7 +31,7 @@ import {
 } from "@sb/webapp-core/components/ui/dialog";
 import { runOrdersQuery } from "../lib/runDetailQueries";
 import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
-import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
+import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 
 /** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
 function formatCurrency(val: number | null | undefined): string {
@@ -128,6 +128,7 @@ export function TradeCandlestickModal({
   });
 
   const candles = candlesQuery.data?.candles ?? [];
+  const candleSpanDays = axisSpanDays(candles[0]?.date, candles[candles.length - 1]?.date);
   let decisionAsOfIndex = candleIndexOnOrBefore(candles, entryDate);
   if (decisionAsOfIndex >= 0 && candles[decisionAsOfIndex]?.date === entryDate) decisionAsOfIndex -= 1;
   const decisionAsOfDate = decisionAsOfIndex >= 0
@@ -883,7 +884,7 @@ export function TradeCandlestickModal({
                             textAnchor="middle"
                             className="font-mono text-[8.5px] fill-ink-faint"
                           >
-                            {c.date.slice(5)}
+                            {formatAxisDate(c.date, candleSpanDays)}
                           </text>
                         ) : null}
                       </g>
@@ -940,8 +941,8 @@ export function TradeCandlestickModal({
                         chartMetrics.slotWidth / 2;
                       const y = chartMetrics.scaleY(trade.entry_price);
                       const entryLabel = isLong
-                        ? `BUY $${trade.entry_price.toFixed(1)}`
-                        : `SHORT $${trade.entry_price.toFixed(1)}`;
+                        ? `Buy ${formatMoney(trade.entry_price, { digits: 2 })}`
+                        : `Short ${formatMoney(trade.entry_price, { digits: 2 })}`;
                       const bgFill = isLong ? "#0369a1" : "#7e22ce";
                       const borderCol = isLong ? "#38bdf8" : "#c084fc";
 
@@ -987,10 +988,10 @@ export function TradeCandlestickModal({
                         chartMetrics.slotWidth / 2;
                       const y = chartMetrics.scaleY(currentOrExitPrice);
                       const exitLabel = isOpen
-                        ? `MARK $${currentOrExitPrice.toFixed(1)}`
+                        ? `Mark ${formatMoney(currentOrExitPrice, { digits: 2 })}`
                         : isLong
-                        ? `SELL $${currentOrExitPrice.toFixed(1)}`
-                        : `COVER $${currentOrExitPrice.toFixed(1)}`;
+                        ? `Sell ${formatMoney(currentOrExitPrice, { digits: 2 })}`
+                        : `Cover ${formatMoney(currentOrExitPrice, { digits: 2 })}`;
                       const bgFill = isOpen ? "#0e7490" : (isWin ? "#065f46" : "#881337");
                       const borderCol = isOpen ? "#22d3ee" : (isWin ? "#10b981" : "#f43f5e");
 

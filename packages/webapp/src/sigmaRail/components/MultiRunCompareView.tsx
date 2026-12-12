@@ -4,6 +4,7 @@ import { fetchBacktestReport, fetchMultiRunCompare } from "../api/backtests";
 import type { BacktestRunSummary, MultiRunCompareRunItem } from "../types";
 import { comparability, compareDifferences, compareRunLabel } from "../lib/compareWords";
 import { formatMeasure } from "../lib/measures";
+import { formatMoney, formatNumber } from "../lib/format";
 import { EXPECTANCY_LABEL, expectancyWords } from "../lib/expectancyWords";
 import { MultiEquityCurveChart } from "./MultiEquityCurveChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -28,14 +29,14 @@ const RUN_COLORS = [
 ];
 
 
+/** A ratio, two decimals with a true minus (#1003). */
 function formatNum(val: number | null | undefined, digits = 2): string {
-  if (val == null || Number.isNaN(val)) return "—";
-  return val.toFixed(digits);
+  return formatNumber(val, { digits });
 }
 
+/** Money to the cent (#1003). */
 function formatDollar(val: number | null | undefined): string {
-  if (val == null || Number.isNaN(val)) return "—";
-  return `$${val.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  return formatMoney(val, { digits: 2 });
 }
 
 export function MultiRunCompareView({

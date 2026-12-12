@@ -14,7 +14,7 @@ import {
 } from "@sb/webapp-core/components/ui/select";
 import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
-import { formatNumber, formatPercent } from "../../lib/format";
+import { axisSpanDays, formatAxisDate, formatDate, formatNumber, formatPercent } from "../../lib/format";
 
 /** Returns and alpha: signed, one decimal; ratios: two decimals; captures are served as percents (#1003). */
 const signedReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
@@ -107,12 +107,6 @@ function readAccountBenchmarkPreferences(userId: string): string[] {
   return ["SMH", "NVDA"];
 }
 
-function formatDateTick(value: string): string {
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat("en", { month: "short", year: "2-digit", timeZone: "UTC" }).format(date);
-}
 
 export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   const [benchmark, setBenchmark] = useState("SPY");
@@ -202,6 +196,7 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
         : false,
   });
   const series = query.data?.series ?? [];
+  const growthSpanDays = axisSpanDays(series[0]?.date, series[series.length - 1]?.date);
   // Figures show only when the server sent every one (#860): a partial answer has no numbers.
   const metrics = completeMetrics(query.data?.metrics);
   const notReady = Boolean(query.data?.error) && series.length === 0;
@@ -346,12 +341,12 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={series} margin={{ top: 8, right: 8, bottom: 4, left: -16 }}>
                   <CartesianGrid vertical={false} {...gridDefaults} />
-                  <XAxis dataKey="date" tickFormatter={formatDateTick} minTickGap={28} {...axisDefaults} />
+                  <XAxis dataKey="date" tickFormatter={(value: string) => formatAxisDate(value, growthSpanDays)} minTickGap={28} {...axisDefaults} />
                   <YAxis domain={["auto", "auto"]} width={48} tickFormatter={(value: number) => value.toFixed(0)} {...axisDefaults} />
                   <ChartTooltip
                     title="Portfolio value"
-                    labelFormatter={formatDateTick}
-                    formatter={(value, name) => `${Number(value ?? 0).toFixed(2)} · ${name === "Strategy" ? "strategy" : currentOption.symbol}`}
+                    labelFormatter={(value) => formatDate(String(value))}
+                    formatter={(value, name) => `${formatNumber(Number(value ?? 0), { digits: 2 })} · ${name === "Strategy" ? "strategy" : currentOption.symbol}`}
                   />
                   <Area
                     type="monotone"

@@ -1,4 +1,6 @@
 import {
+  axisSpanDays,
+  formatAxisDate,
   formatDate,
   formatDateRange,
   formatDateTime,
@@ -211,5 +213,19 @@ describe("parseLeanDuration", () => {
     expect(parseLeanDuration("3 days")).toBeNull();
     expect(parseLeanDuration(null)).toBeNull();
     expect(parseLeanDuration("")).toBeNull();
+  });
+});
+
+describe("chart axis ticks (#1003 step 7)", () => {
+  it("ticks by day on a short axis and by month and two-digit year on a long one", () => {
+    expect(formatAxisDate("2026-09-02", 90)).toBe("2 Sep");
+    expect(formatAxisDate("2026-12-10", 400)).toBe("Dec 26");
+    expect(formatAxisDate("2005-01-03", 7000)).toBe("Jan 05");
+    expect(formatAxisDate(null, 90)).toBe("");
+  });
+
+  it("measures an axis's span in days", () => {
+    expect(axisSpanDays("2026-09-01", "2026-11-30")).toBe(90);
+    expect(axisSpanDays(null, "2026-11-30")).toBe(0);
   });
 });
