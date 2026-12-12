@@ -13,6 +13,7 @@ import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
 import type { LiveAccountProfile } from "../types";
 import { skipReasonWords } from "../lib/skipReasonWords";
+import { formatDate, formatMoney, formatNumber } from "../lib/format";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
@@ -241,7 +242,7 @@ export async function fetchPaperSession(ref: PaperSessionRef): Promise<PaperSess
 /** runFacts' unreadable entries in words, each said once. */
 export function unreadableWords(entries: RunFactsUnreadable[]): string[] {
   const words = entries.map((entry) =>
-    entry.session ? `The record of ${entry.session} can't be read: ${entry.reason}` : "A line of the session index can't be read",
+    entry.session ? `The record of ${sessionDay(entry.session)} can't be read: ${entry.reason}` : "A line of the session index can't be read",
   );
   return [...new Set(words)];
 }
@@ -267,11 +268,11 @@ export function orderWords(order: PaperOrder): string {
   const side = order.quantity < 0 ? "Sell" : "Buy";
   const kind = ORDER_KIND[order.order_type ?? ""];
   const filled = order.fill_quantity
-    ? `filled ${Math.abs(order.fill_quantity)}${order.fill_price != null ? ` at ${order.fill_price}` : ""}`
+    ? `filled ${formatNumber(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
     : order.status
       ? String(order.status).replace(/_/g, " ")
       : null;
-  return [`${side} ${Math.abs(order.quantity)} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
+  return [`${side} ${formatNumber(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
 export async function requestDeployment(request: {
@@ -383,7 +384,9 @@ export function ageWords(value: string | null | undefined, now: Date = new Date(
 /** How far off the clock is, from the runner's last check ("1.3 seconds"), or null if unknown. */
 export function clockSkew(deployment: PaperDeployment): string | null {
   const skew = deployment.clock_skew_seconds;
-  return skew == null ? null : `${Math.abs(skew).toFixed(1)} seconds`;
+  if (skew == null) return null;
+  const off = formatNumber(Math.abs(skew), { digits: 1 });
+  return `${off} ${off === "1.0" ? "second" : "seconds"}`;
 }
 
 /**
@@ -483,8 +486,13 @@ export type AlertWords = {
   act: boolean;
 };
 
+/** A session's day as the page writes dates ("11 Dec 2026"); anything else is kept as it is. */
+export function sessionDay(session: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(session) ? formatDate(session) : session;
+}
+
 function shortDate(session: string | null | undefined): string | null {
-  return session && /^\d{4}-\d{2}-\d{2}$/.test(session) ? session.slice(5) : null;
+  return session && /^\d{4}-\d{2}-\d{2}$/.test(session) ? formatDate(session) : null;
 }
 
 /** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
@@ -588,7 +596,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "capture_gap": {
       const days = /no capture file for (.*?): /.exec(message)?.[1];
       return {
-        what: `${days ? `No members file for ${days}` : "A session's members file is missing"}, and it can't be written now because the files after it are already written`,
+        what: `${days ? `No members file for ${days.split(", ").map(sessionDay).join(", ")}` : "A session's members file is missing"}, and it can't be written now because the files after it are already written`,
         did: "Those sessions are missing from the deployment's record. Trading went on.",
         act: true,
       };

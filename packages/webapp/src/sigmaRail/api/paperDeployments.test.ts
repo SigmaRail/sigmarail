@@ -104,7 +104,7 @@ describe("paper deployments client (#883)", () => {
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
     // The runner's alerts from #932 and #909 finding 3, each in its own words, never the default.
     const gap = alertWords({ at: "", source: "runner", kind: "capture_gap", message: "no capture file for 2026-12-08, 2026-12-09: the capture index skips past it" });
-    expect(gap.what).toMatch(/^No members file for 2026-12-08, 2026-12-09/);
+    expect(gap.what).toMatch(/^No members file for 8 Dec 2026, 9 Dec 2026/);
     expect(gap.act).toBe(true);
     expect(alertWords({ at: "", source: "runner", kind: "capture_repaired", message: "torn" }).did).toMatch(/Nothing is lost/);
     expect(alertWords({ at: "", source: "runner", kind: "request_changed", message: "…: the sale stands, and the new request is carried out at the next pass" }).did)
@@ -181,23 +181,28 @@ describe("paper deployments client (#883)", () => {
     expect(refusalSentence({ message: "  " })).toBe(REFUSAL_FALLBACK);
   });
 
+  it("writes an order's shares with separators and its fill price in dollars (#1003 step 5)", () => {
+    expect(orderWords({ symbol: "AAPL", quantity: -1500, order_type: "moc", fill_quantity: -1500, fill_price: 1234.5 }))
+      .toBe("Sell 1,500 AAPL, at the close, filled 1,500 at $1,234.50");
+  });
+
   it("says a recorded order in words and lists a session's members", () => {
     expect(orderWords({ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 120, fill_price: 101.25 }))
-      .toBe("Buy 120 AAPL, at the open, filled 120 at 101.25");
+      .toBe("Buy 120 AAPL, at the open, filled 120 at $101.25");
     expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
       .toBe("Sell 40 MSFT, protective stop, submitted");
     expect(unreadableWords([
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
       { line: 4, reason: "not JSON" },
-    ])).toEqual(["The record of 2026-12-10 can't be read: it doesn't match its sha256 in the index", "A line of the session index can't be read"]);
+    ])).toEqual(["The record of 10 Dec 2026 can't be read: it doesn't match its sha256 in the index", "A line of the session index can't be read"]);
     expect(sessionMembers([{ session: "2026-12-11", traces: [{ symbol: "A", included: true }, { symbol: "B", included: false }] }])).toEqual(["A"]);
   });
 
   it("says each alert kind in plain words, with what was done and whether to act", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
-    expect(skip).toEqual({ what: "Skipped 12-11: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
+    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
     for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);

@@ -164,6 +164,17 @@ describe("Deploy to paper (#883)", () => {
     expect(screen.queryByTestId("deploy-review")).toBeNull();
   });
 
+  it("writes an approved run's figures as the run report does, under the same names (#1003 step 5)", async () => {
+    renderPanel({ gate: { ok: true, run_summary: { total_return: 0.1234, sharpe_ratio: 1.104, max_drawdown: -0.0812, annual_return: -0.0456 } } });
+    const figures = await screen.findByTestId("gate-metrics");
+    expect(within(figures).getAllByTestId("gate-metric").map((m) => m.textContent)).toEqual([
+      "Total return+12.3%",
+      "Sharpe1.10",
+      "Max drawdown8.1%",
+      "Annual return−4.6%",
+    ]);
+  });
+
   it("says a gate or cap refusal in the server's words, never the code", async () => {
     jest.mocked(paper.requestDeployment).mockResolvedValue({
       ok: false, code: "run_snapshot_mismatch",
@@ -240,13 +251,13 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
-    expect(skip).toHaveTextContent("Skipped 12-11: that day's members file was missing");
+    expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
     expect(skip).toHaveTextContent("resting orders and stops kept");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
     const skipped = within(monitor).getByTestId("deployment-skipped");
     expect(skipped).toHaveTextContent("Skipped sessions (1)");
-    expect(skipped).toHaveTextContent("2026-12-11: that day's members file was missing");
+    expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
 
@@ -533,7 +544,7 @@ describe("The engine's report and each session's record (#883)", () => {
     renderPanel({ deployments: [deployment({ open_positions: 2, next_session: "2026-12-11" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("2"));
-    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("2026-12-11, after that day's data loads");
+    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, after that day's data loads");
   });
 
   it("says unknown, not zero, when the engine hasn't reported", async () => {
@@ -562,7 +573,7 @@ describe("The engine's report and each session's record (#883)", () => {
     const sessions = await screen.findByTestId("deployment-sessions");
     expect(sessions).toHaveTextContent("Sessions, newest first (2)");
     const [decided, skipped] = within(sessions).getAllByTestId("session-line");
-    expect(skipped).toHaveTextContent("2026-12-10: skipped, that day's market data hadn't loaded");
+    expect(skipped).toHaveTextContent("10 Dec 2026: skipped, that day's market data hadn't loaded");
     fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
     const record = await within(decided).findByTestId("session-record");
     expect(record).toHaveTextContent("Members (1): AAPL");

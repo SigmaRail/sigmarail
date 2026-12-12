@@ -26,6 +26,7 @@ import {
   type DeploymentRequestResult,
   type PaperDeployment,
   type RunnerState,
+  sessionDay,
 } from "../api/paperDeployments";
 import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
@@ -39,6 +40,7 @@ import { MeasureRow } from "./MeasureRow";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
 import { skipReasonWords } from "../lib/skipReasonWords";
+import { formatMeasure } from "../lib/measures";
 import { useLearn } from "../learn/LearnProvider";
 import { DEPLOY_TOPICS } from "../learn/tours";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
@@ -56,32 +58,23 @@ const APPROVAL_LEAD = "Not approved for paper yet. What's done and what's missin
 /** While any deployment is starting, running or stopping, its record is read this often. */
 const MONITOR_EVERY_MS = 10_000;
 
-function formatPct(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  return `${(value * 100).toFixed(2)}%`;
-}
-
-function formatNum(value: number | null | undefined, digits = 2): string {
-  if (value == null || Number.isNaN(value)) return "—";
-  return value.toFixed(digits);
-}
-
 function GateMetrics({ gate }: { gate: PromotionGateResult | undefined }) {
   if (!gate?.ok) return null;
   const summary = gate.run_summary;
   return (
-    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <MetricChip label="Total return" value={formatPct(summary?.total_return)} />
-      <MetricChip label="Sharpe" value={formatNum(summary?.sharpe_ratio)} />
-      <MetricChip label="Max DD" value={formatPct(summary?.max_drawdown)} />
-      <MetricChip label="Annual" value={formatPct(summary?.annual_return)} />
+    // The run report's measures, written by the same rules and under the same names (#1003).
+    <div data-testid="gate-metrics" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <MetricChip label="Total return" value={formatMeasure("total_return", summary?.total_return)} />
+      <MetricChip label="Sharpe" value={formatMeasure("sharpe_ratio", summary?.sharpe_ratio)} />
+      <MetricChip label="Max drawdown" value={formatMeasure("max_drawdown", summary?.max_drawdown)} />
+      <MetricChip label="Annual return" value={formatMeasure("annual_return", summary?.annual_return)} />
     </div>
   );
 }
 
 function MetricChip({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border bg-card px-3 py-2">
+    <div data-testid="gate-metric" className="rounded-md border bg-card px-3 py-2">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-1 text-sm font-semibold tabular-nums">{value}</div>
     </div>
@@ -266,7 +259,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
     <li data-testid="session-line" className="rounded bg-surface-sunk px-2 py-1">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span>
-          <span className="font-medium tabular-nums">{line.session}</span>
+          <span className="font-medium">{sessionDay(line.session)}</span>
           {line.skipped ? `: skipped, ${skipReasonWords(line.reason, "paper")}` : ": decided"}
         </span>
         {line.record && !recordQuery.isError ? (
@@ -317,7 +310,7 @@ function AlertList({ alerts }: { alerts: PaperAlert[] }) {
           <li data-testid="deployment-alert" className="rounded border border-line bg-surface-sunk px-2 py-1.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <span className="font-medium text-ink">{words.what}</span>
-              <span className="text-[10px] tabular-nums text-ink-faint">{runTimeLabel(alert.at) ?? alert.session ?? ""}</span>
+              <span className="text-[10px] tabular-nums text-ink-faint">{runTimeLabel(alert.at) ?? (alert.session ? sessionDay(alert.session) : "")}</span>
             </div>
             <div className="mt-0.5 text-ink-muted">{words.did}</div>
             <div className={`mt-0.5 text-[11px] ${words.act ? "font-semibold text-ink" : "text-ink-muted"}`}>
@@ -420,7 +413,7 @@ function DeploymentMonitor({
         <dd data-testid="open-positions">{deployment.open_positions ?? "Not reported yet"}</dd>
         <dt className="text-ink-muted">Next decision</dt>
         <dd data-testid="next-session">
-          {deployment.next_session ? `${deployment.next_session}, after that day's data loads` : "Not reported yet"}
+          {deployment.next_session ? `${sessionDay(deployment.next_session)}, after that day's data loads` : "Not reported yet"}
         </dd>
       </dl>
 
@@ -548,7 +541,7 @@ function DeploymentMonitor({
                 <ul className="mt-1 space-y-1">
                   {skipped.map((item) => (
                     <li key={item.session} className="rounded bg-surface-sunk px-2 py-1">
-                      <span className="font-medium tabular-nums">{item.session}</span>: {skipReasonWords(item.reason, "paper")}
+                      <span className="font-medium">{sessionDay(item.session)}</span>: {skipReasonWords(item.reason, "paper")}
                     </li>
                   ))}
                 </ul>
