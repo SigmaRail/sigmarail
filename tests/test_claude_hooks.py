@@ -167,10 +167,10 @@ def test_git_guard_reads_a_message_file(tmp_path):
 
 # --- A6: the live stack ---------------------------------------------------------------------
 
-DATA_UPDATER = ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Production and LEAN\"): "
-                "`scripts/data-updater.sh up` and `build` rebuild the data updater, and only the Lead "
-                "runs them, during a data step, as the cycle skill (step 4.1) says. Ask the Lead "
-                "if the data updater needs a rebuild.")
+DATA_UPDATER = ("The live-stack rule (docs/architecture/working-rules.md, \"Production and LEAN\") asks the owner: "
+                "`scripts/data-updater.sh up` and `build` rebuild the data updater. Only the Lead "
+                "runs them, during a data step, with no data job or backtest running (the cycle "
+                "skill, step 4.1). Approve only if that is so.")
 COMPOSE_DOWN = ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Test containers\"): "
                 "`docker compose -p sigmarail down` takes the live stack down. Remove test containers "
                 "with scripts/docker-test-cleanup.sh; the Lead rebuilds named services with: "
@@ -188,10 +188,6 @@ def docker_stop(verb: str, name: str) -> str:
 
 
 @pytest.mark.parametrize(("command", "message"), [
-    ("scripts/data-updater.sh up", DATA_UPDATER),
-    ("./scripts/data-updater.sh build", DATA_UPDATER),
-    ("bash scripts/data-updater.sh up", DATA_UPDATER),
-    ("SIGMARAIL_LEAD_DATA_STEP=0 scripts/data-updater.sh up", DATA_UPDATER),
     ("docker compose -p sigmarail down", COMPOSE_DOWN),
     ("docker compose -p sigmarail -f deploy/compose.primary.yml down --remove-orphans", COMPOSE_DOWN),
     # The file names the project sigmarail.
@@ -213,7 +209,26 @@ def test_live_stack_guard_blocks(command, message):
 
 
 @pytest.mark.parametrize("command", [
+    "scripts/data-updater.sh up",
+    "./scripts/data-updater.sh build",
+    "bash scripts/data-updater.sh up",
+    # A variable the agent writes into its own command no longer gets past the owner.
     "SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-updater.sh up",
+    "git status && scripts/data-updater.sh build",
+])
+def test_data_updater_rebuild_asks_the_owner(command):
+    result = run_hook(BASH_GUARD, bash_call(command))
+    decision = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                       "permissionDecisionReason": DATA_UPDATER}}
+    assert (result.returncode, result.stderr, json.loads(result.stdout)) == (0, "", decision)
+
+
+def test_a_refused_command_is_refused_even_when_another_part_asks():
+    result = run_hook(BASH_GUARD, bash_call("scripts/data-updater.sh up && git add -A"))
+    assert (result.returncode, result.stderr, result.stdout) == (2, ADD_ALL + "\n", "")
+
+
+@pytest.mark.parametrize("command", [
     "scripts/data-updater.sh status",
     "scripts/docker-test-cleanup.sh",
     # The Lead's documented rebuild of named services.
