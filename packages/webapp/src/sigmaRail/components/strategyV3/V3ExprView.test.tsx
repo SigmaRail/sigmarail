@@ -19,6 +19,8 @@ describe("rules read as sentences (#671)", () => {
   it("quotes a parameter's value by the number rule: digits grouped, decimals as written (#1003)", () => {
     expect(paramValueWords(20000000)).toBe("20,000,000");
     expect(paramValueWords(0.1)).toBe("0.1");
+    expect(paramValueWords(1e-7)).toBe("0.0000001");
+    expect(paramValueWords(2.5e-8)).toBe("0.000000025");
     expect(paramValueWords(-2.5)).toBe("−2.5");
     expect(paramValueWords(true)).toBe("true");
     render(<p data-testid="s"><DescribedText text="when parameter min_dollar_vol is met" params={{ min_dollar_vol: { type: "number", value: 20000000 } }} /></p>);

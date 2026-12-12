@@ -108,7 +108,10 @@ export function nodeWordsOf(nodes: { type: string; title?: string; label?: strin
  */
 export function paramValueWords(value: V3Param["value"]): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return String(value);
-  const decimals = Math.min(6, (String(value).split(".")[1] ?? "").length);
+  // Decimals as written, read from exponent form too: String(1e-7) is "1e-7", which has 7.
+  const [mantissa, exponent] = String(value).split("e");
+  const written = (mantissa!.split(".")[1] ?? "").length - Number(exponent ?? 0);
+  const decimals = Math.min(12, Math.max(0, written));
   return formatNumber(value, { digits: decimals });
 }
 
