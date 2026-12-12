@@ -9,18 +9,33 @@ from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_proj
 from sigmarail_studio_mcp.backtest_runner.project_registry import default_project_id, get_project
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _tree(root: Path) -> set[str]:
+    """The staged project's top-level entries and its ``sigmarail_lab`` package's."""
+    return {p.name for p in root.iterdir()} | {
+        f"sigmarail_lab/{p.name}" for p in (root / "sigmarail_lab").iterdir() if p.name != "__pycache__"}
+
+
+#: A version 3 project holds this source and nothing of schema 2 (#1007); a backtest adds its
+#: metadata files, and a paper deployment its package and capture folder.
+V3_SOURCE = {"main.py", "config.json.template", "scripts", "sigmarail_spec", "sigmarail_lab",
+             "sigmarail_lab/__init__.py", "sigmarail_lab/v3"}
+
+
 def test_stages_isolated_project_with_lab_code_and_selected_strategy(tmp_path: Path) -> None:
     first = stage_lean_project(tmp_path, job_id="job-001", strategy_id="strategy-abc")
 
     assert first.project_name == str(first.root)
-    assert (first.root / "main.py").is_file()
-    assert (first.root / "sigmarail_lab" / "lean" / "algorithm.py").is_file()
-    assert (first.root / "sigmarail_lab" / "runtime" / "decision_evidence.py").is_file()
+    assert (first.root / "main.py").read_bytes() == (REPO_ROOT / "src/sigmarail_lab/v3/lean_main.py").read_bytes()
+    assert (first.root / "sigmarail_lab" / "v3" / "lean_algorithm.py").is_file()
     assert (first.root / "sigmarail_spec" / "strategy" / "compiler.py").is_file()
     assert (first.root / "scripts" / "lean_backtest_composite.py").is_file()
+    assert _tree(first.root) == V3_SOURCE | {"config.json", "sigmarail-run.json"}
 
     config = json.loads((first.root / "config.json").read_text(encoding="utf-8"))
-    assert config["algorithm-type-name"] == "ClickHouseUniverseAlgorithm"
+    assert config["algorithm-type-name"] == "SigmaRailV3Algorithm"
     assert config["parameters"]["sigmarail-strategy-id"] == "strategy-abc"
     assert "CLICKHOUSE_PASSWORD" not in json.dumps(config)
 
@@ -30,6 +45,16 @@ def test_stages_isolated_project_with_lab_code_and_selected_strategy(tmp_path: P
         "strategy_id": "strategy-abc",
         "source_sha256": first.source_sha256,
     }
+
+
+def test_a_paper_project_stages_the_same_source(tmp_path: Path) -> None:
+    from sigmarail_lab.live import project
+
+    folder = project.deployment_folder(tmp_path, "dep-1")
+    project.stage(folder, repo_root=REPO_ROOT, package={"hashes": {"package": "p" * 64}}, deployment_id="dep-1")
+
+    assert _tree(folder.project) == V3_SOURCE | {"config.json", project.RUN_PACKAGE_FILE, "capture"}
+    assert not any(p.name in {"ir", "runtime", "lean", "models"} for p in folder.project.rglob("*") if p.is_dir())
 
 
 def test_rejects_path_traversal_in_job_id(tmp_path: Path) -> None:

@@ -10,7 +10,6 @@ reads everything from the package; LEAN receives only the package path and hash.
 from __future__ import annotations
 
 import json
-import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -108,7 +107,6 @@ def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mappi
     """Stage the maintained lab source as a version 3 project with its run package."""
     staged = stage_lean_project(lean_root, job_id=job_id, strategy_id=ir_id)
     project = staged.root
-    shutil.copyfile(project / "sigmarail_lab" / "v3" / "lean_main.py", project / "main.py")
     config_path = project / "config.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     config["algorithm-type-name"] = ALGORITHM_TYPE
