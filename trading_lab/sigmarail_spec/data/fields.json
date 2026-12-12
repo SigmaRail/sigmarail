@@ -19829,7 +19829,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebit",
         "kind": "concept",
         "title": "EBIT, earnings before interest and taxes, quarter as reported (reporting currency)",
@@ -19852,7 +19852,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebitda",
         "kind": "concept",
         "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)",
@@ -20013,7 +20013,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_epsdil",
         "kind": "concept",
         "title": "Diluted earnings per share, quarter as reported (reporting currency per share)",
@@ -20036,7 +20036,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_fcf",
         "kind": "concept",
         "title": "Free cash flow, quarter as reported (reporting currency)",
@@ -20105,7 +20105,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_gp",
         "kind": "concept",
         "title": "Gross profit, quarter as reported (reporting currency)",
@@ -20151,7 +20151,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_netinccmn",
         "kind": "concept",
         "title": "Net income to common shareholders, quarter as reported (reporting currency)",
@@ -20266,7 +20266,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue",
         "kind": "concept",
         "title": "Revenue, quarter as reported (reporting currency)",
@@ -20404,7 +20404,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex",
         "kind": "concept",
         "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)",
@@ -20427,7 +20427,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_abs",
         "kind": "concept",
         "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)",
@@ -20657,7 +20657,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_depamor",
         "kind": "concept",
         "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)",
@@ -20680,7 +20680,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf",
         "kind": "concept",
         "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
@@ -20726,7 +20726,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf_recon_gap",
         "kind": "concept",
         "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)",
@@ -20795,10 +20795,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "FXUSD (ART)",
+        "definition": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fxusd",
         "kind": "concept",
-        "title": "Exchange rate to US dollars, trailing 12 months as reported (USD per unit of reporting currency)",
+        "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
         "unit": "ratio"
       },
       "name": "art_fxusd",
@@ -20818,7 +20818,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_ncfo",
         "kind": "concept",
         "title": "Operating cash flow, trailing 12 months as reported (reporting currency)",
@@ -20864,7 +20864,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_revenue",
         "kind": "concept",
         "title": "Revenue, trailing 12 months as reported (reporting currency)",
@@ -20979,7 +20979,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_dps",
         "kind": "concept",
         "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
@@ -21002,7 +21002,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebit",
         "kind": "concept",
         "title": "EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)",
@@ -21025,7 +21025,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitda",
         "kind": "concept",
         "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)",
@@ -21186,7 +21186,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_epsdil",
         "kind": "concept",
         "title": "Diluted earnings per share, fiscal year as reported (reporting currency per share)",
@@ -21209,7 +21209,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_fcf",
         "kind": "concept",
         "title": "Free cash flow, fiscal year as reported (reporting currency)",
@@ -21255,7 +21255,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_gp",
         "kind": "concept",
         "title": "Gross profit, fiscal year as reported (reporting currency)",
@@ -21301,7 +21301,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netinccmn",
         "kind": "concept",
         "title": "Net income to common shareholders, fiscal year as reported (reporting currency)",
@@ -21393,7 +21393,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue",
         "kind": "concept",
         "title": "Revenue, fiscal year as reported (reporting currency)",
@@ -21682,7 +21682,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBIT (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBIT (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebit",
         "kind": "concept",
         "title": "EBIT, earnings before interest and taxes, quarter, restated (reporting currency)",
@@ -21705,7 +21705,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBITDA (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBITDA (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitda",
         "kind": "concept",
         "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter, restated (reporting currency)",
@@ -21797,7 +21797,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Diluted EPS (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_epsdil",
         "kind": "concept",
         "title": "Diluted earnings per share, quarter, restated (reporting currency per share)",
@@ -21820,7 +21820,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_fcf",
         "kind": "concept",
         "title": "Free cash flow, quarter, restated (reporting currency)",
@@ -21843,7 +21843,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Profit (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_gp",
         "kind": "concept",
         "title": "Gross profit, quarter, restated (reporting currency)",
@@ -21935,7 +21935,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Income Common (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Net Income Common (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netinccmn",
         "kind": "concept",
         "title": "Net income to common shareholders, quarter, restated (reporting currency)",
@@ -22027,7 +22027,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Revenue (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Revenue (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_revenue",
         "kind": "concept",
         "title": "Revenue, quarter, restated (reporting currency)",
@@ -22050,7 +22050,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Average Assets (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Average Assets (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_assetsavg",
         "kind": "concept",
         "title": "Average total assets, trailing 12 months, restated (reporting currency)",
@@ -22073,7 +22073,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. CapEx (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. CapEx (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex",
         "kind": "concept",
         "title": "Capital spending, negative when spent, trailing 12 months, restated (reporting currency)",
@@ -22096,7 +22096,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. abs(capex) TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. abs(capex) TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_abs",
         "kind": "concept",
         "title": "Capital spending, absolute amount, trailing 12 months, restated (reporting currency)",
@@ -22326,7 +22326,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Depreciation/Amortization (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Depreciation/Amortization (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_depamor",
         "kind": "concept",
         "title": "Depreciation and amortization, trailing 12 months, restated (reporting currency)",
@@ -22349,7 +22349,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBIT (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBIT (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebit",
         "kind": "concept",
         "title": "EBIT, earnings before interest and taxes, trailing 12 months, restated (reporting currency)",
@@ -22372,7 +22372,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBITDA (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBITDA (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebitda",
         "kind": "concept",
         "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, trailing 12 months, restated (reporting currency)",
@@ -22395,7 +22395,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_epsdil",
         "kind": "concept",
         "title": "Diluted earnings per share, trailing 12 months, restated (reporting currency per share)",
@@ -22418,7 +22418,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Average Equity (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Average Equity (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_equityavg",
         "kind": "concept",
         "title": "Average shareholders' equity, trailing 12 months, restated (reporting currency)",
@@ -22441,7 +22441,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf",
         "kind": "concept",
         "title": "Free cash flow, trailing 12 months, restated (reporting currency)",
@@ -22487,7 +22487,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. FCF recon gap TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. FCF recon gap TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf_recon_gap",
         "kind": "concept",
         "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months, restated (reporting currency)",
@@ -22556,7 +22556,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_gp",
         "kind": "concept",
         "title": "Gross profit, trailing 12 months, restated (reporting currency)",
@@ -22602,7 +22602,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Average Invested Capital (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Average Invested Capital (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_invcapavg",
         "kind": "concept",
         "title": "Average invested capital, trailing 12 months, restated (reporting currency)",
@@ -22625,7 +22625,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Cash Flow from Operations (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Net Cash Flow from Operations (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ncfo",
         "kind": "concept",
         "title": "Operating cash flow, trailing 12 months, restated (reporting currency)",
@@ -22648,7 +22648,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Income Common (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Net Income Common (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netinccmn",
         "kind": "concept",
         "title": "Net income to common shareholders, trailing 12 months, restated (reporting currency)",
@@ -22717,7 +22717,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_revenue",
         "kind": "concept",
         "title": "Revenue, trailing 12 months, restated (reporting currency)",
@@ -23016,7 +23016,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Dividends Per Share (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Dividends Per Share (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_dps",
         "kind": "concept",
         "title": "Dividends per share, fiscal year, restated (reporting currency per share)",
@@ -23039,7 +23039,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBIT (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBIT (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebit",
         "kind": "concept",
         "title": "EBIT, earnings before interest and taxes, fiscal year, restated (reporting currency)",
@@ -23062,7 +23062,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBITDA (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBITDA (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitda",
         "kind": "concept",
         "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year, restated (reporting currency)",
@@ -23154,7 +23154,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Diluted EPS (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_epsdil",
         "kind": "concept",
         "title": "Diluted earnings per share, fiscal year, restated (reporting currency per share)",
@@ -23177,7 +23177,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_fcf",
         "kind": "concept",
         "title": "Free cash flow, fiscal year, restated (reporting currency)",
@@ -23200,7 +23200,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Profit (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_gp",
         "kind": "concept",
         "title": "Gross profit, fiscal year, restated (reporting currency)",
@@ -23246,7 +23246,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Income Common (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Net Income Common (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netinccmn",
         "kind": "concept",
         "title": "Net income to common shareholders, fiscal year, restated (reporting currency)",
@@ -23338,7 +23338,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Revenue (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Revenue (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue",
         "kind": "concept",
         "title": "Revenue, fiscal year, restated (reporting currency)",

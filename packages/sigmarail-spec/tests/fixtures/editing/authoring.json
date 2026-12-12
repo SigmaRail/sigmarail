@@ -3559,7 +3559,7 @@
       "description": "EBIT (ARQ)",
       "title": "EBIT, earnings before interest and taxes, quarter as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3569,7 +3569,7 @@
       "description": "EBITDA (ARQ)",
       "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3639,7 +3639,7 @@
       "description": "Diluted EPS (ARQ)",
       "title": "Diluted earnings per share, quarter as reported (reporting currency per share)",
       "unit": "reporting_currency",
-      "meaning": "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3649,7 +3649,7 @@
       "description": "Free Cash Flow (ARQ)",
       "title": "Free cash flow, quarter as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3679,7 +3679,7 @@
       "description": "Gross Profit (ARQ)",
       "title": "Gross profit, quarter as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3699,7 +3699,7 @@
       "description": "Net Income Common (ARQ)",
       "title": "Net income to common shareholders, quarter as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3749,7 +3749,7 @@
       "description": "Revenue (ARQ)",
       "title": "Revenue, quarter as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3809,7 +3809,7 @@
       "description": "CapEx (ART)",
       "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3819,7 +3819,7 @@
       "description": "abs(capex) ART",
       "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3889,7 +3889,7 @@
       "description": "Depreciation/Amortization (ART)",
       "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3899,7 +3899,7 @@
       "description": "Free Cash Flow (ART)",
       "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3919,7 +3919,7 @@
       "description": "FCF recon gap ART",
       "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3947,9 +3947,9 @@
       "type": "number",
       "basis": "none",
       "description": "FXUSD (ART)",
-      "title": "Exchange rate to US dollars, trailing 12 months as reported (USD per unit of reporting currency)",
+      "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
       "unit": "ratio",
-      "meaning": "FXUSD (ART)"
+      "meaning": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars."
     },
     {
       "ns": "row",
@@ -3959,7 +3959,7 @@
       "description": "Net Cash Flow from Operations (ART)",
       "title": "Operating cash flow, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -3979,7 +3979,7 @@
       "description": "Revenue (ART)",
       "title": "Revenue, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4029,7 +4029,7 @@
       "description": "Dividends Per Share (ARY)",
       "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
       "unit": "reporting_currency",
-      "meaning": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4039,7 +4039,7 @@
       "description": "EBIT (ARY)",
       "title": "EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4049,7 +4049,7 @@
       "description": "EBITDA (ARY)",
       "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4099,7 +4099,7 @@
       "description": "Diluted EPS (ARY)",
       "title": "Diluted earnings per share, fiscal year as reported (reporting currency per share)",
       "unit": "reporting_currency",
-      "meaning": "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4109,7 +4109,7 @@
       "description": "Free Cash Flow (ARY)",
       "title": "Free cash flow, fiscal year as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4129,7 +4129,7 @@
       "description": "Gross Profit (ARY)",
       "title": "Gross profit, fiscal year as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4149,7 +4149,7 @@
       "description": "Net Income Common (ARY)",
       "title": "Net income to common shareholders, fiscal year as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",
@@ -4169,7 +4169,7 @@
       "description": "Revenue (ARY)",
       "title": "Revenue, fiscal year as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
     },
     {
       "ns": "row",

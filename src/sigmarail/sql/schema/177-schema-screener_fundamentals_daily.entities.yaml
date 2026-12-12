@@ -86,7 +86,7 @@ entities:
   kind: concept
   title: Revenue, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_revenue
     table: screener_fundamentals_daily
@@ -95,7 +95,7 @@ entities:
   kind: concept
   title: Gross profit, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_gp
     table: screener_fundamentals_daily
@@ -104,7 +104,7 @@ entities:
   kind: concept
   title: EBIT, earnings before interest and taxes, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. EBIT (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. EBIT (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_ebit
     table: screener_fundamentals_daily
@@ -113,7 +113,7 @@ entities:
   kind: concept
   title: EBITDA, earnings before interest, taxes, depreciation and amortization, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. EBITDA (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. EBITDA (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_ebitda
     table: screener_fundamentals_daily
@@ -122,7 +122,7 @@ entities:
   kind: concept
   title: Net income to common shareholders, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Net Income Common (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Net Income Common (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_netinccmn
     table: screener_fundamentals_daily
@@ -131,7 +131,7 @@ entities:
   kind: concept
   title: Diluted earnings per share, trailing 12 months, restated (reporting currency per share)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_epsdil
     table: screener_fundamentals_daily
@@ -140,7 +140,7 @@ entities:
   kind: concept
   title: Free cash flow, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_fcf
     table: screener_fundamentals_daily
@@ -149,7 +149,7 @@ entities:
   kind: concept
   title: Average total assets, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Average Assets (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Average Assets (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_assetsavg
     table: screener_fundamentals_daily
@@ -158,7 +158,7 @@ entities:
   kind: concept
   title: Average shareholders' equity, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Average Equity (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Average Equity (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_equityavg
     table: screener_fundamentals_daily
@@ -167,7 +167,7 @@ entities:
   kind: concept
   title: Average invested capital, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Average Invested Capital (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Average Invested Capital (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_invcapavg
     table: screener_fundamentals_daily
@@ -293,7 +293,7 @@ entities:
   kind: concept
   title: Operating cash flow, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Net Cash Flow from Operations (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Net Cash Flow from Operations (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_ncfo
     table: screener_fundamentals_daily
@@ -302,7 +302,7 @@ entities:
   kind: concept
   title: Capital spending, negative when spent, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. CapEx (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. CapEx (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_capex
     table: screener_fundamentals_daily
@@ -311,7 +311,7 @@ entities:
   kind: concept
   title: Depreciation and amortization, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Depreciation/Amortization (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Depreciation/Amortization (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_depamor
     table: screener_fundamentals_daily
@@ -329,7 +329,7 @@ entities:
   kind: concept
   title: Capital spending, absolute amount, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. abs(capex) TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. abs(capex) TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_capex_abs
     table: screener_fundamentals_daily
@@ -383,7 +383,7 @@ entities:
   kind: concept
   title: Free cash flow minus operating cash flow and capital spending, trailing 12 months, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. FCF recon gap TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. FCF recon gap TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrt_fcf_recon_gap
     table: screener_fundamentals_daily
@@ -437,7 +437,7 @@ entities:
   kind: concept
   title: Revenue, quarter, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Revenue (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Revenue (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrq_revenue
     table: screener_fundamentals_daily
@@ -446,7 +446,7 @@ entities:
   kind: concept
   title: Gross profit, quarter, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Gross Profit (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Gross Profit (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrq_gp
     table: screener_fundamentals_daily
@@ -455,7 +455,7 @@ entities:
   kind: concept
   title: EBIT, earnings before interest and taxes, quarter, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. EBIT (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. EBIT (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrq_ebit
     table: screener_fundamentals_daily
@@ -464,7 +464,7 @@ entities:
   kind: concept
   title: EBITDA, earnings before interest, taxes, depreciation and amortization, quarter, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. EBITDA (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. EBITDA (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrq_ebitda
     table: screener_fundamentals_daily
@@ -473,7 +473,7 @@ entities:
   kind: concept
   title: Net income to common shareholders, quarter, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Net Income Common (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Net Income Common (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrq_netinccmn
     table: screener_fundamentals_daily
@@ -482,7 +482,7 @@ entities:
   kind: concept
   title: Diluted earnings per share, quarter, restated (reporting currency per share)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Diluted EPS (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Diluted EPS (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrq_epsdil
     table: screener_fundamentals_daily
@@ -536,7 +536,7 @@ entities:
   kind: concept
   title: Free cash flow, quarter, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Free Cash Flow (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Free Cash Flow (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mrq_fcf
     table: screener_fundamentals_daily
@@ -617,7 +617,7 @@ entities:
   kind: concept
   title: Revenue, quarter as reported (reporting currency)
   unit: reporting_currency
-  definition: "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: arq_revenue
     table: screener_fundamentals_daily
@@ -626,7 +626,7 @@ entities:
   kind: concept
   title: Gross profit, quarter as reported (reporting currency)
   unit: reporting_currency
-  definition: "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: arq_gp
     table: screener_fundamentals_daily
@@ -635,7 +635,7 @@ entities:
   kind: concept
   title: EBIT, earnings before interest and taxes, quarter as reported (reporting currency)
   unit: reporting_currency
-  definition: "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: arq_ebit
     table: screener_fundamentals_daily
@@ -644,7 +644,7 @@ entities:
   kind: concept
   title: EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)
   unit: reporting_currency
-  definition: "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: arq_ebitda
     table: screener_fundamentals_daily
@@ -653,7 +653,7 @@ entities:
   kind: concept
   title: Net income to common shareholders, quarter as reported (reporting currency)
   unit: reporting_currency
-  definition: "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: arq_netinccmn
     table: screener_fundamentals_daily
@@ -662,7 +662,7 @@ entities:
   kind: concept
   title: Diluted earnings per share, quarter as reported (reporting currency per share)
   unit: reporting_currency
-  definition: "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: arq_epsdil
     table: screener_fundamentals_daily
@@ -671,7 +671,7 @@ entities:
   kind: concept
   title: Free cash flow, quarter as reported (reporting currency)
   unit: reporting_currency
-  definition: "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: arq_fcf
     table: screener_fundamentals_daily
@@ -851,7 +851,7 @@ entities:
   kind: concept
   title: Revenue, fiscal year, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Revenue (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Revenue (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_revenue
     table: screener_fundamentals_daily
@@ -860,7 +860,7 @@ entities:
   kind: concept
   title: Gross profit, fiscal year, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Gross Profit (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Gross Profit (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_gp
     table: screener_fundamentals_daily
@@ -869,7 +869,7 @@ entities:
   kind: concept
   title: EBIT, earnings before interest and taxes, fiscal year, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. EBIT (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. EBIT (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_ebit
     table: screener_fundamentals_daily
@@ -878,7 +878,7 @@ entities:
   kind: concept
   title: EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. EBITDA (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. EBITDA (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_ebitda
     table: screener_fundamentals_daily
@@ -887,7 +887,7 @@ entities:
   kind: concept
   title: Net income to common shareholders, fiscal year, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Net Income Common (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Net Income Common (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_netinccmn
     table: screener_fundamentals_daily
@@ -896,7 +896,7 @@ entities:
   kind: concept
   title: Diluted earnings per share, fiscal year, restated (reporting currency per share)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Diluted EPS (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Diluted EPS (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_epsdil
     table: screener_fundamentals_daily
@@ -905,7 +905,7 @@ entities:
   kind: concept
   title: Free cash flow, fiscal year, restated (reporting currency)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Free Cash Flow (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Free Cash Flow (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_fcf
     table: screener_fundamentals_daily
@@ -914,7 +914,7 @@ entities:
   kind: concept
   title: Dividends per share, fiscal year, restated (reporting currency per share)
   unit: reporting_currency
-  definition: "Restated; shows values that were not known on this date. Dividends Per Share (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Restated; shows values that were not known on this date. Dividends Per Share (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: mry_dps
     table: screener_fundamentals_daily
@@ -1031,7 +1031,7 @@ entities:
   kind: concept
   title: Revenue, fiscal year as reported (reporting currency)
   unit: reporting_currency
-  definition: "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_revenue
     table: screener_fundamentals_daily
@@ -1040,7 +1040,7 @@ entities:
   kind: concept
   title: Gross profit, fiscal year as reported (reporting currency)
   unit: reporting_currency
-  definition: "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_gp
     table: screener_fundamentals_daily
@@ -1049,7 +1049,7 @@ entities:
   kind: concept
   title: EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)
   unit: reporting_currency
-  definition: "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_ebit
     table: screener_fundamentals_daily
@@ -1058,7 +1058,7 @@ entities:
   kind: concept
   title: EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)
   unit: reporting_currency
-  definition: "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_ebitda
     table: screener_fundamentals_daily
@@ -1067,7 +1067,7 @@ entities:
   kind: concept
   title: Net income to common shareholders, fiscal year as reported (reporting currency)
   unit: reporting_currency
-  definition: "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_netinccmn
     table: screener_fundamentals_daily
@@ -1076,7 +1076,7 @@ entities:
   kind: concept
   title: Diluted earnings per share, fiscal year as reported (reporting currency per share)
   unit: reporting_currency
-  definition: "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_epsdil
     table: screener_fundamentals_daily
@@ -1085,7 +1085,7 @@ entities:
   kind: concept
   title: Free cash flow, fiscal year as reported (reporting currency)
   unit: reporting_currency
-  definition: "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_fcf
     table: screener_fundamentals_daily
@@ -1094,7 +1094,7 @@ entities:
   kind: concept
   title: Dividends per share, fiscal year as reported (reporting currency per share)
   unit: reporting_currency
-  definition: "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: ary_dps
     table: screener_fundamentals_daily
@@ -1274,7 +1274,7 @@ entities:
   kind: concept
   title: Operating cash flow, trailing 12 months as reported (reporting currency)
   unit: reporting_currency
-  definition: "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: art_ncfo
     table: screener_fundamentals_daily
@@ -1283,7 +1283,7 @@ entities:
   kind: concept
   title: Capital spending, negative when spent, trailing 12 months as reported (reporting currency)
   unit: reporting_currency
-  definition: "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: art_capex
     table: screener_fundamentals_daily
@@ -1292,16 +1292,16 @@ entities:
   kind: concept
   title: Depreciation and amortization, trailing 12 months as reported (reporting currency)
   unit: reporting_currency
-  definition: "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: art_depamor
     table: screener_fundamentals_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_fxusd
   kind: concept
-  title: Exchange rate to US dollars, trailing 12 months as reported (USD per unit of reporting currency)
+  title: Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)
   unit: ratio
-  definition: FXUSD (ART)
+  definition: "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars."
   binds:
     column: art_fxusd
     table: screener_fundamentals_daily
@@ -1310,7 +1310,7 @@ entities:
   kind: concept
   title: Capital spending, absolute amount, trailing 12 months as reported (reporting currency)
   unit: reporting_currency
-  definition: "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: art_capex_abs
     table: screener_fundamentals_daily
@@ -1319,7 +1319,7 @@ entities:
   kind: concept
   title: Free cash flow, trailing 12 months as reported (reporting currency)
   unit: reporting_currency
-  definition: "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: art_fcf
     table: screener_fundamentals_daily
@@ -1328,7 +1328,7 @@ entities:
   kind: concept
   title: Revenue, trailing 12 months as reported (reporting currency)
   unit: reporting_currency
-  definition: "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: art_revenue
     table: screener_fundamentals_daily
@@ -1391,7 +1391,7 @@ entities:
   kind: concept
   title: Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)
   unit: reporting_currency
-  definition: "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact."
+  definition: "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
   binds:
     column: art_fcf_recon_gap
     table: screener_fundamentals_daily
