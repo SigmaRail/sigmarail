@@ -19,6 +19,7 @@ import { TickerLink } from "./TickerLink";
 import { Learnable } from "../learn/Learnable";
 import { PanelState, type PanelStatus } from "./PanelState";
 import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
+import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -53,7 +54,7 @@ export function signedMoney(value: number): string {
 }
 
 const price = (v: number) => formatMoney(v, { digits: 2 });
-/** The recorded day of a trade's time, as the page writes dates; the time itself is the exchange's. */
+/** The recorded day of a trade's time, as the page writes dates. The time is the fill's UTC time, whose date is the US session's. */
 const tradeDay = (time: string | null | undefined) => (time ? formatDate(time.slice(0, 10)) : MISSING);
 const tradeReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
 /** How long a closed trade was held, from LEAN's "days.hours:minutes:seconds". */
@@ -253,7 +254,7 @@ export function ClosedTradesTable({
                   size="sm"
                   className="h-8 px-2 text-xs text-emerald-500"
                 >
-                  In Profit ({openGainCount})
+                  In profit ({openGainCount})
                 </Button>
                 <Button
                   type="button"
@@ -262,12 +263,12 @@ export function ClosedTradesTable({
                   size="sm"
                   className="h-8 px-2 text-xs text-rose-500"
                 >
-                  In Drawdown ({openLossCount})
+                  In drawdown ({openLossCount})
                 </Button>
               </div>
 
               <div className="rounded border border-line bg-surface px-2 py-0.5 text-[10.5px]">
-                <span className="text-ink-muted">Unrealized PnL: </span>
+                <span className="text-ink-muted">Unrealized profit/loss: </span>
                 <span className={`font-mono font-bold ${totalOpenPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                   {signedMoney(totalOpenPnL)}
                 </span>
@@ -302,7 +303,7 @@ export function ClosedTradesTable({
               <SelectItem value="symbol">Symbol</SelectItem>
               <SelectItem value="profit_loss">Profit / loss</SelectItem>
               <SelectItem value="return_pct">Return</SelectItem>
-              <SelectItem value="duration">Duration</SelectItem>
+              <SelectItem value="duration">Time held</SelectItem>
             </SelectContent>
           </Select>
           <Button
@@ -344,9 +345,9 @@ export function ClosedTradesTable({
               <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                 <span className="text-muted-foreground">{activeTab === "closed" ? "Exit price" : "Mark price"}</span>
                 <span className="text-right tabular-nums">{price(targetPx)}</span>
-                <span className="text-muted-foreground">Quantity</span>
+                <span className="text-muted-foreground">Shares</span>
                 <span className="text-right tabular-nums">{formatNumber(trade.quantity)}</span>
-                <span className="text-muted-foreground">P/L</span>
+                <span className="text-muted-foreground">Profit/loss</span>
                 <span className={`text-right font-semibold tabular-nums ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
                   {signedMoney(trade.profit_loss)}
                 </span>
@@ -356,7 +357,7 @@ export function ClosedTradesTable({
                 </span>
                 {activeTab === "closed" ? (
                   <>
-                    <span className="text-muted-foreground">MAE / MFE</span>
+                    <span className="text-muted-foreground" title={`${WORST_WHILE_OPEN} ${BEST_WHILE_OPEN}`}>Worst / best while open</span>
                     <span className="text-right tabular-nums">{trade.mae != null ? signedMoney(-Math.abs(trade.mae)) : "—"} / {trade.mfe != null ? signedMoney(trade.mfe) : "—"}</span>
                   </>
                 ) : (
@@ -386,7 +387,7 @@ export function ClosedTradesTable({
                 className="cursor-pointer px-2 py-1.5 hover:text-ink"
                 onClick={() => handleSort("time")}
               >
-                {activeTab === "closed" ? "Exit Date" : "Entry Date"}{" "}
+                {activeTab === "closed" ? "Exit date" : "Entry date"}{" "}
                 {sortKey === "time" ? (sortDesc ? "▼" : "▲") : ""}
               </WorkspaceTableHead>
               <WorkspaceTableHead
@@ -396,35 +397,35 @@ export function ClosedTradesTable({
                 Symbol {sortKey === "symbol" ? (sortDesc ? "▼" : "▲") : ""}
               </WorkspaceTableHead>
               <WorkspaceTableHead className="px-2 py-1.5">Side</WorkspaceTableHead>
-              <WorkspaceTableHead className="px-2 py-1.5">Qty</WorkspaceTableHead>
-              <WorkspaceTableHead className="px-2 py-1.5">Entry Px</WorkspaceTableHead>
+              <WorkspaceTableHead className="px-2 py-1.5">Shares</WorkspaceTableHead>
+              <WorkspaceTableHead className="px-2 py-1.5">Entry price</WorkspaceTableHead>
               <WorkspaceTableHead className="px-2 py-1.5">
-                {activeTab === "closed" ? "Exit Px" : "Mark Px"}
+                {activeTab === "closed" ? "Exit price" : "Mark price"}
               </WorkspaceTableHead>
               <WorkspaceTableHead
                 className="cursor-pointer px-2 py-1.5 hover:text-ink"
                 onClick={() => handleSort("profit_loss")}
               >
-                {activeTab === "closed" ? "PnL ($)" : "Unrealized ($)"}{" "}
+                {activeTab === "closed" ? "Profit/loss" : "Unrealized profit/loss"}{" "}
                 {sortKey === "profit_loss" ? (sortDesc ? "▼" : "▲") : ""}
               </WorkspaceTableHead>
               <WorkspaceTableHead
                 className="cursor-pointer px-2 py-1.5 hover:text-ink"
                 onClick={() => handleSort("return_pct")}
               >
-                Return % {sortKey === "return_pct" ? (sortDesc ? "▼" : "▲") : ""}
+                Return {sortKey === "return_pct" ? (sortDesc ? "▼" : "▲") : ""}
               </WorkspaceTableHead>
               {activeTab === "closed" ? (
                 <>
-                  <WorkspaceTableHead className="px-2 py-1.5 text-right">MAE</WorkspaceTableHead>
-                  <WorkspaceTableHead className="px-2 py-1.5 text-right">MFE</WorkspaceTableHead>
+                  <WorkspaceTableHead className="px-2 py-1.5 text-right" title={WORST_WHILE_OPEN}>Worst while open</WorkspaceTableHead>
+                  <WorkspaceTableHead className="px-2 py-1.5 text-right" title={BEST_WHILE_OPEN}>Best while open</WorkspaceTableHead>
                 </>
               ) : null}
               <WorkspaceTableHead
                 className="cursor-pointer px-2 py-1.5 text-right hover:text-ink"
                 onClick={() => handleSort("duration")}
               >
-                {activeTab === "closed" ? "Duration" : "Status"}{" "}
+                {activeTab === "closed" ? "Held" : "Status"}{" "}
                 {sortKey === "duration" ? (sortDesc ? "▼" : "▲") : ""}
               </WorkspaceTableHead>
               <WorkspaceTableHead className="px-2 py-1.5 text-center">Chart</WorkspaceTableHead>

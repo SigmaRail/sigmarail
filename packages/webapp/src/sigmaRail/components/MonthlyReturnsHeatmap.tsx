@@ -42,6 +42,11 @@ function formatCell(val: number | undefined): string {
   return formatPercent(val, { sign: "always" });
 }
 
+/** A month cell: empty for a month outside the run, which has no return to miss (designer, #1003). */
+function monthCell(val: number | undefined): string {
+  return val == null ? "" : formatCell(val);
+}
+
 export function MonthlyReturnsHeatmap({
   data,
   status,
@@ -122,7 +127,7 @@ export function MonthlyReturnsHeatmap({
                         )}`}
                         title={val != null ? `${MONTH_NAMES[idx]} ${yr}: ${formatCell(val)}` : undefined}
                       >
-                        {formatCell(val)}
+                        {monthCell(val)}
                       </WorkspaceTableCell>
                     );
                   })}

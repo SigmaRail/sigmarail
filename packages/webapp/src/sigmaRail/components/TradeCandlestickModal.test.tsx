@@ -165,6 +165,27 @@ describe("the trade chart writes values with the shared helper (#1003 step 4)", 
     expect(details).toHaveTextContent("Best while open+$1,800.00+2.5%");
   });
 
+  it("writes a worst or best while open that wasn't recorded as the missing mark, in dollars and percent alike", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [], count: 0 });
+    renderModal({ ...OPEN_LOT, exit_time: "2024-02-21T15:00:00Z", exit_price: 55, current_price: null, mae: null, mfe: null, status: "CLOSED" });
+    await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+    const details = screen.getByTestId("trade-details");
+    expect(details).toHaveTextContent("Worst while open——");
+    expect(details).toHaveTextContent("Best while open——");
+    expect(within(details).getByText("Worst while open")).toHaveAttribute("title", expect.stringContaining("at each day's close"));
+  });
+
+  it("gives a closed campaign's last sell at its fill price, not the chart's last close (designer, #1003)", async () => {
+    // The campaign sells its last 30 shares at 75 on 27 Feb; the chart's last close is 120.
+    const closing = { symbolValue: "NVDA", time: day("2024-02-27"), status: "filled", direction: "sell", fillQuantity: -30, fillPrice: 75, quantity: -30 };
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [...ORDERS, closing], count: 4 });
+    renderModal({ ...OPEN_LOT, exit_time: "2024-02-27T15:00:00Z", exit_price: 75, current_price: null, status: "CLOSED" });
+    const campaign = await screen.findByTestId("campaign-details");
+    await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+    const lastSell = within(campaign).getByText("Last sell").parentElement!;
+    expect(lastSell).toHaveTextContent(/^Last sell\$75\.0027 Feb 2024$/);
+  });
+
   it("dates each campaign fill as the page writes dates, with share counts in words", async () => {
     renderModal(OPEN_LOT);
     const fills = await screen.findByTestId("campaign-fills");

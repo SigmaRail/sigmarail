@@ -141,3 +141,7 @@ export function useMeasureTerms(): GlossaryTerms | null {
   const query = useQuery({ queryKey: ["sigmarail-glossary"], queryFn: fetchGlossary, staleTime: Infinity });
   return useMemo(() => (query.data ? glossaryTerms(query.data) : query.isError ? {} : null), [query.data, query.isError]);
 }
+
+/** Worst and best while open, as the engine measures them (LEAN TradeBuilder; Architect, #1003). */
+export const WORST_WHILE_OPEN = "The trade's lowest value below its cost while open, measured at the price the engine sees each step: on daily data, at each day's close.";
+export const BEST_WHILE_OPEN = "The trade's highest value above its cost while open, measured at the price the engine sees each step: on daily data, at each day's close.";

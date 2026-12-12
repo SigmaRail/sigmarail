@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
 import { runOrdersQuery } from "../lib/runDetailQueries";
+import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
 import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 
 /** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
@@ -41,7 +42,7 @@ function formatPct(val: number | null | undefined): string {
   return formatPercent(val, { sign: "always" });
 }
 
-const atPrice = (v: number) => formatMoney(v, { digits: 2 });
+const atPrice = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
 const shares = (n: number) => plural(n, "share");
 
 /** LEAN's "days.hours:minutes:seconds" as the page writes durations (#1003). */
@@ -474,9 +475,9 @@ export function TradeCandlestickModal({
           </div>
 
           <div>
-            <span className="text-[10px] text-ink-faint">Worst while open</span>
+            <span className="text-[10px] text-ink-faint" title={WORST_WHILE_OPEN}>Worst while open</span>
             <p className="font-mono font-semibold text-danger">
-              {formatCurrency(-Math.abs(trade.mae ?? 0))}
+              {trade.mae != null ? formatCurrency(-Math.abs(trade.mae)) : MISSING}
             </p>
             <span className="font-mono text-[9.5px] text-danger/80">
               {/* A share of what the position cost: MAE is the whole position's dollars, not a share's. */}
@@ -485,9 +486,9 @@ export function TradeCandlestickModal({
           </div>
 
           <div>
-            <span className="text-[10px] text-ink-faint">Best while open</span>
+            <span className="text-[10px] text-ink-faint" title={BEST_WHILE_OPEN}>Best while open</span>
             <p className="font-mono font-semibold text-accent">
-              {formatCurrency(Math.max(0, trade.mfe ?? 0))}
+              {trade.mfe != null ? formatCurrency(Math.max(0, trade.mfe)) : MISSING}
             </p>
             <span className="font-mono text-[9.5px] text-accent/80">
               {trade.mfe != null && cost > 0 ? formatPct(Math.max(0, trade.mfe) / cost) : MISSING}
@@ -515,7 +516,7 @@ export function TradeCandlestickModal({
                   {campaign.remaining > 0 ? "Mark" : "Last sell"}
                 </span>
                 <p className="font-mono font-semibold text-ink">
-                  {atPrice(campaign.markPrice ?? campaign.cashOut / Math.max(campaign.sold, 1))}
+                  {atPrice(campaign.remaining > 0 ? campaign.markPrice : campaign.lastSellPrice)}
                 </p>
                 <span className="font-mono text-[9.5px] text-ink-muted">
                   {campaign.remaining > 0 ? `${markNote}; still open` : formatDate(campaign.lastFillDate)}

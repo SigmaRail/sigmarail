@@ -166,7 +166,7 @@ export function TradeAnalyticsPanel({
                 · worst {formatPercent(hoveredTrade.mae_pct, { sign: "always" })} · best {formatPercent(hoveredTrade.mfe_pct, { sign: "always" })}
               </div>
             ) : (
-              <span className="text-[10px] text-ink-faint">Hover a trade dot to inspect</span>
+              <span className="text-[10px] text-ink-faint">Pick a trade dot to see it</span>
             )}
           </div>
 
@@ -255,6 +255,7 @@ export function TradeAnalyticsPanel({
                     }`}
                     strokeWidth={isHovered ? 2 : 0.5}
                     onMouseEnter={() => setHoveredTrade(t)}
+                    onClick={() => setHoveredTrade(t)}
                     onMouseLeave={() => setHoveredTrade(null)}
                   />
                 );

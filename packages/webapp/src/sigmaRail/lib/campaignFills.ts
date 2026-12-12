@@ -188,6 +188,8 @@ export type CampaignPerformance = {
   returnPct: number;
   firstDate: string | null;
   lastFillDate: string | null;
+  /** The price of the campaign's last sell fill, or null if it has sold nothing. */
+  lastSellPrice: number | null;
   markPrice: number | null;
 };
 
@@ -223,6 +225,7 @@ export function campaignPerformance(
     returnPct,
     firstDate: fills[0]?.date ?? null,
     lastFillDate: fills[fills.length - 1]?.date ?? null,
+    lastSellPrice: [...fills].reverse().find((f) => f.side === "sell")?.price ?? null,
     markPrice: mark,
   };
 }

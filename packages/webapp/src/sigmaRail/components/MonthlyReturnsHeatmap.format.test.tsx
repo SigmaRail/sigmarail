@@ -19,7 +19,8 @@ describe("the monthly returns write values with the shared helper (#1003 step 4)
     const cells = within(row)
       .getAllByRole("cell")
       .map((c) => c.textContent);
-    expect(cells).toEqual(["2026", "—", "—", "—", "—", "—", "—", "—", "—", "+1.2%", "−5.0%", "0.0%", "—", "−3.9%"]);
+    // Months outside the run are left empty (designer, #1003).
+    expect(cells).toEqual(["2026", "", "", "", "", "", "", "", "", "+1.2%", "−5.0%", "0.0%", "", "−3.9%"]);
     expect(within(row).getByText("−3.9%")).toHaveAttribute("title", "2026 total: −3.9%");
     expect(within(row).getByText("+1.2%")).toHaveAttribute("title", "Sep 2026: +1.2%");
   });

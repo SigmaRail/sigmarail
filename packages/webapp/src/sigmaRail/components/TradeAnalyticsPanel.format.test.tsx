@@ -46,4 +46,11 @@ describe("the trade analytics write values with the shared helper (#1003 step 4)
     fireEvent.mouseEnter(container.querySelector("circle")!);
     expect(screen.getByText("AAA").parentElement).toHaveTextContent("AAA · −$2,100.00 (−4.2%) · worst −4.9% · best +0.6%");
   });
+
+  it("asks to pick a dot, and a tap on one shows it, so a phone with no hover can read a trade (designer, #1003)", () => {
+    const { container } = render(<TradeAnalyticsPanel data={DATA} />);
+    expect(screen.getByText("Pick a trade dot to see it")).toBeTruthy();
+    fireEvent.click(container.querySelector("circle")!);
+    expect(screen.getByText("AAA").parentElement).toHaveTextContent("AAA · −$2,100.00 (−4.2%)");
+  });
 });

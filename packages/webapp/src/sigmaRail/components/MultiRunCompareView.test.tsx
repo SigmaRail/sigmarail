@@ -40,5 +40,5 @@ it("names runs, says periods differ, marks no winner and has no stray signs (#86
   expect(text).not.toContain("+17.9%");
   expect(text).not.toContain("−17.9%");
   expect(text).toContain("Max drawdown17.9%");
-  expect(text).toContain("−0.639 × average loss");
+  expect(text).toContain("−0.64 × average loss");
 });
