@@ -6,7 +6,7 @@ import { fetchBacktestSpecDetail, fetchBacktestSpecs } from "../../api/backtests
 import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { describeSaved, describeTrades, kindLabel } from "./libraryCard";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -329,52 +329,48 @@ export function SpecLibraryModal({
         >
           {catalogQuery.isError && schemaFilters.includes("legacy") ? (
             <div className="mb-3">
-              <RequestError
+              <PanelState
+                size="inline"
                 testId="library-catalog-error"
-                what="Could not load the schema 2 templates"
-                error={catalogQuery.error}
-                retrying={catalogQuery.isFetching}
-                onRetry={() => void catalogQuery.refetch()}
+                status={{
+                  kind: "failed",
+                  what: "the schema 2 templates",
+                  error: catalogQuery.error,
+                  retrying: catalogQuery.isFetching,
+                  onRetry: () => void catalogQuery.refetch(),
+                }}
               />
             </div>
           ) : null}
           {chSpecsQuery.isError && !chSpecsQuery.data ? (
-            <RequestError
+            <PanelState
+              size="inline"
               testId="library-error"
-              what="Could not load strategies"
-              error={chSpecsQuery.error}
-              retrying={chSpecsQuery.isFetching}
-              onRetry={() => void chSpecsQuery.refetch()}
+              status={{
+                kind: "failed",
+                what: "your saved strategies",
+                error: chSpecsQuery.error,
+                retrying: chSpecsQuery.isFetching,
+                onRetry: () => void chSpecsQuery.refetch(),
+              }}
             />
           ) : chSpecsQuery.isPending ? (
-            <div className="flex h-64 items-center justify-center">
-              <RequestPending
+            <div className="flex h-64">
+              <PanelState
                 testId="library-pending"
-                label="Loading strategies…"
-                slowLabel="Still waiting for the server to list the saved strategies."
+                status={{ kind: "loading", what: "your saved strategies", onRetry: () => void chSpecsQuery.refetch() }}
               />
             </div>
           ) : filteredSpecs.length === 0 ? (
-            <div className="flex h-64 flex-col items-center justify-center gap-3 text-center border border-dashed border-line rounded-xl bg-surface-raised/40 p-8">
-              <span className="text-3xl">🔍</span>
-              <p className="text-sm font-semibold text-ink">
-                {allSpecs.length === 0 ? "No strategies yet" : "No strategies match"}
-              </p>
-              <p className="text-xs text-ink-muted max-w-md">
-                {allSpecs.length === 0
-                  ? "Close the library and start a new strategy."
-                  : "Try another search, or change the filters."}
-              </p>
-              {searchTerm || categoryFilters.length !== 3 || schemaFilters.join() !== DEFAULT_SCHEMA_FILTERS.join() ? (
-                <Button
-                  type="button"
-                  onClick={resetFilters}
-                variant="outline"
-                  className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-raised"
-                >
-                  Reset Filters
-                </Button>
-              ) : null}
+            <div className="flex h-64 rounded-xl border border-dashed border-line bg-surface-raised/40">
+              <PanelState
+                testId="library-empty"
+                status={
+                  allSpecs.length === 0
+                    ? { kind: "empty", text: "No saved strategies yet.", next: { label: "Close the library", onClick: onClose } }
+                    : { kind: "empty", text: "No strategies match these filters.", next: { label: "Reset the filters", onClick: resetFilters } }
+                }
+              />
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

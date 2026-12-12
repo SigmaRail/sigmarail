@@ -114,7 +114,7 @@ export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
   if (!funnel) {
     return (
       <span data-testid="v3-universe-funnel-line" className="text-ink-muted">
-        {query.isError ? "Could not count the funnel" : "Counting…"}
+        {query.isError ? "Couldn't count the funnel." : "Counting…"}
       </span>
     );
   }

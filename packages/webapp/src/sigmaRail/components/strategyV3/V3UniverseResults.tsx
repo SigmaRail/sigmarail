@@ -27,6 +27,7 @@ import {
   sectorSummariesFromServer,
 } from "../workbench/UniverseSectorSummaryTable";
 import { errorText as plainErrorText } from "../RequestState";
+import { PanelState, panelStatus, UpdatingBadge, type PanelStatus } from "../PanelState";
 import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
 import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
@@ -152,6 +153,11 @@ export function V3UniverseResults({
     retry: false,
   });
   const members = membersQuery.data;
+  // The rows' first-load state (#1000). A failed load shows the failure, never the last date's rows.
+  const membersStatus: PanelStatus =
+    hasQuery && asOf
+      ? panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" })
+      : { kind: "ready" };
 
   // The funnel counts the session the rows are for: a picked date with no session (a weekend,
   // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
@@ -322,9 +328,7 @@ export function V3UniverseResults({
             onWindowChange={setChartWindow}
           />
         ) : (
-          <p className="font-mono text-[10px] text-ink-faint">
-            {datesQuery.isError ? "Could not load market dates." : "Loading market dates…"}
-          </p>
+          <PanelState size="inline" testId="v3-universe-dates-state" status={panelStatus(datesQuery, { what: "the market dates" })} />
         )}
         <AfterRulesNote
           preview={preview}
@@ -374,11 +378,6 @@ export function V3UniverseResults({
         </p>
       ) : null}
 
-      {membersQuery.error ? (
-        <p role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[11px] text-danger">
-          {errorText(membersQuery.error)}
-        </p>
-      ) : null}
 
       {sectors.length > 0 && members?.sectors ? (
         <UniverseSectorSummaryTable
@@ -406,14 +405,12 @@ export function V3UniverseResults({
                   </span>
                 ) : null}
               </>
-            ) : membersQuery.isLoading ? (
-              "Loading…"
-            ) : (
+            ) : membersStatus.kind !== "ready" ? null : (
               `${(members?.count ?? 0).toLocaleString()} matches`
             )}
             {sector ? ` · showing ${sectorRows.length.toLocaleString()} in ${sector}` : ""}
-            {membersQuery.isFetching && !membersQuery.isLoading ? " · updating…" : ""}
           </span>
+          <UpdatingBadge active={membersQuery.isFetching && membersStatus.kind === "ready" && Boolean(members)} />
           {editColumns?.phoneAdd}
           {sector ? (
             <Button type="button" variant="link" size="sm" className="h-auto p-0 text-[11px]" onClick={() => setSector(null)}>
@@ -446,7 +443,8 @@ export function V3UniverseResults({
             formatCell={(column, value) =>
               column === INCLUDED ? (value === true ? "Included" : value === false ? "Excluded" : "—") : formatValue(value)
             }
-            loading={membersQuery.isLoading}
+            // While the rows' state shows below, the table says nothing of its own.
+            loading={membersStatus.kind !== "ready"}
             headerMenu={editColumns?.headerMenu}
             headerEnd={editColumns?.headerEnd}
             columnLabels={editColumns ? columnLabels : undefined}
@@ -456,6 +454,9 @@ export function V3UniverseResults({
             hint="Select a ticker for a quick look. Rows are in the query's order until you sort."
             tickerLink={{ asOf: members?.as_of ?? asOf, from: chartOrigin }}
           />
+          {membersStatus.kind !== "ready" ? (
+            <PanelState size="row" testId="v3-universe-rows-state" status={membersStatus} />
+          ) : null}
         </div>
         {visible < sectorRows.length ? (
           <Button

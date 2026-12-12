@@ -715,14 +715,21 @@ describe("V3StrategyPanel request states (issue #418)", () => {
   it("says the editor is loading while the authoring metadata is pending", async () => {
     loadAuthoring.mockReturnValue(new Promise(() => undefined));
     renderPanel();
-    expect((await screen.findByTestId("authoring-pending")).textContent).toMatch(/Loading the strategy editor/);
+    expect(await screen.findByTestId("authoring-pending")).toHaveTextContent(/^Loading the strategy editor…$/);
+    expect(screen.getByTestId("authoring-pending")).toHaveAttribute("data-state", "loading");
+  });
+
+  it("says it is loading this strategy while the saved strategy is on its way (#1000)", async () => {
+    detail.mockReturnValue(new Promise(() => undefined));
+    renderPanel("strat-1");
+    expect(await screen.findByTestId("strategy-opening")).toHaveTextContent(/^Loading this strategy…$/);
   });
 
   it("shows a failed authoring request with Retry", async () => {
     loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
     renderPanel();
     const alert = await screen.findByTestId("authoring-error");
-    expect(alert.textContent).toMatch(/Could not load the strategy editor: The server took too long to answer\./);
+    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Retry$/);
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("authoring-error")).toBeNull());
     expect(screen.getByRole("tab", { name: /Universe/ })).toBeTruthy();
@@ -732,7 +739,7 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     detail.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(SAVED);
     renderPanel("strat-1");
     const alert = await screen.findByTestId("strategy-load-error");
-    expect(alert.textContent).toMatch(/Could not open the strategy/);
+    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Retry$/);
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect((await nameInput()).value).toBe(example.name);

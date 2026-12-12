@@ -101,7 +101,7 @@ describe("SpecLibraryModal (issue #419)", () => {
     specs.mockRejectedValueOnce(new ApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce([V3]);
     renderLibrary();
     const alert = await screen.findByTestId("library-error");
-    expect(alert.textContent).toMatch(/Could not load strategies: The server took too long to answer\./);
+    expect(alert).toHaveTextContent(/^Couldn't load your saved strategies\. The server took too long to answer\.Retry$/);
     expect(screen.queryByText(/No strategies/)).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Breakout leaders")).toBeTruthy();
@@ -111,7 +111,7 @@ describe("SpecLibraryModal (issue #419)", () => {
   it("says it is loading while the list is pending", async () => {
     specs.mockReturnValue(new Promise(() => undefined));
     renderLibrary();
-    expect((await screen.findByTestId("library-pending")).textContent).toMatch(/Loading strategies/);
+    expect(await screen.findByTestId("library-pending")).toHaveTextContent(/^Loading your saved strategies…$/);
     // The count says "loading" until the list arrives, never "0 / 0" (issue #471).
     expect(screen.getByTestId("library-count").textContent).toBe("loading");
   });
@@ -119,7 +119,19 @@ describe("SpecLibraryModal (issue #419)", () => {
   it("says when there are no strategies yet, once the list has loaded", async () => {
     specs.mockResolvedValue([]);
     renderLibrary();
-    await waitFor(() => expect(screen.getByText("No strategies yet")).toBeTruthy());
+    const empty = await screen.findByTestId("library-empty");
+    expect(empty).toHaveTextContent(/^No saved strategies yet\.Close the library$/);
+  });
+
+  it("offers to reset the filters when none match (#1000)", async () => {
+    specs.mockResolvedValue([V3]);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    fireEvent.change(screen.getByPlaceholderText("Search by name or ticker"), { target: { value: "no such strategy" } });
+    const empty = await screen.findByTestId("library-empty");
+    expect(empty).toHaveTextContent(/^No strategies match these filters\.Reset the filters$/);
+    fireEvent.click(within(empty).getByRole("button", { name: "Reset the filters" }));
+    expect(await screen.findByText("Breakout leaders")).toBeTruthy();
   });
 });
 

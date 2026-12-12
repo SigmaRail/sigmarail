@@ -523,3 +523,30 @@ describe("members after the rules for the document as edited (ADR 0097, #812)", 
   });
 });
 
+
+describe("the query's rows and dates in the shared states (#1000)", () => {
+  test("a failed load of the rows says so with Retry, never as an empty table", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null)).mockResolvedValueOnce(MEMBERS);
+    renderResults();
+    await screen.findByText(/^Couldn't load the query's rows\./);
+    const failed = screen.getByTestId("v3-universe-rows-state");
+    expect(failed).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Retry$/);
+    expect(screen.queryByText("No members for this date.")).toBeNull();
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("AAA")).toBeTruthy();
+  });
+
+  test("says it is loading the query's rows while they are on their way", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise(() => undefined));
+    renderResults();
+    expect(await screen.findByTestId("v3-universe-rows-state")).toHaveTextContent(/^Loading the query's rows…$/);
+  });
+
+  test("says it is loading the market dates, and a failed load has Retry", async () => {
+    jest.mocked(fetchAsOfRange).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    renderResults();
+    await screen.findByText(/^Couldn't load the market dates\./);
+    const failed = screen.getByTestId("v3-universe-dates-state");
+    expect(failed).toHaveTextContent(/^Couldn't load the market dates\. The server took too long to answer\.Retry$/);
+  });
+});
