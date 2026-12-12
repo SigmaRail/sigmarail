@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
 import { ApiError } from "../api/httpErrors";
 import * as backtests from "../api/backtests";
@@ -81,11 +81,13 @@ function renderPanel({
   jest.mocked(paper.fetchPaperDeployment).mockImplementation(async (id) => deployments.find((d) => d.deployment_id === id) ?? deployment({ deployment_id: id }));
   if (deploymentsAnswer) jest.mocked(paper.fetchPaperDeployments).mockImplementation(deploymentsAnswer);
   const panel = <PromotePanel />;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       {learn ? <LearnProvider content={learn} storage={null}>{panel}</LearnProvider> : panel}
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
@@ -643,4 +645,25 @@ describe("Deploy's lists in the shared states (#1000 step 6)", () => {
     renderPanel({ deploymentsAnswer: () => new Promise(() => undefined) });
     expect(await screen.findByTestId("deployments-state")).toHaveTextContent(/^Loading your paper deployments…$/);
   });
+
+  it("a failed refetch keeps the runs and accounts on screen (Architect on 7e58d8fc)", async () => {
+    const client = renderPanel();
+    expect(await screen.findByTestId("deploy-selected-run")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Paper account")).toBeInTheDocument();
+    jest.mocked(backtests.fetchBacktestRuns).mockRejectedValue(TIMEOUT);
+    jest.mocked(live.fetchLiveAccountProfiles).mockRejectedValue(TIMEOUT);
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["backtest-runs", "deploy"] });
+      await client.refetchQueries({ queryKey: ["live-account-profiles"] });
+    });
+    // React Query tells the page on a zero-length timer: let it draw the failed refetch.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(client.getQueryState(["backtest-runs", "deploy"])?.status).toBe("error");
+    expect(client.getQueryState(["live-account-profiles"])?.status).toBe("error");
+    expect(within(screen.getByTestId("deploy-runs")).getByText("RS leaders")).toBeInTheDocument();
+    expect(screen.getByLabelText("Paper account")).toBeInTheDocument();
+    expect(screen.queryByTestId("deploy-runs-state")).toBeNull();
+    expect(screen.queryByTestId("paper-accounts-state")).toBeNull();
+  });
 });
+
