@@ -1,0 +1,176 @@
+{
+  "repo": "example/repo",
+  "pulls": [
+    {
+      "number": 10,
+      "title": "Data: a thing",
+      "created_at": "2026-12-01T10:00:00Z",
+      "merged_at": "2026-12-03T22:00:00Z",
+      "head_ref": "feat/10-thing",
+      "commits": [
+        {
+          "sha": "1111111111111111111111111111111111111111",
+          "parents": 1,
+          "title": "Data: the thing (#9)",
+          "date": "2026-12-01T08:00:00Z"
+        },
+        {
+          "sha": "2222222222222222222222222222222222222222",
+          "parents": 1,
+          "title": "MCP: PreviewSigmaRailQuery previews a query (#9)",
+          "date": "2026-12-01T09:00:00Z"
+        },
+        {
+          "sha": "3333333333333333333333333333333333333333",
+          "parents": 1,
+          "title": "Studio: the thing's wording (#10 review)",
+          "date": "2026-12-01T11:00:00Z"
+        },
+        {
+          "sha": "4444444444444444444444444444444444444444",
+          "parents": 2,
+          "title": "Merge branch 'main' into feat/10-thing",
+          "date": "2026-12-01T12:00:00Z"
+        },
+        {
+          "sha": "5555555555555555555555555555555555555555",
+          "parents": 1,
+          "title": "Revert \"Data: the thing (#9)\"",
+          "date": "2026-12-02T08:00:00Z"
+        },
+        {
+          "sha": "6666666666666666666666666666666666666666",
+          "parents": 1,
+          "title": "The restore reverts on main before the snapshots",
+          "date": "2026-12-02T09:00:00Z"
+        },
+        {
+          "sha": "7777777777777777777777777777777777777777",
+          "parents": 1,
+          "title": "Reviewer notes are kept",
+          "date": "2026-12-02T10:00:00Z"
+        },
+        {
+          "sha": "8888888888888888888888888888888888888888",
+          "parents": 1,
+          "title": "Glossary: the Architect's corrections",
+          "date": "2026-12-03T08:00:00Z"
+        }
+      ],
+      "ci_runs": [
+        {
+          "id": 104,
+          "created_at": "2026-12-03T10:00:00Z",
+          "conclusion": "success",
+          "ci_ok": null
+        },
+        {
+          "id": 101,
+          "created_at": "2026-12-01T10:05:00Z",
+          "conclusion": "failure",
+          "ci_ok": "failure"
+        },
+        {
+          "id": 105,
+          "created_at": "2026-12-04T00:00:00Z",
+          "conclusion": "success",
+          "ci_ok": null
+        },
+        {
+          "id": 102,
+          "created_at": "2026-12-01T12:00:00Z",
+          "conclusion": "cancelled",
+          "ci_ok": "cancelled"
+        },
+        {
+          "id": 103,
+          "created_at": "2026-12-02T09:00:00Z",
+          "conclusion": "success",
+          "ci_ok": "success"
+        }
+      ],
+      "cross_references": [
+        {
+          "number": 12,
+          "created_at": "2026-12-02T00:00:00Z",
+          "is_pull_request": false
+        },
+        {
+          "number": 13,
+          "created_at": "2026-12-02T01:00:00Z",
+          "is_pull_request": true
+        },
+        {
+          "number": 5,
+          "created_at": "2026-11-30T00:00:00Z",
+          "is_pull_request": false
+        },
+        {
+          "number": 12,
+          "created_at": "2026-12-02T00:00:00Z",
+          "is_pull_request": false
+        }
+      ]
+    },
+    {
+      "number": 11,
+      "title": "Spec: more",
+      "created_at": "2026-12-04T09:00:00Z",
+      "merged_at": "2026-12-04T21:00:00Z",
+      "head_ref": "feat/11-more",
+      "commits": [
+        {
+          "sha": "1111111111111111111111111111111111111111",
+          "parents": 1,
+          "title": "Data: the thing (#9)",
+          "date": "2026-12-01T08:00:00Z"
+        },
+        {
+          "sha": "8888888888888888888888888888888888888888",
+          "parents": 1,
+          "title": "Glossary: the Architect's corrections",
+          "date": "2026-12-03T08:00:00Z"
+        },
+        {
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "parents": 1,
+          "title": "Spec: a refused field reads as a sentence for a person (#11 design check)",
+          "date": "2026-12-04T09:30:00Z"
+        },
+        {
+          "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "parents": 1,
+          "title": "Spec: rules read as sentences (#11)",
+          "date": "2026-12-04T10:00:00Z"
+        },
+        {
+          "sha": "cccccccccccccccccccccccccccccccccccccccc",
+          "parents": 1,
+          "title": "Deploy: the designer's words (#11)",
+          "date": "2026-12-04T11:00:00Z"
+        },
+        {
+          "sha": "dddddddddddddddddddddddddddddddddddddddd",
+          "parents": 1,
+          "title": "Spec and backend: fixes from the #11 review",
+          "date": "2026-12-04T12:00:00Z"
+        }
+      ],
+      "ci_runs": [
+        {
+          "id": 201,
+          "created_at": "2026-12-04T09:10:00Z",
+          "conclusion": "failure",
+          "ci_ok": "failure"
+        },
+        {
+          "id": 202,
+          "created_at": "2026-12-04T12:10:00Z",
+          "conclusion": "failure",
+          "ci_ok": "failure"
+        }
+      ],
+      "cross_references": []
+    }
+  ]
+}
