@@ -30,6 +30,11 @@ from screens.marketsurge_payload import (
 logger = logging.getLogger(__name__)
 
 
+def _times(value: float | None, factor: float | None, digits: int = 2) -> float | None:
+    """The product, unknown when either side is."""
+    return None if value is None or factor is None else round(value * factor, digits)
+
+
 def get_stock_introspection(
     client: Any,
     ticker: str,
@@ -276,8 +281,10 @@ def get_stock_introspection(
             if 3.0 <= pe <= 120.0:
                 pe_samples.append(pe)
 
-    raw_median = float(sorted(pe_samples)[len(pe_samples) // 2]) if pe_samples else 20.0
-    median_pe = round(max(10.0, min(raw_median, 30.0)), 1)
+    # No usable P/E in the history means no median multiple, and nothing priced from one.
+    median_pe = None
+    if pe_samples:
+        median_pe = round(max(10.0, min(sorted(pe_samples)[len(pe_samples) // 2], 30.0)), 1)
 
     chart_series: list[dict[str, Any]] = []
     forward_candles: list[dict[str, Any]] = []
@@ -323,9 +330,9 @@ def get_stock_introspection(
                 })
             last_seen_mrq = mrq_tuple
 
-        eps_line_val = round(ttm_eps * median_pe, 2) if ttm_eps and ttm_eps > 0 else None
+        eps_line_val = _times(ttm_eps, median_pe) if ttm_eps and ttm_eps > 0 else None
         fair_value_15pe = round(ttm_eps * 15.0, 2) if ttm_eps and ttm_eps > 0 else None
-        normal_pe_val = round(ttm_eps * median_pe, 2) if ttm_eps and ttm_eps > 0 else None
+        normal_pe_val = _times(ttm_eps, median_pe) if ttm_eps and ttm_eps > 0 else None
 
         candle = {
             "time": d_str,
@@ -365,36 +372,21 @@ def get_stock_introspection(
             if c.get("is_earnings_report") or not report_anchors:
                 report_anchors.append((idx, ttm))
 
-    if len(report_anchors) >= 2:
-        # Extend backwards to index 0 if needed
-        first_idx, first_eps = report_anchors[0]
-        second_idx, second_eps = report_anchors[1]
-        drift_back = (second_eps - first_eps) / max(1, (second_idx - first_idx))
-        for j in range(0, first_idx):
-            steps = first_idx - j
-            interp_eps = max(0.01, first_eps - steps * drift_back)
-            chart_series[j]["eps_trailing_12m"] = round(interp_eps, 3)
-            chart_series[j]["eps_line_val"] = round(interp_eps * median_pe, 2)
-            chart_series[j]["fair_value_15pe"] = round(interp_eps * 15.0, 2)
-            chart_series[j]["normal_pe_val"] = round(interp_eps * median_pe, 2)
-            chart_series[j]["fair_value_price"] = round(interp_eps * median_pe, 2)
-            chart_series[j]["fv_band_p30"] = round(interp_eps * median_pe * 1.30, 2)
-            chart_series[j]["fv_band_p10"] = round(interp_eps * median_pe * 1.10, 2)
-            chart_series[j]["fv_band_m10"] = round(interp_eps * median_pe * 0.90, 2)
-            chart_series[j]["fv_band_m30"] = round(interp_eps * median_pe * 0.70, 2)
-            interp_eps = first_eps - steps * drift_back
-            if chart_series[j].get("eps_trailing_12m") is None:
-                chart_series[j]["eps_trailing_12m"] = round(max(0.01, interp_eps), 3)
-            if interp_eps > 0:
-                chart_series[j]["eps_line_val"] = round(interp_eps * median_pe, 2)
-                chart_series[j]["fair_value_15pe"] = round(interp_eps * 15.0, 2)
-                chart_series[j]["normal_pe_val"] = round(interp_eps * median_pe, 2)
-                chart_series[j]["fair_value_price"] = round(interp_eps * median_pe, 2)
-                chart_series[j]["fv_band_p30"] = round(interp_eps * median_pe * 1.30, 2)
-                chart_series[j]["fv_band_p10"] = round(interp_eps * median_pe * 1.10, 2)
-                chart_series[j]["fv_band_m10"] = round(interp_eps * median_pe * 0.90, 2)
-                chart_series[j]["fv_band_m30"] = round(interp_eps * median_pe * 0.70, 2)
+    def _set_bands(candle: dict[str, Any], eps: float) -> None:
+        candle["eps_line_val"] = _times(eps, median_pe)
+        candle["fair_value_15pe"] = round(eps * 15.0, 2)
+        candle["normal_pe_val"] = _times(eps, median_pe)
+        candle["fair_value_price"] = _times(eps, median_pe)
+        candle["fv_band_p30"] = _times(eps, median_pe and median_pe * 1.30)
+        candle["fv_band_p10"] = _times(eps, median_pe and median_pe * 1.10)
+        candle["fv_band_m10"] = _times(eps, median_pe and median_pe * 0.90)
+        candle["fv_band_m30"] = _times(eps, median_pe and median_pe * 0.70)
 
+    # A loss or an unreported figure is served as it is: nothing is interpolated or
+    # carried over it.
+    profitable = [(c["eps_trailing_12m"] or 0) > 0 for c in chart_series]
+
+    if len(report_anchors) >= 2:
         for k in range(len(report_anchors) - 1):
             idx_start, eps_start = report_anchors[k]
             idx_end, eps_end = report_anchors[k + 1]
@@ -402,57 +394,20 @@ def get_stock_introspection(
             if span <= 0:
                 continue
             for j in range(idx_start, idx_end):
-                ratio = (j - idx_start) / span
-                interp_eps = eps_start + ratio * (eps_end - eps_start)
-                if chart_series[j].get("eps_trailing_12m") is None:
-                    chart_series[j]["eps_trailing_12m"] = round(interp_eps, 3)
-                if interp_eps > 0:
-                    chart_series[j]["eps_line_val"] = round(interp_eps * median_pe, 2)
-                    chart_series[j]["fair_value_15pe"] = round(interp_eps * 15.0, 2)
-                    chart_series[j]["normal_pe_val"] = round(interp_eps * median_pe, 2)
-                    chart_series[j]["fair_value_price"] = round(interp_eps * median_pe, 2)
-                    chart_series[j]["fv_band_p30"] = round(interp_eps * median_pe * 1.30, 2)
-                    chart_series[j]["fv_band_p10"] = round(interp_eps * median_pe * 1.10, 2)
-                    chart_series[j]["fv_band_m10"] = round(interp_eps * median_pe * 0.90, 2)
-                    chart_series[j]["fv_band_m30"] = round(interp_eps * median_pe * 0.70, 2)
+                interp_eps = eps_start + (j - idx_start) / span * (eps_end - eps_start)
+                if profitable[j]:
+                    _set_bands(chart_series[j], interp_eps)
 
-        # Extend smoothly from last report date to the end of the historical series
+        # Extend from the last report date to the end of the historical series
         last_idx, last_eps = report_anchors[-1]
-        prev_idx, prev_eps = report_anchors[-2] if len(report_anchors) >= 2 else (last_idx - 60, last_eps)
+        prev_idx, prev_eps = report_anchors[-2]
         daily_drift = (last_eps - prev_eps) / max(1, (last_idx - prev_idx))
 
         for j in range(last_idx, len(chart_series)):
-            steps = j - last_idx
-            interp_eps = max(0.01, last_eps + steps * daily_drift)
-            if chart_series[j].get("eps_trailing_12m") is None:
+            if profitable[j]:
+                interp_eps = max(0.01, last_eps + (j - last_idx) * daily_drift)
                 chart_series[j]["eps_trailing_12m"] = round(interp_eps, 3)
-            if interp_eps > 0:
-                chart_series[j]["eps_line_val"] = round(interp_eps * median_pe, 2)
-                chart_series[j]["fair_value_15pe"] = round(interp_eps * 15.0, 2)
-                chart_series[j]["normal_pe_val"] = round(interp_eps * median_pe, 2)
-                chart_series[j]["fair_value_price"] = round(interp_eps * median_pe, 2)
-                chart_series[j]["fv_band_p30"] = round(interp_eps * median_pe * 1.30, 2)
-                chart_series[j]["fv_band_p10"] = round(interp_eps * median_pe * 1.10, 2)
-                chart_series[j]["fv_band_m10"] = round(interp_eps * median_pe * 0.90, 2)
-                chart_series[j]["fv_band_m30"] = round(interp_eps * median_pe * 0.70, 2)
-
-        # Extend smoothly from last report date to the end of the historical series
-        last_idx, last_eps = report_anchors[-1]
-        prev_idx, prev_eps = report_anchors[-2] if len(report_anchors) >= 2 else (last_idx - 60, last_eps)
-        daily_drift = (last_eps - prev_eps) / max(1, (last_idx - prev_idx))
-
-        for j in range(last_idx, len(chart_series)):
-            steps = j - last_idx
-            interp_eps = max(0.01, last_eps + steps * daily_drift)
-            chart_series[j]["eps_trailing_12m"] = round(interp_eps, 3)
-            chart_series[j]["eps_line_val"] = round(interp_eps * median_pe, 2)
-            chart_series[j]["fair_value_15pe"] = round(interp_eps * 15.0, 2)
-            chart_series[j]["normal_pe_val"] = round(interp_eps * median_pe, 2)
-            chart_series[j]["fair_value_price"] = round(interp_eps * median_pe, 2)
-            chart_series[j]["fv_band_p30"] = round(interp_eps * median_pe * 1.30, 2)
-            chart_series[j]["fv_band_p10"] = round(interp_eps * median_pe * 1.10, 2)
-            chart_series[j]["fv_band_m10"] = round(interp_eps * median_pe * 0.90, 2)
-            chart_series[j]["fv_band_m30"] = round(interp_eps * median_pe * 0.70, 2)
+                _set_bands(chart_series[j], interp_eps)
 
     # 4. Point-in-Time Valuation Forecast Model Query (screener_forecast_models_daily)
     fc_sql = """
@@ -491,49 +446,47 @@ def get_stock_introspection(
             c["fwd_track_1y"] = None
             c["fwd_track_2y"] = None
 
-    current_ttm_eps = as_of_dict.get("mrt_epsdil") or (chart_series[-1]["eps_trailing_12m"] if chart_series else 1.0)
+    current_ttm_eps = as_of_dict.get("mrt_epsdil")
+    has_earnings = current_ttm_eps is not None and current_ttm_eps > 0
 
-    def _cagr_pct(target_price: float, close_price: float) -> float | None:
+    def _cagr_pct(target_price: float | None, close_price: float) -> float | None:
         """Annualized CAGR from close to target over 2 years. None if undefined (negative ratio)."""
-        if close_price <= 0:
+        if target_price is None or close_price <= 0:
             return None
         ratio = target_price / close_price
         if ratio <= 0:
             return None
         return round(max(-100.0, min((ratio ** 0.5 - 1) * 100, 200.0)), 2)
 
-    if res_fc.result_rows:
+    growth_rate_pct = fwd_eps_1y = fwd_eps_2y = None
+    target_price_15x = target_price_normal_pe = fwd_peg_ratio = None
+    # A forecast is computed from positive trailing earnings; a row left from before
+    # they became unknown says nothing about them now.
+    if has_earnings and res_fc.result_rows:
         frow = res_fc.result_rows[0]
         growth_rate_pct = max(-20.0, min(float(frow[0]), 35.0))
         fwd_eps_1y = float(frow[1])
         fwd_eps_2y = float(frow[2])
         target_price_15x = float(frow[3])
-        target_price_normal_pe = round(fwd_eps_2y * median_pe, 2)
-        fwd_cagr_2y_normal_pe = _cagr_pct(target_price_normal_pe, close_val)
+        target_price_normal_pe = _times(fwd_eps_2y, median_pe)
         fwd_peg_ratio = float(frow[6])
-    else:
-        # Dynamic fallback calculation
-        growth_rate_pct = 8.0
-        fwd_eps_1y = round(current_ttm_eps * (1 + (growth_rate_pct / 100)), 3)
-        fwd_eps_2y = round(current_ttm_eps * ((1 + (growth_rate_pct / 100)) ** 2), 3)
-        target_price_15x = round(fwd_eps_2y * 15.0, 2)
-        target_price_normal_pe = round(fwd_eps_2y * median_pe, 2)
-        fwd_cagr_2y_normal_pe = _cagr_pct(target_price_normal_pe, close_val)
-        fwd_peg_ratio = round((close_val / max(0.01, current_ttm_eps)) / max(0.1, growth_rate_pct), 2) if current_ttm_eps > 0 else 0.0
+    fwd_cagr_2y_normal_pe = _cagr_pct(target_price_normal_pe, close_val)
 
     cagr_15x_2y = _cagr_pct(target_price_15x, close_val)
-    current_fair_value = round(current_ttm_eps * median_pe, 2)
-    val_spread = round(((close_val - current_fair_value) / max(0.01, current_fair_value)) * 100, 2) if current_fair_value > 0 else 0.0
-    if val_spread <= -20.0:
-        val_status = "Significantly Undervalued"
-    elif val_spread <= -5.0:
-        val_status = "Modestly Undervalued"
-    elif val_spread <= 5.0:
-        val_status = "Fairly Valued"
-    elif val_spread <= 20.0:
-        val_status = "Modestly Overvalued"
-    else:
-        val_status = "Significantly Overvalued"
+    current_fair_value = _times(current_ttm_eps, median_pe) if has_earnings else None
+    val_spread = val_status = None
+    if current_fair_value is not None:
+        val_spread = round(((close_val - current_fair_value) / max(0.01, current_fair_value)) * 100, 2)
+        if val_spread <= -20.0:
+            val_status = "Significantly Undervalued"
+        elif val_spread <= -5.0:
+            val_status = "Modestly Undervalued"
+        elif val_spread <= 5.0:
+            val_status = "Fairly Valued"
+        elif val_spread <= 20.0:
+            val_status = "Modestly Overvalued"
+        else:
+            val_status = "Significantly Overvalued"
 
     valuation_forecast = {
         "growth_rate_pct": growth_rate_pct,
@@ -559,64 +512,65 @@ def get_stock_introspection(
         else:
             break
 
-    base_eps = current_ttm_eps or 1.0
-    if anchor_idx >= 0 and chart_series[anchor_idx].get("eps_trailing_12m"):
-        base_eps = chart_series[anchor_idx]["eps_trailing_12m"]
-
-    growth_step_daily = (1 + (growth_rate_pct / 100)) ** (1.0 / 252.0) - 1.0
-
-    try:
-        anchor_d = datetime.date.fromisoformat(as_of_date)
-    except Exception:
-        anchor_d = datetime.date.today()
-
-    curr_d = anchor_d
     forecast_days_map: dict[str, dict[str, Any]] = {}
+    if growth_rate_pct is not None:
+        base_eps = current_ttm_eps
+        if anchor_idx >= 0 and chart_series[anchor_idx].get("eps_trailing_12m"):
+            base_eps = chart_series[anchor_idx]["eps_trailing_12m"]
 
-    # Anchor day zero
-    forecast_days_map[as_of_date] = {
-        "forecast_eps": round(base_eps, 3),
-        "forecast_pe_norm": round(base_eps * median_pe, 2),
-        "forecast_pe_15": round(base_eps * 15.0, 2),
-        "forecast_pe_10": round(base_eps * 10.0, 2),
-        "forecast_pe_12_5": round(base_eps * 12.5, 2),
-        "forecast_pe_17_5": round(base_eps * 17.5, 2),
-        "forecast_pe_20": round(base_eps * 20.0, 2),
-        "forecast_pe_25": round(base_eps * 25.0, 2),
-        "is_fy1": False,
-        "is_fy2": False,
-    }
+        growth_step_daily = (1 + (growth_rate_pct / 100)) ** (1.0 / 252.0) - 1.0
 
-    for day_i in range(1, 505):
-        curr_d += datetime.timedelta(days=1)
-        if curr_d.weekday() >= 5:
-            continue
-        fut_d_str = curr_d.isoformat()
-        projected_eps = base_eps * ((1.0 + growth_step_daily) ** day_i)
+        try:
+            anchor_d = datetime.date.fromisoformat(as_of_date)
+        except Exception:
+            anchor_d = datetime.date.today()
 
-        pe_10 = round(projected_eps * 10.0, 2)
-        pe_12_5 = round(projected_eps * 12.5, 2)
-        pe_15 = round(projected_eps * 15.0, 2)
-        pe_17_5 = round(projected_eps * 17.5, 2)
-        pe_20 = round(projected_eps * 20.0, 2)
-        pe_25 = round(projected_eps * 25.0, 2)
-        pe_norm = round(projected_eps * median_pe, 2)
+        curr_d = anchor_d
 
-        is_fy1 = day_i == 252
-        is_fy2 = day_i == 500
-
-        forecast_days_map[fut_d_str] = {
-            "forecast_eps": round(projected_eps, 3),
-            "forecast_pe_norm": pe_norm,
-            "forecast_pe_15": pe_15,
-            "forecast_pe_10": pe_10,
-            "forecast_pe_12_5": pe_12_5,
-            "forecast_pe_17_5": pe_17_5,
-            "forecast_pe_20": pe_20,
-            "forecast_pe_25": pe_25,
-            "is_fy1": is_fy1,
-            "is_fy2": is_fy2,
+        # Anchor day zero
+        forecast_days_map[as_of_date] = {
+            "forecast_eps": round(base_eps, 3),
+            "forecast_pe_norm": _times(base_eps, median_pe),
+            "forecast_pe_15": round(base_eps * 15.0, 2),
+            "forecast_pe_10": round(base_eps * 10.0, 2),
+            "forecast_pe_12_5": round(base_eps * 12.5, 2),
+            "forecast_pe_17_5": round(base_eps * 17.5, 2),
+            "forecast_pe_20": round(base_eps * 20.0, 2),
+            "forecast_pe_25": round(base_eps * 25.0, 2),
+            "is_fy1": False,
+            "is_fy2": False,
         }
+
+        for day_i in range(1, 505):
+            curr_d += datetime.timedelta(days=1)
+            if curr_d.weekday() >= 5:
+                continue
+            fut_d_str = curr_d.isoformat()
+            projected_eps = base_eps * ((1.0 + growth_step_daily) ** day_i)
+
+            pe_10 = round(projected_eps * 10.0, 2)
+            pe_12_5 = round(projected_eps * 12.5, 2)
+            pe_15 = round(projected_eps * 15.0, 2)
+            pe_17_5 = round(projected_eps * 17.5, 2)
+            pe_20 = round(projected_eps * 20.0, 2)
+            pe_25 = round(projected_eps * 25.0, 2)
+            pe_norm = _times(projected_eps, median_pe)
+
+            is_fy1 = day_i == 252
+            is_fy2 = day_i == 500
+
+            forecast_days_map[fut_d_str] = {
+                "forecast_eps": round(projected_eps, 3),
+                "forecast_pe_norm": pe_norm,
+                "forecast_pe_15": pe_15,
+                "forecast_pe_10": pe_10,
+                "forecast_pe_12_5": pe_12_5,
+                "forecast_pe_17_5": pe_17_5,
+                "forecast_pe_20": pe_20,
+                "forecast_pe_25": pe_25,
+                "is_fy1": is_fy1,
+                "is_fy2": is_fy2,
+            }
 
     # Apply ghost forecast bands to existing candles in chart_series
     existing_times = set()
@@ -674,10 +628,10 @@ def get_stock_introspection(
                 "pe_25_0": fc_info["forecast_pe_25"],
                 "pe_normal": fc_info["forecast_pe_norm"],
                 "fair_value_price": fc_info["forecast_pe_norm"],
-                "fv_band_p30": round(fc_info["forecast_pe_norm"] * 1.30, 2),
-                "fv_band_p10": round(fc_info["forecast_pe_norm"] * 1.10, 2),
-                "fv_band_m10": round(fc_info["forecast_pe_norm"] * 0.90, 2),
-                "fv_band_m30": round(fc_info["forecast_pe_norm"] * 0.70, 2),
+                "fv_band_p30": _times(fc_info["forecast_pe_norm"], 1.30),
+                "fv_band_p10": _times(fc_info["forecast_pe_norm"], 1.10),
+                "fv_band_m10": _times(fc_info["forecast_pe_norm"], 0.90),
+                "fv_band_m30": _times(fc_info["forecast_pe_norm"], 0.70),
                 "fwd_track_1y": fc_info["forecast_pe_norm"] if day_i <= 252 else None,
                 "fwd_track_2y": fc_info["forecast_pe_norm"],
                 "is_earnings_report": bool(fc_info["is_fy1"] or fc_info["is_fy2"]),
@@ -748,7 +702,7 @@ def get_stock_introspection(
         actual_latest = forward_candles[-1]["close"]
         forecast_calibration["actual_peak_price"] = actual_peak
         forecast_calibration["actual_latest_price"] = actual_latest
-        if target_price_normal_pe > 0:
+        if target_price_normal_pe is not None and target_price_normal_pe > 0:
             forecast_calibration["target_achieved_pct"] = round((actual_peak / target_price_normal_pe) * 100, 1)
 
         # Actual EPS ~1Y (252 bars) and ~2Y (500 bars) forward
@@ -756,14 +710,14 @@ def get_stock_introspection(
         if eps_candles_1y:
             act_1y_eps = eps_candles_1y[-1]["eps_trailing_12m"]
             forecast_calibration["actual_eps_1y"] = act_1y_eps
-            if fwd_eps_1y > 0 and act_1y_eps is not None:
+            if fwd_eps_1y is not None and fwd_eps_1y > 0 and act_1y_eps is not None:
                 forecast_calibration["eps_beat_1y_pct"] = round(((act_1y_eps / fwd_eps_1y) - 1) * 100, 1)
 
         eps_candles_2y = [c for c in forward_candles if c.get("eps_trailing_12m") is not None]
         if len(forward_candles) >= 250 and eps_candles_2y:
             act_2y_eps = eps_candles_2y[-1]["eps_trailing_12m"]
             forecast_calibration["actual_eps_2y"] = act_2y_eps
-            if fwd_eps_2y > 0 and act_2y_eps is not None:
+            if fwd_eps_2y is not None and fwd_eps_2y > 0 and act_2y_eps is not None:
                 forecast_calibration["eps_beat_2y_pct"] = round(((act_2y_eps / fwd_eps_2y) - 1) * 100, 1)
 
         # Realized CAGR
@@ -1207,6 +1161,8 @@ def get_stock_introspection(
                 res_peers = client.query(peers_sql_fallback, parameters={"as_of": as_of_date, "ticker": sym})
 
             for pr in res_peers.result_rows:
+                if not pr[6]:  # no forecast row: the join answered column defaults
+                    pr = (*pr[:5], *[None] * 7)
                 if not peer_group_name and pr[2]:
                     peer_group_name = str(pr[2])
                 industry_peers.append({
@@ -1216,12 +1172,12 @@ def get_stock_introspection(
                     "close": round(float(pr[3]), 2) if pr[3] is not None else 0.0,
                     "rs_rating": round(float(pr[4]), 0) if pr[4] is not None else None,
                     "growth_rate_pct": round(float(pr[5]), 1) if pr[5] is not None else None,
-                    "historical_median_pe": round(float(pr[6]), 1) if pr[6] is not None else 20.0,
+                    "historical_median_pe": round(float(pr[6]), 1) if pr[6] is not None else None,
                     "target_price_15x": round(float(pr[7]), 2) if pr[7] is not None else None,
                     "target_price_normal_pe": round(float(pr[8]), 2) if pr[8] is not None else None,
                     "fwd_cagr_2y_normal_pe": round(float(pr[9]), 1) if pr[9] is not None else None,
                     "valuation_spread_pct": round(float(pr[10]), 1) if pr[10] is not None else None,
-                    "valuation_status": str(pr[11] or "Fairly Valued"),
+                    "valuation_status": str(pr[11]) if pr[11] else None,
                 })
         except Exception:
             pass

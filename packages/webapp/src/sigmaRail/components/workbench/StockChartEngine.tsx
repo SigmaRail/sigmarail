@@ -102,7 +102,8 @@ interface StockChartEngineProps {
   screenAsOfDate: string;
   inspectedDate: string;
   onSelectDate: (dateStr: string) => void;
-  historicalMedianPe?: number;
+  /** The ticker's median P/E; ``null`` or absent when it isn't known. */
+  historicalMedianPe?: number | null;
   quarterlyGrowth?: QuarterlyGrowthPoint[];
   annualGrowth?: AnnualGrowthPoint[];
   earningsEvents?: EarningsReportEvent[];
@@ -312,7 +313,7 @@ export function StockChartEngine({
   screenAsOfDate,
   inspectedDate,
   onSelectDate,
-  historicalMedianPe = 20,
+  historicalMedianPe,
   quarterlyGrowth = [],
   earningsEvents = [],
   revealFuture,
@@ -575,10 +576,12 @@ export function StockChartEngine({
   const displayDailyCandles = useMemo(() => {
     let list = revealFuture ? candles : candles.filter((c) => !c.is_future);
     if (customGrowthRate === null || customGrowthRate === undefined) return list;
+    // A projection needs a known median multiple and a profit to grow (#1078).
+    if (historicalMedianPe === null || historicalMedianPe === undefined) return list;
 
     const isPast = inspectedDate < screenAsOfDate;
     const boundedGrowth = Math.max(-20.0, Math.min(customGrowthRate, 35.0));
-    const medianPe = Math.max(10.0, Math.min(historicalMedianPe || 20.0, 30.0));
+    const medianPe = Math.max(10.0, Math.min(historicalMedianPe, 30.0));
     const growthStep = Math.pow(1 + boundedGrowth / 100, 1 / 252) - 1;
 
     // Find anchor index at inspectedDate
@@ -593,7 +596,8 @@ export function StockChartEngine({
 
     if (anchorIdx < 0) return list;
     const anchorCandle = list[anchorIdx];
-    const baseEps = anchorCandle.eps_trailing_12m || 1.0;
+    const baseEps = anchorCandle.eps_trailing_12m;
+    if (baseEps === null || baseEps === undefined || baseEps <= 0) return list;
 
     return list.map((c, idx) => {
       if (idx < anchorIdx) return c;
@@ -985,12 +989,15 @@ export function StockChartEngine({
     );
     volumeSeries.setData(volData);
 
+    const medianLabel =
+      historicalMedianPe === null || historicalMedianPe === undefined ? "" : `${historicalMedianPe}x`;
+
     // 3. Trailing EPS Trajectory Line (Trailing 12M EPS * Median P/E Multiple)
     if (showEpsLine) {
       const epsSeries = chart.addSeries(LineSeries, {
         color: "#10b981", // Green fundamental trajectory
         lineWidth: 2,
-        title: `EPS (${historicalMedianPe}x)`,
+        title: medianLabel ? `EPS (${medianLabel})` : "EPS",
       });
       const epsData: LineData<Time>[] = dedupeByTime(
         bars
@@ -1030,7 +1037,7 @@ export function StockChartEngine({
         color: "#38bdf8", // Sky blue normal P/E line
         lineWidth: 2,
         lineStyle: isPastInspection ? 2 : 0,
-        title: `${historicalMedianPe}x`,
+        title: medianLabel,
       });
       const normalData: LineData<Time>[] = bars
         .filter((c) => {
