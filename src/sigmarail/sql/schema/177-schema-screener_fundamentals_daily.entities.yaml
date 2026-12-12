@@ -529,6 +529,22 @@ entities:
     column: mrq_ebitdamargin_sector_rank
     table: screener_fundamentals_daily
   computability: sigmarail_native
+- id: sigmarail.mart.screener_fundamentals_daily.arq_datekey
+  kind: concept
+  title: arq_datekey
+  definition: 'kind=delivery_projection. Filing date of the ARQ values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.'
+  binds:
+    column: arq_datekey
+    table: screener_fundamentals_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_fundamentals_daily.arq_filings
+  kind: concept
+  title: arq_filings
+  definition: kind=delivery_projection. How many filings of the current ARQ period were known on this session (ADR 0105 rule 4). Unknown with no known filing.
+  binds:
+    column: arq_filings
+    table: screener_fundamentals_daily
+  computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.arq_revenue
   kind: concept
   title: Revenue, quarter as reported (reporting currency)
@@ -881,6 +897,22 @@ entities:
     column: mry_ebitdamargin_sector_rank
     table: screener_fundamentals_daily
   computability: sigmarail_native
+- id: sigmarail.mart.screener_fundamentals_daily.ary_datekey
+  kind: concept
+  title: ary_datekey
+  definition: 'kind=delivery_projection. Filing date of the ARY values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.'
+  binds:
+    column: ary_datekey
+    table: screener_fundamentals_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_fundamentals_daily.ary_filings
+  kind: concept
+  title: ary_filings
+  definition: kind=delivery_projection. How many filings of the current ARY period were known on this session (ADR 0105 rule 4). Unknown with no known filing.
+  binds:
+    column: ary_filings
+    table: screener_fundamentals_daily
+  computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.ary_revenue
   kind: concept
   title: Revenue, fiscal year as reported (reporting currency)
@@ -1079,6 +1111,22 @@ entities:
   definition: Revenue acceleration FY (ARY)
   binds:
     column: ary_revenue_acceleration_fy
+    table: screener_fundamentals_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_fundamentals_daily.art_datekey
+  kind: concept
+  title: art_datekey
+  definition: 'kind=delivery_projection. Filing date of the ART values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.'
+  binds:
+    column: art_datekey
+    table: screener_fundamentals_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.screener_fundamentals_daily.art_filings
+  kind: concept
+  title: art_filings
+  definition: kind=delivery_projection. How many filings of the current ART period were known on this session (ADR 0105 rule 4). Unknown with no known filing.
+  binds:
+    column: art_filings
     table: screener_fundamentals_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_fundamentals_daily.art_ncfo

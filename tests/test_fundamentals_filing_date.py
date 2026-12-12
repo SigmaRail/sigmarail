@@ -378,7 +378,7 @@ def test_art_derived_a_missing_quarter_leaves_its_comparisons_unknown():
 # --- rule 5: the restated ranks keep today's calendar-period values --------------
 
 TICKERS_DDL = (
-    "CREATE TABLE tickers (`table` String, ticker String, sector String, industry String, lastupdated DateTime DEFAULT now()) "
+    "CREATE TABLE tickers (`table` String, ticker String, name String DEFAULT ticker, sector String, industry String, lastupdated DateTime DEFAULT now()) "
     "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);\n"
     "INSERT INTO tickers (`table`, ticker, sector, industry) VALUES "
     "('SEP', 'AAA', 'Tech', 'Software'), ('SEP', 'BBB', 'Tech', 'Software'), ('SEP', 'CCC', 'Tech', 'Software');\n"
@@ -427,4 +427,141 @@ def test_art_derived_restated_ranks_a_quarter_and_compares_cash_posture_with_mrt
         ("AAA", "2024-03-31", "50", "0"),
         ("BBB", "2024-03-31", "100", "1"),
         ("CCC", "2024-03-31", "0", "\\N"),
+    ]
+
+
+# --- rules 2 and 4: daily_fundamentals reads what a session knows ----------------
+
+DAILY = "15-schema-daily_fundamentals.sql"
+DAILY_METRICS_DDL = (
+    "CREATE TABLE daily_metrics (ticker String, date Date, lastupdated DateTime DEFAULT now()) "
+    "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);\n"
+)
+
+
+def _sessions(ticker, days):
+    return f"INSERT INTO daily_metrics (ticker, date) VALUES {', '.join(f'({chr(39)}{ticker}{chr(39)}, {chr(39)}{d}{chr(39)})' for d in days)};\n"
+
+
+def _daily(filings, sessions, columns):
+    setup = [
+        SF1_DDL, DAILY_METRICS_DDL, _sessions("AAPL", sessions), *filings,
+        fill(AS_REPORTED["arq"]), fill(AS_REPORTED["ary"]), fill(AS_REPORTED["art"]),
+        fill(ARQ_DERIVED), fill(ARY_DERIVED), fill(ART_DERIVED),
+        fill(DAILY, params=", force_refresh=1"),
+    ]
+    return {r[0]: r[1:] for r in rows(setup, f"SELECT date, {columns} FROM daily_fundamentals FINAL ORDER BY date")}
+
+
+def test_daily_fundamentals_reads_only_point_in_time_sources():
+    config = _config(DAILY)
+    assert config["sources"] == ["daily_metrics", "arq", "arq_derived", "ary", "ary_derived", "art", "art_derived"]
+    assert config["lookahead_sessions"] == 0
+    text = (SCHEMA / DAILY).read_text(encoding="utf-8")
+    for gone in ("mrt_", "mrq_", "mry_", "company_name", "_industry_rank", "_sector_rank", "cash_posture_disagree"):
+        assert gone not in text, gone
+    for fact in ("arq_datekey", "arq_filings", "ary_datekey", "ary_filings", "art_datekey", "art_filings",
+                 "art_roe", "art_currentratio", "art_grossmargin", "art_netmargin"):
+        assert f"`{fact}`" in text, fact
+
+
+@needs_local
+def test_a_quarter_filed_on_a_friday_first_counts_on_the_next_session():
+    # AAPL's FY24 Q4 (period end 2024-09-28) was filed on Friday 2024-11-01 (#983).
+    filings = [
+        sf1_row("AAPL", "ARQ", "2024-08-02", "2024-06-29", "2024-06-30", revenue=85.8, epsdil=1.40),
+        sf1_row("AAPL", "ARQ", "2024-11-01", "2024-09-28", "2024-09-30", revenue=94.9, epsdil=0.97),
+    ]
+    got = _daily(filings, ["2024-08-01", "2024-08-02", "2024-08-05", "2024-10-31", "2024-11-01", "2024-11-04"],
+                 "arq_revenue, arq_datekey, arq_filings, ary_revenue, ary_datekey")
+    # No filing known before the first one: every ARQ field is unknown, and so is every ARY field.
+    assert got["2024-08-01"] == ("\\N", "\\N", "\\N", "\\N", "\\N")
+    assert got["2024-08-02"] == ("\\N", "\\N", "\\N", "\\N", "\\N"), "not on its own filing date"
+    assert got["2024-08-05"] == ("85.8", "2024-08-02", "1", "\\N", "\\N")
+    assert got["2024-11-01"] == ("85.8", "2024-08-02", "1", "\\N", "\\N")
+    assert got["2024-11-04"] == ("94.9", "2024-11-01", "1", "\\N", "\\N")
+
+
+@needs_local
+def test_a_refiling_of_the_current_quarter_switches_datekey_and_filings_on_the_session_after():
+    # LCNB's 2026-09-30 quarter, filed 2026-11-04 and again 2026-11-19 (ADR 0105, done when).
+    filings = [
+        sf1_row("AAPL", "ARQ", "2026-11-04", "2026-09-30", "2026-09-30", revenue=50),
+        sf1_row("AAPL", "ARQ", "2026-11-19", "2026-09-30", "2026-09-30", revenue=52),
+    ]
+    got = _daily(filings, ["2026-11-04", "2026-11-05", "2026-11-19", "2026-11-20"], "arq_revenue, arq_datekey, arq_filings")
+    assert got["2026-11-04"] == ("\\N", "\\N", "\\N")
+    assert got["2026-11-05"] == ("50", "2026-11-04", "1")
+    assert got["2026-11-19"] == ("50", "2026-11-04", "1")
+    assert got["2026-11-20"] == ("52", "2026-11-19", "2")
+
+
+@needs_local
+def test_the_art_ratings_inputs_come_from_the_filing_in_use():
+    filings = [sf1_row("AAPL", "ART", "2024-11-01", "2024-09-28", "2024-09-30", roe=1.6, currentratio=0.87,
+                       grossmargin=0.46, netmargin=0.24, ncfo=118, capex=-9.4)]
+    got = _daily(filings, ["2024-11-04"], "art_roe, art_currentratio, art_grossmargin, art_netmargin, art_datekey")
+    assert got["2024-11-04"] == ("1.6", "0.87", "0.46", "0.24", "2024-11-01")
+
+
+# --- rule 5: the restated split keeps every delivered column ----------------------
+
+DELIVERY = "177-schema-screener_fundamentals_daily.sql"
+RESTATED = "15-schema-daily_fundamentals_restated.sql"
+ART_RATINGS_INPUTS = {"art_roe", "art_currentratio", "art_grossmargin", "art_netmargin"}
+
+
+def _table_columns(file_name, table):
+    text = (SCHEMA / file_name).read_text(encoding="utf-8")
+    body = text[text.index(f"CREATE TABLE IF NOT EXISTS {table}\n"):]
+    return re.findall(r"^    `(\w+)` ", body[: body.index("\n)\n")], re.M)
+
+
+def test_the_delivery_reads_each_column_from_exactly_one_of_the_two_tables():
+    pit = set(_table_columns(DAILY, "daily_fundamentals")) - {"build_id"}
+    restated = set(_table_columns(RESTATED, "daily_fundamentals_restated")) - {"build_id"}
+    keys = {"ticker", "date", "lastupdated"}
+    assert len(restated - keys) == 90
+    assert not (pit & restated) - keys
+    delivered = set(_table_columns(DELIVERY, "screener_fundamentals_daily")) - {"build_id"}
+    # Every column of both tables is delivered, the six facts with them; the ratings' ART inputs are not (ADR 0106).
+    assert delivered == (pit - ART_RATINGS_INPUTS) | restated
+    config = _config(DELIVERY)
+    reads = config["reads"]
+    assert set(reads) == {"daily_fundamentals", "daily_fundamentals_restated"}
+    assert set(reads["daily_fundamentals"]) == pit - keys - ART_RATINGS_INPUTS
+    assert set(reads["daily_fundamentals_restated"]) == restated - keys
+
+
+def _create_tables(*file_names):
+    out = []
+    for name in file_names:
+        text = (SCHEMA / name).read_text(encoding="utf-8")
+        start = text.index("CREATE TABLE IF NOT EXISTS")
+        # A column comment can hold a semicolon: the statement ends after its ENGINE clause.
+        out.append(text[start: text.index(";", text.index("\nENGINE", start)) + 1] + "\n")
+    return out
+
+
+@needs_local
+def test_the_restated_table_and_the_delivery_run_together():
+    setup = [
+        SF1_DDL, DAILY_METRICS_DDL, TICKERS_DDL.replace("'AAA'", "'AAPL'", 1), _sessions("AAPL", ["2024-11-01", "2024-11-04"]),
+        *_create_tables("12-schema-mrq.sql", "13-schema-mrt.sql", "14-schema-mry.sql",
+                        "169-schema-mrq_derived.sql", "170-schema-mrt_derived.sql", "171-schema-mry_derived.sql"),
+        "INSERT INTO mrt (ticker, date, roe) VALUES ('AAPL', '2024-09-30', 1.5);\n",
+        sf1_row("AAPL", "ARQ", "2024-11-01", "2024-09-28", "2024-09-30", revenue=94.9),
+        sf1_row("AAPL", "ART", "2024-11-01", "2024-09-28", "2024-09-30", ncfo=118, capex=-9.4),
+        fill(AS_REPORTED["arq"]), fill(AS_REPORTED["ary"]), fill(AS_REPORTED["art"]),
+        fill(ARQ_DERIVED), fill(ARY_DERIVED), fill(ART_DERIVED),
+        fill("172-schema-ary_derived_restated.sql"), fill("173-schema-art_derived_restated.sql"),
+        fill(DAILY, params=", force_refresh=1"), fill(RESTATED, params=", force_refresh=1"),
+        fill(DELIVERY),
+    ]
+    got = rows(setup, "SELECT date, arq_revenue, arq_datekey, mrt_roe, sector, art_capex_to_ocf_industry_rank "
+                      "FROM screener_fundamentals_daily FINAL ORDER BY date")
+    # The restated MRT value shows from its period end, as before; the ARQ filing from the session after it.
+    assert got == [
+        ("2024-11-01", "\\N", "\\N", "1.5", "Tech", "0"),
+        ("2024-11-04", "94.9", "2024-11-01", "1.5", "Tech", "0"),
     ]

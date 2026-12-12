@@ -143,7 +143,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings (
     is_stage_2_advancing,
     lastupdated
 )
-COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","stage_analysis","daily_metrics_derived","market_regime_signals_daily","technical_ratings","daily_valuation","tickers","industry_group_strength"],"chunk_size":"3m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_fundamentals":["mrt_roe","mrt_currentratio","mrt_grossmargin","mrt_netmargin","arq_revenue_growth_yoy","arq_eps_growth_yoy","arq_fcf_growth_yoy","arq_eps_growth_qoq","arq_eps_acceleration_qoq","arq_revenue_growth_qoq","arq_revenue_acceleration_qoq","ary_eps_growth_3y_cagr","ary_revenue_growth_3y_cagr"],"stage_analysis":["stage_code","stage_quality"],"daily_metrics_derived":["vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_consolidation_days_5pct_30d","breakout_signal"],"market_regime_signals_daily":["weekly_allocation_fraction"],"technical_ratings":["technical_composite"],"daily_valuation":["pb","pe","ps"],"tickers":["ticker","sicindustry"],"industry_group_strength":["industry_group_rank"]}}'
+COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","daily_fundamentals_restated","stage_analysis","daily_metrics_derived","market_regime_signals_daily","technical_ratings","daily_valuation","tickers","industry_group_strength"],"chunk_size":"3m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_fundamentals":["arq_revenue_growth_yoy","arq_eps_growth_yoy","arq_fcf_growth_yoy","arq_eps_growth_qoq","arq_eps_acceleration_qoq","arq_revenue_growth_qoq","arq_revenue_acceleration_qoq","ary_eps_growth_3y_cagr","ary_revenue_growth_3y_cagr"],"daily_fundamentals_restated":["mrt_roe","mrt_currentratio","mrt_grossmargin","mrt_netmargin"],"stage_analysis":["stage_code","stage_quality"],"daily_metrics_derived":["vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_consolidation_days_5pct_30d","breakout_signal"],"market_regime_signals_daily":["weekly_allocation_fraction"],"technical_ratings":["technical_composite"],"daily_valuation":["pb","pe","ps"],"tickers":["ticker","sicindustry"],"industry_group_strength":["industry_group_rank"]}}'
 AS
 SELECT
     ticker,
@@ -191,10 +191,10 @@ FROM (
         if(isFinite(df.arq_eps_growth_qoq), df.arq_eps_growth_qoq, NULL) AS _eps_qoq,
         if(isFinite(df.arq_revenue_growth_qoq), df.arq_revenue_growth_qoq, NULL) AS _rev_qoq,
         if(isFinite(df.arq_fcf_growth_yoy), df.arq_fcf_growth_yoy, NULL) AS _fcf_yoy,
-        if(isFinite(df.mrt_grossmargin), df.mrt_grossmargin, NULL) AS _gross_margin,
-        if(isFinite(df.mrt_netmargin), df.mrt_netmargin, NULL) AS _net_margin,
-        if(isFinite(df.mrt_currentratio), df.mrt_currentratio, NULL) AS _current_ratio,
-        if(isFinite(df.mrt_roe), df.mrt_roe, NULL) AS _roe,
+        if(isFinite(dfr.mrt_grossmargin), dfr.mrt_grossmargin, NULL) AS _gross_margin,
+        if(isFinite(dfr.mrt_netmargin), dfr.mrt_netmargin, NULL) AS _net_margin,
+        if(isFinite(dfr.mrt_currentratio), dfr.mrt_currentratio, NULL) AS _current_ratio,
+        if(isFinite(dfr.mrt_roe), dfr.mrt_roe, NULL) AS _roe,
         if(sa.ticker = '', NULL, sa.stage_quality) AS _stage_quality,
         if(tr.ticker = '', NULL, tr.technical_composite) AS _technical_composite,
 
@@ -369,6 +369,12 @@ FROM (
         now() AS lastupdated
 
     FROM daily_fundamentals df FINAL
+    -- The four MRT inputs are restated values (ADR 0105 rule 5) until ADR 0106 moves them to ART.
+    LEFT JOIN (
+        SELECT ticker, date, mrt_roe, mrt_currentratio, mrt_grossmargin, mrt_netmargin
+        FROM daily_fundamentals_restated FINAL
+        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+    ) AS dfr ON df.ticker = dfr.ticker AND df.date = dfr.date
     LEFT JOIN stage_analysis sa FINAL ON df.ticker = sa.ticker AND df.date = sa.date
     LEFT JOIN daily_metrics_derived dmd FINAL ON df.ticker = dmd.ticker AND df.date = dmd.date
     LEFT JOIN market_regime_signals_daily mrs FINAL ON df.date = mrs.date

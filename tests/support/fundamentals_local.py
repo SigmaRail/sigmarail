@@ -65,7 +65,7 @@ def run(statements: Iterable[str], query: str) -> list[list[str]]:
         ["clickhouse", "local", "--multiquery", "--query", sql],
         capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL,
     )
-    assert done.returncode == 0, done.stderr[-3000:]
+    assert done.returncode == 0, done.stderr[:1500] + " ... " + done.stderr[-500:]
     return [line.split("\t") for line in done.stdout.splitlines()]
 
 

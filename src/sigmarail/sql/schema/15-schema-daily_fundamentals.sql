@@ -1,6 +1,7 @@
 -- =============================================================================
--- L4 ASOF fund daily (kind=delivery_projection) — Episode A0+
--- Populated by transform 25-daily-fundamentals.sql (ASOF L1 + L2 *_derived).
+-- L4 ASOF fund daily (kind=delivery_projection): the point-in-time fundamentals.
+-- Each as-reported dimension counts from the session after its filing (ADR 0105).
+-- The restated columns are in daily_fundamentals_restated.
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS daily_fundamentals
@@ -8,69 +9,8 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `ticker` String COMMENT 'Stock ticker symbol',
     `date` Date COMMENT 'Trading date for technicals / Calendar date for fundamentals',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the latest underlying data used for this record',
-    `company_name` String COMMENT 'Company name (from tickers)',
-    `sector` String COMMENT 'Company sector (from tickers)',
-    `industry` String COMMENT 'Company industry (from tickers)',
-    `mrt_roa` Nullable(Float64) COMMENT 'Return on Assets (TTM)',
-    `mrt_roe` Nullable(Float64) COMMENT 'Return on Equity (TTM)',
-    `mrt_roic` Nullable(Float64) COMMENT 'Return on Invested Capital (TTM)',
-    `mrt_revenue` Nullable(Float64) COMMENT 'Revenue (TTM)',
-    `mrt_gp` Nullable(Float64) COMMENT 'Gross Profit (TTM)',
-    `mrt_ebit` Nullable(Float64) COMMENT 'EBIT (TTM)',
-    `mrt_ebitda` Nullable(Float64) COMMENT 'EBITDA (TTM)',
-    `mrt_netinccmn` Nullable(Float64) COMMENT 'Net Income Common (TTM)',
-    `mrt_epsdil` Nullable(Float64) COMMENT 'Diluted EPS (TTM)',
-    `mrt_fcf` Nullable(Float64) COMMENT 'Free Cash Flow (TTM)',
-    `mrt_assetsavg` Nullable(Float64) COMMENT 'Average Assets (TTM context)',
-    `mrt_equityavg` Nullable(Float64) COMMENT 'Average Equity (TTM context)',
-    `mrt_invcapavg` Nullable(Float64) COMMENT 'Average Invested Capital (TTM context)',
-    `mrt_currentratio` Nullable(Float64) COMMENT 'Current Ratio (TTM)',
-    `mrt_de` Nullable(Float64) COMMENT 'Debt to Equity Ratio (TTM)',
-    `mrt_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (TTM)',
-    `mrt_netmargin` Nullable(Float64) COMMENT 'Net Margin (TTM)',
-    `mrt_roa_yoy_growth` Nullable(Float64) COMMENT 'Year over year ROA growth (TTM vs TTM)',
-    `mrt_roe_yoy_growth` Nullable(Float64) COMMENT 'Year over year ROE growth (TTM vs TTM)',
-    `mrt_roic_yoy_growth` Nullable(Float64) COMMENT 'Year over year ROIC growth (TTM vs TTM)',
-    `mrt_roa_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for TTM ROA',
-    `mrt_roe_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for TTM ROE',
-    `mrt_roic_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for TTM ROIC',
-    `mrt_roa_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for TTM ROA',
-    `mrt_roe_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for TTM ROE',
-    `mrt_roic_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for TTM ROIC',
-    `mrt_ncfo` Nullable(Float64) COMMENT 'kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt.',
-    `mrt_capex` Nullable(Float64) COMMENT 'kind=delivery_projection. CapEx (TTM) from mrt; typically negative.',
-    `mrt_depamor` Nullable(Float64) COMMENT 'kind=delivery_projection. Depreciation/Amortization (TTM) from mrt.',
-    `mrt_fxusd` Nullable(Float64) COMMENT 'kind=delivery_projection. FXUSD from mrt.',
-    `mrt_capex_abs` Nullable(Float64) COMMENT 'kind=delivery_projection. abs(capex) from mrt.',
-    `mrt_ocf_margin` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived: ncfo/revenue.',
-    `mrt_fcf_margin` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived: fcf/revenue.',
-    `mrt_capex_to_ocf` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived: capex_abs/ncfo.',
-    `mrt_fcf_to_ocf` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived: fcf/ncfo.',
-    `mrt_capex_to_da` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived: capex_abs/abs(depamor).',
-    `mrt_fcf_recon_gap` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived: fcf-(ncfo+capex).',
-    `mrt_capex_yoy_growth` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived CapEx YoY.',
-    `mrt_capex_vs_5y` Nullable(Float64) COMMENT 'kind=delivery_projection. From mrt_derived CapEx vs 5y avg.',
-    `mrt_capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'kind=delivery_projection. Industry rank of capex_to_ocf.',
-    `mrt_capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=delivery_projection. Sector rank of capex_to_ocf.',
-    `mrt_cash_posture` Nullable(Int8) COMMENT 'kind=delivery_projection. From mrt_derived cash_posture.',
-    `mrq_revenue` Nullable(Float64) COMMENT 'Revenue (Most Recent Quarter)',
-    `mrq_gp` Nullable(Float64) COMMENT 'Gross Profit (Most Recent Quarter)',
-    `mrq_ebit` Nullable(Float64) COMMENT 'EBIT (Most Recent Quarter)',
-    `mrq_ebitda` Nullable(Float64) COMMENT 'EBITDA (Most Recent Quarter)',
-    `mrq_netinccmn` Nullable(Float64) COMMENT 'Net Income Common (Most Recent Quarter)',
-    `mrq_epsdil` Nullable(Float64) COMMENT 'Diluted EPS (Most Recent Quarter)',
-    `mrq_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (MRQ context)',
-    `mrq_netmargin` Nullable(Float64) COMMENT 'Net Margin (MRQ context)',
-    `mrq_ebitdamargin` Nullable(Float64) COMMENT 'EBITDA Margin (MRQ context)',
-    `mrq_currentratio` Nullable(Float64) COMMENT 'Current Ratio (MRQ context)',
-    `mrq_de` Nullable(Float64) COMMENT 'Debt to Equity Ratio (MRQ context)',
-    `mrq_fcf` Nullable(Float64) COMMENT 'Free Cash Flow (MRQ context)',
-    `mrq_grossmargin_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for MRQ Gross Margin',
-    `mrq_grossmargin_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for MRQ Gross Margin',
-    `mrq_netmargin_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for MRQ Net Margin',
-    `mrq_netmargin_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for MRQ Net Margin',
-    `mrq_ebitdamargin_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for MRQ EBITDA Margin',
-    `mrq_ebitdamargin_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for MRQ EBITDA Margin',
+    `arq_datekey` Nullable(Date) COMMENT 'Filing date of the ARQ values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.',
+    `arq_filings` Nullable(UInt32) COMMENT 'How many filings of the current ARQ period were known on this session (ADR 0105 rule 4). Unknown with no known filing.',
     `arq_revenue` Nullable(Float64) COMMENT 'Revenue (As Reported Quarter)',
     `arq_gp` Nullable(Float64) COMMENT 'Gross Profit (As Reported Quarter)',
     `arq_ebit` Nullable(Float64) COMMENT 'EBIT (As Reported Quarter)',
@@ -97,24 +37,8 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `arq_revenue_acceleration_q3` Nullable(Int8) COMMENT 'ChartMill s_revaQ3: 1 iff YoY revenue growth increased for 3 consecutive quarters; NULL if incomplete window',
     `arq_pmi_up_q2` Nullable(Int8) COMMENT 'ChartMill s_pmiQ2: 1 iff ARQ net margin increased for 2 consecutive quarters; NULL if incomplete window',
     `arq_pmi_up_q3` Nullable(Int8) COMMENT 'ChartMill s_pmiQ3: 1 iff ARQ net margin increased for 3 consecutive quarters; NULL if incomplete window',
-    `mry_revenue` Nullable(Float64) COMMENT 'Revenue (Most Recent Year)',
-    `mry_gp` Nullable(Float64) COMMENT 'Gross Profit (Most Recent Year)',
-    `mry_ebit` Nullable(Float64) COMMENT 'EBIT (Most Recent Year)',
-    `mry_ebitda` Nullable(Float64) COMMENT 'EBITDA (Most Recent Year)',
-    `mry_netinccmn` Nullable(Float64) COMMENT 'Net Income Common (Most Recent Year)',
-    `mry_epsdil` Nullable(Float64) COMMENT 'Diluted EPS (Most Recent Year)',
-    `mry_fcf` Nullable(Float64) COMMENT 'Free Cash Flow (Most Recent Year)',
-    `mry_dps` Nullable(Float64) COMMENT 'Dividends Per Share (Most Recent Year)',
-    `mry_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (MRY context)',
-    `mry_netmargin` Nullable(Float64) COMMENT 'Net Margin (MRY context)',
-    `mry_ebitdamargin` Nullable(Float64) COMMENT 'EBITDA Margin (MRY context)',
-    `mry_revenue_yoy_growth` Nullable(Float64) COMMENT 'Year over year Revenue growth (MRY vs MRY)',
-    `mry_revenue_yoy_growth_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for MRY Revenue YoY Growth',
-    `mry_revenue_yoy_growth_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for MRY Revenue YoY Growth',
-    `mry_netmargin_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for MRY Net Margin',
-    `mry_netmargin_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for MRY Net Margin',
-    `mry_ebitdamargin_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for MRY EBITDA Margin',
-    `mry_ebitdamargin_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for MRY EBITDA Margin',
+    `ary_datekey` Nullable(Date) COMMENT 'Filing date of the ARY values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.',
+    `ary_filings` Nullable(UInt32) COMMENT 'How many filings of the current ARY period were known on this session (ADR 0105 rule 4). Unknown with no known filing.',
     `ary_revenue` Nullable(Float64) COMMENT 'Revenue (ARY)',
     `ary_gp` Nullable(Float64) COMMENT 'Gross Profit (ARY)',
     `ary_ebit` Nullable(Float64) COMMENT 'EBIT (ARY)',
@@ -129,17 +53,13 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `ary_currentratio` Nullable(Float64) COMMENT 'Current Ratio (ARY context)',
     `ary_de` Nullable(Float64) COMMENT 'Debt to Equity Ratio (ARY context)',
     `ary_revenue_yoy_growth` Nullable(Float64) COMMENT 'Year over year Revenue growth (ARY vs ARY)',
-    `ary_revenue_yoy_growth_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for ARY Revenue YoY Growth',
-    `ary_revenue_yoy_growth_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for ARY Revenue YoY Growth',
-    `ary_netmargin_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for ARY Net Margin',
-    `ary_netmargin_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for ARY Net Margin',
-    `ary_ebitdamargin_industry_rank` Nullable(Float64) COMMENT 'Industry percentile rank for ARY EBITDA Margin',
-    `ary_ebitdamargin_sector_rank` Nullable(Float64) COMMENT 'Sector percentile rank for ARY EBITDA Margin',
     `ary_eps_growth_yoy` Nullable(Float64) COMMENT 'Year over year EPS growth (ARY vs ARY)',
     `ary_eps_growth_3y_cagr` Nullable(Float64) COMMENT '3-Year EPS Growth CAGR (ARY)',
     `ary_eps_acceleration_fy` Nullable(Int8) COMMENT 'EPS Growth Acceleration Fiscal Year (1 if YOY growth > prev YOY growth, 0 otherwise)',
     `ary_revenue_growth_3y_cagr` Nullable(Float64) COMMENT '3-Year Revenue Growth CAGR (ARY)',
     `ary_revenue_acceleration_fy` Nullable(Int8) COMMENT 'Revenue Growth Acceleration Fiscal Year (1 if YOY growth > prev YOY growth, 0 otherwise)',
+    `art_datekey` Nullable(Date) COMMENT 'Filing date of the ART values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.',
+    `art_filings` Nullable(UInt32) COMMENT 'How many filings of the current ART period were known on this session (ADR 0105 rule 4). Unknown with no known filing.',
     `art_ncfo` Nullable(Float64) COMMENT 'kind=delivery_projection. Net Cash Flow from Operations (ART) from art.',
     `art_capex` Nullable(Float64) COMMENT 'kind=delivery_projection. CapEx (ART) from art; typically negative.',
     `art_depamor` Nullable(Float64) COMMENT 'kind=delivery_projection. Depreciation/Amortization (ART) from art.',
@@ -156,10 +76,11 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `art_fcf_recon_gap` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived: fcf-(ncfo+capex).',
     `art_capex_yoy_growth` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived CapEx YoY.',
     `art_capex_vs_5y` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived CapEx vs 5y avg.',
-    `art_capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'kind=delivery_projection. Industry rank of ART capex_to_ocf.',
-    `art_capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=delivery_projection. Sector rank of ART capex_to_ocf.',
     `art_cash_posture` Nullable(Int8) COMMENT 'kind=delivery_projection. From art_derived cash_posture.',
-    `art_cash_posture_disagree` Nullable(Int8) COMMENT 'kind=delivery_projection. From art_derived: ART vs MRT cash_posture disagree.',
+    `art_roe` Nullable(Float64) COMMENT 'Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1).',
+    `art_currentratio` Nullable(Float64) COMMENT 'Current Ratio (ART), from the filing in use (ADR 0106 rule 1).',
+    `art_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (ART), from the filing in use (ADR 0106 rule 1).',
+    `art_netmargin` Nullable(Float64) COMMENT 'Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1).',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
@@ -168,9 +89,12 @@ ORDER BY (ticker, date)
 SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: daily_fundamentals
--- kind=layer=L4 (daily join of fund L1 vendor_copy + L2 sigmarail_derived)
--- Populates daily_fundamentals for a given date chunk.
--- Public column names (mrt_*, arq_*, art_*, …) unchanged for existing; CapEx/ART added Episode A1.
+-- kind=delivery_projection layer=L4
+-- One row per session and ticker of daily_metrics. Each as-reported dimension is read as a
+-- session knows it (ADR 0105 rules 2 to 4): the latest {dim}_derived row filed before the
+-- session (session date > row date), and the base values of the filing that row names. With no
+-- filing before the session every field of the dimension is unknown. Reads no TICKERS label and
+-- no restated (MR) value: those are in daily_fundamentals_restated (rule 5).
 -- Expects ClickHouse params: chunk_start_date, chunk_end_date, force_refresh
 --
 DROP VIEW IF EXISTS xform_daily_fundamentals;
@@ -179,69 +103,8 @@ CREATE VIEW IF NOT EXISTS xform_daily_fundamentals (
     ticker,
     date,
     lastupdated,
-    company_name,
-    sector,
-    industry,
-    mrt_roa,
-    mrt_roe,
-    mrt_roic,
-    mrt_revenue,
-    mrt_gp,
-    mrt_ebit,
-    mrt_ebitda,
-    mrt_netinccmn,
-    mrt_epsdil,
-    mrt_fcf,
-    mrt_assetsavg,
-    mrt_equityavg,
-    mrt_invcapavg,
-    mrt_currentratio,
-    mrt_de,
-    mrt_grossmargin,
-    mrt_netmargin,
-    mrt_roa_yoy_growth,
-    mrt_roe_yoy_growth,
-    mrt_roic_yoy_growth,
-    mrt_roa_industry_rank,
-    mrt_roe_industry_rank,
-    mrt_roic_industry_rank,
-    mrt_roa_sector_rank,
-    mrt_roe_sector_rank,
-    mrt_roic_sector_rank,
-    mrt_ncfo,
-    mrt_capex,
-    mrt_depamor,
-    mrt_fxusd,
-    mrt_capex_abs,
-    mrt_ocf_margin,
-    mrt_fcf_margin,
-    mrt_capex_to_ocf,
-    mrt_fcf_to_ocf,
-    mrt_capex_to_da,
-    mrt_fcf_recon_gap,
-    mrt_capex_yoy_growth,
-    mrt_capex_vs_5y,
-    mrt_capex_to_ocf_industry_rank,
-    mrt_capex_to_ocf_sector_rank,
-    mrt_cash_posture,
-    mrq_revenue,
-    mrq_gp,
-    mrq_ebit,
-    mrq_ebitda,
-    mrq_netinccmn,
-    mrq_epsdil,
-    mrq_grossmargin,
-    mrq_netmargin,
-    mrq_ebitdamargin,
-    mrq_currentratio,
-    mrq_de,
-    mrq_fcf,
-    mrq_grossmargin_industry_rank,
-    mrq_grossmargin_sector_rank,
-    mrq_netmargin_industry_rank,
-    mrq_netmargin_sector_rank,
-    mrq_ebitdamargin_industry_rank,
-    mrq_ebitdamargin_sector_rank,
+    arq_datekey,
+    arq_filings,
     arq_revenue,
     arq_gp,
     arq_ebit,
@@ -268,24 +131,8 @@ CREATE VIEW IF NOT EXISTS xform_daily_fundamentals (
     arq_revenue_acceleration_q3,
     arq_pmi_up_q2,
     arq_pmi_up_q3,
-    mry_revenue,
-    mry_gp,
-    mry_ebit,
-    mry_ebitda,
-    mry_netinccmn,
-    mry_epsdil,
-    mry_fcf,
-    mry_dps,
-    mry_grossmargin,
-    mry_netmargin,
-    mry_ebitdamargin,
-    mry_revenue_yoy_growth,
-    mry_revenue_yoy_growth_industry_rank,
-    mry_revenue_yoy_growth_sector_rank,
-    mry_netmargin_industry_rank,
-    mry_netmargin_sector_rank,
-    mry_ebitdamargin_industry_rank,
-    mry_ebitdamargin_sector_rank,
+    ary_datekey,
+    ary_filings,
     ary_revenue,
     ary_gp,
     ary_ebit,
@@ -301,16 +148,12 @@ CREATE VIEW IF NOT EXISTS xform_daily_fundamentals (
     ary_de,
     ary_revenue_yoy_growth,
     ary_eps_growth_yoy,
-    ary_revenue_yoy_growth_industry_rank,
-    ary_revenue_yoy_growth_sector_rank,
-    ary_netmargin_industry_rank,
-    ary_netmargin_sector_rank,
-    ary_ebitdamargin_industry_rank,
-    ary_ebitdamargin_sector_rank,
     ary_eps_growth_3y_cagr,
     ary_eps_acceleration_fy,
     ary_revenue_growth_3y_cagr,
     ary_revenue_acceleration_fy,
+    art_datekey,
+    art_filings,
     art_ncfo,
     art_capex,
     art_depamor,
@@ -327,12 +170,13 @@ CREATE VIEW IF NOT EXISTS xform_daily_fundamentals (
     art_fcf_recon_gap,
     art_capex_yoy_growth,
     art_capex_vs_5y,
-    art_capex_to_ocf_industry_rank,
-    art_capex_to_ocf_sector_rank,
     art_cash_posture,
-    art_cash_posture_disagree
+    art_roe,
+    art_currentratio,
+    art_grossmargin,
+    art_netmargin
 )
-COMMENT '{"order":25,"target":"daily_fundamentals","sources":["daily_metrics","mrt","mrt_derived","art","art_derived","mrq","mrq_derived","arq","arq_derived","mry","mry_derived","ary","ary_derived","tickers"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated"],"mrt":["roa","roe","roic","revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","ncfo","capex","depamor","fxusd","capex_abs","assetsavg","equityavg","invcapavg","currentratio","de","grossmargin","netmargin","lastupdated"],"mrt_derived":["roa_yoy_growth","roe_yoy_growth","roic_yoy_growth","roa_industry_rank","roe_industry_rank","roic_industry_rank","roa_sector_rank","roe_sector_rank","roic_sector_rank","ocf_margin","fcf_margin","capex_to_ocf","fcf_to_ocf","capex_to_da","fcf_recon_gap","capex_yoy_growth","capex_vs_5y","capex_to_ocf_industry_rank","capex_to_ocf_sector_rank","cash_posture","lastupdated"],"art":["roic","revenue","fcf","ncfo","capex","depamor","fxusd","capex_abs","lastupdated"],"art_derived":["ocf_margin","fcf_margin","capex_to_ocf","fcf_to_ocf","capex_to_da","fcf_recon_gap","capex_yoy_growth","capex_vs_5y","capex_to_ocf_industry_rank","capex_to_ocf_sector_rank","cash_posture","cash_posture_disagree","lastupdated"],"mrq":["revenue","gp","ebit","ebitda","netinccmn","epsdil","grossmargin","netmargin","ebitdamargin","currentratio","de","fcf","lastupdated"],"mrq_derived":["grossmargin_industry_rank","grossmargin_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank","lastupdated"],"arq":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","grossmargin","netmargin","ebitdamargin","currentratio","de","lastupdated"],"arq_derived":["revenue_growth_yoy","eps_growth_yoy","fcf_growth_yoy","netincome_growth_yoy","eps_growth_qoq","eps_acceleration_qoq","revenue_growth_qoq","revenue_acceleration_qoq","eps_acceleration_q2","eps_acceleration_q3","revenue_acceleration_q2","revenue_acceleration_q3","pmi_up_q2","pmi_up_q3","lastupdated"],"mry":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","dps","grossmargin","netmargin","ebitdamargin","lastupdated"],"mry_derived":["revenue_yoy_growth","revenue_yoy_growth_industry_rank","revenue_yoy_growth_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank","lastupdated"],"ary":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","dps","grossmargin","netmargin","ebitdamargin","currentratio","de","lastupdated"],"ary_derived":["revenue_yoy_growth","eps_growth_yoy","revenue_yoy_growth_industry_rank","revenue_yoy_growth_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank","eps_growth_3y_cagr","eps_acceleration_fy","revenue_growth_3y_cagr","revenue_acceleration_fy","lastupdated"],"tickers":["ticker","name","sector","industry"],"daily_fundamentals":["lastupdated"]}}'
+COMMENT '{"order":25,"target":"daily_fundamentals","sources":["daily_metrics","arq","arq_derived","ary","ary_derived","art","art_derived"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated"],"arq":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","grossmargin","netmargin","ebitdamargin","currentratio","de","date","reportperiod","lastupdated"],"arq_derived":["datekey","filings","revenue_growth_yoy","eps_growth_yoy","fcf_growth_yoy","netincome_growth_yoy","eps_growth_qoq","eps_acceleration_qoq","revenue_growth_qoq","revenue_acceleration_qoq","eps_acceleration_q2","eps_acceleration_q3","revenue_acceleration_q2","revenue_acceleration_q3","pmi_up_q2","pmi_up_q3","date","reportperiod","lastupdated"],"ary":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","dps","grossmargin","netmargin","ebitdamargin","currentratio","de","date","reportperiod","lastupdated"],"ary_derived":["datekey","filings","revenue_yoy_growth","eps_growth_yoy","eps_growth_3y_cagr","eps_acceleration_fy","revenue_growth_3y_cagr","revenue_acceleration_fy","date","reportperiod","lastupdated"],"art":["ncfo","capex","depamor","fxusd","capex_abs","fcf","revenue","roic","roe","currentratio","grossmargin","netmargin","date","reportperiod","lastupdated"],"art_derived":["datekey","filings","ocf_margin","fcf_margin","capex_to_ocf","fcf_to_ocf","capex_to_da","fcf_recon_gap","capex_yoy_growth","capex_vs_5y","cash_posture","date","reportperiod","lastupdated"],"daily_fundamentals":["lastupdated"]}}'
 AS
 WITH
 ticker_freshness_check AS (
@@ -353,34 +197,10 @@ source_freshness_check AS (
         SELECT ticker, lastupdated FROM daily_metrics FINAL
         WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
         UNION ALL
-        SELECT ticker, lastupdated FROM mrt FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mrt_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM art FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM art_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mrq FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mrq_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
         SELECT ticker, lastupdated FROM arq FINAL
         WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
         UNION ALL
         SELECT ticker, lastupdated FROM arq_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mry FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mry_derived FINAL
         WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
         UNION ALL
         SELECT ticker, lastupdated FROM ary FINAL
@@ -388,11 +208,16 @@ source_freshness_check AS (
         UNION ALL
         SELECT ticker, lastupdated FROM ary_derived FINAL
         WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+        UNION ALL
+        SELECT ticker, lastupdated FROM art FINAL
+        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+        UNION ALL
+        SELECT ticker, lastupdated FROM art_derived FINAL
+        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
     ) s
     GROUP BY ticker
 ),
--- {force_refresh:UInt8}=1 rewrites the chunk even when arq_derived has no
--- quarter-end date in-range and daily_metrics.lastupdated is older than target.
+-- {force_refresh:UInt8}=1 rewrites the chunk even when no source row is dated in it.
 tickers_needing_update AS (
     SELECT
         COALESCE(s.ticker, t.ticker) as ticker,
@@ -409,78 +234,9 @@ tickers_needing_update AS (
 SELECT
     dm.ticker AS ticker,
     dm.date AS date,
-    now() as lastupdated,
-    t.name as company_name,
-    t.sector,
-    t.industry,
-
-    -- TTM Metrics (L1 vendor)
-    mrt.roa AS mrt_roa,
-    mrt.roe AS mrt_roe,
-    mrt.roic AS mrt_roic,
-    mrt.revenue AS mrt_revenue,
-    mrt.gp AS mrt_gp,
-    mrt.ebit AS mrt_ebit,
-    mrt.ebitda AS mrt_ebitda,
-    mrt.netinccmn AS mrt_netinccmn,
-    mrt.epsdil AS mrt_epsdil,
-    mrt.fcf AS mrt_fcf,
-    mrt.assetsavg AS mrt_assetsavg,
-    mrt.equityavg AS mrt_equityavg,
-    mrt.invcapavg AS mrt_invcapavg,
-    mrt.currentratio AS mrt_currentratio,
-    mrt.de AS mrt_de,
-    mrt.grossmargin AS mrt_grossmargin,
-    mrt.netmargin AS mrt_netmargin,
-    -- TTM growth/ranks (L2)
-    mrt_derived.roa_yoy_growth AS mrt_roa_yoy_growth,
-    mrt_derived.roe_yoy_growth AS mrt_roe_yoy_growth,
-    mrt_derived.roic_yoy_growth AS mrt_roic_yoy_growth,
-    mrt_derived.roa_industry_rank AS mrt_roa_industry_rank,
-    mrt_derived.roe_industry_rank AS mrt_roe_industry_rank,
-    mrt_derived.roic_industry_rank AS mrt_roic_industry_rank,
-    mrt_derived.roa_sector_rank AS mrt_roa_sector_rank,
-    mrt_derived.roe_sector_rank AS mrt_roe_sector_rank,
-    mrt_derived.roic_sector_rank AS mrt_roic_sector_rank,
-    mrt.ncfo AS mrt_ncfo,
-    mrt.capex AS mrt_capex,
-    mrt.depamor AS mrt_depamor,
-    mrt.fxusd AS mrt_fxusd,
-    mrt.capex_abs AS mrt_capex_abs,
-    mrt_derived.ocf_margin AS mrt_ocf_margin,
-    mrt_derived.fcf_margin AS mrt_fcf_margin,
-    mrt_derived.capex_to_ocf AS mrt_capex_to_ocf,
-    mrt_derived.fcf_to_ocf AS mrt_fcf_to_ocf,
-    mrt_derived.capex_to_da AS mrt_capex_to_da,
-    mrt_derived.fcf_recon_gap AS mrt_fcf_recon_gap,
-    mrt_derived.capex_yoy_growth AS mrt_capex_yoy_growth,
-    mrt_derived.capex_vs_5y AS mrt_capex_vs_5y,
-    mrt_derived.capex_to_ocf_industry_rank AS mrt_capex_to_ocf_industry_rank,
-    mrt_derived.capex_to_ocf_sector_rank AS mrt_capex_to_ocf_sector_rank,
-    mrt_derived.cash_posture AS mrt_cash_posture,
-
-    -- MRQ Metrics (L1 vendor)
-    mrq.revenue AS mrq_revenue,
-    mrq.gp AS mrq_gp,
-    mrq.ebit AS mrq_ebit,
-    mrq.ebitda AS mrq_ebitda,
-    mrq.netinccmn AS mrq_netinccmn,
-    mrq.epsdil AS mrq_epsdil,
-    mrq.grossmargin AS mrq_grossmargin,
-    mrq.netmargin AS mrq_netmargin,
-    mrq.ebitdamargin AS mrq_ebitdamargin,
-    mrq.currentratio AS mrq_currentratio,
-    mrq.de AS mrq_de,
-    mrq.fcf AS mrq_fcf,
-    -- MRQ ranks (L2)
-    mrq_derived.grossmargin_industry_rank AS mrq_grossmargin_industry_rank,
-    mrq_derived.grossmargin_sector_rank AS mrq_grossmargin_sector_rank,
-    mrq_derived.netmargin_industry_rank AS mrq_netmargin_industry_rank,
-    mrq_derived.netmargin_sector_rank AS mrq_netmargin_sector_rank,
-    mrq_derived.ebitdamargin_industry_rank AS mrq_ebitdamargin_industry_rank,
-    mrq_derived.ebitdamargin_sector_rank AS mrq_ebitdamargin_sector_rank,
-
-    -- ARQ Metrics (L1 vendor)
+    now() AS lastupdated,
+    arq_derived.datekey AS arq_datekey,
+    arq_derived.filings AS arq_filings,
     arq.revenue AS arq_revenue,
     arq.gp AS arq_gp,
     arq.ebit AS arq_ebit,
@@ -493,7 +249,6 @@ SELECT
     arq.ebitdamargin AS arq_ebitdamargin,
     arq.currentratio AS arq_currentratio,
     arq.de AS arq_de,
-    -- ARQ growth (L2)
     arq_derived.revenue_growth_yoy AS arq_revenue_growth_yoy,
     arq_derived.eps_growth_yoy AS arq_eps_growth_yoy,
     arq_derived.fcf_growth_yoy AS arq_fcf_growth_yoy,
@@ -508,29 +263,8 @@ SELECT
     arq_derived.revenue_acceleration_q3 AS arq_revenue_acceleration_q3,
     arq_derived.pmi_up_q2 AS arq_pmi_up_q2,
     arq_derived.pmi_up_q3 AS arq_pmi_up_q3,
-
-    -- MRY Metrics (L1 vendor)
-    mry.revenue AS mry_revenue,
-    mry.gp AS mry_gp,
-    mry.ebit AS mry_ebit,
-    mry.ebitda AS mry_ebitda,
-    mry.netinccmn AS mry_netinccmn,
-    mry.epsdil AS mry_epsdil,
-    mry.fcf AS mry_fcf,
-    mry.dps AS mry_dps,
-    mry.grossmargin AS mry_grossmargin,
-    mry.netmargin AS mry_netmargin,
-    mry.ebitdamargin AS mry_ebitdamargin,
-    -- MRY growth/ranks (L2)
-    mry_derived.revenue_yoy_growth AS mry_revenue_yoy_growth,
-    mry_derived.revenue_yoy_growth_industry_rank AS mry_revenue_yoy_growth_industry_rank,
-    mry_derived.revenue_yoy_growth_sector_rank AS mry_revenue_yoy_growth_sector_rank,
-    mry_derived.netmargin_industry_rank AS mry_netmargin_industry_rank,
-    mry_derived.netmargin_sector_rank AS mry_netmargin_sector_rank,
-    mry_derived.ebitdamargin_industry_rank AS mry_ebitdamargin_industry_rank,
-    mry_derived.ebitdamargin_sector_rank AS mry_ebitdamargin_sector_rank,
-
-    -- ARY Metrics (L1 vendor)
+    ary_derived.datekey AS ary_datekey,
+    ary_derived.filings AS ary_filings,
     ary.revenue AS ary_revenue,
     ary.gp AS ary_gp,
     ary.ebit AS ary_ebit,
@@ -544,21 +278,14 @@ SELECT
     ary.ebitdamargin AS ary_ebitdamargin,
     ary.currentratio AS ary_currentratio,
     ary.de AS ary_de,
-    -- ARY growth/ranks (L2)
     ary_derived.revenue_yoy_growth AS ary_revenue_yoy_growth,
     ary_derived.eps_growth_yoy AS ary_eps_growth_yoy,
-    ary_derived.revenue_yoy_growth_industry_rank AS ary_revenue_yoy_growth_industry_rank,
-    ary_derived.revenue_yoy_growth_sector_rank AS ary_revenue_yoy_growth_sector_rank,
-    ary_derived.netmargin_industry_rank AS ary_netmargin_industry_rank,
-    ary_derived.netmargin_sector_rank AS ary_netmargin_sector_rank,
-    ary_derived.ebitdamargin_industry_rank AS ary_ebitdamargin_industry_rank,
-    ary_derived.ebitdamargin_sector_rank AS ary_ebitdamargin_sector_rank,
     ary_derived.eps_growth_3y_cagr AS ary_eps_growth_3y_cagr,
     ary_derived.eps_acceleration_fy AS ary_eps_acceleration_fy,
     ary_derived.revenue_growth_3y_cagr AS ary_revenue_growth_3y_cagr,
     ary_derived.revenue_acceleration_fy AS ary_revenue_acceleration_fy,
-
-    -- ART CapEx (L1 + L2)
+    art_derived.datekey AS art_datekey,
+    art_derived.filings AS art_filings,
     art.ncfo AS art_ncfo,
     art.capex AS art_capex,
     art.depamor AS art_depamor,
@@ -575,25 +302,19 @@ SELECT
     art_derived.fcf_recon_gap AS art_fcf_recon_gap,
     art_derived.capex_yoy_growth AS art_capex_yoy_growth,
     art_derived.capex_vs_5y AS art_capex_vs_5y,
-    art_derived.capex_to_ocf_industry_rank AS art_capex_to_ocf_industry_rank,
-    art_derived.capex_to_ocf_sector_rank AS art_capex_to_ocf_sector_rank,
     art_derived.cash_posture AS art_cash_posture,
-    art_derived.cash_posture_disagree AS art_cash_posture_disagree
-
+    art.roe AS art_roe,
+    art.currentratio AS art_currentratio,
+    art.grossmargin AS art_grossmargin,
+    art.netmargin AS art_netmargin
 FROM daily_metrics dm FINAL
-INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON dm.ticker = t.ticker
 INNER JOIN tickers_needing_update tnu ON dm.ticker = tnu.ticker
-ASOF LEFT JOIN mrt FINAL ON dm.ticker = mrt.ticker AND dm.date >= mrt.date
-ASOF LEFT JOIN mrt_derived FINAL ON dm.ticker = mrt_derived.ticker AND dm.date >= mrt_derived.date
-ASOF LEFT JOIN art FINAL ON dm.ticker = art.ticker AND dm.date >= art.date
-ASOF LEFT JOIN art_derived FINAL ON dm.ticker = art_derived.ticker AND dm.date >= art_derived.date
-ASOF LEFT JOIN mrq FINAL ON dm.ticker = mrq.ticker AND dm.date >= mrq.date
-ASOF LEFT JOIN mrq_derived FINAL ON dm.ticker = mrq_derived.ticker AND dm.date >= mrq_derived.date
-ASOF LEFT JOIN arq FINAL ON dm.ticker = arq.ticker AND dm.date >= arq.date
-ASOF LEFT JOIN arq_derived FINAL ON dm.ticker = arq_derived.ticker AND dm.date >= arq_derived.date
-ASOF LEFT JOIN mry FINAL ON dm.ticker = mry.ticker AND dm.date >= mry.date
-ASOF LEFT JOIN mry_derived FINAL ON dm.ticker = mry_derived.ticker AND dm.date >= mry_derived.date
-ASOF LEFT JOIN ary FINAL ON dm.ticker = ary.ticker AND dm.date >= ary.date
-ASOF LEFT JOIN ary_derived FINAL ON dm.ticker = ary_derived.ticker AND dm.date >= ary_derived.date
+ASOF LEFT JOIN arq_derived FINAL ON dm.ticker = arq_derived.ticker AND dm.date > arq_derived.date
+LEFT JOIN arq FINAL ON arq.ticker = arq_derived.ticker AND arq.date = arq_derived.datekey AND arq.reportperiod = arq_derived.reportperiod
+ASOF LEFT JOIN ary_derived FINAL ON dm.ticker = ary_derived.ticker AND dm.date > ary_derived.date
+LEFT JOIN ary FINAL ON ary.ticker = ary_derived.ticker AND ary.date = ary_derived.datekey AND ary.reportperiod = ary_derived.reportperiod
+ASOF LEFT JOIN art_derived FINAL ON dm.ticker = art_derived.ticker AND dm.date > art_derived.date
+LEFT JOIN art FINAL ON art.ticker = art_derived.ticker AND art.date = art_derived.datekey AND art.reportperiod = art_derived.reportperiod
 WHERE dm.date >= toDate({chunk_start_date:String}) AND dm.date <= toDate({chunk_end_date:String})
-AND tnu.needs_update = 1;
+AND tnu.needs_update = 1
+SETTINGS join_use_nulls = 1;

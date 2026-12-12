@@ -17,6 +17,7 @@
     "13-schema-mrt.sql",
     "14-schema-mry.sql",
     "15-schema-daily_fundamentals.sql",
+    "15-schema-daily_fundamentals_restated.sql",
     "16-technical-ratings.sql",
     "17-screener-ratings.sql",
     "18-accumulation-distribution-rating.sql",

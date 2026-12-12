@@ -36,10 +36,11 @@ SOURCES = (
     "tickers", "daily_metrics", "mrt", "mrt_derived", "art", "art_derived", "mrq", "mrq_derived",
     "arq", "arq_derived", "mry", "mry_derived", "ary", "ary_derived", "stage_analysis",
     "daily_metrics_derived", "market_regime_signals_daily", "technical_ratings", "daily_valuation",
-    "industry_group_strength", "accumulation_distribution_rating",
+    "industry_group_strength", "accumulation_distribution_rating", "ary_derived_restated", "art_derived_restated",
 )
 TRANSFORMS = (
     "15-schema-daily_fundamentals.sql",
+    "15-schema-daily_fundamentals_restated.sql",
     "177-schema-screener_fundamentals_daily.sql",
     "17-screener-ratings.sql",
     "178-schema-screener_ratings_daily.sql",
@@ -92,8 +93,9 @@ def _world() -> str:
 
 
 READS = {
-    "daily_fundamentals": ("mrt_roe", "mrt_currentratio", "mrt_revenue", "ary_eps_growth_3y_cagr"),
-    "screener_fundamentals_daily": ("mrt_roe", "mrt_currentratio", "mrt_revenue", "ary_eps_growth_3y_cagr"),
+    "daily_fundamentals": ("ary_eps_growth_3y_cagr", "arq_eps_growth_yoy"),
+    "daily_fundamentals_restated": ("mrt_roe", "mrt_currentratio", "mrt_revenue"),
+    "screener_fundamentals_daily": ("mrt_roe", "mrt_currentratio", "mrt_revenue", "ary_eps_growth_3y_cagr", "arq_eps_growth_yoy"),
     "screener_ratings": (
         "growth_rating", "valuation_rating", "health_rating", "profitability_rating", "dividend_rating",
         "high_growth_momentum_rating", "fundamental_composite", "weinstein_score", "oneil_score",
@@ -167,13 +169,16 @@ def _run_server(script: str) -> Got:
 
 def check_missing_fundamentals_are_null(run):
     got = run(_world())
-    for table in ("daily_fundamentals", "screener_fundamentals_daily"):
+    for table in ("daily_fundamentals", "daily_fundamentals_restated", "screener_fundamentals_daily"):
         rows = got[table]
         assert set(rows) == set(TICKERS), table
         assert rows["NUL"] == {c: None for c in READS[table]}, table
-        assert rows["AAA"]["mrt_roe"] == pytest.approx(0.15)
-        assert rows["ZRO"]["mrt_roe"] == 0.0, f"{table}: a reported zero stays 0"
-        assert rows["GAP"]["ary_eps_growth_3y_cagr"] is None, table
+    for table in ("daily_fundamentals_restated", "screener_fundamentals_daily"):
+        assert got[table]["AAA"]["mrt_roe"] == pytest.approx(0.15)
+        assert got[table]["ZRO"]["mrt_roe"] == 0.0, f"{table}: a reported zero stays 0"
+    for table in ("daily_fundamentals", "screener_fundamentals_daily"):
+        assert got[table]["GAP"]["ary_eps_growth_3y_cagr"] is None, table
+        assert got[table]["AAA"]["arq_eps_growth_yoy"] == pytest.approx(0.50), table
 
 
 def check_missing_ratings_are_null(run):
@@ -233,6 +238,7 @@ CHECKS = (
 
 def test_fundamental_value_columns_are_nullable():
     for name, table in (("15-schema-daily_fundamentals.sql", "daily_fundamentals"),
+                        ("15-schema-daily_fundamentals_restated.sql", "daily_fundamentals_restated"),
                         ("177-schema-screener_fundamentals_daily.sql", "screener_fundamentals_daily")):
         ddl = _create_table(table)
         assert not re.search(r"`\w+` (Float64|Float32|Int8) COMMENT", ddl), name
