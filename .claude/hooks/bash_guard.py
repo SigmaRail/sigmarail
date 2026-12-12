@@ -34,8 +34,8 @@ HARD_RULES = '(AGENTS.md, "Hard rules")'
 WORKING_RULES = 'docs/architecture/working-rules.md'
 SHARED = f"Blocked by the shared-folder rule {HARD_RULES}: "
 OWN_PATHS = "Commit only your own paths: git commit -- <your files>"
-ADD_ALL = SHARED + ("`git add -A`, `git add --all` and `git add .` stage other roles' changes too. "
-                    + OWN_PATHS)
+ADD_ALL = SHARED + ("`git add -A`, `git add --all`, `git add .` and `git add -u` with no paths stage "
+                    "other roles' changes too. " + OWN_PATHS)
 COMMIT_ALL = SHARED + ("`git commit -a` and `git commit -- .` commit other roles' changes too. "
                        + OWN_PATHS)
 STASH = SHARED + ("`git stash` changes the one stash every worktree and session shares; only "
@@ -372,12 +372,21 @@ def commit_message(values: list[tuple[str, str]], stdin: str, cwd: str) -> str:
 
 
 def adds_all(args: list[str]) -> bool:
-    for arg in args:
-        if arg in ("--all", "--no-ignore-removal") or arg in WHOLE_FOLDER:
+    options, paths = args, []
+    if "--" in args:
+        options, paths = args[:args.index("--")], args[args.index("--") + 1:]
+    update = False
+    for arg in options:
+        short = arg.startswith("-") and not arg.startswith("--")
+        if arg in ("--all", "--no-ignore-removal") or (short and "A" in arg[1:]):
             return True
-        if arg.startswith("-") and not arg.startswith("--") and "A" in arg[1:]:
-            return True
-    return False
+        # -u stages every tracked change in the folder unless paths narrow it (#1067). git add's
+        # short options take no value, so every other word is a path.
+        if arg == "--update" or (short and "u" in arg[1:]):
+            update = True
+        elif arg.startswith("--pathspec-from-file") or not arg.startswith("-"):
+            paths.append(arg)
+    return any(path in WHOLE_FOLDER for path in paths) or (update and not paths)
 
 
 def git_rule(command: Command, cwd: str) -> str | None:
