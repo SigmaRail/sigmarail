@@ -17,6 +17,7 @@ The standing roles, one session each: area developers (one per code area with qu
 4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker`. If it reports that a record is needed, queue the record as its own issue first.
 5. For an issue that changes what a person sees or does in Studio or the MCP, run the `product-designer` agent in spec mode before queuing it, unless its "Done when" already came from one. It writes the issue's "Done when" from a person's point of view and files any `[backend]` or `[design]` issue the screen depends on; queue those first.
    - **Words and mock first** (owner, 2026-12-12, #1061). An item that adds or changes text a person reads (Studio, MCP tool and field descriptions, refusals, alerts, glossary and Learn) goes out only once the issue holds that text, agreed: the Product designer writes it with the `served-text` skill, and the Architect checks it when it states what the runtime does. A change to a screen's layout goes out only once the issue links the Storybook story the designer agreed. The builder changes words only through the issue.
+   - **Plan first** (owner, 2026-12-12, #1059 A9). For a goal that adds or changes states (a lifecycle, a gate, a sale, a run) or spans two or more areas, the brief says "Plan first". About a third of the post-build corrections measured on #1059 were behaviour that review caught in the deployment states, not words.
 6. Issues found by any role come back to you as new issues. Put them through steps 3–5 like any other; never let a role widen its own item.
 7. **Owner feedback** comes to you. Route it to the owning role within minutes, as an issue or a comment on the open one, with a one-line message to that role.
 
@@ -35,6 +36,7 @@ Message each developer only this:
 Goal: #<n>[, #<m>…]. Your part: <one sentence>.
 Done when: <observable results from the issue, including the tests that must pass>.
 Words and mock: <link to the agreed text and Storybook story in the issue, or none>. Use them as written, with the served-text skill; a word changes only through the issue.
+Plan first: <yes or no>. If yes, before any code post your plan on the issue (your playbook says what it holds) and build only once the Architect says it is sound.
 Playbook: .claude/agents/<quant-developer|data-engineer|architect>.md.
 Records: <1–3 paths in docs/adr or docs/architecture>.
 Work folder: ~/FinanceProjects/sigmarail, on the goal branch; never switch its branch. Files you may change: <your area's paths>. Anything else becomes a new issue for the Lead.
@@ -91,6 +93,7 @@ Design records: the Architect commits them as Proposed on the goal branch, and t
 
 - **Pace:** the weekly usage limit must last the whole week, about 12–13% a day. Check usage at the end of a long run, and slow the next steps when the day's share is spent.
 - **Fresh sessions for new work:** a role's session is replaced at the goal boundary, not given the next goal. It first finishes the item in hand, then leaves a short handoff on the issue: state, open items, and anything learned that the issue and its role file don't say. One live session per role ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amended 2026-12-12).
+- **Context budget:** every request re-sends the whole conversation, so a session's cost grows with its length. Sessions compact at 200,000 tokens, not about 367,000 (`autoCompactWindow` in `.claude/settings.json`). Give a new task to a fresh session rather than to one that has grown, and send wide searches and long reads to a subagent, which returns a summary ([best practices](https://code.claude.com/docs/en/best-practices), [costs](https://code.claude.com/docs/en/costs)).
 - **Review once per step, not per commit.** A step is one developer task (`docs/architecture/code-health.md`, section 1). The developer sends one commit range per step; the Architect reviews it once and sends every blocking finding in one message; the Product designer checks it live once and re-checks only what it sent back.
 - **Status only at start, ready, blocked and done.** Every role sends you the status block at the start of an item, when it is ready for review, when blocked and when done (owner, 2026-12-08; reworded 2026-12-12, #1061). An agreement with another role that changes the plan is recorded on the issue instead. You push at those points.
 - **Models:** the Lead runs on Sonnet; builders, the Architect and the Product designer on Opus, builders at high effort. The Operator and the check subagents (reviewer, spec-checker, scope-critic, verifier) run on Sonnet at medium. Architect-, Product-designer-, Risk-, Execution-analyst- and Validator-style checks run on Opus. Fast mode stays off.
