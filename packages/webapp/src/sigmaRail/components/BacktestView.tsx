@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
+import { formatDate, formatDateRange } from "../lib/format";
 import { deployVerdict } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -115,8 +116,8 @@ function formatPeriod(run: BacktestRunSummary): string {
   const start = run.period_start ?? "";
   const end = run.period_end ?? "";
   if (!start && !end) return "—";
-  if (start && end) return `${start} → ${end}`;
-  return start || end;
+  if (start && end) return formatDateRange(start, end);
+  return formatDate(start || end);
 }
 
 function RunListItem({
@@ -514,11 +515,9 @@ function ReportPanel({
         {report.period || timing ? (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[12px] text-ink-muted">
             {report.period ? (
-              <span>
+              <span data-testid="report-period">
                 Period:{" "}
-                <span className="font-medium text-ink">
-                  {report.period.start || "—"} → {report.period.end || "—"}
-                </span>
+                <span className="font-medium text-ink">{formatDateRange(report.period.start || null, report.period.end || null)}</span>
               </span>
             ) : null}
             {timing ? (

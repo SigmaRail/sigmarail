@@ -65,7 +65,9 @@ describe("the run page when a run finishes (#860)", () => {
     renderRun("done");
     expect(await screen.findByText("Run finished. Preparing the report…")).toBeTruthy();
     expect(screen.queryByText(SAFE)).toBeNull();
-    expect((await screen.findAllByText("2024-01-02 → 2024-12-31")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("2 Jan 2024 → 31 Dec 2024")).length).toBeGreaterThan(0);
+    // #1003: the heading writes the period as the setup line does.
+    expect(screen.getByTestId("report-period")).toHaveTextContent("Period: 2 Jan 2024 → 31 Dec 2024");
     expect(screen.queryByTestId("run-report-failed")).toBeNull();
     expect(fetchBacktestReport).toHaveBeenCalledTimes(3);
   });
@@ -78,7 +80,7 @@ describe("the run page when a run finishes (#860)", () => {
     const failed = await screen.findByTestId("run-report-failed");
     expect(failed).toHaveTextContent(/^Couldn't load this run's report\. The server ran into a problem\.Retry$/);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.getAllByText("2024-01-02 → 2024-12-31").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText("2 Jan 2024 → 31 Dec 2024").length).toBeGreaterThan(0));
   });
 });
 
@@ -194,7 +196,7 @@ describe("the run report's Highlights (#1003, designer on 02a97916)", () => {
       highlights: ["Total return: -2.80%", "Sharpe: -0.39", "Max drawdown: 18.50%", "Orders: 36"],
     });
     renderRun("done");
-    expect((await screen.findAllByText("2024-01-02 → 2024-12-31")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("2 Jan 2024 → 31 Dec 2024")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Highlights")).toBeNull();
     expect(screen.queryByText("Max drawdown: 18.50%")).toBeNull();
   });
@@ -218,5 +220,26 @@ describe("Backtests' run rows never cut off a measure (#1003 step 2)", () => {
     const measures = await within(row).findAllByTestId("run-measure");
     expect(measures.map((m) => m.textContent)).toEqual(["Total return +15.5%", "Sharpe 0.59", "Max drawdown 15.7%"]);
     expect(within(row).getByTestId("run-measures")).toHaveClass("flex-wrap");
+  });
+
+  it("writes the run's period as the report does (#1003)", async () => {
+    (fetchBacktestRuns as jest.Mock)
+      .mockReset()
+      .mockResolvedValue([
+        { run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done", period_start: "2026-09-01", period_end: "2026-11-30" },
+        { run_id: "run-2", ir_id: "ir-1", spec_title: "RS", status: "done", period_start: "2026-09-01", period_end: null },
+      ]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/en/backtests"]}>
+          <BacktestView activeTab={"runs" as never} onTabChange={jest.fn()} savedScreens={[]} savedScreenId={null} liveSpec={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const rows = await screen.findAllByTestId("run-list-item");
+    expect(rows[0]).toHaveTextContent("1 Sep 2026 → 30 Nov 2026");
+    expect(rows[1]).toHaveTextContent("1 Sep 2026");
+    expect(rows[1]).not.toHaveTextContent("2026-09-01");
   });
 });
