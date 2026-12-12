@@ -446,13 +446,8 @@ export function DataTable<T>({
           height === "fill" && "flex-1 min-h-0",
         )}
       >
-        {loading && rows.length > 0 ? (
-          <UpdatingBadge active className="absolute right-2 top-1 z-10" />
-        ) : loading && !status ? (
-          <div className="absolute inset-0 z-10 flex items-start justify-center bg-surface-raised/60 pt-16 text-xs text-ink-muted">
-            Loading…
-          </div>
-        ) : null}
+        {/* With no rows yet, the status under the table says what is loading (#1000). */}
+        {loading && rows.length > 0 ? <UpdatingBadge active className="absolute right-2 top-1 z-10" /> : null}
         <WorkspaceTable
           containerClassName={height === "fill" ? "h-full min-h-0" : undefined}
           className="border-collapse text-left text-[11px] leading-tight"

@@ -1,5 +1,7 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { render, screen } from "@testing-library/react";
-import { ViewLoading } from "./ViewLoading";
+import { StudioLoading, ViewLoading } from "./ViewLoading";
 
 /** The app shell while a page's code arrives (#418, #1000): words at once, no grey blocks. */
 describe("ViewLoading", () => {
@@ -29,3 +31,19 @@ describe("ViewLoading", () => {
     ]);
   });
 });
+
+/** Before any page is known, while the app's own code arrives (#1000 step 8, designer on 43b06544). */
+describe("StudioLoading", () => {
+  it("says SigmaRail Studio is loading, and draws no grey blocks", () => {
+    const { container } = render(<StudioLoading />);
+    expect(screen.getByTestId("studio-loading")).toHaveTextContent(/^Loading SigmaRail Studio…$/);
+    expect(container.querySelector(".animate-pulse")).toBeNull();
+  });
+
+  it("is the app's first fallback, in place of the grey skeleton", () => {
+    const initApp = readFileSync(join(__dirname, "../../app/initApp.tsx"), "utf8");
+    expect(initApp).toMatch(/fallback=\{<StudioLoading \/>\}/);
+    expect(initApp).not.toMatch(/Skeleton/);
+  });
+});
+

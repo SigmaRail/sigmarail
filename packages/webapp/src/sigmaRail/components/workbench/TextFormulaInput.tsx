@@ -281,7 +281,7 @@ export function TextFormulaInput({
         <div className="text-[9.5px] font-bold uppercase tracking-wider text-ink-muted mb-1 flex items-center justify-between">
           <span>Formula Recipes</span>
           <div className="flex items-center gap-1">
-            {presetsLoading && <span className="text-[9px] text-ink-faint animate-pulse">Loading…</span>}
+            {presetsLoading && <span role="status" className="text-[9px] text-ink-faint">Loading presets…</span>}
             <button
               type="button"
               onClick={() => setShowManageDialog(true)}

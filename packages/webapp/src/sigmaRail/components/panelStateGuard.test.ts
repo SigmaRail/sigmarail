@@ -3,26 +3,14 @@ import { join, relative } from "path";
 
 /**
  * #1000: a loading state says what is loading. A bare "Loading…" and a grey `animate-pulse` block
- * belong in PanelState only. The files below still have one; each migration step removes its
- * files from this list, and the list ends empty. The test fails both when a new file gains one
- * and when a listed file no longer has one, so the list only shrinks.
+ * belong in PanelState only. Each migration step removed its files from this list, and since
+ * step 8 it is empty: any file that gains one fails the test.
  *
  * A pulse that shows a live status, not a loading placeholder, opts out one line at a time: the
  * element carries data-pulse="status" on the same line as its animate-pulse. The marker excuses
  * only its own line, never the file.
  */
-const NOT_YET_MIGRATED = [
-  "components/AlphaMembershipProbe.tsx",
-  "components/DataTable.tsx",
-  "components/LeftRail.tsx",
-  "components/OptimizerRunInspector.tsx",
-  "components/workbench/FieldEvaluatorDrawer.tsx",
-  "components/workbench/MiniSparklineCard.tsx",
-  "components/workbench/StockChartEngine.tsx",
-  "components/workbench/StockIntrospectionPanel.tsx",
-  "components/workbench/TextFormulaInput.tsx",
-  "components/workbench/UniverseSlotCard.tsx",
-];
+const NOT_YET_MIGRATED: string[] = [];
 
 const ROOT = join(__dirname, "..");
 // A bare "Loading…" may span lines in JSX, so it is matched across the whole text.

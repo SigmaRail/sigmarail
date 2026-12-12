@@ -14,3 +14,12 @@ export function ViewLoading({ tab }: { tab: WorkbenchTab }) {
     </div>
   );
 }
+
+/** Before any page is known, while the app's own code arrives: the app's name, in the shared form (#1000). */
+export function StudioLoading() {
+  return (
+    <main className="flex min-h-screen bg-surface-raised">
+      <PanelState status={{ kind: "loading", what: "SigmaRail Studio" }} testId="studio-loading" />
+    </main>
+  );
+}

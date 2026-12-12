@@ -6,7 +6,7 @@ import { CopyIdBadge } from "./CopyIdBadge";
 import type { OptimizerRunPoint } from "../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runMonthlyReturnsQuery } from "../lib/runDetailQueries";
-import { panelStatus } from "./PanelState";
+import { PanelState, panelStatus } from "./PanelState";
 
 export function OptimizerRunInspector({
   runPoint,
@@ -210,7 +210,9 @@ export function OptimizerRunInspector({
           <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
             Cumulative Equity Curve {oosDays > 0 ? "(IS vs OOS Forward Test)" : ""}
           </span>
-          {equityQuery.isLoading && <span className="text-[10px] text-ink-faint">Loading…</span>}
+          {equityQuery.isLoading ? (
+            <PanelState size="row" testId="optimizer-equity-state" status={{ kind: "loading", what: "the equity curve" }} />
+          ) : null}
         </div>
         <div className="h-44 w-full rounded border border-line bg-surface-sunk p-1">
           {equityQuery.data?.points && equityQuery.data.points.length > 0 ? (
