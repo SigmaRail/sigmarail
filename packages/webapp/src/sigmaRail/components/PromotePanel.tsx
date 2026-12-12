@@ -575,10 +575,13 @@ function DeploymentMonitor({
   );
 }
 
-/** A Deploy row's schedule and time, after its measures: the schedule first, so the time gives way first (#1003). */
+/**
+ * A Deploy row's time and schedule, under its measures (#1003). The time comes first: it alone
+ * tells same-named runs apart, so the schedule gives way before it (designer on c2b3f1a7).
+ */
 function runRowAfter(run: BacktestRunSummary): string | null {
   const time = runTimeLabel(run.run_timestamp);
-  return [runTiming(run.schedule), time && `ran ${time}`].filter(Boolean).join(" · ") || null;
+  return [time && `ran ${time}`, runTiming(run.schedule)].filter(Boolean).join(" · ") || null;
 }
 
 export function PromotePanel({

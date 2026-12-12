@@ -5,8 +5,8 @@ import { cn } from "../lib/utils";
 /**
  * A run's measures on one line that wraps (#1003): each measure is one unbreakable item, so a
  * narrow row moves the last ones to a second line rather than cut a number off. `after` (the
- * schedule and the time) follows the measures and is the only part that truncates. The row's
- * name sits outside it and gives way first.
+ * time and the schedule) takes a line of its own under the measures and is the only part that
+ * truncates. The row's name sits outside it and gives way first.
  *
  * Measures are named as the served glossary names them, so the row waits for the glossary,
  * loaded once with the app shell, rather than show a name that changes after its number.
@@ -36,7 +36,7 @@ export function MeasureRow({
         </span>
       ))}
       {after ? (
-        <span data-testid={`${testIdPrefix}-after`} className="min-w-0 flex-1 basis-24 truncate text-ink-muted" title={after}>
+        <span data-testid={`${testIdPrefix}-after`} className="min-w-0 basis-full truncate text-ink-muted" title={after}>
           {after}
         </span>
       ) : null}

@@ -46,11 +46,12 @@ describe("MeasureRow (#1003)", () => {
     for (let el: HTMLElement | null = row; el; el = el.parentElement) expect(el).not.toHaveClass("truncate");
   });
 
-  it("puts the time and schedule after the measures, the only part that truncates", async () => {
-    renderRow("Trade at the close · ran 11 Dec 2026, 22:12");
+  it("puts the trailing text after the measures on a line of its own, the only part that truncates", async () => {
+    renderRow("ran 11 Dec 2026, 22:12 · Trade at the close");
     const after = await screen.findByTestId("row-after");
-    expect(after).toHaveTextContent(/^Trade at the close · ran 11 Dec 2026, 22:12$/);
+    expect(after).toHaveTextContent(/^ran 11 Dec 2026, 22:12 · Trade at the close$/);
     expect(after).toHaveClass("truncate");
+    expect(after).toHaveClass("basis-full");
     const all = Array.from(screen.getByTestId("row-measures").children);
     expect(all.indexOf(after)).toBe(all.length - 1);
   });

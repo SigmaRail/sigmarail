@@ -679,7 +679,9 @@ describe("Deploy's run rows never cut off a measure (#1003 step 2)", () => {
     const measures = await within(list).findAllByTestId("deploy-run-measure");
     expect(measures.map((m) => m.textContent)).toEqual(["Total return +12.0%", "Sharpe 1.10", "Max drawdown 8.0%"]);
     const after = within(list).getByTestId("deploy-run-after");
-    expect(after).toHaveTextContent(/^Trade at the open · ran (10|11) Dec 2026, \d\d:58$/);
+    // The time first, on a line of its own: it alone tells same-named runs apart (designer on c2b3f1a7).
+    expect(after).toHaveTextContent(/^ran (10|11) Dec 2026, \d\d:58 · Trade at the open$/);
+    expect(after).toHaveClass("basis-full");
     expect(measures[2]!.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
