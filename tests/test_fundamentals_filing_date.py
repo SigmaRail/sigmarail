@@ -258,3 +258,58 @@ def test_a_chunk_writes_its_own_filing_dates_from_every_earlier_filing():
     setup = [SF1_DDL, *_arq(), fill(AS_REPORTED["arq"]), fill(ARQ_DERIVED, start="2024-07-01", end="2024-12-31")]
     got = rows(setup, "SELECT date, round(revenue_growth_yoy, 4) FROM arq_derived FINAL ORDER BY date")
     assert got == [("2024-08-01", "0.7"), ("2024-11-01", "0.8")]
+
+
+ARY_DERIVED = "168-schema-ary_derived.sql"
+
+#: Five fiscal years of AAA, each filed in February: (filed, reportperiod, revenue, epsdil).
+AAA_YEARS = [
+    ("2020-02-15", "2019-12-31", 100, 1.0),
+    ("2021-02-15", "2020-12-31", 110, 1.1),
+    ("2022-02-15", "2021-12-31", 132, 1.32),
+    ("2023-02-15", "2022-12-31", 171.6, 1.716),
+    ("2024-02-15", "2023-12-31", 240.24, 2.4024),
+]
+
+
+def _ary_derived(extra=(), skip=(), columns="date, datekey, reportperiod, filings, round(revenue_yoy_growth, 4)"):
+    setup = [
+        SF1_DDL,
+        *(sf1_row("AAA", "ARY", f, p, p, revenue=r, epsdil=e) for f, p, r, e in AAA_YEARS if p not in skip),
+        *extra,
+        fill(AS_REPORTED["ary"]),
+        fill(ARY_DERIVED),
+    ]
+    return rows(setup, f"SELECT {columns} FROM ary_derived FINAL ORDER BY date")
+
+
+def test_ary_derived_reads_only_its_own_dimension():
+    config = _config(ARY_DERIVED)
+    assert config["sources"] == ["ary"] and set(config["reads"]) == {"ary"}
+    assert config["lookahead_sessions"] == 0
+    text = (SCHEMA / ARY_DERIVED).read_text(encoding="utf-8")
+    assert "_rank" not in text, "the ranks are in ary_derived_restated (ADR 0105 rule 5)"
+
+
+@needs_local
+def test_ary_derived_compares_each_year_with_the_calendar_year_before_and_three_before():
+    columns = "date, round(revenue_yoy_growth, 4), round(eps_growth_3y_cagr, 4), revenue_acceleration_fy"
+    got = _ary_derived(columns=columns)
+    assert got == [
+        ("2020-02-15", "\\N", "\\N", "\\N"),
+        ("2021-02-15", "0.1", "\\N", "\\N"),
+        ("2022-02-15", "0.2", "\\N", "1"),
+        ("2023-02-15", "0.3", "0.1972", "1"),
+        ("2024-02-15", "0.4", "0.2974", "1"),
+    ]
+
+
+@needs_local
+def test_ary_derived_a_missing_year_is_unknown_and_a_refiled_year_replaces_its_values():
+    got = {r[0]: r[1:] for r in _ary_derived(skip={"2021-12-31"}, columns="date, round(revenue_yoy_growth, 4), revenue_acceleration_fy")}
+    # 2022 has no known 2021 to compare with; a lag over rows would compare it with 2020.
+    assert got["2023-02-15"] == ("\\N", "\\N")
+    assert got["2024-02-15"] == ("0.4", "\\N")
+    refiling = sf1_row("AAA", "ARY", "2024-06-01", "2023-12-31", "2023-12-31", revenue=257.4, epsdil=2.574)
+    again = _ary_derived(extra=[refiling])
+    assert again[-1] == ("2024-06-01", "2024-06-01", "2023-12-31", "2", "0.5")
