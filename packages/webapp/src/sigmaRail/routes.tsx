@@ -30,11 +30,18 @@ const SEGMENT_TO_TAB: Record<string, WorkbenchTab> = {
   market: "market",
 };
 
-const LOCALE_SEGMENTS = new Set(["en", "pl", "de", "fr", "es", "zh", "hi", "ar"]);
+/** The first path segment of each Studio page; the app routes these under the language. */
+export const STUDIO_PAGE_SEGMENTS: readonly string[] = Object.keys(SEGMENT_TO_TAB);
+const STUDIO_PAGES = new Set(STUDIO_PAGE_SEGMENTS);
 
+/**
+ * The path's segments after the language. Any first segment that is not a Studio page sits
+ * where the language goes, so it is dropped: a language the locales API adds is read the same
+ * as a built-in one, and `/false/strategies` still reads as the strategy editor (#1087).
+ */
 function routeSegments(pathname: string): string[] {
   const segments = pathname.split("/").filter(Boolean);
-  if (segments[0] && LOCALE_SEGMENTS.has(segments[0])) segments.shift();
+  if (segments[0] && !STUDIO_PAGES.has(segments[0])) segments.shift();
   return segments;
 }
 

@@ -29,8 +29,9 @@ export const ApiProvider: FC<PropsWithChildren> = ({ children }) => {
     };
   }, [navigateToLogout]);
 
+  // Only a language the app offers reaches the context (#1087); keep the last one until then.
   useEffect(() => {
-    localStorage.setItem('LOCALES_LANGUAGE', language || '');
+    if (language) localStorage.setItem('LOCALES_LANGUAGE', language);
   }, [language]);
 
   return (
