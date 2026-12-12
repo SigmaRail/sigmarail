@@ -109,6 +109,9 @@ export function formatDateRange(
   start: Date | string | number | null | undefined,
   end: Date | string | number | null | undefined,
 ): string {
+  const has = (v: unknown) => v !== null && v !== undefined && v !== "";
+  if (has(start) && !has(end)) return `from ${formatDate(start)}`;
+  if (!has(start) && has(end)) return `to ${formatDate(end)}`;
   return `${formatDate(start)} → ${formatDate(end)}`;
 }
 

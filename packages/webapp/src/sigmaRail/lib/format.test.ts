@@ -158,6 +158,11 @@ describe("formatDateRange", () => {
   it("joins two dates with an arrow", () => {
     expect(formatDateRange("2025-12-04", "2026-12-04")).toBe("4 Dec 2025 → 4 Dec 2026");
   });
+
+  it("says from or to when only one end is known, as the designer asked on #1003", () => {
+    expect(formatDateRange("2026-09-01", null)).toBe("from 1 Sep 2026");
+    expect(formatDateRange("", "2026-11-30")).toBe("to 30 Nov 2026");
+  });
 });
 
 describe("plural", () => {

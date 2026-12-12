@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
-import { formatDate, formatDateRange } from "../lib/format";
+import { formatDateRange } from "../lib/format";
 import { deployVerdict } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -116,8 +116,7 @@ function formatPeriod(run: BacktestRunSummary): string {
   const start = run.period_start ?? "";
   const end = run.period_end ?? "";
   if (!start && !end) return "—";
-  if (start && end) return formatDateRange(start, end);
-  return formatDate(start || end);
+  return formatDateRange(start, end);
 }
 
 function RunListItem({

@@ -37,6 +37,19 @@ describe("MetricsGrid (#1003)", () => {
     expect(within(cell("Start equity")).getByText("$100,000")).toBeTruthy();
   });
 
+  it("leaves out alpha, beta and information ratio, which the benchmark panel below shows", async () => {
+    jest.mocked(fetchGlossary).mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MetricsGrid report={{ ...report, metrics: { total_return: 0.155, alpha: null, beta: null, information_ratio: 0.15 } }} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("+15.5%")).toBeTruthy();
+    expect(screen.queryByText(/^Alpha|^Beta|^Information ratio/)).toBeNull();
+    expect(screen.queryByText(/not recorded/)).toBeNull();
+  });
+
   it("shows no label before the glossary has loaded: it says the metrics are loading", () => {
     jest.mocked(fetchGlossary).mockReturnValue(new Promise(() => undefined));
     renderGrid();

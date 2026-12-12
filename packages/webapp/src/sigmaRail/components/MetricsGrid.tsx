@@ -6,13 +6,23 @@ import { PanelState } from "./PanelState";
 import { annualReturnLabel, metricDefinition, sessionAnnualisedLabel, WIN_RATE_BASIS } from "./RunVerdict";
 
 /**
+ * Measures against the benchmark: the benchmark panel on the same page computes and shows them
+ * for the chosen ticker, so the grid leaves them out rather than say "not recorded" above them
+ * (designer, #1003).
+ */
+export const BENCHMARK_PANEL_MEASURES = new Set(["alpha", "beta", "information_ratio"]);
+
+/**
  * The run report's Metrics grid (#577): each served metric under the measures table's name and
  * format (#1003). Its names are the served glossary's, so it waits for the glossary rather than
  * show a name that changes after its number.
  */
 export function MetricsGrid({ report }: { report: BacktestReport }) {
   const entries = useMemo(
-    () => shownMetricEntries(report.metrics as Record<string, number | null | undefined> | undefined),
+    () =>
+      shownMetricEntries(report.metrics as Record<string, number | null | undefined> | undefined).filter(
+        ([key]) => !BENCHMARK_PANEL_MEASURES.has(key),
+      ),
     [report.metrics],
   );
   const terms = useMeasureTerms();
