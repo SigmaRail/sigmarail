@@ -70,7 +70,9 @@ AREAS: dict[str, tuple[str, ...]] = {
                "packages/mcp-gateway/*", "spec/*", "tools/*", "scripts/*",
                # The backend's tests check the MCP's bundled schema and operations (#910).
                "packages/mcp-server/*",
-               "packages/webapp-libs/webapp-api-client/graphql/schema/*"),
+               "packages/webapp-libs/webapp-api-client/graphql/schema/*",
+               # The agents' hooks, and the table of generated files one of them reads (#1062).
+               ".claude/*", "docs/architecture/contracts.md"),
     # webapp-libs: the bundled schema and the types generated from it are checked here (#928).
     "webapp": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*", "package.json",
                "pnpm-lock.yaml", "pnpm-workspace.yaml", "nx.json", "tsconfig*.json",
