@@ -14,12 +14,12 @@
 5. **Agents edit with small operations, applied in one step.** An MCP edit tool takes operations addressed by ID, never by position: add a rule after `a1`, move `p2`, remove `r1`, set `alpha.rules[id=a2].when`, set `portfolio.allocation.max_positions`, set `params.target`. The server reads the document, applies the operations, validates and saves in one transaction against the given hash. It returns the new hash, the diagnostics and each touched rule's readable description. `sigmarail-spec` defines the operations and a pure function that applies them.
 6. **Each save is kept in a history.** The history records the document, its hash, who saved it (person or agent) and when. It provides attribution and undo.
 7. **A served version hash carries when that version was first saved** (amended 2026-12-11, #1004).
-   - Where a person chooses or names a version, the backend serves beside its content hash the time that version was first saved. That is in GraphQL and the SigmaRail MCP alike; all of these are inside `GenericScalar` answers, so `api.graphql` changes only in descriptions. (Corrected 2026-12-12, #1034: the record first gave the run list's `ir_content_hash` to `sigmarailBacktestRuns`, which serves `strategy_content_hash`; Studio's REST run list serves `ir_content_hash`. Both get the key.) The keys:
+   - Where a person chooses or names a version, the backend serves beside its content hash the time that version was first saved. That is in GraphQL and the SigmaRail MCP alike; all of these are inside `GenericScalar` answers, so `api.graphql` changes only in descriptions. (Corrected 2026-12-12, #1034: the record first gave the run list's `ir_content_hash` to `sigmarailBacktestRuns`, which serves `strategy_content_hash`; the backend's REST run list in `sigmarail_bridge`, which Studio's Backtests tab reads, serves `ir_content_hash`. Both get the key; neither is in `studio/`.) The keys:
 
      | Answer | Hash served today | Added beside it |
      |---|---|---|
      | `sigmarailBacktestRuns`, every row | `strategy_content_hash` | `strategy_content_saved_at` |
-     | Studio's run list (`/api/backtests/runs`), a completed run | `ir_content_hash` | `ir_content_saved_at` |
+     | the backend's REST run list (`/api/backtests/runs`, `sigmarail_bridge`), a completed run | `ir_content_hash` | `ir_content_saved_at` |
      | `sigmarailBacktestJob` | `strategy_content_hash` | `strategy_content_saved_at` |
      | a deployment (0103 rule 2) | `strategy_content_hash` | `strategy_content_saved_at` |
      | `sigmarailStrategyEvidence` | `versions[].content_hash`, `current_content_hash` | `versions[].saved_at`, `current_saved_at` |
