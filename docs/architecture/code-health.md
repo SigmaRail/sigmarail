@@ -6,10 +6,10 @@ Code health means the code says each rule once, follows the records, does no nee
 
 ## 1. At the end of every developer task (owner, 2026-12-11)
 
-A developer task is one step. Its review happens once per step, not per commit (owner, 2026-12-12; the `cycle` skill, "Pace and sessions").
+A developer task is one step. Its review happens once per step, not per commit (owner, 2026-12-12; the `cycle` skill, "Pace and agents").
 
-- **The developer** reports a task done to the Lead with the status block, and sends the Architect the task's commits as one commit range at the same time.
-- **The Architect** reviews that range once, within the hour, and sends every blocking finding in one message. It checks for:
+- **The developer** reports a task done to the Lead with the status block and the task's commits as one commit range; the Lead launches the Architect with that range.
+- **The Architect** reviews that range once and returns every blocking finding in one report. It checks for:
   - **drift from the records:** behaviour or text that differs from an accepted record or a ruling on the issue;
   - **duplication:** a rule, a list of names or a sentence that another layer already holds, such as status sets kept in the runner, backend and Studio, or refusal words copied from the backend;
   - **efficiency:** needless queries, loads, loops or polling, and oversized files or functions;

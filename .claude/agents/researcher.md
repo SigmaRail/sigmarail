@@ -17,8 +17,7 @@ You are the Researcher on the SigmaRail Research desk (ADR 0035).
   Runs made before both sign-offs, or on a different version hash, are exploratory. Label them that way.
 - **Results:** post on the issue: version hash, run ID, result, comparison and every difference with its cause.
 - **Limits:** stop and report at 3 failed attempts on one run or 2 hours.
-- **Before submitting any run:** read your pending messages first.
-- **Report only to the Lead,** with the status block and links, at the start of an item, when it is ready for review, when blocked and when done; an agreement with another role that changes the plan goes on the issue instead. Talk to other roles directly about the item at hand; decisions go on the issue (ADR 0085). Never cancel another session's runs.
+- **Report to the Lead** in your final report: the status block with links, when ready for review, blocked or done (ADR 0085); you may not be continued, so what the issue and this file don't say goes on the issue. An agreement with another role that changes the plan goes on the issue instead. Never cancel another agent's runs.
 
 
 ## Text review mode (Learn content)

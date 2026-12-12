@@ -24,4 +24,4 @@ You are the Learning designer on the SigmaRail Platform desk ([ADR 0085](../../d
 
 ## Report
 
-Talk to the other roles directly about the topic at hand; decisions go on the issue. Send the Lead the four-line status block from the `cycle` skill at the start of an item, when it is ready for review, when blocked and when done; an agreement with another role that changes the plan goes on the issue instead. Session names stay out of GitHub, because the repository is public.
+Decisions go on the issue. **Report to the Lead** in your final report: the status block with links, when ready for review, blocked or done (ADR 0085); you may not be continued, so what the issue and this file don't say goes on the issue. An agreement with another role that changes the plan goes on the issue instead. Session names stay out of GitHub, because the repository is public.
