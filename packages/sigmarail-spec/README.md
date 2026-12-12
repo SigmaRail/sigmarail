@@ -13,8 +13,8 @@ From the SigmaRail repository root, using Python 3.10+:
 
 ```bash
 python -m pip install -e 'packages/sigmarail-spec[build,test]'
-python packages/sigmarail-spec/tools/build.py --lean-source ../Lean
-python packages/sigmarail-spec/tools/build.py --lean-source ../Lean --check
+python packages/sigmarail-spec/tools/build.py
+python packages/sigmarail-spec/tools/build.py --check
 python -m pytest packages/sigmarail-spec/tests -q
 ```
 
@@ -22,13 +22,12 @@ The build verifies `spec/sources.lock.json`, exports the source contracts, and w
 JSON to `src/sigmarail_spec/data/`. `--check` is read-only and fails if any generated artifact differs.
 It never connects to ClickHouse or runs load/populate.
 
-Core, Studio, and Lab source trees are content-pinned inside this monorepo. The custom LEAN engine is
-the only external build input; its Git revision and relevant source-tree digest are pinned. Refresh
-pins only after reviewing source changes:
+The Core and Studio source trees are content-pinned inside this monorepo; the build has no external
+input. Refresh pins only after reviewing source changes:
 
 ```bash
-python packages/sigmarail-spec/tools/build.py --lean-source ../Lean --write-lock
-python packages/sigmarail-spec/tools/build.py --lean-source ../Lean
+python packages/sigmarail-spec/tools/build.py --write-lock
+python packages/sigmarail-spec/tools/build.py
 ```
 
 The LEAN runtime keeps a generated source copy of the Spec modules it needs because its execution
@@ -72,7 +71,7 @@ URIs are listed in `sigmarail_spec.list_documents()`.
 from sigmarail_spec import get_document, get_document_text, list_documents
 
 index = get_document("sigmarail-spec://v1/index")
-alpha_slot = get_document("sigmarail-spec://v1/strategy/slots/alpha")
+fundamentals = get_document("sigmarail-spec://v1/data/fields/fundamentals")
 schema_text = get_document_text("sigmarail-spec://v1/data/schema")
 ```
 

@@ -14,7 +14,6 @@ from screens.strategy_compose import (
     list_strategy_templates,
     load_framework_catalog,
     suggest_ir_id,
-    validate_composed_spec,
 )
 
 _SAMPLE_UNIVERSE = {
@@ -168,22 +167,6 @@ def test_suggest_ir_id_format() -> None:
     ir_id = suggest_ir_id("My Strategy", _SAMPLE_UNIVERSE)
     assert ir_id.startswith("studio-my-strategy-")
     assert len(ir_id.split("-")[-1]) == 6
-
-
-def test_validate_composed_spec_uses_sigma_rail_schema() -> None:
-    spec = compose_strategy_v1(
-        universe_spec=_SAMPLE_UNIVERSE,
-        framework=_STUB_FRAMEWORK,
-    )
-    ok, err = validate_composed_spec(spec)
-    assert ok is True, err
-
-    invalid = copy.deepcopy(spec)
-    invalid["unexpected"] = True
-    ok, err = validate_composed_spec(invalid)
-    assert ok is False
-    assert err is not None
-    assert "unexpected" in err
 
 
 def test_compose_custom_assembled_ensemble() -> None:

@@ -235,21 +235,6 @@ def test_backtest_report_ch_error_502() -> None:
     assert "ClickHouse error" in resp.json()["detail"]
 
 
-def _sample_universe() -> dict:
-    return {
-        "version": 1,
-        "from": "daily_screener",
-        "select": ["ticker", "close", "rs_rating"],
-        "where": {
-            "type": "gte",
-            "left": {"type": "col", "name": "rs_rating"},
-            "right": {"type": "lit", "value": 70},
-        },
-        "order_by": [{"field": "rs_rating", "direction": "desc"}],
-        "limit_per_day": 25,
-    }
-
-
 def _specs_query_result(rows: list[tuple] | None = None) -> MagicMock:
     result = MagicMock()
     result.column_names = [
@@ -386,182 +371,15 @@ def test_framework_catalog_endpoint() -> None:
 
 
 @pytest.mark.django_db
-def test_compose_endpoint_inline_universe() -> None:
-    c = Client()
-    resp = c.post(
-        "/api/backtests/compose",
-        data=json.dumps(
-            {
-                "framework": _COMPOSE_FRAMEWORK,
-                "title": "RSI Leaders",
-                "universe": {"source": "inline", "inline_spec": _sample_universe()},
-            }
-        ),
-        content_type="application/json",
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["spec"]["Kind"] == "SigmaRailStrategyV1"
-    assert body["ir_id_suggested"].startswith("studio-rsi-leaders-")
-    assert body["validation"]["ok"] is True
-
-
-@pytest.mark.django_db
-def test_compose_endpoint_inline_spec_alias() -> None:
-    """Frontend historically sent source=inline_spec; accept as alias for inline."""
-    c = Client()
-    resp = c.post(
-        "/api/backtests/compose",
-        data=json.dumps(
-            {
-                "framework": _COMPOSE_FRAMEWORK,
-                "universe": {"source": "inline_spec", "inline_spec": _sample_universe()},
-            }
-        ),
-        content_type="application/json",
-    )
-    assert resp.status_code == 200
-    assert (
-        resp.json()["spec"]["Framework"]["UniverseSelection"]["Parameters"]["query"]
-        == _sample_universe()
-    )
-
-
-@pytest.mark.django_db
-def test_compose_endpoint_saved_screen() -> None:
-    screen = SavedScreen.objects.create(name="saved-leaders", spec=_sample_universe())
-    c = Client()
-    resp = c.post(
-        "/api/backtests/compose",
-        data=json.dumps(
-            {
-                "framework": _COMPOSE_FRAMEWORK,
-                "universe": {"source": "saved_screen", "saved_screen_id": screen.pk},
-            }
-        ),
-        content_type="application/json",
-    )
-    assert resp.status_code == 200
-    assert (
-        resp.json()["spec"]["Framework"]["UniverseSelection"]["Parameters"]["query"]
-        == _sample_universe()
-    )
-
-
-@pytest.mark.django_db
-def test_compose_endpoint_screener_overrides(tmp_path, monkeypatch) -> None:
-    import screens.strategy_compose as sc
-
-    tid = "compose_stub"
-    monkeypatch.setattr(sc, "STRATEGY_TEMPLATES_DIR", tmp_path)
-    monkeypatch.setattr(
-        sc,
-        "_STRATEGY_TEMPLATE_META",
-        {tid: {"label": "Stub", "description": "test"}},
-    )
-    (tmp_path / f"{tid}.json").write_text(
-        json.dumps(
-            {
-                "SchemaVersion": 3,
-                "Kind": "SigmaRailStrategyV1",
-                "SigmaRail": {},
-                "Framework": {
-                    "Alpha": {
-                        "Type": "SigmaRailScreenerAlphaModel",
-                        "Parameters": {"max_positions": 10, "stop_loss_pct": 0.08, "min_hold_days": 5},
-                    },
-                    "PortfolioConstruction": {
-                        "Type": "SigmaRailScreenerPortfolioConstructionModel",
-                        "Parameters": {
-                            "max_positions": 10,
-                            "max_weight": 0.25,
-                            "min_weight": 0.05,
-                            "target_atr_risk": 0.01,
-                        },
-                    },
-                    "RiskManagement": {"Type": "SigmaRailRiskManagementModel", "Parameters": {}},
-                    "Execution": {"Type": "SigmaRailScreenerExecutionModel", "Parameters": {}},
-                },
-                "AlgorithmParameters": {"regime-source": "screener"},
-            }
-        ),
-        encoding="utf-8",
-    )
-    c = Client()
-    resp = c.post(
-        "/api/backtests/compose",
-        data=json.dumps(
-            {
-                "template_id": tid,
-                "title": "Screener overrides",
-                "universe": {"source": "inline", "inline_spec": _sample_universe()},
-                "framework_overrides": {
-                    "Alpha": {
-                        "Parameters": {"max_positions": 15, "stop_loss_pct": 0.07},
-                    },
-                    "PortfolioConstruction": {
-                        "Parameters": {
-                            "max_positions": 15,
-                            "max_weight": 0.2,
-                            "target_atr_risk": 0.005,
-                        },
-                    },
-                },
-            }
-        ),
-        content_type="application/json",
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    alpha = body["spec"]["Framework"]["Alpha"]["Parameters"]
-    assert alpha["max_positions"] == 15
-    assert alpha["min_hold_days"] == 5
-    pcm = body["spec"]["Framework"]["PortfolioConstruction"]["Parameters"]
-    assert pcm["max_weight"] == 0.2
-
-
-@pytest.mark.django_db
-def test_compose_endpoint_rejects_flat_overrides(tmp_path, monkeypatch) -> None:
-    import screens.strategy_compose as sc
-
-    tid = "compose_stub"
-    monkeypatch.setattr(sc, "STRATEGY_TEMPLATES_DIR", tmp_path)
-    monkeypatch.setattr(
-        sc,
-        "_STRATEGY_TEMPLATE_META",
-        {tid: {"label": "Stub", "description": "test"}},
-    )
-    (tmp_path / f"{tid}.json").write_text(
-        json.dumps(
-            {
-                "SchemaVersion": 3,
-                "Kind": "SigmaRailStrategyV1",
-                "SigmaRail": {},
-                "Framework": _COMPOSE_FRAMEWORK,
-                "AlgorithmParameters": {},
-            }
-        ),
-        encoding="utf-8",
-    )
-    c = Client()
-    resp = c.post(
-        "/api/backtests/compose",
-        data=json.dumps(
-            {
-                "template_id": tid,
-                "universe": {"source": "inline", "inline_spec": _sample_universe()},
-                "framework_overrides": {
-                    "max_positions": 15,
-                    "stop_loss_pct": 0.08,
-                    "max_weight": 0.1,
-                    "target_atr_risk": 0.004,
-                },
-            }
-        ),
-        content_type="application/json",
-    )
+@pytest.mark.parametrize("path", ["/api/backtests/compose", "/api/strategy/eval-rules"])
+def test_schema_2_compose_and_rule_preview_are_refused(path) -> None:
+    """ADR 0025, #1007: the routes stay until #1008 and refuse without doing any work."""
+    with patch("api.views.get_ch_client") as mock_ch:
+        resp = Client().post(path, data=json.dumps({"template_id": "any", "ticker": "NVDA"}),
+                             content_type="application/json")
     assert resp.status_code == 400
-    assert "max_positions" in resp.json()["detail"]
+    assert resp.json()["code"] == "schema_2_retired"
+    mock_ch.assert_not_called()
 
 
 @pytest.mark.django_db

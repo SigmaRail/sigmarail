@@ -367,13 +367,10 @@ def test_unknown_type_still_rejected_when_table_is_present() -> None:
     assert "E200" in codes(spec_lint.lint_spec(doc, column_map=COLUMNS, runtime_kwargs={"X": None}))
 
 
-def test_committed_artifact_exists_and_is_well_formed() -> None:
-    """The gate reads this in the Studio process, where sigmarail_lab is not importable."""
-    table = spec_lint.runtime_kwargs_from_artifact()
-    assert table, "packaged runtime_param_table.json is missing or malformed"
-    assert len(table) >= 50
-    assert any(v is not None for v in table.values()), "no type has checkable parameters"
-    assert any(v is None for v in table.values()), "no known-but-uncheckable type"
+def test_no_runtime_table_is_resolved_once_schema_2_is_retired() -> None:
+    """ADR 0025, #1007: the Spec no longer generates the schema 2 runtime's table."""
+    assert spec_lint.resolve_runtime_kwargs() is None
+    assert not spec_lint.ARTIFACT_PATH.exists()
 
 
 # --- precision pins (2026-10-02 corpus audit) -----------------------------------------

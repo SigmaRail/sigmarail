@@ -65,24 +65,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - name: Read custom LEAN revision pinned by Spec
-        id: lean-revision
-        run: python -c 'import json; print("revision=" + json.load(open("packages/sigmarail-spec/spec/sources.lock.json"))["sources"]["lean"]["revision"])' >> "$GITHUB_OUTPUT"
-      - name: Check out the pinned custom LEAN source
-        uses: actions/checkout@v4
-        with:
-          repository: SigmaRail/Lean
-          path: custom-lean
-          ref: ${{ steps.lean-revision.outputs.revision }}
-          token: ${{ github.token }}
-          persist-credentials: false
       - name: Install SigmaRail and Studio test dependencies
         run: python -m pip install -e 'packages/sigmarail-spec[build,test]' -e ".[dev]" -e "./studio[dev]" build
       - name: Build the standalone Spec distribution
         run: python -m build packages/sigmarail-spec --outdir /tmp/sigmarail-spec-dist
       - name: Check generated Spec artifacts, source lock and LEAN vendor copy
         run: >-
-          python packages/sigmarail-spec/tools/build.py --check --lean-source custom-lean
+          python packages/sigmarail-spec/tools/build.py --check
           && python packages/sigmarail-spec/tools/sync_lean_vendor.py
           --destination trading_lab/sigmarail_spec
       # The lineage and module manifests, and their src/sigmarail/spec copies, are generated
@@ -98,8 +87,6 @@ jobs:
       - name: Extension contracts match their SQL manifests
         run: python tools/generate_extension_contracts.py --check
       - name: Run tests that need no database
-        env:
-          SIGMARAIL_LEAN_SOURCE: ${{ github.workspace }}/custom-lean
         run: python -m pytest
 
   webapp:
@@ -245,19 +232,6 @@ jobs:
       - name: Check out SigmaRail
         uses: actions/checkout@v4
         with:
-          persist-credentials: false
-
-      - name: Read custom LEAN revision pinned by Spec
-        id: lean-revision
-        run: python3 -c 'import json; print("revision=" + json.load(open("packages/sigmarail-spec/spec/sources.lock.json"))["sources"]["lean"]["revision"])' >> "$GITHUB_OUTPUT"
-
-      - name: Check out the pinned custom LEAN source
-        uses: actions/checkout@v4
-        with:
-          repository: SigmaRail/Lean
-          path: custom-lean
-          ref: ${{ steps.lean-revision.outputs.revision }}
-          token: ${{ github.token }}
           persist-credentials: false
 
       - uses: actions/setup-python@v5

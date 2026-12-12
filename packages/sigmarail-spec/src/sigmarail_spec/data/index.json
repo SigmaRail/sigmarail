@@ -1,5 +1,5 @@
 {
-  "description": "Compact index for SigmaRail data, expressions, Studio authoring, and LEAN strategy capabilities.",
+  "description": "Compact index for SigmaRail data, expressions and Studio authoring.",
   "documents": [
     {
       "description": "Compact entry point with retrieval guidance for the versioned SigmaRail contract.",
@@ -135,13 +135,6 @@
       "uri": "sigmarail-spec://v1/strategy/authoring"
     },
     {
-      "description": "SigmaRailStrategyV1 and LEAN framework execution schemas and slot index.",
-      "id": "strategy.execution",
-      "path": "strategy/execution.json",
-      "title": "LEAN execution contract",
-      "uri": "sigmarail-spec://v1/strategy/execution"
-    },
-    {
       "description": "SigmaRail universe query JSON schema.",
       "id": "strategy.universe-query",
       "path": "strategy/universe-query.json",
@@ -154,48 +147,6 @@
       "path": "strategy/decision-timeline.json",
       "title": "Decision timeline by stage",
       "uri": "sigmarail-spec://v1/strategy/decision-timeline"
-    },
-    {
-      "description": "Generated runtime type parameters, actions, and behavior flags.",
-      "id": "strategy.runtime-capabilities",
-      "path": "runtime-capabilities.json",
-      "title": "LEAN model parameters and actions",
-      "uri": "sigmarail-spec://v1/strategy/runtime-capabilities"
-    },
-    {
-      "description": "Focused UniverseSelection slot types and parameters, with references to shared schemas.",
-      "id": "strategy.slot.universe-selection",
-      "path": "strategy/slots/universe-selection.json",
-      "title": "Strategy slot: UniverseSelection",
-      "uri": "sigmarail-spec://v1/strategy/slots/universe-selection"
-    },
-    {
-      "description": "Focused Alpha slot types and parameters, with references to shared schemas.",
-      "id": "strategy.slot.alpha",
-      "path": "strategy/slots/alpha.json",
-      "title": "Strategy slot: Alpha",
-      "uri": "sigmarail-spec://v1/strategy/slots/alpha"
-    },
-    {
-      "description": "Focused PortfolioConstruction slot types and parameters, with references to shared schemas.",
-      "id": "strategy.slot.portfolio-construction",
-      "path": "strategy/slots/portfolio-construction.json",
-      "title": "Strategy slot: PortfolioConstruction",
-      "uri": "sigmarail-spec://v1/strategy/slots/portfolio-construction"
-    },
-    {
-      "description": "Focused RiskManagement slot types and parameters, with references to shared schemas.",
-      "id": "strategy.slot.risk-management",
-      "path": "strategy/slots/risk-management.json",
-      "title": "Strategy slot: RiskManagement",
-      "uri": "sigmarail-spec://v1/strategy/slots/risk-management"
-    },
-    {
-      "description": "Focused Execution slot types and parameters, with references to shared schemas.",
-      "id": "strategy.slot.execution",
-      "path": "strategy/slots/execution.json",
-      "title": "Strategy slot: Execution",
-      "uri": "sigmarail-spec://v1/strategy/slots/execution"
     },
     {
       "description": "Compact catalog of the SigmaRail-aligned MCP tool operations and their resource URIs.",
@@ -254,8 +205,7 @@
     "data.fields",
     "data.query",
     "expressions.core",
-    "strategy.authoring",
-    "strategy.execution"
+    "strategy.authoring"
   ],
   "retrieval_profiles": {
     "sharadar_query": [
@@ -272,15 +222,7 @@
       "expressions.core",
       "data.fields/{domain}",
       "strategy.authoring",
-      "strategy/slots/{slot}",
       "mcp.tools.strategy_authoring"
-    ],
-    "strategy_execution": [
-      "index",
-      "strategy.execution",
-      "strategy/slots/{slot}",
-      "strategy.runtime-capabilities",
-      "mcp.index"
     ]
   },
   "spec_id": "sigmarail-spec",

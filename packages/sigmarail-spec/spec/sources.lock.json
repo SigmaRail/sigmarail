@@ -1,23 +1,6 @@
 {
   "lock_version": 1,
   "sources": {
-    "lean": {
-      "content_sha256": "df4369c0cd415db4f2695867cc7496819c55fe93fc286eaf61cc28b2ed5c05a1",
-      "hashed_paths": [
-        "Algorithm.Framework/Alphas",
-        "Algorithm.Framework/Portfolio",
-        "Algorithm.Framework/Execution",
-        "Algorithm.Framework/Risk",
-        "Algorithm.Framework/Selection",
-        "Algorithm/Selection",
-        "Algorithm/Execution",
-        "Algorithm/Risk",
-        "Algorithm/Alphas",
-        "Algorithm/Portfolio"
-      ],
-      "path": "Lean",
-      "revision": "affc63475717f5c9906a37618f2032c5ec428400"
-    },
     "sigmarail": {
       "content_sha256": "c3a6f6bafe984235814d5404ab6d7742f15147a3373251d9538213777c53cc8f",
       "hashed_paths": [
@@ -42,17 +25,6 @@
         "studio/sigmarail_studio_mcp/server.py",
         "studio/sigmarail_studio_mcp/data/module-catalog.json",
         "studio/AGENTS.md"
-      ],
-      "path": ".",
-      "revision": null
-    },
-    "trading_lab": {
-      "content_sha256": "c8afe38da34e8525f7c9b8015ae649cd366a7930bea28d1f22e4f1b43b276d8b",
-      "hashed_paths": [
-        "src/sigmarail_lab/ir",
-        "src/sigmarail_lab/runtime",
-        "src/sigmarail_lab/lean",
-        "trading_lab/main.py"
       ],
       "path": ".",
       "revision": null
