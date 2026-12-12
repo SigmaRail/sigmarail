@@ -6,7 +6,15 @@ import type { BacktestSection } from "../routes";
  * by its title instead, and leaves the line out when the title isn't known or is the id itself (the id is under the
  * run header's Details). Returns null for a line not to show.
  */
+/**
+ * The served highlights that repeat a measure the Metrics grid shows, by their served name.
+ * The grid writes each in the measures table's form (#1003), so these lines are left out
+ * rather than show the same value twice in two forms.
+ */
+const GRID_MEASURE_LINES = /^(Total return|Sharpe|Max drawdown|Orders):/;
+
 export function highlightWords(highlight: string, strategyTitle?: string | null): string | null {
+  if (GRID_MEASURE_LINES.test(highlight)) return null;
   const id = /^Model ir_id:\s*(.*)$/.exec(highlight);
   if (id) {
     // A strategy saved without a title is served with its id as the title: that is still an id.

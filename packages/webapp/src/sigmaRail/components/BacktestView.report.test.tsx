@@ -184,3 +184,16 @@ describe("the run page's way to paper (#923)", () => {
     expect(onTabChange).toHaveBeenCalledWith("deploy");
   });
 });
+
+describe("the run report's Highlights (#1003, designer on 02a97916)", () => {
+  it("shows no Highlights heading when every served line repeats the Metrics grid", async () => {
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({
+      ...REPORT,
+      highlights: ["Total return: -2.80%", "Sharpe: -0.39", "Max drawdown: 18.50%", "Orders: 36"],
+    });
+    renderRun("done");
+    expect((await screen.findAllByText("2024-01-02 → 2024-12-31")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Highlights")).toBeNull();
+    expect(screen.queryByText("Max drawdown: 18.50%")).toBeNull();
+  });
+});

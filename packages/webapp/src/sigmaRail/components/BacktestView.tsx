@@ -361,6 +361,11 @@ function ReportPanel({
     staleTime: 60_000,
   });
   const strategyTitle = strategyQuery.data?.title ?? null;
+  // The served highlights in words, leaving out those the Metrics grid already shows (#1003).
+  const highlights = (report.highlights ?? []).flatMap((h) => {
+    const words = highlightWords(h, strategyTitle);
+    return words == null ? [] : [words];
+  });
   const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
   const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
@@ -872,22 +877,17 @@ function ReportPanel({
         )
       ) : null}
 
-      {report.highlights && report.highlights.length > 0 ? (
+      {highlights.length > 0 ? (
         <section className="mb-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
             Highlights
           </h3>
           <ul className="mt-2 space-y-1">
-            {report.highlights.flatMap((h) => {
-              const words = highlightWords(h, strategyTitle);
-              return words == null
-                ? []
-                : [
-                    <li key={h} className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
-                      {words}
-                    </li>,
-                  ];
-            })}
+            {highlights.map((words) => (
+              <li key={words} className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
+                {words}
+              </li>
+            ))}
           </ul>
         </section>
       ) : null}

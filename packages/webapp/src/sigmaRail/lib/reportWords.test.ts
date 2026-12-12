@@ -10,7 +10,16 @@ describe("report highlights in words (#536, #552)", () => {
     expect(highlightWords("Model ir_id: 3f9c-uuid", null)).toBeNull();
     expect(highlightWords("Model ir_id: 3f9c-uuid", "  ")).toBeNull();
     expect(highlightWords("Model ir_id: 3f9c-uuid", "3f9c-uuid")).toBeNull();
-    expect(highlightWords("Sharpe: 1.20")).toBe("Sharpe: 1.20");
+    expect(highlightWords("Turnover: high")).toBe("Turnover: high");
+  });
+
+  it("leaves out a line that repeats a measure the Metrics grid shows (#1003, designer on 02a97916)", () => {
+    // The served lines write these values in their own form ("-2.80%"); the grid one card up
+    // already shows each in the measures table's form ("−2.8%").
+    expect(highlightWords("Total return: -2.80%")).toBeNull();
+    expect(highlightWords("Sharpe: -0.39")).toBeNull();
+    expect(highlightWords("Max drawdown: 18.50%")).toBeNull();
+    expect(highlightWords("Orders: 36")).toBeNull();
   });
 });
 
