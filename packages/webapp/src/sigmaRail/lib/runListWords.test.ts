@@ -18,7 +18,9 @@ describe("Backtests list rows in words (#553)", () => {
   it("leads with the strategy and revision, falling back without inventing a name", () => {
     const r = run({ spec_title: "Breakout v2", ir_id: "ir-1", ir_content_hash: "abcdef1234567890" });
     expect(runStrategyName(r)).toBe("Breakout v2");
-    expect(runRevision(r)).toBe("revision #abcdef12");
+    // A version reads by its save time; with none on record, it says so (#1035).
+    expect(runRevision(r)).toBe("version, save time not on record");
+    expect(runRevision({ ...r, ir_content_saved_at: new Date(2026, 11, 9, 18, 5).toISOString() })).toBe("version saved 9 Dec 2026, 18:05");
     expect(runStrategyName(run({ ir_id: "ir-1" }))).toBe("ir-1");
     expect(runStrategyName(run({}))).toBe("Strategy not recorded");
     expect(runRevision(run({}))).toBeNull();

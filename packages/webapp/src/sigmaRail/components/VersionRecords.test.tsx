@@ -90,3 +90,26 @@ describe("a version's sign-offs and decisions (#934)", () => {
     expect(screen.getByLabelText(/Why you're overriding it/)).toHaveValue("Reason");
   });
 });
+
+describe("the version is named by when it was saved (#1035)", () => {
+  it("reads the version's first save, with its id in the hover", async () => {
+    jest.mocked(owner.useIsWorkspaceOwner).mockReturnValue(false);
+    jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue({
+      ...records,
+      versions: [{ ...records.versions[0]!, saved_at: new Date(2026, 11, 10, 23, 26).toISOString() }],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <VersionRecords irId="s1" contentHash="hash0001xyz" />
+      </QueryClientProvider>,
+    );
+    const line = await screen.findByText(/^on version saved/);
+    expect(line).toHaveTextContent(/^on version saved 10 Dec 2026, 23:26:$/);
+    expect(line).toHaveAttribute("title", "Version id: hash0001xyz");
+  });
+
+  it("says the save time isn't on record when none is served", async () => {
+    renderRecords(false);
+    expect(await screen.findByText(/^on version, save time not on record:$/)).toBeInTheDocument();
+  });
+});

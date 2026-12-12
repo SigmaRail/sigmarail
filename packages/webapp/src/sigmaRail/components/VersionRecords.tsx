@@ -10,6 +10,7 @@ import {
   type StrategyEvidence,
 } from "../api/evidence";
 import { runTimeLabel } from "../lib/runListWords";
+import { versionName } from "../lib/versionWords";
 import { useIsWorkspaceOwner } from "../lib/workspaceOwner";
 
 const OVERRIDE_ASK =
@@ -226,7 +227,9 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-ink">
           <span className="font-medium">Sign-offs and decisions</span>{" "}
-          <span className="text-ink-muted">on version #{contentHash.slice(0, 8)}: </span>
+          <span className="text-ink-muted" title={`Version id: ${contentHash}`}>
+            on {versionName(version?.saved_at, contentHash) ?? "this version"}:{" "}
+          </span>
           <span data-testid="version-standing">
             {query.isLoading ? "Checking…" : query.isError ? "Couldn't read them just now." : evidence ? standingWords(evidence, contentHash) : null}
           </span>

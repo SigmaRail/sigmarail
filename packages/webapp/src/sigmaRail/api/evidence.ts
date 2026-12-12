@@ -6,6 +6,8 @@ import { sigmarailGraphql } from "./paperDeployments";
 
 export type EvidenceVersion = {
   content_hash: string;
+  /** When this version was first saved, UTC ISO 8601; null when no save is on record (ADR 0026 rule 7). */
+  saved_at?: string | null;
   standing_sign_off_id: string | null;
   standing_decision: "accept" | "reject" | string | null;
   standing_decision_id: string | null;
@@ -44,6 +46,8 @@ export type EvidenceDecision = {
 
 export type StrategyEvidence = {
   versions: EvidenceVersion[];
+  /** When the strategy's current version was first saved (ADR 0026 rule 7). */
+  current_saved_at?: string | null;
   sign_offs: EvidenceSignOff[];
   decisions: EvidenceDecision[];
 };
@@ -57,7 +61,12 @@ export async function fetchStrategyEvidence(irId: string, contentHash: string): 
     | (Partial<StrategyEvidence> & { ok?: boolean; message?: string })
     | null;
   if (!data || data.ok === false) throw new Error(data?.message || "The strategy's sign-offs couldn't be read.");
-  return { versions: data.versions ?? [], sign_offs: data.sign_offs ?? [], decisions: data.decisions ?? [] };
+  return {
+    versions: data.versions ?? [],
+    current_saved_at: data.current_saved_at ?? null,
+    sign_offs: data.sign_offs ?? [],
+    decisions: data.decisions ?? [],
+  };
 }
 
 export const OVERRIDE_REJECTION_MUTATION = `mutation SigmaRailOverrideValidatorRejection($tenantId: ID!, $rejectionId: String!, $reason: String!) {

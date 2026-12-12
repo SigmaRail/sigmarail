@@ -306,6 +306,8 @@ export type BacktestRunSummary = {
   symbols?: string[];
   ir_schema_version?: number | null;
   ir_content_hash?: string | null;
+  /** When that version was first saved, UTC ISO 8601; null when no save is on record (ADR 0026 rule 7). */
+  ir_content_saved_at?: string | null;
   /** The spec's hash at read time; differs from ir_content_hash = older revision. */
   spec_ir_content_hash?: string | null;
   /** True when this run came from an earlier revision than the spec's current one. */
@@ -750,6 +752,8 @@ export type BacktestJob = {
   last_log_line?: string | null;
   /** The strategy version the run ran. */
   strategy_content_hash?: string | null;
+  /** When that version was first saved, UTC ISO 8601; null when no save is on record (ADR 0026 rule 7). */
+  strategy_content_saved_at?: string | null;
   /** Fixed when the run was admitted (ADR 0036 rule 3, #904). */
   evidence?: RunEvidence | null;
   [key: string]: unknown;

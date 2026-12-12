@@ -147,10 +147,18 @@ describe("Deploy to paper (#883)", () => {
   it("reviews the start in one step, then asks through the request mutation", async () => {
     const started = deployment({ runner_status: null, heartbeat_at: null });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: started });
-    renderPanel({ run: { ...RUN, schedule: AT_OPEN, ir_content_hash: "0123456789abcdef", run_timestamp: "2026-12-09 19:17:00" } });
+    renderPanel({
+      run: {
+        ...RUN,
+        schedule: AT_OPEN,
+        ir_content_hash: "0123456789abcdef",
+        ir_content_saved_at: new Date(2026, 11, 9, 18, 5).toISOString(),
+        run_timestamp: "2026-12-09 19:17:00",
+      },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
     const review = screen.getByTestId("deploy-review");
-    for (const words of ["RS leaders", "revision #01234567", "Alpaca paper: paper account, no real money", "Trade at the open", "The next trading session, after that day's data loads"]) {
+    for (const words of ["RS leaders", "version saved 9 Dec 2026, 18:05", "Alpaca paper: paper account, no real money", "Trade at the open", "The next trading session, after that day's data loads"]) {
       expect(review).toHaveTextContent(words);
     }
     expect(paper.requestDeployment).not.toHaveBeenCalled();
@@ -213,6 +221,14 @@ describe("Deploy to paper (#883)", () => {
 });
 
 describe("Monitor and stop a paper deployment (#883)", () => {
+  it("names the deployment's version by when it was saved, its id in the Version badge (#1035)", async () => {
+    renderPanel({ deployments: [deployment({ strategy_content_saved_at: new Date(2026, 11, 10, 23, 26).toISOString() })] });
+    const monitor = await screen.findByTestId("deployment-monitor");
+    expect(within(monitor).getByTestId("deployment-version")).toHaveTextContent(/^version saved 10 Dec 2026, 23:26$/);
+    expect(within(monitor).getByTestId("id-badge-version")).toHaveTextContent(/^Versionabcdef01Copy$/);
+    expect(monitor.textContent).not.toMatch(/version #/);
+  });
+
   it("shows the runner's status, how long since it reported, and the account", async () => {
     renderPanel({ deployments: [deployment({ runner_status: "clock_alert", configuration: { account_profile_id: "acct-1" } })] });
     const monitor = await screen.findByTestId("deployment-monitor");

@@ -191,16 +191,16 @@ function RunListItem({
 
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[9.5px] text-ink-muted font-mono">
           {revision ? (
-            <span className="text-ink-muted" title={`Strategy revision ${run.ir_content_hash}`}>
+            <span className="font-sans text-ink-muted" title={`Version id: ${run.ir_content_hash}`}>
               {revision}
             </span>
           ) : null}
           {run.revision_stale ? (
             <span
               className="rounded bg-amber-500/15 px-1 py-0.2 text-[8.5px] text-amber-400 border border-amber-500/30"
-              title={`Produced from an earlier revision — ran #${String(run.ir_content_hash ?? "").slice(0, 8)}, spec is now #${String(run.spec_ir_content_hash ?? "").slice(0, 8)}`}
+              title={`Ran an earlier version of the strategy than the one saved now (version ids ${String(run.ir_content_hash ?? "")} and ${String(run.spec_ir_content_hash ?? "")}).`}
             >
-              ⚠ older revision
+              ⚠ older version
             </span>
           ) : null}
           <span>{formatPeriod(run)}</span>

@@ -110,6 +110,8 @@ export type PaperDeployment = {
   can_sell: boolean;
   /** On the list and the single deployment: the strategy version it runs. */
   strategy_content_hash?: string | null;
+  /** When that version was first saved, UTC ISO 8601; null when no save is on record (ADR 0026 rule 7). */
+  strategy_content_saved_at?: string | null;
   /** The single deployment only (sigmarailLiveDeployment). */
   configuration?: { account_profile_id?: string | null } | null;
   alerts?: PaperAlert[];

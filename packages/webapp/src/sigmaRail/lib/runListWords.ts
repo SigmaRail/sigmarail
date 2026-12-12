@@ -1,3 +1,4 @@
+import { versionName } from "./versionWords";
 import type { BacktestRunSummary, RunPhase, RunSchedule, RunSessions } from "../types";
 import { formatDateTime } from "./format";
 import type { MeasureKey } from "./measures";
@@ -69,9 +70,9 @@ export function runStrategyName(run: BacktestRunSummary): string {
   return run.spec_title || run.ir_id || "Strategy not recorded";
 }
 
-/** The strategy revision a run used, as a short hash, or null when not recorded. */
+/** The strategy version a run used, by when it was saved (#1035); null when not recorded. */
 export function runRevision(run: BacktestRunSummary): string | null {
-  return run.ir_content_hash ? `revision #${run.ir_content_hash.slice(0, 8)}` : null;
+  return versionName(run.ir_content_saved_at, run.ir_content_hash);
 }
 
 /**

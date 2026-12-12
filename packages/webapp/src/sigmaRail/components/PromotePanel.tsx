@@ -31,6 +31,8 @@ import {
 import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
+import { IdBadge } from "./IdBadge";
+import { versionName } from "../lib/versionWords";
 import { DecisionTimelineFor } from "./DecisionTimeline";
 import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
@@ -102,8 +104,9 @@ export function RunnerBadge({ deployment }: { deployment: PaperDeployment }) {
   );
 }
 
-function versionWords(hash: string | null | undefined): string | null {
-  return hash ? `version #${hash.slice(0, 8)}` : null;
+/** The deployment's version by its save time (#1035); its hash is in the hover or the Version badge. */
+function versionWords(deployment: Pick<PaperDeployment, "strategy_content_hash" | "strategy_content_saved_at">): string | null {
+  return versionName(deployment.strategy_content_saved_at, deployment.strategy_content_hash);
 }
 
 /** One paper deployment in a list: Deploy and the nav's Monitor show the same row (#896). */
@@ -140,7 +143,7 @@ export function DeploymentRow({
     >
       <div className="w-full truncate text-[12px] font-medium text-ink">{name ?? "Strategy not recorded"}</div>
       <div className="mt-0.5 text-[10px] text-ink-faint">
-        {[versionWords(deployment.strategy_content_hash), "paper", heard ? `heard from ${heard}` : null]
+        {[versionWords(deployment), "paper", heard ? `heard from ${heard}` : null]
           .filter(Boolean)
           .join(" · ")}
       </div>
@@ -394,7 +397,8 @@ function DeploymentMonitor({
       <div>
         <h4 className="text-sm font-semibold text-ink">{name ?? "Strategy not recorded"}</h4>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-          {versionWords(deployment.strategy_content_hash) ? <span>{versionWords(deployment.strategy_content_hash)}</span> : null}
+          {versionWords(deployment) ? <span data-testid="deployment-version">{versionWords(deployment)}</span> : null}
+          <IdBadge kind="version" id={deployment.strategy_content_hash} />
           <CopyIdBadge id={deployment.deployment_id} label="Deployment" head={10} tail={8} />
         </div>
       </div>
