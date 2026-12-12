@@ -34,7 +34,7 @@ Report only what you can point to. For each finding give: severity (`blocking` o
 - **Anything CI already enforces:** formatting, lint, type checks, the generated-file drift checks, a test CI runs. The Spec lock is the exception: the `contract` angle still checks that a `SOURCES` edit comes with a refreshed lock. Cite what `gh pr checks <n>` reports instead.
 - **Style:** naming, wording or layout preferences that change no behaviour and break no record. Text a person reads is not style: judge it against the text agreed in the issue and the `served-text` skill.
 
-**Cap:** report every blocking finding, and at most five minor ones, the most costly first. Give the rest as a count ("and 3 more minor").
+**Severity:** report every finding you can point to, each marked blocking or minor and with how sure you are, blocking first and the most costly first. Don't drop a finding for length: the review panel's report step, or the Lead, does the filtering.
 
 **Repeats:** when a finding repeats one already made on an earlier pull request, link that one and name the line to add to `AGENTS.md`, "Things agents get wrong", or the hook in `.claude/hooks/` that would catch it.
 

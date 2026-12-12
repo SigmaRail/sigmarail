@@ -173,12 +173,11 @@ DATA_UPDATER = ("Blocked by the live-stack rule (docs/architecture/working-rules
                 "if the data updater needs a rebuild.")
 COMPOSE_DOWN = ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Test containers\"): "
                 "`docker compose -p sigmarail down` takes the live stack down. Remove test containers "
-                "with scripts/docker-test-cleanup.sh; the Lead rebuilds named services with: "
-                "docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>")
+                "with scripts/docker-test-cleanup.sh. The Lead rebuilds live services: ask the Lead.")
 COMPOSE_UP = ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Production and LEAN\"): "
               "`docker compose -p sigmarail up` with no services named, or with data-updater, recreates "
-              "the data updater from the work folder. Name the services, never data-updater: "
-              "docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>")
+              "the data updater from the work folder. The Lead rebuilds named services "
+              "(the cycle skill, step 4.1): ask the Lead.")
 
 
 def docker_stop(verb: str, name: str) -> str:
