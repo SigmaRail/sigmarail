@@ -12,14 +12,24 @@ workstation runner, so their areas list only what a LEAN run loads (issue #177):
   the runtime imports. Spec documentation, tests, tools and editing helpers do not count.
 - `e2e_lean` (e2e-lean): `lean`, plus the end-to-end stack and the LEAN scenario.
 
+Markdown is text a person or agent reads, so a change to it alone runs no job (#1067), except
+Markdown a test reads (`MARKDOWN_READ_BY_TESTS`) and Markdown generated from source (the rows of
+docs/architecture/contracts.md, "Generated and copied files", that name a command). The headings
+the hooks cite in AGENTS.md and working-rules.md are checked in the `changes` job itself
+(scripts/check_hook_citations.py).
+
 Standard library only: the job runs it before installing anything.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import sys
 from collections.abc import Iterable
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 EVERYTHING = (".github/*", "conftest.py", "pyproject.toml", "docker-compose.test.yml",
               "scripts/ci_changed_areas.py")
@@ -71,8 +81,8 @@ AREAS: dict[str, tuple[str, ...]] = {
                # The backend's tests check the MCP's bundled schema and operations (#910).
                "packages/mcp-server/*",
                "packages/webapp-libs/webapp-api-client/graphql/schema/*",
-               # The agents' hooks, and the table of generated files one of them reads (#1062).
-               ".claude/*", "docs/architecture/contracts.md"),
+               # The agents' hooks and their wiring, which the unit job tests (#1062, #1067).
+               ".claude/hooks/*", ".claude/settings.json"),
     # webapp-libs: the bundled schema and the types generated from it are checked here (#928).
     "webapp": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*", "package.json",
                "pnpm-lock.yaml", "pnpm-workspace.yaml", "nx.json", "tsconfig*.json",
@@ -92,12 +102,40 @@ AREAS: dict[str, tuple[str, ...]] = {
                  "packages/webapp/playwright.config.ts"),
 }
 
+# Markdown a test reads, and the areas whose tests read it.
+MARKDOWN_READ_BY_TESTS: dict[str, tuple[str, ...]] = {
+    # The generated-files hook reads its table, and tests/test_claude_hooks.py its rows (#1062).
+    "docs/architecture/contracts.md": ("python",),
+    # test_point_in_time.py compares the "Point in time" table with the code.
+    "docs/architecture/data-sources.md": ("python",),
+    # test_expression_docs.py runs the README's Python blocks and checks EXPRESSIONS.md.
+    "packages/sigmarail-spec/README.md": ("python",),
+    "packages/sigmarail-spec/docs/EXPRESSIONS.md": ("python",),
+    # A locked Spec source: build.py --check fails when it changes without the lock.
+    "studio/AGENTS.md": ("python",),
+}
+
+
+def generated_patterns(root: Path = ROOT) -> list[str]:
+    """The paths of the generated rows in contracts.md, read as the generated-files hook reads them."""
+    hook = root / ".claude" / "hooks" / "generated_files.py"
+    spec = importlib.util.spec_from_file_location("generated_files", hook)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rows = module.regenerated_rows(root / module.TABLE_FILE)
+    return [pattern for patterns, _made_from, _command in rows for pattern in patterns]
+
 
 def changed_areas(paths: Iterable[str]) -> dict[str, bool]:
     paths = [p for p in paths if p]
-    hit = lambda patterns: any(fnmatch.fnmatch(p, pat) for p in paths for pat in patterns)
+    generated = generated_patterns() if any(p.lower().endswith(".md") for p in paths) else []
+    matches = lambda path, patterns: any(fnmatch.fnmatch(path, pat) for pat in patterns)
+    text = [p for p in paths if p.lower().endswith(".md") and not matches(p, generated)]
+    code = [p for p in paths if p not in text]
+    read = {area for p in text for area in MARKDOWN_READ_BY_TESTS.get(p, ())}
+    hit = lambda patterns: any(matches(p, patterns) for p in code)
     everything = hit(EVERYTHING)
-    return {name: everything or hit(patterns) for name, patterns in AREAS.items()}
+    return {name: everything or name in read or hit(patterns) for name, patterns in AREAS.items()}
 
 
 def main(argv: list[str]) -> int:

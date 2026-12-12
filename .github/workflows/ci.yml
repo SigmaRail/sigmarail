@@ -35,6 +35,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The rule headings the hooks cite in AGENTS.md and working-rules.md, checked here so a
+      # change to that text alone starts no test job (#1067).
+      - name: Each heading a hook cites exists
+        run: python3 scripts/check_hook_citations.py
       - name: Classify changed paths
         id: areas
         env:
