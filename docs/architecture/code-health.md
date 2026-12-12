@@ -22,7 +22,7 @@ A developer task is one step. Its review happens once per step, not per commit (
 
 ## 2. At review, per pull request
 
-The cycle skill's `reviewer` subagents: correctness or contract; `efficiency` for the runtime, data loads and the backtest worker (#930); and `tests` for every pull request that changes runtime or data code (Test quality, rule 7). They report to one standard, in `.claude/agents/reviewer.md`, "What not to report": no generated files, nothing CI enforces, no style; at most five minor findings; and a finding repeated from an earlier pull request names the `AGENTS.md` line or hook to add.
+The cycle skill's `reviewer` subagents: correctness or contract; `efficiency` for the runtime, data loads and the backtest worker (#930); and `tests` for every pull request that changes runtime or data code (Test quality, rule 7). They report to one standard, in `.claude/agents/reviewer.md`, "What not to report": no generated files, nothing CI enforces, no style; every finding with its severity, which the review panel's report step shortens (#1059); and a finding repeated from an earlier pull request names the `AGENTS.md` line or hook to add.
 
 ## 3. Weekly, as the catch-all
 

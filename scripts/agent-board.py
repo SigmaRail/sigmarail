@@ -293,7 +293,8 @@ def age(path: Path) -> float | None:
         return None
 
 
-def hook() -> str:
+def hook(started: float | None = None) -> str:
+    """The session-start text; `started` is the start time in seconds, by default now."""
     cached_age = age(HOOK_CACHE)
     cached = HOOK_CACHE.read_text() if cached_age is not None else None
     failed_age = age(HOOK_FAILED)
@@ -328,6 +329,8 @@ def hook() -> str:
             stale = f"Could not refresh ({reason}); this copy is {int(cached_age // 60)} minutes old."
     lines = [
         'SigmaRail work in flight (docs/architecture/working-rules.md, "Development cycle").',
+        (f"Session started {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(started))} "
+         "(run `date` for the time now)."),
         "Before starting work, check whether an issue below already covers it. If it is claimed,",
         "message the session that holds it instead of starting the same work. Only the Lead claims",
         "a goal (the cycle skill, step 2.1); any other role asks the Lead for its next item.",

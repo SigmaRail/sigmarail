@@ -49,9 +49,6 @@ CHECKOUT_ALL = SHARED + ("`git checkout -- .` discards every uncommitted change 
 ATTRIBUTION = (f"Blocked by the no-attribution rule {HARD_RULES}: Git artifacts carry no AI co-author "
                "or \"Generated with\" line. Remove that line from the message and commit again")
 
-REBUILD = "docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>"
-
-
 def live_stack(heading: str) -> str:
     return f'Blocked by the live-stack rule ({WORKING_RULES}, "{heading}"): '
 
@@ -62,11 +59,11 @@ DATA_UPDATER = (live_stack("Production and LEAN")
                 "if the data updater needs a rebuild.")
 COMPOSE_DOWN = (live_stack("Test containers")
                 + "`docker compose -p sigmarail down` takes the live stack down. Remove test containers "
-                "with scripts/docker-test-cleanup.sh; the Lead rebuilds named services with: " + REBUILD)
+                "with scripts/docker-test-cleanup.sh. The Lead rebuilds live services: ask the Lead.")
 COMPOSE_UP = (live_stack("Production and LEAN")
               + "`docker compose -p sigmarail up` with no services named, or with data-updater, "
-              "recreates the data updater from the work folder. Name the services, never "
-              "data-updater: " + REBUILD)
+              "recreates the data updater from the work folder. The Lead rebuilds named services "
+              "(the cycle skill, step 4.1): ask the Lead.")
 DOCKER_STOP = (live_stack("Test containers")
                + "`docker {verb} {name}` stops a live stack or paper deployment container. "
                "Remove test containers with scripts/docker-test-cleanup.sh")
