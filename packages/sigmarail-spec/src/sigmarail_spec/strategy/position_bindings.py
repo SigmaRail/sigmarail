@@ -1,10 +1,9 @@
 """Canonical registry of runtime position bindings — the ``pos`` Operand's vocabulary.
 
 **Why this lives here.** A ``{"type": "pos", "field": …}`` node resolves against the
-position context the runtime supplies to the slot evaluators — see
-``SwingProgressiveRiskManagementModel._evaluate_rules`` (live context) and the
-``init_stop`` evaluation at position open (init context) in
-``sigmarail_lab/runtime/qc_swing_risk.py``. That context is defined by this tree, so the
+position context the schema 2 runtime supplied to the slot evaluators (its live context and
+the ``init_stop`` evaluation at position open; that runtime was removed in #1007). That context
+is defined by this tree, so the
 catalog of names, labels, docs, and valid contexts lives here too. Studio serves it
 read-only; it must not be re-authored in the frontend.
 

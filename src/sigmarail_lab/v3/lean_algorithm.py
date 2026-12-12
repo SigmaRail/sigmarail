@@ -10,8 +10,6 @@ state to ``/Results/sigmarail-v3-sessions.json``.
 Securities use ``DataNormalizationMode.Raw``: LEAN applies splits (quantity) and cash
 dividends (cash) itself from the provider's factor files, and the artifact lists each
 applied event under ``corporate_actions``.
-
-This module does not change the legacy ``sigmarail_lab.lean.algorithm`` runtime.
 """
 
 # region imports

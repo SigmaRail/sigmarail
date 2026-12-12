@@ -1,8 +1,8 @@
 # SigmaRail Trading Lab runtime template
 
-`trading_lab/` contains the LEAN project entry point, vendored SigmaRail Spec runtime, project configuration template, and runner scripts. The maintained five-slot `QCAlgorithm` implementation is packaged under `src/sigmarail_lab/lean/algorithm.py`.
+`trading_lab/` contains the vendored SigmaRail Spec runtime, the project configuration template, and the runner scripts. The algorithm is the version 3 runtime in `src/sigmarail_lab/v3`; its `lean_main.py` is each project's `main.py`.
 
-SigmaRail Studio stages a per-run LEAN project from these sources, adds the installed SigmaRail Lab package, and injects the selected strategy ID and run settings. Generated folders are run snapshots, not source repositories. The C# LEAN engine and its Docker image remain separate.
+The backtest runner and the paper runner stage each LEAN project with `sigmarail_lab.v3.project_source`, which copies only what a version 3 run uses, then add its run package. Generated folders are run snapshots, not source repositories. The C# LEAN engine and its Docker image remain separate.
 
 ## Python packages in the LEAN image
 
