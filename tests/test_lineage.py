@@ -261,6 +261,7 @@ class SnapshotTable:
             self.rows = [r for r in self.rows if r[1] == 2]
 
     def query(self, sql, **kwargs):
+        self.queries = getattr(self, "queries", []) + [sql]
         have = sum(1 for d, _ in self.rows if d == self.newest)
 
         class Result:
@@ -322,8 +323,13 @@ def test_a_short_snapshot_of_the_newest_date_fails_the_run(monkeypatch):
     # 12-07 on staging: 3 rows where about 12,000 tickers were expected.
     table = SnapshotTable([(date(2026, 12, 7), 1)] * 3, newest=date(2026, 12, 7), tickers=12_000)
     driver, node = _snapshot_driver(monkeypatch, table, snapshot=True)
-    with pytest.raises(RuntimeError, match="3 rows for 12,000 tickers"):
+    with pytest.raises(RuntimeError, match="3 rows for 12,000 tickers") as raised:
         driver._build_chunk(node, [], Chunk(date(2026, 12, 7), date(2026, 12, 7)))
+    # The error names the recovery: delete the short rows while the date is newest, then rerun.
+    assert "ALTER TABLE ticker_classification_daily DELETE WHERE date = '2026-12-07'" in str(raised.value)
+    assert "every later transform" in str(raised.value)
+    # The expected count leaves out index symbols, as the view does.
+    assert "NOT startsWith(dm.ticker, '^')" in table.queries[-1]
 
 
 def test_a_full_snapshot_or_a_chunk_without_the_newest_date_passes(monkeypatch):
@@ -340,3 +346,16 @@ def test_only_snapshot_tables_are_marked_and_populate_shares_the_list():
 
     assert lineage.SNAPSHOT_TABLES == {"ticker_classification_daily"}
     assert DataPopulator.SNAPSHOT_TABLES == set(lineage.SNAPSHOT_TABLES)
+
+
+def test_a_snapshot_orphan_keeps_its_rows_and_says_so(monkeypatch):
+    table = SnapshotTable(NIGHTLY, newest=date(2026, 12, 10), tickers=5)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=True)
+    lines = []
+    driver.log = lines.append
+    deleted = []
+    monkeypatch.setattr(lineage, "delete_where", lambda client, target, conds: deleted.append(target))
+    driver._delete_orphans(node, [("", date(2026, 12, 8), date(2026, 12, 8))])
+    assert deleted == ["build_state"]
+    assert lines == ["🧹 ticker_classification_daily: deleted the build state of 1 orphan piece(s); "
+                     "its rows are kept (snapshot)"]

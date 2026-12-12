@@ -217,6 +217,9 @@ def build_nodes(
             has_build_id=BUILD_ID_COLUMN in names, gated=gated,
             snapshot=spec.target in SNAPSHOT_TABLES,
         ))
+        if nodes[-1].gated and nodes[-1].snapshot:
+            # A gated view's chunk deletes its rows before it runs: that would wipe a snapshot.
+            raise ValueError(f"{spec.target}: a snapshot table can't be gated (its rows are never deleted)")
     return nodes
 
 
@@ -756,7 +759,7 @@ class Driver:
                 f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} AND kind = 'date' "
                 f"AND period_start BETWEEN {date_literal(early)} AND {date_literal(chunk.end)}"
             )
-        if node.gated:
+        if node.gated and not node.snapshot:
             # The view writes only rows its target lacks or holds older than their source, and
             # the key delete below would then remove the rows it skipped. Its chunk's state rows
             # go first, so that a stop from here on leaves the pieces new, then its rows.
@@ -876,14 +879,18 @@ class Driver:
         if not node.snapshot:  # a snapshot's rows outlive their pieces (SNAPSHOT_TABLES)
             delete_where(self.client, node.target, sorted(set(data)))
         delete_where(self.client, "build_state", state)
-        self.log(f"🧹 {node.target}: deleted {len(orphans):,} orphan piece(s)")
+        if node.snapshot:
+            self.log(f"🧹 {node.target}: deleted the build state of {len(orphans):,} orphan piece(s); "
+                     "its rows are kept (snapshot)")
+        else:
+            self.log(f"🧹 {node.target}: deleted {len(orphans):,} orphan piece(s)")
         return ranges
 
     def _check_snapshot(self, node: Node, chunk: Chunk) -> None:
         """Fail when the newest data date's snapshot, if in this chunk, misses many tickers (#996).
 
         The classification view writes one row per ticker of the newest ``daily_metrics`` date that
-        is also in today's TICKERS, once. A snapshot far below that count was cut short or deleted,
+        is also in today's TICKERS, leaving out index symbols (``^``), once. A snapshot far below that count was cut short or deleted,
         and no later run rewrites it, so the run stops for the operator.
         """
         if node.target != "ticker_classification_daily" or not node.ranged:
@@ -894,7 +901,7 @@ class Driver:
             "(SELECT count() FROM ticker_classification_daily FINAL WHERE date = newest), "
             "(SELECT uniqExact(dm.ticker) FROM daily_metrics AS dm FINAL INNER JOIN "
             "(SELECT ticker FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t "
-            "ON dm.ticker = t.ticker WHERE dm.date = newest)",
+            "ON dm.ticker = t.ticker WHERE dm.date = newest AND NOT startsWith(dm.ticker, '^'))",
             settings=dict(self.settings),
         ).result_rows
         newest, have, want = rows[0]
@@ -902,8 +909,12 @@ class Driver:
             return
         if have < SNAPSHOT_MIN_SHARE * want:
             raise RuntimeError(
-                f"{node.target}: the snapshot of {newest} has {have:,} rows for {want:,} tickers; "
-                "it is written once and can't be rebuilt, so check it before the next run (#996)"
+                f"{node.target}: the snapshot of {newest} has {have:,} rows for {want:,} tickers. "
+                "The view writes a date only while it has no snapshot, so this one stays short, and "
+                "this check stops every later transform every night until it is fixed. While "
+                f"{newest} is still the newest data date, the operator deletes the short rows, "
+                f"ALTER TABLE {node.target} DELETE WHERE date = '{newest}' SETTINGS mutations_sync = 2, "
+                "and reruns the populate, which writes the date whole from tonight's TICKERS (#996)"
             )
 
     def _refresh_date_pieces(self, node: Node, ranges: Sequence[Tuple[date, date]]) -> None:
