@@ -1,12 +1,19 @@
 /**
- * A ticker's stored daily moving averages, from the backend's typed data query (issue #1088).
+ * A ticker's stored daily moving averages, from the backend's GraphQL core query (issue #1088,
+ * ADR 0029).
  *
  * These are the stored columns of `screener_price_tech_daily` (`sma10d`, `ema21d`, `sma50d`,
  * `sma200d`), the same values the ticker's chart page draws; nothing is computed here.
  */
 
+import { addCalendarDays } from "../lib/probeWindow";
+import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
-import { readResponse } from "./httpErrors";
+import { failedResponse } from "./httpErrors";
+
+export const CORE_QUERY = `query SigmaRailCoreQuery($tenantId: ID!, $query: GenericScalar!) {
+  sigmarailCoreQuery(query: $query, tenantId: $tenantId)
+}`;
 
 const DATASET_ID = "sigmarail.core.screener_price_tech_daily";
 const COLUMNS = ["date", "sma10d", "ema21d", "sma50d", "sma200d"] as const;
@@ -26,21 +33,15 @@ function fieldId(column: string): string {
   return `sigmarail.field.screener_price_tech_daily.${column}.${column}`;
 }
 
-function shiftDate(isoDate: string, days: number): string {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 /** The date range cut into spans the data query can return whole, oldest first. */
 export function dateSpans(startDate: string, endDate: string, spanDays = SPAN_DAYS): Array<[string, string]> {
   const spans: Array<[string, string]> = [];
   let from = startDate;
   while (from <= endDate) {
-    const last = shiftDate(from, spanDays - 1);
+    const last = addCalendarDays(from, spanDays - 1);
     const to = last < endDate ? last : endDate;
     spans.push([from, to]);
-    from = shiftDate(to, 1);
+    from = addCalendarDays(to, 1);
   }
   return spans;
 }
@@ -63,23 +64,39 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+type CoreQueryResult = { rows?: Array<Record<string, unknown>>; error?: string; code?: string };
+type GraphQLResponse = { data?: { sigmarailCoreQuery?: CoreQueryResult | null } | null; errors?: Array<{ message?: string }> };
+
+/** One span's rows; a refused or failed query throws, so it never reads as "no stored averages". */
+async function coreQueryRows(tenantId: string, query: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
+  const response = await authenticatedFetch("/api/graphql/", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ query: CORE_QUERY, variables: { tenantId, query } }),
+  });
+  const payload = (await response.json().catch(() => null)) as GraphQLResponse | null;
+  if (!response.ok) throw failedResponse(response, payload);
+  if (payload?.errors?.length) {
+    throw new Error(payload.errors.map((error) => error.message || "GraphQL request failed").join("; "));
+  }
+  const result = payload?.data?.sigmarailCoreQuery;
+  // The field reports its own failures inside the result: {error, code}.
+  if (result?.code || result?.error) throw new Error(result.error || `Core query failed (${result.code})`);
+  if (!Array.isArray(result?.rows)) throw new Error("The core query returned no rows list");
+  return result.rows;
+}
+
 /** The stored daily averages for ``ticker`` from ``startDate`` through ``endDate``, by date. */
 export async function fetchDailyMovingAverages(
   ticker: string,
   startDate: string,
   endDate: string,
 ): Promise<DailyMovingAverageRow[]> {
+  const tenantId = getActiveTenantId();
+  if (!tenantId) throw new Error("No active tenant");
   const symbol = ticker.trim().toUpperCase();
   const pages = await Promise.all(
-    dateSpans(startDate, endDate).map(async ([from, to]) => {
-      const res = await authenticatedFetch("/api/data/query", {
-        method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify(dailyMovingAveragesQuery(symbol, from, to)),
-      });
-      const payload = (await readResponse(res)) as { rows?: Array<Record<string, unknown>> };
-      return payload?.rows ?? [];
-    }),
+    dateSpans(startDate, endDate).map(([from, to]) => coreQueryRows(tenantId, dailyMovingAveragesQuery(symbol, from, to))),
   );
   return pages.flat().map((row) => ({
     date: String(row.date ?? "").slice(0, 10),

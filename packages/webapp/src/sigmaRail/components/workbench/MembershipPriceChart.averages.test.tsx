@@ -4,6 +4,7 @@ import { render, waitFor } from "@testing-library/react";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
 import { fetchChartPreferences } from "../../api/preferences";
 import { DEFAULTS } from "../../lib/chartSettings";
+import { setActiveTenantId } from "../../lib/tenantRequest";
 import { MembershipPriceChart } from "./MembershipPriceChart";
 
 type Series = { title?: string; data: Array<{ time: string; value: number }> };
@@ -40,7 +41,7 @@ jest.mock("lightweight-charts", () => {
     PriceScaleMode: {},
   };
 });
-// The network: the candles request and the backend's typed data query.
+// The network: the candles request and the backend's GraphQL core query.
 jest.mock("../../api/authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
 jest.mock("../../api/preferences", () => ({
   fetchChartPreferences: jest.fn(),
@@ -69,6 +70,7 @@ function json(body: unknown): Response {
 
 beforeEach(() => {
   mockSeries.length = 0;
+  setActiveTenantId("tenant-1");
   jest.mocked(fetchChartPreferences).mockResolvedValue({
     userId: "u1",
     configured: true,
@@ -88,14 +90,18 @@ beforeEach(() => {
         candles: DAYS.map((date) => ({ date, open: 180, high: 182, low: 179, close: 181, volume: 1000, closeadj: 181 })),
       });
     }
-    if (url === "/api/data/query") {
+    if (url === "/api/graphql/") {
       // The stored columns: a missing ema21d on the first day, and no stored row at all on the last.
       return json({
-        columns: ["date", "sma10d", "ema21d", "sma50d", "sma200d"],
-        rows: [
-          { date: "2026-12-07", sma10d: 180.4449, ema21d: null, sma50d: 175.005, sma200d: 150.1 },
-          { date: "2026-12-08", sma10d: 180.8361, ema21d: 178.2219, sma50d: 175.3349, sma200d: 150.2 },
-        ],
+        data: {
+          sigmarailCoreQuery: {
+            columns: ["date", "sma10d", "ema21d", "sma50d", "sma200d"],
+            rows: [
+              { date: "2026-12-07", sma10d: 180.4449, ema21d: null, sma50d: 175.005, sma200d: 150.1 },
+              { date: "2026-12-08", sma10d: 180.8361, ema21d: 178.2219, sma50d: 175.3349, sma200d: 150.2 },
+            ],
+          },
+        },
       });
     }
     throw new Error(`unexpected request ${url}`);
@@ -133,8 +139,10 @@ test("the daily view draws the stored moving averages, rounded as the chart page
   ]);
 
   // One query for the stored columns of the ticker over the loaded dates (window plus 400 days back).
-  const call = jest.mocked(authenticatedFetch).mock.calls.find(([url]) => url === "/api/data/query")!;
-  const body = JSON.parse(String(call[1]!.body));
+  const call = jest.mocked(authenticatedFetch).mock.calls.find(([url]) => url === "/api/graphql/")!;
+  const { variables } = JSON.parse(String(call[1]!.body));
+  expect(variables.tenantId).toBe("tenant-1");
+  const body = variables.query;
   expect(body.dataset_id).toBe("sigmarail.core.screener_price_tech_daily");
   expect(body.select.map((field: { alias: string }) => field.alias)).toEqual(["date", "sma10d", "ema21d", "sma50d", "sma200d"]);
   expect(body.where).toEqual({ op: "eq", field_id: "sigmarail.field.screener_price_tech_daily.ticker.ticker", value: "NVDA" });
