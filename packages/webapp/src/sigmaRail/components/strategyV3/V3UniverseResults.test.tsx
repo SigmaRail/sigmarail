@@ -532,6 +532,8 @@ describe("the query's rows and dates in the shared states (#1000)", () => {
     const failed = screen.getByTestId("v3-universe-rows-state");
     expect(failed).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Retry$/);
     expect(screen.queryByText("No members for this date.")).toBeNull();
+    // The rows table draws no loading text of its own under a failure (Architect on b0906863).
+    expect(screen.getByTestId("v3-universe-rows")).not.toHaveTextContent(/Loading/);
     fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("AAA")).toBeTruthy();
   });
@@ -545,6 +547,7 @@ describe("the query's rows and dates in the shared states (#1000)", () => {
     });
     expect(await screen.findByText(/^Couldn't load the query's rows\./)).toBeTruthy();
     expect(within(screen.getByTestId("v3-universe-rows")).queryByText("AAA")).toBeNull();
+    expect(screen.getByTestId("v3-universe-rows")).not.toHaveTextContent(/Loading/);
   });
 
   test("says it is loading the query's rows while they are on their way", async () => {
