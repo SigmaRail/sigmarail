@@ -236,8 +236,6 @@ export function SpecLibraryModal({
                   >
                     {filteredSpecs.length} / {allSpecs.length}
                   </span>
-                ) : chSpecsQuery.isPending ? (
-                  <span data-testid="library-count" className="text-[10px] font-normal text-ink-muted">loading</span>
                 ) : null}
               </DialogTitle>
               <DialogDescription className="mt-1 text-[11.5px] text-ink-muted">

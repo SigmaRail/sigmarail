@@ -169,10 +169,10 @@ describe("funnel counts on each query condition (#833)", () => {
     renderPage();
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
-    // The old line 2's counts would now sit on line 1: every line says counting… instead.
+    // The old line 2's counts would now sit on line 1: every line says Counting… instead.
     expect(within(lines()[0]!).queryByTestId("query-condition-counts")).toBeNull();
-    expect(within(lines()[0]!).getByTestId("query-condition-counting")).toHaveTextContent("counting…");
-    expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent("counting…");
+    expect(within(lines()[0]!).getByTestId("query-condition-counting")).toHaveTextContent(/^Counting…$/);
+    expect(screen.getByTestId("query-funnel-scanned")).toHaveTextContent(/ · Counting…$/);
     // Once the edited filter is counted, the numbers come back.
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy(), { timeout: 3_000 });
   });

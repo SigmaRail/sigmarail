@@ -99,7 +99,7 @@ function FunnelFor({ target, live, children }: { target: FunnelTarget; live: Cou
 
 const counting = (testId: string) => (
   <span data-testid={testId} className="text-[11px] text-ink-faint">
-    counting…
+    Counting…
   </span>
 );
 
@@ -169,7 +169,7 @@ function longDay(iso: string): string {
 export const SESSION_PICKER_ID = "v3-universe-session-picker";
 
 /**
- * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "counting…" while a
+ * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
  * recount runs, or "Couldn't count; retry" on an error. Nothing outside a provider.
  */
 export function FunnelScannedLine() {
@@ -200,7 +200,7 @@ function ScannedLine({ target, query, funnel, whereChanged }: Funnel) {
       >
         counts for {longDay(target.asOf)}
       </button>
-      {query.isFetching || whereChanged ? <span className="text-ink-faint"> · counting…</span> : null}
+      {query.isFetching || whereChanged ? <span className="text-ink-faint"> · Counting…</span> : null}
     </p>
   );
 }

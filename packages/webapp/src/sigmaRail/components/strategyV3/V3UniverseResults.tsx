@@ -409,8 +409,12 @@ export function V3UniverseResults({
               `${(members?.count ?? 0).toLocaleString()} matches`
             )}
             {sector ? ` · showing ${sectorRows.length.toLocaleString()} in ${sector}` : ""}
+            {/* Beside the count it updates, not at the line's end (designer on ade12acd). */}
+            <UpdatingBadge
+              className="ml-2 align-middle"
+              active={membersQuery.isFetching && membersStatus.kind === "ready" && Boolean(members)}
+            />
           </span>
-          <UpdatingBadge active={membersQuery.isFetching && membersStatus.kind === "ready" && Boolean(members)} />
           {editColumns?.phoneAdd}
           {sector ? (
             <Button type="button" variant="link" size="sm" className="h-auto p-0 text-[11px]" onClick={() => setSector(null)}>

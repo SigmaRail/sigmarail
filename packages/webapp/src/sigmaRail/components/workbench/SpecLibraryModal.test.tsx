@@ -112,8 +112,10 @@ describe("SpecLibraryModal (issue #419)", () => {
     specs.mockReturnValue(new Promise(() => undefined));
     renderLibrary();
     expect(await screen.findByTestId("library-pending")).toHaveTextContent(/^Loading your saved strategies…$/);
-    // The count says "loading" until the list arrives, never "0 / 0" (issue #471).
-    expect(screen.getByTestId("library-count").textContent).toBe("loading");
+    // No count until the list arrives, never "0 / 0" (issue #471), and no second "loading" sign:
+    // the list says it is loading (designer on ade12acd).
+    expect(screen.queryByTestId("library-count")).toBeNull();
+    expect(screen.getAllByText(/loading/i)).toHaveLength(1);
   });
 
   it("says when there are no strategies yet, once the list has loaded", async () => {

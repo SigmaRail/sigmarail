@@ -563,4 +563,16 @@ describe("the query's rows and dates in the shared states (#1000)", () => {
     const failed = screen.getByTestId("v3-universe-dates-state");
     expect(failed).toHaveTextContent(/^Couldn't load the market dates\. The server took too long to answer\.Retry$/);
   });
+
+  test("while the rows refetch, Updating… sits beside the count, not at the line's end (designer on ade12acd)", async () => {
+    const { client } = renderResults();
+    expect(await screen.findByText("AAA")).toBeTruthy();
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise(() => undefined));
+    act(() => {
+      void client.refetchQueries({ queryKey: ["v3-universe-members"] });
+    });
+    const badge = (await screen.findByText("Updating…")).closest("[role=status]")!;
+    expect(badge.parentElement).toBe(screen.getByTestId("v3-universe-funnel-line").parentElement);
+  });
 });
+
