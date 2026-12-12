@@ -139,7 +139,7 @@ describe("V3StrategyPanel header (issue #419)", () => {
     renderPanel("strat-1");
     expect((await nameInput()).value).toBe(example.name);
     expect(screen.getByText("strat-1")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy ID to clipboard" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy strategy id" })).toBeTruthy(); // the one id badge (#1004)
   });
 });
 

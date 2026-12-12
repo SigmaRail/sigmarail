@@ -1,5 +1,5 @@
 import type { BacktestRunSummary } from "../types";
-import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runsAlike, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
 
 const run = (over: Partial<BacktestRunSummary>): BacktestRunSummary => ({ run_id: "r-1", ...over });
 
@@ -107,5 +107,18 @@ describe("where an unfinished run is, in plain words (#861)", () => {
     expect(runProgressFraction({ phase: { code: "preparing" }, progress_pct: 0.4 })).toBeNull();
     expect(runProgressFraction({ status: "running", progress_pct: 0 })).toBeNull();
     expect(runProgressFraction({ status: "running", progress_pct: 0.5 })).toBe(0.5);
+  });
+});
+
+describe("rows only an id tells apart (#1004)", () => {
+  it("marks the runs that match another on strategy, period, timing and time run", () => {
+    const base = { spec_title: "Breakout", period_start: "2025-12-04", period_end: "2026-12-04", run_timestamp: "2026-12-10 21:19:05" };
+    const runs = [
+      run({ ...base, run_id: "a" }),
+      run({ ...base, run_id: "b" }),
+      run({ ...base, run_id: "c", period_start: "2026-09-01" }),
+      run({ ...base, run_id: "d", run_timestamp: "2026-12-11 08:00:00" }),
+    ];
+    expect([...runsAlike(runs)].sort()).toEqual(["a", "b"]);
   });
 });

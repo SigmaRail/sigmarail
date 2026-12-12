@@ -1,3 +1,4 @@
+import { IdBadge } from "../IdBadge";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -524,7 +525,7 @@ export function SpecLibraryModal({
               <DialogDescription asChild>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-ink-muted">ID</span>
-                  <CopyIdBadge id={inspectingJsonSpec.ir_id} truncate={false} />
+                  <IdBadge kind="strategy" id={inspectingJsonSpec.ir_id} />
                   {describeSaved(inspectingJsonSpec) ? (
                     <span className="text-ink-faint">{describeSaved(inspectingJsonSpec)}</span>
                   ) : null}

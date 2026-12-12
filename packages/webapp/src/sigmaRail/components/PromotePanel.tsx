@@ -30,7 +30,6 @@ import {
 } from "../api/paperDeployments";
 import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
-import { CopyIdBadge } from "./CopyIdBadge";
 import { IdBadge } from "./IdBadge";
 import { versionName } from "../lib/versionWords";
 import { DecisionTimelineFor } from "./DecisionTimeline";
@@ -399,7 +398,7 @@ function DeploymentMonitor({
         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
           {versionWords(deployment) ? <span data-testid="deployment-version">{versionWords(deployment)}</span> : null}
           <IdBadge kind="version" id={deployment.strategy_content_hash} />
-          <CopyIdBadge id={deployment.deployment_id} label="Deployment" head={10} tail={8} />
+          <IdBadge kind="deployment" id={deployment.deployment_id} />
         </div>
       </div>
 
@@ -832,7 +831,7 @@ export function PromotePanel({
                 </div>
               ) : null}
               <div className="mt-1">
-                <CopyIdBadge id={selectedRun.run_id} label="run" head={8} tail={6} />
+                <IdBadge kind="backtest" id={selectedRun.run_id} />
               </div>
               {/* When it decides and fills on paper against the backtest, above Start for any chosen
                   run (ADR 0101, #946); a run without a schedule traded at the open. */}

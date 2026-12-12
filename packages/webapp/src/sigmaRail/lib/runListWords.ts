@@ -145,3 +145,15 @@ export function runProgressFraction(run: InProgress): number | null {
   if (run.progress_pct != null && run.progress_pct > 0) return Math.min(1, run.progress_pct);
   return null;
 }
+
+/**
+ * The runs a person can't tell apart without their id (#1004, designer): same strategy, period,
+ * timing and time run. Only these rows show their Backtest badge; every other row reads by its words.
+ */
+export function runsAlike(runs: BacktestRunSummary[]): Set<string> {
+  const key = (run: BacktestRunSummary) =>
+    [runStrategyName(run), run.period_start ?? "", run.period_end ?? "", runTiming(run.schedule) ?? "", runTimeLabel(run.run_timestamp) ?? ""].join("|");
+  const counts = new Map<string, number>();
+  for (const run of runs) counts.set(key(run), (counts.get(key(run)) ?? 0) + 1);
+  return new Set(runs.filter((run) => (counts.get(key(run)) ?? 0) > 1).map((run) => run.run_id));
+}

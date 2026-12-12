@@ -29,7 +29,7 @@ it("names runs, says periods differ, marks no winner and has no stray signs (#86
   expect(await screen.findByTestId("compare-not-comparable")).toHaveTextContent("they cover different periods");
   expect(screen.getAllByText("My edit").length).toBeGreaterThan(0);
   expect(screen.queryByText(/ce1f55b4…/)).toBeNull();
-  expect(screen.getByTestId("compare-differences")).toHaveTextContent("Strategy revision");
+  expect(screen.getByTestId("compare-differences")).toHaveTextContent("Version");
   // #868: costs come from each run's report, and a difference blocks ranking.
   await waitFor(() => expect(screen.getByTestId("compare-differences")).toHaveTextContent("Trading costs $14.00: fees $10.00, slippage $4.00 (5 bps)"));
   expect(screen.getByTestId("compare-not-comparable")).toHaveTextContent("their costs differ");

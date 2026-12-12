@@ -1,3 +1,4 @@
+import { IdBadge } from "./IdBadge";
 import { ScrollText } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -15,7 +16,6 @@ import {
 import { failureWords } from "../lib/runFailureWords";
 import { runTiming } from "../lib/runListWords";
 import type { BacktestRunSummary } from "../types";
-import { CopyIdBadge } from "./CopyIdBadge";
 
 function formatPct(val: number | null | undefined): string {
   if (val == null || Number.isNaN(val)) return "—";
@@ -348,12 +348,7 @@ export function RunScreenerTable({
                         {r.is_shared ? <Badge variant="muted" className="px-2 py-0.5 text-[10px]">Shared</Badge> : null}
                       </div>
                       <div className="flex items-center gap-2 text-[10px] text-ink-muted font-mono">
-                        <CopyIdBadge
-                          id={r.run_id}
-                          label="run"
-                          head={6}
-                          tail={4}
-                        />
+                        <IdBadge kind="backtest" id={r.run_id} />
                         <span>{r.run_timestamp?.slice(0, 16) || "—"}</span>
                         {runTiming(r.schedule) ? (
                           <span data-testid="run-timing" className="font-sans">{runTiming(r.schedule)}</span>

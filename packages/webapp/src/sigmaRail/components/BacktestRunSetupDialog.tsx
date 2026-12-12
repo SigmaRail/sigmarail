@@ -140,7 +140,7 @@ export function BacktestRunSetupDialog({
   const noteFor = (spec: { ir_id: string; schema_status?: unknown }) => runNotes[spec.ir_id] ?? strategyRunNote(spec);
   const selectedNote = selected ? noteFor(selected) : null;
   const selectedLabel = selected
-    ? `${selected.title} · ${selected.ir_id}${selectedNote ? ` (${selectedNote})` : ""}`
+    ? `${selected.title}${selectedNote ? ` (${selectedNote})` : ""}`
     : irId || undefined;
 
   const body = (
@@ -159,8 +159,8 @@ export function BacktestRunSetupDialog({
           </SelectTrigger>
           <SelectContent className="max-w-[min(36rem,calc(100vw-2rem))]">
             {(specsQuery.data ?? []).map((spec) => (
-              <SelectItem key={spec.ir_id} value={spec.ir_id} title={`${spec.title} · ${spec.ir_id}`} className="[overflow-wrap:anywhere]">
-                {spec.title} · {spec.ir_id}
+              <SelectItem key={spec.ir_id} value={spec.ir_id} title={`${spec.title} (Strategy id: ${spec.ir_id})`} className="[overflow-wrap:anywhere]">
+                {spec.title}
                 {noteFor(spec) ? (
                   <span data-testid="backtest-setup-strategy-note" className="ml-1 text-ink-muted">({noteFor(spec)})</span>
                 ) : null}

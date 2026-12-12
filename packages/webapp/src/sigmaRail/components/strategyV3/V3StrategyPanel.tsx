@@ -1,3 +1,4 @@
+import { IdBadge } from "../IdBadge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -26,7 +27,6 @@ import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../li
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
-import { CopyIdBadge } from "../CopyIdBadge";
 import { errorText, useSlowPending } from "../RequestState";
 import { PanelState } from "../PanelState";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
@@ -990,7 +990,7 @@ export function V3StrategyPanel({
             <Badge variant={dirty || conflictCount ? "warning" : "muted"} className="px-2 py-0.5 text-[11px]">
               {isLegacy ? "Legacy" : opening ? "Opening…" : isNew ? "Draft" : conflictCount ? "Conflicts" : dirty ? "Unsaved changes" : "Saved"}
             </Badge>
-            {loaded?.ir_id && showBody ? <CopyIdBadge id={loaded.ir_id} label="ID" truncate={false} /> : null}
+            {loaded?.ir_id && showBody ? <IdBadge kind="strategy" id={loaded.ir_id} /> : null}
             {status && showBody ? (
               <span data-testid="strategy-status" className={problems || validateError ? "text-[11px] text-warn" : "text-[11px] text-ink-muted"}>
                 {status}

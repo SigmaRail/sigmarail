@@ -192,7 +192,8 @@ describe("SpecLibraryModal cards (issue #471)", () => {
     expect(within(row).queryByText(/research-control/)).toBeNull();
     fireEvent.click(within(row).getByRole("button", { name: "Details" }));
     const dialog = await screen.findByRole("dialog", { name: LONG_V3.title });
-    expect(within(dialog).getByText(LONG_V3.ir_id)).toBeTruthy();
+    // The one id badge (#1004): the full id in its hover and on copy.
+    expect(within(dialog).getByTestId("id-badge-strategy")).toHaveAttribute("title", `Strategy id: ${LONG_V3.ir_id}`);
     expect(within(dialog).queryByRole("button", { name: /SQL/ })).toBeNull();
   });
 

@@ -27,13 +27,13 @@ describe("BacktestRunSetupDialog (issue #443)", () => {
     );
     expect(LONG_TITLE).toHaveLength(150);
 
-    await waitFor(() => expect(screen.getByTestId("backtest-setup-strategy").textContent).toBe(`${LONG_TITLE} · ${IR_ID}`));
+    await waitFor(() => expect(screen.getByTestId("backtest-setup-strategy").textContent).toBe(LONG_TITLE)); // no id in the words (#1004)
     const shown = screen.getByTestId("backtest-setup-strategy");
     // The name is cut with an ellipsis rather than widening anything.
     expect(shown.className).toMatch(/\btruncate\b/);
     expect(shown.className).toMatch(/\bmin-w-0\b/);
     const trigger = screen.getByRole("combobox", { name: "Strategy" });
-    expect(trigger.getAttribute("title")).toBe(`${LONG_TITLE} · ${IR_ID}`);
+    expect(trigger.getAttribute("title")).toBe(LONG_TITLE);
 
     // The dialog's one grid track can shrink below its content, and so can its body.
     const dialog = screen.getByRole("dialog");
@@ -123,7 +123,7 @@ describe("BacktestRunSetupDialog from a strategy (#436)", () => {
     await waitFor(() => expect(screen.getByTestId("backtest-setup-strategy")).toHaveTextContent("Leaders"));
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Strategy" }), { key: "Enter" });
     // The list marks the legacy strategy.
-    fireEvent.click(await screen.findByRole("option", { name: /Old breakout · old-1\s*\(legacy\)/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Old breakout\s*\(legacy\)/ }));
     await waitFor(() => expect(screen.queryByTestId("backtest-setup-filled")).toBeNull());
     expect(screen.getByLabelText("Slippage (bps)")).toHaveValue(null);
   });
@@ -131,7 +131,7 @@ describe("BacktestRunSetupDialog from a strategy (#436)", () => {
   it("marks the open strategy's problems and legacy strategies", async () => {
     renderDialog({ runNotes: { "strat-1": "not runnable: 2 problems" } });
     await waitFor(() =>
-      expect(screen.getByTestId("backtest-setup-strategy")).toHaveTextContent("Leaders · strat-1 (not runnable: 2 problems)"),
+      expect(screen.getByTestId("backtest-setup-strategy")).toHaveTextContent("Leaders (not runnable: 2 problems)"),
     );
   });
 

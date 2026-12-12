@@ -10,7 +10,8 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { IdBadge } from "./IdBadge";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -103,10 +104,6 @@ import {
 } from "../lib/runDetailQueries";
 import { DecisionTimelineFor } from "./DecisionTimeline";
 
-function truncateId(id: string, head = 8, tail = 6): string {
-  if (id.length <= head + tail + 1) return id;
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
-}
 
 function localePath(generateLocalePath: (path: string) => string, path: string) {
   return generateLocalePath(path.replace(/^\/+/, ""));
@@ -127,8 +124,11 @@ function RunListItem({
   onSelect,
   onToggleCheck,
   onViewLog,
+  showId = false,
 }: {
   run: BacktestRunSummary;
+  /** Another row matches this one on every word, so this one shows its Backtest badge (#1004). */
+  showId?: boolean;
   /** The run's own address, so a row opens in a new tab and can be shared (#610). */
   href: string;
   selected: boolean;
@@ -222,12 +222,18 @@ function RunListItem({
           </div>
         ) : null}
 
-        <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[9px] text-ink-faint">
-          <span className="min-w-0 truncate" title={`Run ${run.run_id}`}>
-            {runTimeLabel(run.run_timestamp) ? `${runTimeLabel(run.run_timestamp)} · ` : ""}run {truncateId(run.run_id)}
-          </span>
-        </div>
+        {runTimeLabel(run.run_timestamp) ? (
+          <div data-testid="run-time" className="mt-1 truncate text-[9px] text-ink-faint">
+            {runTimeLabel(run.run_timestamp)}
+          </div>
+        ) : null}
       </a>
+      {/* Ids stay out of the row's words; a row only its id tells apart shows its badge (#1004). */}
+      {showId ? (
+        <div className="self-end" onClick={(e) => e.stopPropagation()}>
+          <IdBadge kind="backtest" id={run.run_id} />
+        </div>
+      ) : null}
       {hasLog && onViewLog ? (
         <div className="self-end">
           <Button
@@ -593,6 +599,7 @@ function ReportPanel({
               order a person asks: against the benchmark, drawdown, where the result came from. */}
           <RunVerdict
             report={report}
+            versionSavedAt={run?.ir_content_saved_at}
             trades={
               closedTradesQuery.isLoading
                 ? "loading"
@@ -1183,6 +1190,7 @@ function RunsTab({
       return true;
     });
   }, [runs, filters]);
+  const alikeRunIds = useMemo(() => runsAlike(filteredRuns), [filteredRuns]);
 
   // The bare /backtests list opens on the newest finished run (#567): never a failed or running
   // one. With no finished run, nothing is selected.
@@ -1385,6 +1393,7 @@ function RunsTab({
                   <RunListItem
                     key={run.run_id}
                     run={run}
+                    showId={alikeRunIds.has(run.run_id)}
                     href={localePath(generateLocalePath, backtestRunPath(run.run_id))}
                     selected={run.run_id === selectedRunId && !isCompareMode}
                     checked={checkedRunIds.includes(run.run_id)}
@@ -1682,7 +1691,7 @@ export function BacktestView({
     const id = run.ir_id || run.run_id;
     setLoadedComposeSpec({
       ir_id: id,
-      title: run.spec_title || `Strategy (${run.run_id.slice(0, 8)})`,
+      title: run.spec_title || "Strategy not recorded",
       alpha_type: run.alpha_type,
       universe_type: run.universe_type,
       risk_type: run.risk_type,
@@ -1697,7 +1706,7 @@ export function BacktestView({
   const handleEditOptimizedInComposer = useCallback((irId: string, runPoint: any) => {
     setLoadedComposeSpec({
       ir_id: irId,
-      title: `Optimized Variant (${runPoint.run_id.slice(0, 8)})`,
+      title: "Optimized variant",
       notes: `Optimal variant from sweep. Sharpe: ${runPoint.sharpe_ratio?.toFixed(2)}, Return: ${((runPoint.total_return || 0) * 100).toFixed(1)}%`,
       algorithm_json: null,
       is_template: false,

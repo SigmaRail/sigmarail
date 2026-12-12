@@ -1,8 +1,8 @@
+import { IdBadge } from "./IdBadge";
 import { useQuery } from "@tanstack/react-query";
 import { fetchBacktestReport } from "../api/backtests";
 import { EquityCurveChart } from "./EquityCurveChart";
 import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
-import { CopyIdBadge } from "./CopyIdBadge";
 import type { OptimizerRunPoint } from "../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runMonthlyReturnsQuery } from "../lib/runDetailQueries";
@@ -72,20 +72,10 @@ export function OptimizerRunInspector({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[13px] font-bold text-ink">Variant Diagnostics</span>
-            <CopyIdBadge
-              id={runId}
-              label="Run ID"
-              head={8}
-              tail={6}
-            />
+            <IdBadge kind="backtest" id={runId} />
           </div>
           <div className="mt-1">
-            <CopyIdBadge
-              id={runPoint.ir_id}
-              label="Variant strategy ID"
-              head={16}
-              tail={6}
-            />
+            <IdBadge kind="strategy" id={runPoint.ir_id} />
           </div>
         </div>
 

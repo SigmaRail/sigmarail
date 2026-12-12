@@ -1,3 +1,4 @@
+import { servedLabel } from "./servedTitle";
 import type { BacktestSection } from "../routes";
 
 /**
@@ -29,21 +30,18 @@ export function developerWarning(warning: string): string | null {
   return null;
 }
 
-/** Plain names for the report's provenance keys (#552); an unknown key reads with spaces. */
+/** Plain names for the report's provenance keys (#552); an unknown key reads as its exact name, marked (#1004). */
 const PROVENANCE_NAMES: Record<string, string> = {
   git_commit: "Code commit",
   git_branch: "Code branch",
   image: "Runtime image",
   ir_schema_version: "Strategy schema version",
-  ir_content_hash: "Strategy revision",
+  ir_content_hash: "Version id",
   strategy_lineage: "Strategy lineage",
 };
 
 export function provenanceName(key: string): string {
-  const name = PROVENANCE_NAMES[key];
-  if (name) return name;
-  const spaced = key.replace(/_/g, " ");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  return PROVENANCE_NAMES[key] ?? servedLabel({ text: key, exact: key, source: "none" });
 }
 
 /** A provenance value as text: objects and lists as JSON, never "[object Object]". */

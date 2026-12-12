@@ -1,3 +1,4 @@
+import { IdBadge } from "./IdBadge";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { fetchTickerCandles } from "../api/backtests";
@@ -1239,7 +1240,7 @@ export function TradeCandlestickModal({
                 />
               </>
             ) : null}
-              <CopyIdBadge id={trade.id} label="Trade" />
+              <IdBadge kind="trade" id={trade.id} />
             </div>
           </details>
           <Button type="button" variant="outline" size="sm" onClick={onClose}>

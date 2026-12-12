@@ -1,3 +1,4 @@
+import { versionCell } from "./versionWords";
 import type { BacktestReport, BacktestRunSummary, MultiRunCompareRunItem } from "../types";
 import { costsPhrase } from "../components/RunVerdict";
 import { tradingCostsLine } from "./costWords";
@@ -55,11 +56,9 @@ export function compareDifferences(
   const rows: CompareDifference[] = [
     { label: "Strategy", values: runs.map((r) => summaries[r.run_id]?.spec_title || "not recorded") },
     {
-      label: "Strategy revision",
-      values: runs.map((r) => {
-        const hash = summaries[r.run_id]?.ir_content_hash;
-        return hash ? `#${hash.slice(0, 8)}` : "not recorded";
-      }),
+      // One word for a hash: a version, by when it was saved (#1004, #1035).
+      label: "Version",
+      values: runs.map((r) => versionCell(summaries[r.run_id]?.ir_content_saved_at, summaries[r.run_id]?.ir_content_hash)),
     },
     { label: "Timing", values: runs.map((r) => runTiming(summaries[r.run_id]?.schedule) ?? "not recorded") },
     { label: "Period", values: runs.map(period) },

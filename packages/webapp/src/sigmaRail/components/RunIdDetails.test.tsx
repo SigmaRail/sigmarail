@@ -9,14 +9,17 @@ describe("RunIdDetails (issue #516)", () => {
     expect(details.tagName).toBe("DETAILS");
     expect(details.hasAttribute("open")).toBe(false);
     fireEvent.click(screen.getByText("Details"));
-    expect(details).toHaveTextContent("Run ID:");
-    expect(details).toHaveTextContent("Strategy ID:");
+    // The one id badge (#1004): the page's word for each thing, the first 8 characters, the full id on hover.
+    expect(screen.getByTestId("id-badge-backtest")).toHaveAttribute("title", "Backtest id: run-123");
+    expect(screen.getByTestId("id-badge-strategy")).toHaveAttribute("title", "Strategy id: strategy-abc");
+    expect(screen.getByTestId("id-badge-strategy")).toHaveTextContent(/^StrategystrategyCopy$/);
     expect(details.textContent).not.toMatch(/IR Spec|\bSQL\b/i);
     expect(screen.queryByRole("button", { name: /SQL/ })).toBeNull();
   });
 
   it("shows only the run id when the run names no strategy", () => {
     render(<RunIdDetails runId="run-123" />);
-    expect(screen.getByTestId("run-details").textContent).not.toMatch(/Strategy ID/);
+    expect(screen.queryByTestId("id-badge-strategy")).toBeNull();
+    expect(screen.getByTestId("id-badge-backtest")).toBeInTheDocument();
   });
 });

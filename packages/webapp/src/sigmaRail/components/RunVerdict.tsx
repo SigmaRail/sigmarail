@@ -1,3 +1,4 @@
+import { versionName } from "../lib/versionWords";
 import { tradingCostsLine } from "../lib/costWords";
 import { formatDateRange, formatMoney, formatNumber, MISSING, plural } from "../lib/format";
 import { formatMeasure, measureLabel, NOT_RECORDED_HOVER, notRecordedLabel, useMeasureTerms } from "../lib/measures";
@@ -178,7 +179,16 @@ function Metric({ label, value, definition, note, topic }: { label: string; valu
  * pending, and null when the run's trades could not be read (unknown, not zero).
  * A failed or running run never reaches the report: its status card takes this place.
  */
-export function RunVerdict({ report, trades }: { report: BacktestReport; trades: number | "loading" | null }) {
+export function RunVerdict({
+  report,
+  trades,
+  versionSavedAt,
+}: {
+  report: BacktestReport;
+  trades: number | "loading" | null;
+  /** When the run's version was first saved, from the runs list (#1035). */
+  versionSavedAt?: string | null;
+}) {
   // Names come from the served glossary, loaded once with the app shell (#1003).
   const terms = useMeasureTerms() ?? {};
   const m = report.metrics ?? {};
@@ -207,7 +217,7 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
   settings.push(["model:run.costs", costsPhrase(report)]);
   settings.push(["model:run.benchmark", ticker ? `benchmark ${ticker}` : "no benchmark recorded"]);
   const hash = report.provenance?.ir_content_hash;
-  settings.push(["glossary:revision", hash ? `strategy revision ${hash.slice(0, 12)}` : "strategy revision not recorded"]);
+  settings.push(["glossary:revision", versionName(versionSavedAt, hash) ?? "version not recorded"]);
 
   return (
     <section data-testid="run-verdict" className="mb-4 space-y-2 rounded border border-line bg-surface px-3 py-2.5">

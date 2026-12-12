@@ -24,9 +24,9 @@ describe("report highlights in words (#536, #552)", () => {
 
 describe("technical details in plain words (#552)", () => {
   it("names provenance keys plainly", () => {
-    expect(provenanceName("ir_content_hash")).toBe("Strategy revision");
+    expect(provenanceName("ir_content_hash")).toBe("Version id");
     expect(provenanceName("git_commit")).toBe("Code commit");
-    expect(provenanceName("some_new_key")).toBe("Some new key");
+    expect(provenanceName("some_new_key")).toBe("some_new_key (no plain name yet)"); // never spaces for underscores (#1004)
   });
 
   it("never prints [object Object]", () => {
