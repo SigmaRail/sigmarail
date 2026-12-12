@@ -1473,8 +1473,15 @@ function RunsTab({
                 }}
               />
             ) : runsListStatus.kind === "loading" || runsListStatus.kind === "failed" || (!selectedRunId && runsListStatus.kind === "empty") ? (
-              // The list beside it says what is happening; this pane adds no second sign (#1000).
-              <div className="flex-1" />
+              // The list beside it says what is happening; this pane adds no second sign (#1000). On a
+              // phone the list is hidden while a run is open, so this pane carries the list's state there.
+              <div className="flex flex-1">
+                {narrowShowsRun ? (
+                  <div className="flex flex-1 lg:hidden">
+                    <PanelState testId="run-pane-state" status={runsListStatus} />
+                  </div>
+                ) : null}
+              </div>
             ) : !selectedRunId ? (
               <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-ink-muted">
                 Select a run from the list.

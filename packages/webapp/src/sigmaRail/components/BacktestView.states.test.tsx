@@ -99,4 +99,16 @@ describe("Backtests list in the shared states (#1000 step 4)", () => {
     // The open run is hidden by the search: its pane still says so (#596).
     expect(screen.getByTestId("run-hidden")).toHaveTextContent(/The open run isn.t in the list/);
   });
+
+  it("on a phone with a run's address, the run pane says the runs are loading, never a blank page", async () => {
+    (fetchBacktestRuns as jest.Mock).mockReturnValue(new Promise(() => undefined));
+    renderList("/en/backtests/82f40e7a-0000/overview");
+    // The list is hidden below the wide layout while a run is open, so the run pane carries the state
+    // there; on the wide layout the list beside it does (designer on 43b06544).
+    const pane = await screen.findByTestId("run-pane");
+    const state = await within(pane).findByTestId("run-pane-state");
+    expect(state).toHaveTextContent(/^Loading your backtest runs…$/);
+    expect(state.parentElement!.className).toMatch(/(^|\s)lg:hidden(\s|$)/);
+  });
 });
+
