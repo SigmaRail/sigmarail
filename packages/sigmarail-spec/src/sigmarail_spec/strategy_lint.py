@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 from pydantic import BaseModel, ValidationError
@@ -42,7 +41,6 @@ from pydantic import BaseModel, ValidationError
 from . import expr as spec_expr
 
 __all__ = [
-    "ARTIFACT_PATH",
     "LintIssue",
     "classes_by_type",
     "dialect_type_names",
@@ -50,7 +48,6 @@ __all__ = [
     "lint_spec",
     "lint_spec_json",
     "render",
-    "runtime_kwargs_from_artifact",
     "resolve_runtime_kwargs",
 ]
 
@@ -647,27 +644,6 @@ def lint_spec_json(
         return [
             LintIssue("warning", "LINT003", "-", f"linter raised {type(exc).__name__}: {exc}")
         ]
-
-
-#: Where the schema 2 runtime's capability table was generated. The Spec no longer generates it
-#: (ADR 0025, #1007), so the loaders below find nothing; the names stay only until their last
-#: importer, ``src/sigmarail/features/ir/spec_lint.py``, drops them in #1007 step 7.
-ARTIFACT_PATH = Path(__file__).resolve().parent / "data" / "runtime-capabilities.json"
-
-
-def runtime_kwargs_from_artifact(
-    path: str | Path | None = None,
-) -> dict[str, set[str] | None] | None:
-    """The schema 2 runtime's type table at ``path``; ``None`` when absent or unreadable."""
-    target = Path(path) if path else ARTIFACT_PATH
-    try:
-        payload = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    types = payload.get("types")
-    if not isinstance(types, dict):
-        return None
-    return {k: (set(v) if isinstance(v, list) else None) for k, v in types.items()}
 
 
 def resolve_runtime_kwargs() -> None:
