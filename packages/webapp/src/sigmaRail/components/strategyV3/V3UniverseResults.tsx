@@ -28,14 +28,7 @@ import {
 } from "../workbench/UniverseSectorSummaryTable";
 import { errorText as plainErrorText } from "../RequestState";
 import { PanelState, panelStatus, UpdatingBadge, type PanelStatus } from "../PanelState";
-import { formatValue } from "./v3Format";
 import { formatDate, formatDateRange, formatNumber } from "../../lib/format";
-import { V3TickerQuickLook } from "./V3TickerQuickLook";
-import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
-import type { V3Authoring, V3Document } from "./v3Document";
-import { fallbackDescription, useExprView } from "./V3ExprView";
-import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
-import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 import {
   fetchUniverseAfterRules,
   isRefused,
@@ -43,6 +36,13 @@ import {
   type AfterRulesPreview,
   type AfterRulesRefusal,
 } from "../../api/universeAfterRules";
+import { formatValue } from "./v3Format";
+import { V3TickerQuickLook } from "./V3TickerQuickLook";
+import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
+import type { V3Authoring, V3Document } from "./v3Document";
+import { fallbackDescription, useExprView } from "./V3ExprView";
+import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
+import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
 const PAGE = 25;
 
@@ -150,7 +150,13 @@ export function V3UniverseResults({
   const shownFunnelDate = funnelDate ?? lastFunnelDate.current;
   const noSession = Boolean(membersForDate && !membersForDate.as_of);
   // The query editor shows each condition's counts for this session (#833).
-  usePublishFunnelTarget(funnelDoc, funnelKey, shownFunnelDate && !noSession ? shownFunnelDate : null);
+  // Its date is this picker too: the scanned line's date and Results date are one state (#1091).
+  usePublishFunnelTarget(funnelDoc, funnelKey, shownFunnelDate && !noSession ? shownFunnelDate : null, {
+    value: asOf,
+    latest,
+    pinned: pinnedDate != null,
+    pick: setPinnedDate,
+  });
 
   const rows = useMemo(() => {
     const all = members?.rows ?? [];
