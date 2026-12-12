@@ -10,7 +10,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -47,8 +46,8 @@ def edit_call(path: Path, tool: str = "Edit") -> dict:
 # --- A3: git in the shared work folder ------------------------------------------------------
 
 ADD_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Hard rules\"): "
-           "`git add -A`, `git add --all` and `git add .` stage other roles' changes too. "
-           "Commit only your own paths: git commit -- <your files>")
+           "`git add -A`, `git add --all`, `git add .` and `git add -u` with no paths stage other roles' "
+           "changes too. Commit only your own paths: git commit -- <your files>")
 COMMIT_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Hard rules\"): "
               "`git commit -a` and `git commit -- .` commit other roles' changes too. "
               "Commit only your own paths: git commit -- <your files>")
@@ -71,6 +70,12 @@ ATTRIBUTION = ("Blocked by the no-attribution rule (AGENTS.md, \"Hard rules\"): 
     ("git add --all", ADD_ALL),
     ("git add .", ADD_ALL),
     ("git add -vA", ADD_ALL),
+    # -u stages every tracked change in the folder when it names no paths (#1067).
+    ("git add -u", ADD_ALL),
+    ("git add --update", ADD_ALL),
+    ("git add -uv", ADD_ALL),
+    ("git add -v -u", ADD_ALL),
+    ("git add -u --", ADD_ALL),
     ("git -C packages/webapp add -A", ADD_ALL),
     ("cd packages && git add .", ADD_ALL),
     ("git status\ngit add -A", ADD_ALL),
@@ -119,6 +124,9 @@ def test_git_guard_blocks(command, message):
 @pytest.mark.parametrize("command", [
     "git add scripts/sdlc-measures.py tests/test_sdlc_measures.py",
     "git add -p scripts/x.py",
+    "git add -u -- scripts/x.py tests/test_x.py",
+    "git add -u scripts/x.py",
+    "git add --update -- docs/architecture/",
     "git commit -m 'Hooks: refuse git add -A' -- .claude/hooks/bash_guard.py",
     "git commit -m 'fix the -a flag' -- x.py",
     "git commit -m wip -- ./scripts/x.py docs/",
@@ -358,6 +366,34 @@ def test_e2e_text_unrelated_edit_prints_nothing(webapp, old, new):
     assert (result.returncode, result.stderr, result.stdout) == (0, "", "")
 
 
+def post_multi_edit(path: Path, edits: list[tuple[str, str]]) -> dict:
+    payload = post_edit(path, "", "")
+    payload["tool_name"] = "MultiEdit"
+    payload["tool_input"] = {"file_path": str(path),
+                             "edits": [{"old_string": old, "new_string": new} for old, new in edits]}
+    return payload
+
+
+def test_e2e_text_reports_a_literal_one_multi_edit_removes(webapp):
+    src = webapp / "packages/webapp/src/sigmaRail/Run.tsx"
+    result = run_hook(E2E_TEXT, post_multi_edit(src, [
+        ("const hint = 'Pick a universe first';", "const hint = 'Choose a universe';"),
+        ("<Button label={'Queue the backtest'} />", "<Button label={'Start the backtest'} />"),
+    ]))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == e2e_context(
+        "- \"Queue the backtest\": packages/webapp/e2e/studio.e2e.ts, packages/webapp/e2e/support.ts")
+
+
+def test_e2e_text_multi_edit_removing_no_tested_text_prints_nothing(webapp):
+    src = webapp / "packages/webapp/src/sigmaRail/Run.tsx"
+    result = run_hook(E2E_TEXT, post_multi_edit(src, [
+        ("const hint = 'Pick a universe first';", "const hint = 'Choose a universe';"),
+        ("t('Queue the backtest', 1)", "t('Queue the backtest', 2)"),
+    ]))
+    assert (result.returncode, result.stderr, result.stdout) == (0, "", "")
+
+
 def test_e2e_text_ignores_files_outside_webapp_src(webapp):
     doc = webapp / "docs/guide.md"
     result = run_hook(E2E_TEXT, post_edit(doc, "'Queue the backtest'", "'Start'"))
@@ -428,23 +464,44 @@ def test_each_tool_calls_hooks_run_under_100_ms(hook, payload):
     assert min(times) < 0.100
 
 
+CITATIONS = ROOT / "scripts" / "check_hook_citations.py"
+
+
+def load_citations():
+    spec = importlib.util.spec_from_file_location("check_hook_citations", CITATIONS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_each_cited_rule_is_a_heading_in_the_cited_file():
     # A blocked call names the rule by file and heading; a moved heading would point nowhere.
-    cited = set()
-    for hook in (BASH_GUARD, GENERATED, E2E_TEXT):
-        spec = importlib.util.spec_from_file_location(hook.stem, hook)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        for value in vars(module).values():
-            if isinstance(value, str):
-                cited |= set(re.findall(r'\(([\w./-]+\.md), "([^"]+)"\)', value))
-    assert cited == {
+    # CI's changes job runs the same check on every pull request (#1067).
+    citations = load_citations()
+    assert citations.cited(ROOT) == {
         ("AGENTS.md", "Hard rules"),
         ("docs/architecture/working-rules.md", "Test containers"),
         ("docs/architecture/working-rules.md", "Production and LEAN"),
         ("docs/architecture/contracts.md", "Generated and copied files"),
     }
-    missing = [(path, heading) for path, heading in sorted(cited)
-               if not any(line.startswith(f"## {heading}")
-                          for line in (ROOT / path).read_text(encoding="utf-8").splitlines())]
-    assert missing == []
+    assert citations.missing(ROOT) == []
+    result = subprocess.run([sys.executable, str(CITATIONS)], capture_output=True, text=True,
+                            timeout=10, check=False)
+    assert (result.returncode, result.stderr, result.stdout) == (0, "", "")
+
+
+def test_citation_check_names_a_moved_heading_and_a_missing_file(tmp_path):
+    hooks = tmp_path / ".claude" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "guard.py").write_text(
+        'RULE = \'Blocked by the rule (AGENTS.md, "Hard rules"): ...\'\n'
+        'OTHER = \'Blocked (docs/rules.md, "Containers"): ...\'\n', encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Guidance\n\n## Rules that are hard\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, str(CITATIONS), str(tmp_path)], capture_output=True,
+                            text=True, timeout=10, check=False)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == (
+        'AGENTS.md has no heading "## Hard rules", which a hook in .claude/hooks/ cites. '
+        "Keep the heading, or change the hook's citation in the same pull request.\n"
+        'docs/rules.md has no heading "## Containers", which a hook in .claude/hooks/ cites. '
+        "Keep the heading, or change the hook's citation in the same pull request.\n")
