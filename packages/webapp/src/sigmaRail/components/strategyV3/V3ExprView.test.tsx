@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { DescribedText, V3ExprViewProvider, fallbackDescription, nodeWordsOf } from "./V3ExprView";
+import { DescribedText, V3ExprViewProvider, fallbackDescription, nodeWordsOf, paramValueWords } from "./V3ExprView";
 
 describe("rules read as sentences (#671)", () => {
   it("shows each parameter's value beside its name, which stays as written", () => {
@@ -14,6 +14,15 @@ describe("rules read as sentences (#671)", () => {
       "when Relative strength rating (percentile 0-100) is below parameter exit_rs (70): target a weight of 0.95 / parameter top_n (5)",
     );
     expect(screen.getAllByTestId("param-inline").map((e) => e.getAttribute("title"))).toEqual(["parameter exit_rs = 70", "parameter top_n = 5"]);
+  });
+
+  it("quotes a parameter's value by the number rule: digits grouped, decimals as written (#1003)", () => {
+    expect(paramValueWords(20000000)).toBe("20,000,000");
+    expect(paramValueWords(0.1)).toBe("0.1");
+    expect(paramValueWords(-2.5)).toBe("−2.5");
+    expect(paramValueWords(true)).toBe("true");
+    render(<p data-testid="s"><DescribedText text="when parameter min_dollar_vol is met" params={{ min_dollar_vol: { type: "number", value: 20000000 } }} /></p>);
+    expect(screen.getByTestId("s")).toHaveTextContent("when parameter min_dollar_vol (20,000,000) is met");
   });
 
   it("leaves a parameter the strategy doesn't have, and text with none, as it is", () => {

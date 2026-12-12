@@ -1,3 +1,4 @@
+import { formatNumber } from "../../lib/format";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { V3Expr, V3Param } from "./v3Document";
 
@@ -102,6 +103,16 @@ export function nodeWordsOf(nodes: { type: string; title?: string; label?: strin
 }
 
 /**
+ * A parameter's value as a sentence quotes it (#1003 number rule): digits grouped and decimals as
+ * written ("20,000,000", "0.1"). A parameter carries no unit in the Spec, so none is guessed.
+ */
+export function paramValueWords(value: V3Param["value"]): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return String(value);
+  const decimals = Math.min(6, (String(value).split(".")[1] ?? "").length);
+  return formatNumber(value, { digits: decimals });
+}
+
+/**
  * A description as a sentence (#671): each "parameter <name>" keeps its name as written and shows
  * the value it has in this strategy beside it, underlined, e.g. "parameter top_n (5)".
  */
@@ -118,7 +129,7 @@ export function DescribedText({ text, params }: { text: string; params?: Record<
         if (!match || !param) return part;
         return (
           <span key={i} data-testid="param-inline" className="underline decoration-dotted underline-offset-2" title={`${part} = ${String(param.value)}`}>
-            {part} ({String(param.value)})
+            {part} ({paramValueWords(param.value)})
           </span>
         );
       })}
