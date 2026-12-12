@@ -6,6 +6,7 @@ import {
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
 
+import { formatDate, formatMoney, formatNumber, MISSING } from "../lib/format";
 import type { ClosedTradeItem } from "../types";
 import type { CandidateItem } from "./workbench/UniversalCandidateExplorer";
 
@@ -80,25 +81,61 @@ function feeOf(row: Record<string, unknown>): number | undefined {
   return undefined;
 }
 
+/** A word with its first letter capital: "filled" → "Filled", "sell" → "Sell". */
+const capital = (word: string) => (word ? word[0]!.toUpperCase() + word.slice(1).toLowerCase() : word);
+
+/** An order event's fields in the page's words (#1003): what the Orders table and its cards show. */
+export type OrderWords = {
+  /** The UTC day of the order, for matching it to a trade; the missing mark when unknown. */
+  isoDay: string;
+  day: string;
+  dir: string;
+  side: string;
+  shares: string;
+  fillPrice: string;
+  status: string;
+  sym: string;
+};
+
+export function orderWords(row: Record<string, unknown>): OrderWords {
+  const timeNum = typeof row.time === "number" ? row.time : Number(row.time);
+  const isoDay = !Number.isNaN(timeNum) && timeNum > 0 ? new Date(timeNum > 1e12 ? timeNum : timeNum * 1000).toISOString().slice(0, 10) : MISSING;
+  const dir = String(row.direction ?? row.Direction ?? MISSING).toLowerCase();
+  const qty = finite(row.quantity);
+  const fill = finite(row.fillPrice);
+  const status = row.status ?? row.Status;
+  return {
+    isoDay,
+    day: isoDay === MISSING ? MISSING : formatDate(isoDay),
+    dir,
+    side: dir === MISSING ? MISSING : capital(dir),
+    // The side says which way: a sell's shares are a count, never "-16".
+    shares: qty == null ? MISSING : formatNumber(Math.abs(qty)),
+    fillPrice: fill != null && fill > 0 ? formatMoney(fill, { digits: 2 }) : MISSING,
+    status: status == null || status === "" ? MISSING : capital(String(status)),
+    sym: String(row.symbolValue ?? row.Symbol ?? row.symbol ?? MISSING),
+  };
+}
+
 export function orderFacts(row: Record<string, unknown>, timeStr: string, dir: string): OrderFact[] {
   const facts: OrderFact[] = [];
   const add = (label: string, value: string | undefined) => {
     if (value != null && value !== "" && value !== "—") facts.push({ label, value });
   };
-  add("Time", timeStr);
-  add("Direction", dir === "—" ? undefined : dir.toUpperCase());
+  add("Date", /^\d{4}-\d{2}-\d{2}/.test(timeStr) ? formatDate(timeStr.slice(0, 10)) : timeStr);
+  add("Side", dir === "—" ? undefined : capital(dir));
   const status = row.status ?? row.Status;
-  add("Status", status == null ? undefined : String(status));
+  add("Status", status == null ? undefined : capital(String(status)));
   const type = row.type ?? row.Type;
   add("Order type", type == null ? undefined : String(type));
   const qty = finite(row.quantity);
-  add("Quantity", qty == null ? undefined : qty.toLocaleString());
+  add("Shares", qty == null ? undefined : formatNumber(Math.abs(qty)));
   const filled = finite(row.fillQuantity);
-  add("Filled quantity", filled == null ? undefined : filled.toLocaleString());
+  add("Shares filled", filled == null ? undefined : formatNumber(Math.abs(filled)));
   const fill = finite(row.fillPrice);
-  add("Fill price", fill != null && fill > 0 ? `$${fill.toFixed(2)}` : undefined);
+  add("Fill price", fill != null && fill > 0 ? formatMoney(fill, { digits: 2 }) : undefined);
   const fee = feeOf(row);
-  add("Fees", fee == null ? undefined : `$${fee.toFixed(2)}`);
+  add("Fees", fee == null ? undefined : formatMoney(fee, { digits: 2 }));
   return facts;
 }
 

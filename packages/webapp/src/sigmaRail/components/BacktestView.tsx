@@ -54,7 +54,7 @@ import { LiveLogDrawer } from "./LiveLogDrawer";
 import { PromotePanel } from "./PromotePanel";
 import { OptimizerView } from "./OptimizerView";
 import { UniversalCandidateExplorer } from "./workbench/UniversalCandidateExplorer";
-import { OrderDetailsDialog, orderFacts, scrubberCandidates, tradeForOrder, type OrderFact } from "./reportRecorded";
+import { OrderDetailsDialog, orderFacts, orderWords, scrubberCandidates, tradeForOrder, type OrderFact } from "./reportRecorded";
 import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
@@ -693,14 +693,7 @@ function ReportPanel({
               ) : null}
               <div className="mt-2 md:hidden max-h-56 space-y-2 overflow-auto rounded border border-line bg-surface p-2">
                 {orderRows.map((row, idx) => {
-                  const timeNum = typeof row.time === "number" ? row.time : Number(row.time);
-                  const timeStr = !Number.isNaN(timeNum) && timeNum > 0
-                    ? new Date(timeNum > 1e12 ? timeNum : timeNum * 1000).toISOString().slice(0, 10)
-                    : "—";
-                  const dir = String(row.direction ?? row.Direction ?? "—").toLowerCase();
-                  const qty = row.quantity != null ? Number(row.quantity).toLocaleString() : "—";
-                  const fillPx = row.fillPrice != null && Number(row.fillPrice) > 0 ? `$${Number(row.fillPrice).toFixed(2)}` : "—";
-                  const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
+                  const { isoDay: timeStr, day, dir, side, shares, fillPrice, status, sym } = orderWords(row);
                   return (
                     <Card
                       key={String(row.orderId ?? row.id ?? idx)}
@@ -719,16 +712,16 @@ function ReportPanel({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-mono text-sm font-semibold text-ink">{sym}</div>
-                          <div className="text-xs text-muted-foreground">{timeStr}</div>
+                          <div className="text-xs text-muted-foreground">{day}</div>
                         </div>
-                        <Badge variant={dir === "buy" ? "success" : dir === "sell" ? "destructive" : "muted"} className="shrink-0 uppercase">
-                          {dir}
+                        <Badge variant={dir === "buy" ? "success" : dir === "sell" ? "destructive" : "muted"} className="shrink-0">
+                          {side}
                         </Badge>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                        <span className="text-muted-foreground">Quantity</span><span className="text-right tabular-nums">{qty}</span>
-                        <span className="text-muted-foreground">Fill price</span><span className="text-right tabular-nums">{fillPx}</span>
-                        <span className="text-muted-foreground">Status</span><span className="text-right">{String(row.status ?? row.Status ?? "—")}</span>
+                        <span className="text-muted-foreground">Shares</span><span className="text-right tabular-nums">{shares}</span>
+                        <span className="text-muted-foreground">Fill price</span><span className="text-right tabular-nums">{fillPrice}</span>
+                        <span className="text-muted-foreground">Status</span><span className="text-right">{status}</span>
                       </div>
                       <span className="block text-xs font-medium text-accent-ink">{orderOpensLabel(row, sym)} →</span>
                     </Card>
@@ -739,24 +732,17 @@ function ReportPanel({
                 <WorkspaceTable className="w-full text-left text-[11px]">
                   <WorkspaceTableHeader className="sticky top-0 bg-surface-sunk text-ink-faint">
                     <WorkspaceTableRow>
-                      <WorkspaceTableHead className="px-2 py-1">Time</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Date</WorkspaceTableHead>
                       <WorkspaceTableHead className="px-2 py-1">Symbol</WorkspaceTableHead>
-                      <WorkspaceTableHead className="px-2 py-1">Direction</WorkspaceTableHead>
-                      <WorkspaceTableHead className="px-2 py-1">Quantity</WorkspaceTableHead>
-                      <WorkspaceTableHead className="px-2 py-1">Fill Price</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Side</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Shares</WorkspaceTableHead>
+                      <WorkspaceTableHead className="px-2 py-1">Fill price</WorkspaceTableHead>
                       <WorkspaceTableHead className="px-2 py-1">Status</WorkspaceTableHead>
                     </WorkspaceTableRow>
                   </WorkspaceTableHeader>
                   <WorkspaceTableBody>
                     {orderRows.map((row, idx) => {
-                      const timeNum = typeof row.time === "number" ? row.time : Number(row.time);
-                      const timeStr = !Number.isNaN(timeNum) && timeNum > 0
-                        ? new Date(timeNum > 1e12 ? timeNum : timeNum * 1000).toISOString().slice(0, 10)
-                        : "—";
-                      const dir = String(row.direction ?? row.Direction ?? "—").toLowerCase();
-                      const qty = row.quantity != null ? Number(row.quantity).toLocaleString() : "—";
-                      const fillPx = row.fillPrice != null && Number(row.fillPrice) > 0 ? `$${Number(row.fillPrice).toFixed(2)}` : "—";
-                      const sym = String(row.symbolValue ?? row.Symbol ?? row.symbol ?? "—");
+                      const { isoDay: timeStr, day, dir, side, shares, fillPrice, status, sym } = orderWords(row);
                       return (
                         <WorkspaceTableRow
                           key={String(row.orderId ?? row.id ?? idx)}
@@ -764,18 +750,18 @@ function ReportPanel({
                           className="border-t border-line hover:bg-surface-sunk/60 cursor-pointer transition-colors"
                           title={`${orderOpensLabel(row, sym)}: ${sym}`}
                         >
-                          <WorkspaceTableCell className="px-2 py-1 font-mono text-[10px] text-ink-muted">{timeStr}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-[10px] text-ink-muted">{day}</WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 font-mono font-medium text-ink">
                             {sym}
                           </WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1">
                             <span className={`inline-block font-semibold ${dir === "buy" ? "text-emerald-500" : dir === "sell" ? "text-rose-500" : "text-ink"}`}>
-                              {dir.toUpperCase()}
+                              {side}
                             </span>
                           </WorkspaceTableCell>
-                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{qty}</WorkspaceTableCell>
-                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{fillPx}</WorkspaceTableCell>
-                          <WorkspaceTableCell className="px-2 py-1 text-ink-muted">{String(row.status ?? row.Status ?? "—")}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{shares}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">{fillPrice}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1 text-ink-muted">{status}</WorkspaceTableCell>
                         </WorkspaceTableRow>
                       );
                     })}

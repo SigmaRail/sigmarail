@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 
 import type { ClosedTradeItem } from "../types";
-import { OrderDetailsDialog, orderFacts, orderTimeMs, scrubberCandidates, tradeForOrder } from "./reportRecorded";
+import { OrderDetailsDialog, orderFacts, orderTimeMs, orderWords, scrubberCandidates, tradeForOrder } from "./reportRecorded";
 
 describe("Run report shows only what the run recorded (#551)", () => {
   it("scrubber: no made-up decision or 8% weight; held only for recorded holdings", () => {
@@ -27,9 +27,9 @@ describe("Run report shows only what the run recorded (#551)", () => {
   it("an order with no trade lists only the order's own fields: no profit, win or today's date", () => {
     const facts = orderFacts({ status: "Filled", quantity: 10, fillPrice: 12.5, orderFee: { value: { amount: 1, currency: "USD" } } }, "—", "buy");
     expect(facts).toEqual([
-      { label: "Direction", value: "BUY" },
+      { label: "Side", value: "Buy" },
       { label: "Status", value: "Filled" },
-      { label: "Quantity", value: "10" },
+      { label: "Shares", value: "10" },
       { label: "Fill price", value: "$12.50" },
       { label: "Fees", value: "$1.00" },
     ]);
@@ -38,7 +38,7 @@ describe("Run report shows only what the run recorded (#551)", () => {
 
   it("reads the order-events row's flat fee and filled quantity", () => {
     const facts = orderFacts({ status: "Filled", fillQuantity: 7, fillPrice: 3, orderFeeAmount: 0.35, orderFeeCurrency: "USD" }, "2024-01-02", "buy");
-    expect(facts).toContainEqual({ label: "Filled quantity", value: "7" });
+    expect(facts).toContainEqual({ label: "Shares filled", value: "7" });
     expect(facts).toContainEqual({ label: "Fees", value: "$0.35" });
   });
 
@@ -46,7 +46,7 @@ describe("Run report shows only what the run recorded (#551)", () => {
     render(<OrderDetailsDialog symbol="AAA" facts={orderFacts({ quantity: 5 }, "2024-01-02", "sell")} onClose={() => undefined} />);
     const dialog = screen.getByTestId("order-details");
     expect(dialog).toHaveTextContent("AAA order");
-    expect(dialog).toHaveTextContent("2024-01-02");
+    expect(dialog).toHaveTextContent("2 Jan 2024");
     expect(dialog).not.toHaveTextContent(/\bwin\b|profit|P\/L|return|\bOPEN\b/);
   });
 });
@@ -147,5 +147,25 @@ describe("An order opens the trade it belongs to (#560)", () => {
     expect(orderTimeMs({ time: 1704292200000 })).toBe(1704292200000);
     expect(orderTimeMs({ time: "2024-01-03T14:30:00Z" })).toBe(1704292200000);
     expect(orderTimeMs({ time: 0 })).toBeNull();
+  });
+});
+
+describe("the Orders table writes an order as the page writes values (#1003 step 4)", () => {
+  it("writes a sell's date in words, its side in words, its shares without a minus, its fill price and its status", () => {
+    const at = Date.UTC(2026, 10, 19, 15, 59) / 1000;
+    expect(orderWords({ time: at, direction: "sell", quantity: -16, fillPrice: 195.934, status: "filled", symbolValue: "MRNA" })).toEqual({
+      isoDay: "2026-11-19",
+      day: "19 Nov 2026",
+      dir: "sell",
+      side: "Sell",
+      shares: "16",
+      fillPrice: "$195.93",
+      status: "Filled",
+      sym: "MRNA",
+    });
+  });
+
+  it("writes what an order lacks as the missing mark", () => {
+    expect(orderWords({})).toEqual({ isoDay: "—", day: "—", dir: "—", side: "—", shares: "—", fillPrice: "—", status: "—", sym: "—" });
   });
 });
