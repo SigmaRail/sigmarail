@@ -207,6 +207,17 @@ function OverrideControl({ rejectionId, irId, onRecorded }: { rejectionId: strin
  * A strategy version's Risk sign-offs, Validator decisions and owner overrides, with when and by
  * whom each was recorded (#934). Collapsed to one line; a standing rejection opens it.
  */
+/**
+ * When a version was first saved. The evidence lists only versions with a sign-off or decision, so a
+ * version with none is dated by the strategy's current version when it is that one (#1035).
+ */
+function savedAt(evidence: StrategyEvidence | undefined, contentHash: string): string | null {
+  if (!evidence) return null;
+  const listed = evidence.versions.find((v) => v.content_hash === contentHash)?.saved_at;
+  if (listed) return listed;
+  return evidence.current_content_hash === contentHash ? evidence.current_saved_at ?? null : null;
+}
+
 export function VersionRecords({ irId, contentHash }: { irId: string; contentHash: string }) {
   const query = useQuery({
     queryKey: ["strategy-evidence", irId, contentHash],
@@ -228,7 +239,7 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
         <p className="text-ink">
           <span className="font-medium">Sign-offs and decisions</span>{" "}
           <span className="text-ink-muted" title={`Version id: ${contentHash}`}>
-            on {versionName(version?.saved_at, contentHash) ?? "this version"}:{" "}
+            on {versionName(savedAt(evidence, contentHash), contentHash) ?? "this version"}:{" "}
           </span>
           <span data-testid="version-standing">
             {query.isLoading ? "Checking…" : query.isError ? "Couldn't read them just now." : evidence ? standingWords(evidence, contentHash) : null}

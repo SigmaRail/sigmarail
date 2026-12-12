@@ -46,7 +46,8 @@ export type EvidenceDecision = {
 
 export type StrategyEvidence = {
   versions: EvidenceVersion[];
-  /** When the strategy's current version was first saved (ADR 0026 rule 7). */
+  /** The strategy's current version, and when it was first saved (ADR 0026 rule 7). */
+  current_content_hash?: string | null;
   current_saved_at?: string | null;
   sign_offs: EvidenceSignOff[];
   decisions: EvidenceDecision[];
@@ -63,6 +64,7 @@ export async function fetchStrategyEvidence(irId: string, contentHash: string): 
   if (!data || data.ok === false) throw new Error(data?.message || "The strategy's sign-offs couldn't be read.");
   return {
     versions: data.versions ?? [],
+    current_content_hash: data.current_content_hash ?? null,
     current_saved_at: data.current_saved_at ?? null,
     sign_offs: data.sign_offs ?? [],
     decisions: data.decisions ?? [],

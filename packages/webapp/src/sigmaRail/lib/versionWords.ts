@@ -10,7 +10,7 @@ import { shortId } from "../components/IdBadge";
  */
 export function versionName(savedAt: string | null | undefined, hash: string | null | undefined): string | null {
   if (savedAt) return `version saved ${formatDateTime(savedAt)}`;
-  if (hash) return "version, save time not on record";
+  if (hash) return "version (save time not on record)";
   return null;
 }
 

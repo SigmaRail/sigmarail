@@ -8,7 +8,7 @@ describe("a version named by when it was saved (#1035, ADR 0026 rule 7)", () => 
   });
 
   it("says the save time isn't on record when only the hash is known, and gives nothing with neither", () => {
-    expect(versionName(null, "24258416aa00bb11")).toBe("version, save time not on record");
+    expect(versionName(null, "24258416aa00bb11")).toBe("version (save time not on record)");
     expect(versionName(null, null)).toBeNull();
   });
 });

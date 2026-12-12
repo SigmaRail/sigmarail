@@ -1,3 +1,4 @@
+import { formatDateTime } from "../../lib/format";
 import { IdBadge } from "../IdBadge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -96,12 +97,10 @@ function draftDiffers(draft: V3Draft, loadedDoc: V3Document): boolean {
   return canonical(draft.doc) !== canonical(loadedDoc);
 }
 
-function formatTime(iso: string | null | undefined): string {
+export function formatTime(iso: string | null | undefined): string {
   if (!iso) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? iso
-    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  // One date form everywhere (#1003): "10 Dec 2026, 23:26".
+  return formatDateTime(iso);
 }
 
 /** The last document the server has, and the hash the next save must name (ADR 0026). */
@@ -426,7 +425,7 @@ export function V3StrategyPanel({
       setPending(conflicts.length ? { conflicts, mine: earlier?.mine ?? result.mine } : null);
       const what = [...result.changed].map((key) => describeItemKey(key, authoringQuery.data?.allocation.fields)).join(", ");
       setRemoteNotice(
-        `Updated by ${describeSaver(detail.last_saved)} at ${formatTime(detail.last_saved?.at ?? detail.updated_at)}` +
+        `Updated by ${describeSaver(detail.last_saved)} on ${formatTime(detail.last_saved?.at ?? detail.updated_at)}` +
           (what ? `. Changed: ${what}.` : "."),
       );
     } catch (err) {
@@ -1012,9 +1011,9 @@ export function V3StrategyPanel({
               <span
                 data-testid="last-saved"
                 className="min-w-0 flex-1 basis-24 truncate text-[10px] text-ink-muted"
-                title={`Last saved by ${describeSaver(lastSaved)} at ${formatTime(lastSaved.at)}`}
+                title={`Last saved by ${describeSaver(lastSaved)} on ${formatTime(lastSaved.at)}`}
               >
-                Last saved by {describeSaver(lastSaved)} at {formatTime(lastSaved.at)}
+                Last saved by {describeSaver(lastSaved)} on {formatTime(lastSaved.at)}
               </span>
             ) : null}
           </div>

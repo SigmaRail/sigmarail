@@ -62,7 +62,7 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
   it("gives the settings on one line: period, starting cash, costs, benchmark, revision", () => {
     renderVerdict(<RunVerdict report={base} trades={14} />);
     expect(screen.getByTestId("run-settings")).toHaveTextContent(
-      "2 Jan 2024 → 28 Mar 2024 · starting equity $100,000 · commission $0.005/share, $1.00 minimum; slippage 5 bps · benchmark SPY · version, save time not on record",
+      "2 Jan 2024 → 28 Mar 2024 · starting equity $100,000 · commission $0.005/share, $1.00 minimum; slippage 5 bps · benchmark SPY · version (save time not on record)",
     );
   });
 

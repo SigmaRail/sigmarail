@@ -92,6 +92,23 @@ describe("a version's sign-offs and decisions (#934)", () => {
 });
 
 describe("the version is named by when it was saved (#1035)", () => {
+  it("dates the strategy's current version even when it has no sign-off or decision yet", async () => {
+    jest.mocked(owner.useIsWorkspaceOwner).mockReturnValue(false);
+    jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue({
+      versions: [],
+      sign_offs: [],
+      decisions: [],
+      current_content_hash: "hash0001xyz",
+      current_saved_at: new Date(2026, 11, 10, 23, 26).toISOString(),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <VersionRecords irId="s1" contentHash="hash0001xyz" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/^on version saved 10 Dec 2026, 23:26:$/)).toBeInTheDocument();
+  });
+
   it("reads the version's first save, with its id in the hover", async () => {
     jest.mocked(owner.useIsWorkspaceOwner).mockReturnValue(false);
     jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue({
@@ -110,6 +127,6 @@ describe("the version is named by when it was saved (#1035)", () => {
 
   it("says the save time isn't on record when none is served", async () => {
     renderRecords(false);
-    expect(await screen.findByText(/^on version, save time not on record:$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^on version \(save time not on record\):$/)).toBeInTheDocument();
   });
 });

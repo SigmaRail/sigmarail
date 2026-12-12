@@ -16,7 +16,7 @@ import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import type { ScreenHandoff } from "../../types";
 import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
-import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
+import { DRAFT_WRITE_MS, formatTime, V3StrategyPanel } from "./V3StrategyPanel";
 import { draftKey, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
 import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
@@ -939,5 +939,12 @@ describe("V3StrategyPanel: Revert and the check (#852)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
     expect(status()).toMatch(/^Checking…/);
     expect(screen.getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  });
+});
+
+describe("the strategy header's save time (#1003, #1035)", () => {
+  it("uses the one date form, with no seconds or 12-hour clock", () => {
+    expect(formatTime(new Date(2026, 11, 10, 23, 26, 27).toISOString())).toBe("10 Dec 2026, 23:26");
+    expect(formatTime(null)).toBe("");
   });
 });
