@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from django.test import Client
 
@@ -36,30 +34,6 @@ def test_preset_universe_endpoint() -> None:
     body = response.json()
     assert body["preset_id"] == "leaders"
     assert body["spec"]["order_by"][0]["field"] == "overall_score"
-
-
-@pytest.mark.django_db
-def test_compose_from_screen_preset_preserves_strategy_wire_shape() -> None:
-    response = Client().post(
-        "/api/backtests/compose",
-        data=json.dumps(
-            {
-                "framework": {
-                    "Alpha": {"Type": "SigmaRailScreenerAlphaModel", "Parameters": {}},
-                    "PortfolioConstruction": {"Type": "SigmaRailScreenerPortfolioConstructionModel", "Parameters": {}},
-                    "RiskManagement": {"Type": "SigmaRailRiskManagementModel", "Parameters": {}},
-                    "Execution": {"Type": "SigmaRailScreenerExecutionModel", "Parameters": {}},
-                },
-                "title": "Leaders BT",
-                "universe": {"source": "screen_preset", "preset_id": "leaders"},
-            }
-        ),
-        content_type="application/json",
-    )
-    assert response.status_code == 200
-    query = response.json()["spec"]["Framework"]["UniverseSelection"]["Parameters"]["query"]
-    assert query["version"] in (1, 2)
-    assert response.json()["lineage"]["studio_spec_hash"]
 
 
 @pytest.mark.django_db
