@@ -75,6 +75,27 @@ describe("the regime and sector attribution write values with the shared helper 
     expect(screen.getByTestId("regime-cards")).toHaveClass("grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]");
   });
 
+  it("says what each regime means in its own words, not the first trade's breadth, and says no losses instead of the server's 99 (#1003)", async () => {
+    mockFetchRunAttribution.mockResolvedValue({
+      ...DATA,
+      regimes: [
+        // The server describes a regime by the breadth on its first trade's day, and marks a bear signal "< 40%" even at 44%.
+        { ...DATA.regimes[0]!, regime: "Bear / Weak Breadth", description: "Weak Breadth (44% < 40%)", profit_factor: 99 },
+      ],
+      sectors: [{ ...DATA.sectors[0]!, win_rate: 1, profit_factor: 99 }],
+    });
+    renderPanel();
+    const card = (await screen.findByRole("heading", { name: "Bear / Weak Breadth" })).closest("[data-testid=regime-card]") as HTMLElement;
+    expect(card).not.toHaveTextContent("44%");
+    expect(card).toHaveTextContent("Fewer than 40% of S&P 500 stocks above their 40-week average, or a bear-market signal");
+    expect(card).toHaveTextContent("Profit factorno losses");
+    expect(screen.getByText(/Closed trades grouped by market breadth/)).toHaveTextContent(
+      "Closed trades grouped by market breadth on the day each was bought: the share of S&P 500 stocks above their 40-week average, measured weekly.",
+    );
+    const row = within(await screen.findByTestId("sector-table")).getAllByRole("row")[1]!;
+    expect(cellsOf(row)[4]).toBe("no losses");
+  });
+
   it("puts sectors and industries in the shared table, with written-out headers and formatted cells", async () => {
     renderPanel();
     const sectors = await screen.findByTestId("sector-table");

@@ -11,7 +11,22 @@ import { DataTable, type GridColumn } from "./DataTable";
 const pnl = (v: number | null | undefined) => formatMoney(v, { sign: "always" });
 /** The share of closed trades that made money: a whole percent. Never "win rate" alone (ADR 0089 rule 4). */
 const won = (v: number | null | undefined) => formatPercent(v, { digits: 0 });
-const ratio = (v: number | null | undefined) => formatNumber(v, { digits: 2 });
+/**
+ * Profit factor to two decimals. The server sends 99 for a group whose trades lost nothing
+ * (run_artifacts.py), which is no ratio at all: it reads "no losses".
+ */
+const NO_LOSSES_PROFIT_FACTOR = 99;
+const ratio = (v: number | null | undefined) => (v === NO_LOSSES_PROFIT_FACTOR ? "no losses" : formatNumber(v, { digits: 2 }));
+
+/**
+ * What each regime means, as the server groups trades (run_artifacts.py). Its own description is the
+ * first trade's breadth, and reads "< 40%" for a bear signal at any breadth, so the page says the rule.
+ */
+const REGIME_WORDS: Record<string, string> = {
+  "Bull / Strong Breadth": "60% or more of S&P 500 stocks above their 40-week average",
+  "Neutral / Moderate": "40% to 60% of S&P 500 stocks above their 40-week average",
+  "Bear / Weak Breadth": "Fewer than 40% of S&P 500 stocks above their 40-week average, or a bear-market signal",
+};
 const avgReturn = (v: number | null | undefined) => formatPercent(v, { sign: "always" });
 const tone = (v: number) => (v >= 0 ? "text-accent" : "text-danger");
 
@@ -110,7 +125,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
         <div className="border-b border-line pb-3">
           <h3 className="text-sm font-semibold text-ink">Results by market regime</h3>
           <p className="text-[11px] text-ink-muted">
-            Closed trades grouped by market breadth: the share of S&P 500 stocks above their 200-day average.
+            Closed trades grouped by market breadth on the day each was bought: the share of S&P 500 stocks above their 40-week average, measured weekly.
           </p>
         </div>
 
@@ -140,7 +155,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h4 className="text-[12.5px] font-bold text-ink">{reg.regime}</h4>
-                      <p className="text-[10.5px] text-ink-muted">{reg.description}</p>
+                      <p className="text-[10.5px] text-ink-muted">{REGIME_WORDS[reg.regime] ?? reg.description}</p>
                     </div>
                     <span className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badgeCol}`}>
                       {plural(reg.total_trades, "trade")}
