@@ -44,6 +44,7 @@ import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { PanelState, panelStatus } from "./PanelState";
 
 /**
  * The verdict's line above the gate's checklist: the first failing check already says the gate's
@@ -275,7 +276,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
       </div>
       {open ? (
         recordQuery.isPending ? (
-          <p className="mt-1 text-ink-muted">Loading the record…</p>
+          <PanelState size="row" testId="session-record-state" status={{ kind: "loading", what: "this session's record" }} />
         ) : recordQuery.isError ? (
           <p className="mt-1 text-ink-muted">This session's record can't be opened yet.</p>
         ) : (
@@ -376,8 +377,13 @@ function DeploymentMonitor({
   });
 
   if (!deployment) {
-    if (detailQuery.isError) return <p className="text-[12px] text-danger">{(detailQuery.error as Error).message}</p>;
-    return <p className="text-[12px] text-ink-muted">Loading status…</p>;
+    return (
+      <PanelState
+        size="inline"
+        testId="deployment-status-state"
+        status={panelStatus(detailQuery, { what: "this deployment's status" })}
+      />
+    );
   }
   const running = deployment.holds_slot;
   // A sale already asked for and still waiting adds nothing (#909); the server admits it anyway.
@@ -743,10 +749,15 @@ export function PromotePanel({
           <p className="mt-0.5 text-xs text-muted-foreground">Choose a run to see whether it can be deployed.</p>
         </div>
         <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden p-2">
-          {runsQuery.isLoading ? (
-            <div className="px-3 py-6 text-sm text-muted-foreground">Loading runs…</div>
-          ) : runs.length === 0 ? (
-            <div className="px-3 py-6 text-center text-sm text-muted-foreground">No completed runs yet.</div>
+          {runsQuery.isPending || runsQuery.isError || runs.length === 0 ? (
+            <PanelState
+              size="inline"
+              testId="deploy-runs-state"
+              status={panelStatus(runsQuery, {
+                what: "the finished runs",
+                empty: () => (runs.length === 0 ? { text: "No finished runs yet. Run a backtest from a strategy first." } : null),
+              })}
+            />
           ) : (
             runs.map((run) => (
               <Button
@@ -863,8 +874,10 @@ export function PromotePanel({
                   It trades the strategy exactly as this run saved it, on a paper account: no real money.
                 </p>
               </Learnable>
-              {accountQuery.isLoading ? (
-                <p className="mt-3 text-[12px] text-ink-muted">Loading paper accounts…</p>
+              {accountQuery.isPending || accountQuery.isError ? (
+                <div className="mt-3">
+                  <PanelState size="inline" testId="paper-accounts-state" status={panelStatus(accountQuery, { what: "the paper accounts" })} />
+                </div>
               ) : paperAccounts.length === 0 ? (
                 <p data-testid="no-paper-account" className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
                   There is no paper account on this server. A person must add the account's key file; Studio never
@@ -973,10 +986,10 @@ export function PromotePanel({
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
           <div data-testid="paper-deployments" className="mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row lg:min-h-0 lg:flex-1">
             <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
-              {deploymentsQuery.isLoading ? (
-                <div className="px-3 py-6 text-[12px] text-ink-muted">Loading…</div>
-              ) : deploymentsQuery.isError ? (
-                <div className="px-3 py-6 text-[12px] text-danger">{(deploymentsQuery.error as Error).message}</div>
+              {deploymentsQuery.isPending || (deploymentsQuery.isError && !deploymentsQuery.data) ? (
+                <div className="p-2">
+                  <PanelState size="inline" testId="deployments-state" status={panelStatus(deploymentsQuery, { what: "your paper deployments" })} />
+                </div>
               ) : deployments.length === 0 ? (
                 <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">{readiness.kind === "closed"
                     ? "No paper deployments yet. None can start until a run is approved for paper."

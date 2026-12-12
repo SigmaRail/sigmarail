@@ -71,12 +71,15 @@ function renderPanel({
   deployments = [] as PaperDeployment[],
   learn = null as ReturnType<typeof learnContentFromSpec> | null,
   gate = { ok: true } as Record<string, unknown>,
+  // Every caller's request for the list or a deployment answers this way (StageBar asks too).
+  deploymentsAnswer = null as null | (() => Promise<PaperDeployment[]>),
 } = {}) {
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run as never]);
   jest.mocked(live.fetchLiveAccountProfiles).mockResolvedValue(accounts as never);
   jest.mocked(live.fetchPromotionGate).mockResolvedValue(gate as never);
   jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments);
   jest.mocked(paper.fetchPaperDeployment).mockImplementation(async (id) => deployments.find((d) => d.deployment_id === id) ?? deployment({ deployment_id: id }));
+  if (deploymentsAnswer) jest.mocked(paper.fetchPaperDeployments).mockImplementation(deploymentsAnswer);
   const panel = <PromotePanel />;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -591,5 +594,53 @@ describe("The engine's report and each session's record (#883)", () => {
     } finally {
       window.history.pushState({}, "", "/");
     }
+  });
+});
+
+describe("Deploy's lists in the shared states (#1000 step 6)", () => {
+  const TIMEOUT = new ApiError("Gateway Timeout", 504, null);
+  const FAILED = (what: string) => new RegExp(`^Couldn't load ${what}\\. The server took too long to answer\\.Retry$`);
+
+  it("a failed list of finished runs says so with Retry, never No completed runs", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockRejectedValueOnce(TIMEOUT);
+    renderPanel();
+    await screen.findByText(/^Couldn't load the finished runs\./);
+    const failed = screen.getByTestId("deploy-runs-state");
+    expect(failed).toHaveTextContent(FAILED("the finished runs"));
+    expect(screen.queryByText(/No completed runs/)).toBeNull();
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("deploy-selected-run")).toBeInTheDocument();
+  });
+
+  it("says it is loading the finished runs, and with none, says to run a backtest first", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockReturnValueOnce(new Promise(() => undefined));
+    renderPanel();
+    expect(await screen.findByTestId("deploy-runs-state")).toHaveTextContent(/^Loading the finished runs…$/);
+  });
+
+  it("with no finished runs, says to run a backtest first", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValueOnce([]);
+    renderPanel();
+    await screen.findByText(/^No finished runs yet\./);
+    expect(screen.getByTestId("deploy-runs-state")).toHaveTextContent(/^No finished runs yet\. Run a backtest from a strategy first\.$/);
+  });
+
+  it("a failed list of paper accounts says so with Retry, never that the server has none", async () => {
+    jest.mocked(live.fetchLiveAccountProfiles).mockRejectedValueOnce(TIMEOUT);
+    renderPanel();
+    await screen.findByText(/^Couldn't load the paper accounts\./);
+    expect(screen.getByTestId("paper-accounts-state")).toHaveTextContent(FAILED("the paper accounts"));
+    expect(screen.queryByTestId("no-paper-account")).toBeNull();
+  });
+
+  it("a failed list of deployments says so with Retry", async () => {
+    renderPanel({ deploymentsAnswer: () => Promise.reject(TIMEOUT) });
+    await screen.findByText(/^Couldn't load your paper deployments\./);
+    expect(screen.getByTestId("deployments-state")).toHaveTextContent(FAILED("your paper deployments"));
+  });
+
+  it("says it is loading your paper deployments", async () => {
+    renderPanel({ deploymentsAnswer: () => new Promise(() => undefined) });
+    expect(await screen.findByTestId("deployments-state")).toHaveTextContent(/^Loading your paper deployments…$/);
   });
 });
