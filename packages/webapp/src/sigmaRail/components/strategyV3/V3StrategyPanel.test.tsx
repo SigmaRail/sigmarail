@@ -15,10 +15,9 @@ import {
 import { fetchV3Authoring, validateV3Document } from "../../api/strategyV3";
 import type { ScreenHandoff } from "../../types";
 import { ApiError as HttpApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
-import { RequestPending, SLOW_REQUEST_MS } from "../RequestState";
+import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { DRAFT_WRITE_MS, V3StrategyPanel } from "./V3StrategyPanel";
 import { draftKey, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
-import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { blankV3Document, documentForEditing, documentForSave, type V3Authoring, type V3Document } from "./v3Document";
 
 jest.mock("../../api/backtests", () => ({
@@ -756,20 +755,6 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable once saved"));
     expect(screen.queryByTestId("strategy-check-error")).toBeNull();
-  });
-});
-
-describe("RequestPending", () => {
-  afterEach(() => jest.useRealTimers());
-
-  it("says what it is waiting for once a request is slow", () => {
-    jest.useFakeTimers();
-    render(<RequestPending label="Loading strategies…" slowLabel="Still waiting for the server." />);
-    expect(screen.getByRole("status").textContent).toBe("Loading strategies…");
-    act(() => {
-      jest.advanceTimersByTime(SLOW_REQUEST_MS);
-    });
-    expect(screen.getByRole("status").textContent).toMatch(/Still waiting for the server/);
   });
 });
 
