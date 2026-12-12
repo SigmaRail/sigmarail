@@ -37,7 +37,7 @@ SOURCES: dict[str, dict[str, Any]] = {
 MCP_TOOL_DOMAINS = {
     "data_query": ("core_",),
     "screening": ("screen_",),
-    "strategy_authoring": ("strategy_", "lean_discover_types"),
+    "strategy_authoring": ("strategy_",),
     "backtesting": ("backtest_", "regime_", "optimize_"),
     "live_deployment": ("deploy_",),
     "studio": ("chart_", "studio_"),

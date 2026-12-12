@@ -17,7 +17,6 @@ Tool count: see `sigmarail_studio_mcp/parity.py`. Canonical mapping: `sigmarail_
 | chart | `chart_tv_embed` `chart_price_embed` |
 | studio | `studio_navigate` `studio_run_context` |
 | kb | `kb_get_episode` `kb_get_episode_asset` `kb_derivatives_status` `kb_list_extraction_pages` `kb_get_extraction_page` `kb_extraction_schema` `kb_extraction_page_schema` `kb_chunk_embed_schema` `kb_submit_extraction_page` `kb_submit_episode_extraction` `kb_submit_episode_extraction_finalize` `kb_submit_episode_chunks` |
-| lean | `lean_discover_types` |
 
 ## Data contract
 

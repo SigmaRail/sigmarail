@@ -2,54 +2,6 @@
   "domain": "strategy_authoring",
   "tools": [
     {
-      "description": "List Lean framework `Type` ids, slots, init parameters, and sigmarail_lab flags.",
-      "id": "studio.mcp.tool.lean_discover_types",
-      "input_schema": {
-        "properties": {
-          "include_sigmarail_screener_ids": {
-            "title": "Include Sigmarail Screener Ids",
-            "type": "boolean"
-          },
-          "include_unwired": {
-            "title": "Include Unwired",
-            "type": "boolean"
-          },
-          "lean_root": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lean Root"
-          },
-          "slot": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Slot"
-          }
-        },
-        "title": "lean_discover_typesArguments",
-        "type": "object"
-      },
-      "module": "deployment",
-      "name": "lean_discover_types",
-      "output_schema": {
-        "additionalProperties": true,
-        "description": "Object result; return keys depend on the operation and runtime data.",
-        "title": "lean_discover_typesDictOutput",
-        "type": "object"
-      }
-    },
-    {
       "description": "Compile a staged PipelineDocument JSON into a SigmaRailStrategyV1 spec dict.",
       "id": "studio.mcp.tool.strategy_compile_pipeline",
       "input_schema": {

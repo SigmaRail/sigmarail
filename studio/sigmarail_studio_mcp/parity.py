@@ -67,7 +67,6 @@ MAPPING: dict[str, str] = {
     "vera-backtest.get_backtest_status": "backtest_job_status",
     "vera-backtest.cancel_backtest": "backtest_cancel",
     "vera-backtest.list_pending_jobs": "backtest_list_pending",
-    "vera-lean-framework.lean_framework_discover_types": "lean_discover_types",
     # --- vera-backtest ---
     "vera-backtest.list_strategy_factors": "strategy_list_factors",
     "vera-backtest.list_strategy_presets": "strategy_list_presets",
@@ -91,9 +90,11 @@ OUT_OF_SCOPE = {
     "vera.describe_entity",
     "vera.canon_entity",
     "vera.canon_registry",
+    # The schema 2 runtime's LEAN framework type discovery, removed with it (ADR 0025, #1007).
+    "vera-lean-framework.lean_framework_discover_types",
 }
 
-# Old tools still to port (Phase 4 backlog). Empty once lean_framework_discover_types is mapped.
+# Old tools still to port (Phase 4 backlog).
 BACKLOG: set[str] = set()
 
 # MCP app / resource helpers (not domain tools; handled by the embed layer).
