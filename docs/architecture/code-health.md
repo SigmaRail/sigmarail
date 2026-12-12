@@ -44,3 +44,4 @@ The owner adopted this standard on 2026-12-11: "adopt these changes to support b
 
 - **Generated and copied files:** CI fails on drift; the list is in [contracts.md](contracts.md), "Generated and copied files" (#928).
 - **Backtest-vs-paper parity:** the parity test accepts only the differences the decision timeline names (#927, ADR 0101).
+- **Text-only changes spend no CI time** (owner, 2026-12-12, #1067): a pull request that changes only Markdown runs CI's `changes` and `ci-ok` jobs and no test job. The exceptions are Markdown a test reads (`MARKDOWN_READ_BY_TESTS` in `scripts/ci_changed_areas.py`) and Markdown generated from source (the rows of contracts.md, "Generated and copied files", that name a command). The `changes` job itself checks that each heading a hook cites still exists (`scripts/check_hook_citations.py`). Record statuses that tests require are not checked there yet (#1073).
