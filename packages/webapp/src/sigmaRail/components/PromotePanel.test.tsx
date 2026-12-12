@@ -173,10 +173,10 @@ describe("Deploy to paper (#883)", () => {
   });
 
   it("writes an approved run's figures as the run report does, under the same names (#1003 step 5)", async () => {
-    renderPanel({ gate: { ok: true, run_summary: { total_return: -0.1234, sharpe_ratio: -1.104, max_drawdown: -0.0812, annual_return: -0.0456 } } });
+    renderPanel({ gate: { ok: true, run_summary: { total_return: -0.062, sharpe_ratio: -1.104, max_drawdown: -0.0812, annual_return: -0.0456 } } });
     const figures = await screen.findByTestId("gate-metrics");
     expect(within(figures).getAllByTestId("gate-metric").map((m) => m.textContent)).toEqual([
-      "Total return−12.3%",
+      "Total return−6.2%",
       "Sharpe−1.10",
       "Max drawdown8.1%",
       "Annual return−4.6%",
