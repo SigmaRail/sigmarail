@@ -145,3 +145,42 @@ def test_fetch_reads_github_pages(tmp_path):
             "repos/example/repo/actions/runs/103/jobs?per_page=100",
             "repos/example/repo/issues/10/timeline?per_page=100",
         )]
+
+
+# --- Tokens per goal, from local Claude Code transcripts (#1059) --------------------------------
+
+def assistant(branch: str, message_id: str, usage: dict) -> str:
+    return json.dumps({"type": "assistant", "gitBranch": branch,
+                       "message": {"id": message_id, "role": "assistant", "usage": usage}})
+
+
+def test_tokens_per_goal_from_transcripts(tmp_path):
+    """#10's branch: message m1 is written twice (one line per content block) and counted once;
+    m2 is in a subagent's transcript one folder down. m3 is on another branch, the user line
+    carries no usage, and a torn line is skipped. #11's branch has no transcript lines."""
+    usage1 = {"input_tokens": 10, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 50000,
+              "output_tokens": 300}
+    usage2 = {"input_tokens": 5, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 20000,
+              "output_tokens": 700}
+    session = tmp_path / "-repo"
+    (session / "s1" / "subagents").mkdir(parents=True)
+    (session / "s1.jsonl").write_text("\n".join([
+        assistant("feat/10-thing", "m1", usage1),
+        assistant("feat/10-thing", "m1", usage1),
+        assistant("main", "m3", usage2),
+        json.dumps({"type": "user", "gitBranch": "feat/10-thing", "message": {"role": "user"}}),
+        '{"type": "assistant", "gitBranch": "feat/10-thing", "mess',
+    ]) + "\n", encoding="utf-8")
+    (session / "s1" / "subagents" / "agent-1.jsonl").write_text(
+        assistant("feat/10-thing", "m2", usage2) + "\n", encoding="utf-8")
+    result = subprocess.run([sys.executable, str(SCRIPT), "--from-json", str(FIXTURE),
+                             "--tokens", "--transcripts", str(tmp_path), "10", "11"],
+                            capture_output=True, text=True, timeout=30, check=False)
+    assert (result.returncode, result.stderr) == (0, "")
+    expected = EXPECTED.replace(
+        "follow-up issues: #12\n",
+        "follow-up issues: #12\n  tokens on feat/10-thing: 2 model calls; 15 input, 3,000 cache write, "
+        "70,000 cache read, 1,000 output\n").replace(
+        "follow-up issues: none\n",
+        "follow-up issues: none\n  tokens on feat/11-more: no model calls in the transcripts\n")
+    assert result.stdout == expected

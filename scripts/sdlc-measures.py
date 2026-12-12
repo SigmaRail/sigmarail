@@ -4,6 +4,7 @@
     python3 scripts/sdlc-measures.py 917 947 966 970 985 1021
     python3 scripts/sdlc-measures.py --save-json measures.json 1021   # also keep what was read
     python3 scripts/sdlc-measures.py --from-json measures.json 1021   # no GitHub calls
+    python3 scripts/sdlc-measures.py --tokens 1021                    # with tokens per goal
 
 For each pull request it prints:
 
@@ -15,7 +16,11 @@ For each pull request it prints:
   in time order up to the merge, counted up to and including the first whose `ci-ok` job
   succeeded;
 - days from its first commit (author date) to the merge;
-- follow-up issues: issues opened after the pull request that mention it.
+- follow-up issues: issues opened after the pull request that mention it;
+- with --tokens, the model tokens spent on its branch: every model call in the local Claude Code
+  transcripts (sessions and their subagents) whose working branch was the pull request's
+  branch, each call counted once. Work done on other branches, such as reviews in a worktree,
+  isn't counted.
 
 The total counts each SHA once: a pull request whose branch repeats another's commits adds
 only its own. It reads GitHub through `gh api` (REST) and uses no model tokens. The Lead runs
@@ -25,7 +30,9 @@ it once a week; the Architect's weekly sweep quotes it.
 from __future__ import annotations
 
 import argparse
+import glob
 import json
+import os
 import re
 import subprocess
 import sys
@@ -49,6 +56,7 @@ _COMPILED = {name: re.compile(p, re.IGNORECASE) for name, p in CORRECTION_PATTER
 DEFAULT_REPO = "SigmaRail/sigmarail"
 CI_WORKFLOW = "ci.yml"
 CI_OK_JOB = "ci-ok"
+TRANSCRIPTS = os.path.join(os.path.expanduser("~"), ".claude", "projects")
 
 
 def corrections(title: str) -> list[str]:
@@ -107,6 +115,48 @@ def fetch(repo: str, number: int) -> dict[str, Any]:
     return pull
 
 
+# --- Reading local transcripts --------------------------------------------------------------------
+
+def goal_tokens(transcripts: str, branch: str) -> dict[str, int]:
+    """Model calls and their tokens on `branch`, over every transcript under `transcripts`.
+
+    A transcript writes one line per content block of a model call, each with the call's usage,
+    so a call is counted once by its message id. Lines that aren't JSON are skipped."""
+    totals = {"calls": 0, "input": 0, "cache write": 0, "cache read": 0, "output": 0}
+    seen: set[str] = set()
+    marker = json.dumps(branch)
+    for path in sorted(glob.glob(os.path.join(transcripts, "**", "*.jsonl"), recursive=True)):
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if marker not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                message = entry.get("message")
+                if (entry.get("type") != "assistant" or entry.get("gitBranch") != branch
+                        or not isinstance(message, dict) or not message.get("usage")
+                        or message.get("id") in seen):
+                    continue
+                seen.add(message.get("id"))
+                usage = message["usage"]
+                totals["calls"] += 1
+                totals["input"] += usage.get("input_tokens", 0)
+                totals["cache write"] += usage.get("cache_creation_input_tokens", 0)
+                totals["cache read"] += usage.get("cache_read_input_tokens", 0)
+                totals["output"] += usage.get("output_tokens", 0)
+    return totals
+
+
+def tokens_text(branch: str, totals: dict[str, int]) -> str:
+    if not totals["calls"]:
+        return f"tokens on {branch}: no model calls in the transcripts"
+    calls = totals["calls"]
+    return (f"tokens on {branch}: {calls} model call{'s' if calls != 1 else ''}; "
+            + ", ".join(f"{totals[k]:,} {k}" for k in ("input", "cache write", "cache read", "output")))
+
+
 # --- The measures ---------------------------------------------------------------------------------
 
 def ci_runs_text(pull: dict[str, Any]) -> str:
@@ -123,7 +173,7 @@ def follow_ups(pull: dict[str, Any]) -> list[int]:
                    if not ref["is_pull_request"] and when(ref["created_at"]) > opened})
 
 
-def report(pulls: list[dict[str, Any]]) -> str:
+def report(pulls: list[dict[str, Any]], transcripts: str | None = None) -> str:
     out: list[str] = []
     first_seen: dict[str, int] = {}
     total_corrections = set()
@@ -139,6 +189,8 @@ def report(pulls: list[dict[str, Any]]) -> str:
         out.append(f"  {len(commits)} commits{merge_text}, {len(fixes)} corrections, {ci_runs_text(pull)}, "
                    f"{days:.1f} days from the first commit to merge, follow-up issues: "
                    + (", ".join(f"#{n}" for n in cited) if cited else "none"))
+        if transcripts:
+            out.append("  " + tokens_text(pull["head_ref"], goal_tokens(transcripts, pull["head_ref"])))
         for c in commits:
             matched = corrections(c["title"])
             line = f"  {c['sha'][:12]}  {'C' if matched else ' '}  {c['title']}"
@@ -164,6 +216,10 @@ def main(argv: list[str] | None = None) -> int:
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--from-json", help="read the pull requests from a file --save-json wrote")
     source.add_argument("--save-json", help="also write what was read from GitHub to this file")
+    parser.add_argument("--tokens", action="store_true",
+                        help="also print the model tokens spent on each pull request's branch")
+    parser.add_argument("--transcripts", default=TRANSCRIPTS,
+                        help="where the Claude Code transcripts are (default: %(default)s)")
     args = parser.parse_args(argv)
     if args.from_json:
         with open(args.from_json, encoding="utf-8") as fh:
@@ -175,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.save_json, "w", encoding="utf-8") as fh:
                 json.dump({"repo": args.repo, "pulls": pulls}, fh, indent=2)
                 fh.write("\n")
-    sys.stdout.write(report(pulls))
+    sys.stdout.write(report(pulls, args.transcripts if args.tokens else None))
     return 0
 
 
