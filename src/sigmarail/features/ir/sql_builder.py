@@ -1,6 +1,6 @@
 """Build ClickHouse SQL for daily_screener universe loads.
 
-Ported from SigmaRailTradingLab `sigmarail_lab.ir.sql_builder`.
+Ported from the retired schema 2 runtime.
 """
 
 from __future__ import annotations

@@ -1,8 +1,8 @@
 """Static validation of SigmaRailStrategyV1 specs.
 
-The table that feeds E200/E201 is *generated* by `sigmarail_lab.ir.runtime_param_table`, which
-lives in the SigmaRailTradingLab tree because it introspects the Lean runtime. This module only
-**reads** it. That direction is deliberate: SigmaRail must never import `sigmarail_lab`.
+Ported from the retired schema 2 runtime. That runtime's parameter table, which fed E200/E201 and
+the rule-action checks, is gone (#1007): a caller may still pass ``runtime_kwargs`` or
+``action_vocabulary``, and without them those checks are skipped.
 
 Static lint — reject invalid fields, operators, columns and expressions. Why this exists: ``save_spec`` only does ``json.loads`` + INSERT, so a spec carrying
 unknown parameter names, unknown columns or malformed expression ASTs saves cleanly and
@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 from pydantic import BaseModel, ValidationError
@@ -43,7 +42,6 @@ from sigmarail_spec import expr as spec_expr
 from sigmarail.features.ir.universe_v1_column_registry import get_universe_v1_col_sql_map
 
 __all__ = [
-    "ARTIFACT_PATH",
     "LintIssue",
     "classes_by_type",
     "dialect_type_names",
@@ -51,8 +49,6 @@ __all__ = [
     "lint_spec",
     "lint_spec_json",
     "render",
-    "resolve_runtime_kwargs",
-    "runtime_kwargs_from_artifact",
 ]
 
 FRAMEWORK = "Framework"
@@ -342,31 +338,15 @@ def _lint_parameters(
     return issues
 
 
-def _rule_action_vocabulary() -> dict[str, frozenset[str]] | None:
-    """Action field sets from the committed runtime_param_table artifact."""
-    try:
-        payload = json.loads(ARTIFACT_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    actions = payload.get("actions")
-    if not isinstance(actions, dict):
-        return None
-    return {
-        str(k): frozenset(v) for k, v in actions.items() if isinstance(v, list)
-    }
-
-
 def _lint_rules(
     doc: dict, actions: dict[str, frozenset[str]] | None = None
 ) -> list[LintIssue]:
-    """Validate ``Framework/*/Parameters/rules`` action dicts against the artifact.
+    """Validate ``Framework/*/Parameters/rules`` action dicts against a supplied vocabulary.
 
     The runtime Rule/ActionNode models are ``extra="forbid"`` — a key outside the
     action's declared fields fails validation *even when null* (compiler-emitted
     ``days``/``flag``/``fraction`` extras bit exactly this way).
     """
-    if actions is None:
-        actions = _rule_action_vocabulary()
     if not actions:
         return []
     issues: list[LintIssue] = []
@@ -585,39 +565,6 @@ def lint_spec_json(
         ]
 
 
-# Committed artifact: the valid-Type / constructor-kwarg table, generated where sigmarail_lab
-# IS importable (the SigmaRailTradingLab tree) and read where it is not (the Studio, the
-# runner). Without it E200/E201 are skipped exactly where specs get saved.
-from sigmarail_spec.strategy_lint import ARTIFACT_PATH as ARTIFACT_PATH
-
-
-def runtime_kwargs_from_artifact(
-    path: str | Path | None = None,
-) -> dict[str, set[str] | None] | None:
-    """Load the committed table. ``None`` when absent or unreadable."""
-    target = Path(path) if path else ARTIFACT_PATH
-    try:
-        payload = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    types = payload.get("types")
-    if not isinstance(types, dict):
-        return None
-    return {k: (set(v) if isinstance(v, list) else None) for k, v in types.items()}
-
-
-def resolve_runtime_kwargs() -> dict[str, set[str] | None] | None:
-    """The committed artifact, which is the authoritative table in this process.
-
-    Live introspection needs `sigmarail_lab`, which is only importable inside the SigmaRailTradingLab
-    tree — and this module deliberately does not depend on it any more (see the module note
-    below). The artifact is generated *from* the live runtime and
-    `sigmarail_lab.ir.runtime_param_table --check` fails when the two drift, so reading it here
-    is equivalent whenever the gate is green.
-    """
-    return runtime_kwargs_from_artifact()
-
-
 def render(issues: list[LintIssue]) -> str:
     if not issues:
         return "OK — no issues"
@@ -678,8 +625,6 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("spec_json", nargs="?", help="path to a spec JSON file")
     src.add_argument("--ir-id", help="load from strategy_algorithm_specs")
     ap.add_argument("--strict-warnings", action="store_true")
-    ap.add_argument("--no-runtime-params", action="store_true",
-                    help="skip E200/E201")
     args = ap.parse_args(argv)
 
     if not args.ir_id and not args.spec_json:
@@ -693,18 +638,7 @@ def main(argv: list[str] | None = None) -> int:
             doc = json.load(fh)
         label = args.spec_json
 
-    kwargs = None if args.no_runtime_params else runtime_kwargs_from_artifact()
-    issues = lint_spec(doc, runtime_kwargs=kwargs)
-    if kwargs is None and not args.no_runtime_params:
-        issues.append(
-            LintIssue(
-                "warning",
-                "LINT002",
-                "-",
-                "sigmarail_lab not importable — E200/E201 and the SigmaRailTradingLab AST dialect "
-                "are unavailable (run from the SigmaRailTradingLab tree to enable them)",
-            )
-        )
+    issues = lint_spec(doc)
 
     print(f"# {label}")
     print(render(issues))
