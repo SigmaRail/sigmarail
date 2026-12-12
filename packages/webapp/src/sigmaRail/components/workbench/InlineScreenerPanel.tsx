@@ -205,6 +205,9 @@ interface InlineScreenerPanelProps {
   loadingScreen?: string | null;
 }
 
+/** Where the preview query's key holds the loaded screen: its rows carry over only within one screen. */
+const PREVIEW_LOAD_KEY = 1;
+
 export function InlineScreenerPanel({
   spec,
   activePresetId,
@@ -523,10 +526,10 @@ export function InlineScreenerPanel({
 
   // Screener query — auto-runs when asOf or querySpec changes
   const previewQuery = useQuery({
-    queryKey: ["inline-screener-preview", activePresetId, asOf, querySpec, loadKey],
+    queryKey: ["inline-screener-preview", loadKey, activePresetId, asOf, querySpec],
     // While the same screen reruns (a filter, Keep top or the date changed), its last results stay
     // on screen under "Updating…" (#1000). Another screen never shows this one's rows (#416).
-    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[4] === loadKey ? previous : undefined),
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[PREVIEW_LOAD_KEY] === loadKey ? previous : undefined),
     queryFn: () => {
       if (!asOf) return null;
       if (activePresetId && !editedRef.current) {
