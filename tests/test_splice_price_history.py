@@ -339,8 +339,9 @@ def test_three_thousand_factors_scale_each_ticker_by_its_own_factor_in_clickhous
         "sum(closeunadj) FROM sfp FINAL GROUP BY date ORDER BY date FORMAT TSV"
     )
     done = subprocess.run(
-        ["clickhouse", "local", "--multiquery", "--query", setup + sql + ";\n" + query],
-        capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+        # On stdin: 3,000 factors exceed Linux's 128 KiB limit on one argument (#1030).
+        ["clickhouse", "local", "--multiquery"], input=setup + sql + ";\n" + query,
+        capture_output=True, text=True, timeout=120,
     )
     assert done.returncode == 0, done.stderr[-2000:]
     before, on = [line.split("\t") for line in done.stdout.splitlines()]
