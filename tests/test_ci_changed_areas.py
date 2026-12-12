@@ -56,6 +56,10 @@ def on(*names: str) -> dict[str, bool]:
     # The Docker slot the workstation's LEAN jobs and live backtests share (#197).
     (["scripts/docker-slot.sh"], on("python", "lean", "e2e", "e2e_lean")),
     (["packages/backend/apps/sigmarail_bridge/backtest_runs.py"], on("python", "e2e", "e2e_lean")),
+    # The agents' hooks and the table of generated files they read: the unit job tests them (#1062).
+    ([".claude/hooks/bash_guard.py"], on("python")),
+    ([".claude/settings.json"], on("python")),
+    (["docs/architecture/contracts.md"], on("python")),
     # Workflow, shared test configuration and this classifier: everything.
     ([".github/workflows/ci.yml"], {k: True for k in NONE}),
     (["scripts/ci_changed_areas.py"], {k: True for k in NONE}),
