@@ -227,20 +227,24 @@ def generate_synthetic_dataset(destination: Path | str) -> dict:
         counts[table] = _write(out / f"SHARADAR_{table.upper()}_SYNTHETIC.csv", rows, TABLES[table])
     counts["daily"] = _write(out / "SHARADAR_DAILY_SYNTHETIC.csv", daily, TABLES["daily"])
 
-    # This mirrors the sample's exact dimension mix: 72 records per stock,
-    # with filings dated after period end so point-in-time joins cannot look ahead.
+    # This mirrors the sample's exact dimension mix: 72 records per stock, plus the annual
+    # rows of the year before START (74), with filings dated after period end so
+    # point-in-time joins cannot look ahead. A 3-year growth compares calendar years by the
+    # filings known on a date (ADR 0105), so it needs the 2020 annual filing, dated inside the
+    # populate window; without it no 3-year growth, growth rating or classification is known.
     sf1 = []
     quarter_ends = [date(y, m, 1) - timedelta(days=1)
                     for y in range(2021, 2025) for m in (4, 7, 10)]
     quarter_ends += [date(y, 12, 31) for y in range(2021, 2025)]
     quarter_ends = sorted(set(d for d in quarter_ends if START <= d <= END))
+    quarter_ends = [date(START.year - 1, 12, 31)] + quarter_ends
     numeric_names = [c for c in TABLES["sf1"] if c not in {"ticker", "dimension", "calendardate", "date", "reportperiod", "fiscalperiod", "lastupdated", "sic", "currency"}]
     growth_profiles = (0.025, 0.075, 0.16, -0.015, 0.005, 0.11, 0.045)
     for i, (ticker, _, _, _) in enumerate(_STOCKS):
         growth_rate = growth_profiles[i % len(growth_profiles)]
         for period_index, period_end in enumerate(quarter_ends):
             filed = period_end + timedelta(days=35)
-            dimensions = ("ARQ", "MRQ", "MRT", "ART")
+            dimensions = ("ARQ", "MRQ", "MRT", "ART") if period_end >= START else ()
             if period_end.month == 12:
                 dimensions += ("ARY", "MRY")
             for dimension in dimensions:

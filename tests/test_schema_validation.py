@@ -63,7 +63,7 @@ def test_synthetic_inputs_match_source_schemas_and_manifest():
         assert manifest["tables"]["sep"] == 35 * 1005
         assert manifest["tables"]["daily"] == 35 * 1005
         assert manifest["tables"]["sfp"] == 16 * 1005
-        assert manifest["tables"]["sf1"] == 35 * 72
+        assert manifest["tables"]["sf1"] == 35 * 74  # 72 in the window, 2 for the year before
         assert manifest["tables"].keys() == raw_tables.keys()
         assert manifest["tables"]["metrics"] == 0
         assert manifest["tables"]["sf2"] == 0
@@ -94,7 +94,7 @@ def test_synthetic_inputs_match_source_schemas_and_manifest():
         with (fixture_dir / "SHARADAR_SF1_SYNTHETIC.csv").open(encoding="utf-8", newline="") as stream:
             sf1_dimensions = Counter(row["dimension"] for row in csv.DictReader(stream))
         assert sf1_dimensions == {
-            "ARQ": 560, "MRQ": 560, "MRT": 560, "ART": 560, "ARY": 140, "MRY": 140,
+            "ARQ": 560, "MRQ": 560, "MRT": 560, "ART": 560, "ARY": 175, "MRY": 175,  # 5 years, 2020 included
         }
 
         with (fixture_dir / "SHARADAR_SF3A_SYNTHETIC.csv").open(encoding="utf-8", newline="") as stream:

@@ -1,5 +1,6 @@
 """
-Sharadar CapEx checks for mrt/art L1, derived ratios L2, and daily_fundamentals.
+Sharadar CapEx checks for mrt/art L1, derived ratios L2, daily_fundamentals (art_*) and
+daily_fundamentals_restated (mrt_*, ADR 0105 rule 5).
 
 Runs against the explicitly enabled disposable sigmarail_test database.
 """
@@ -23,6 +24,7 @@ CAPEX_TABLES = (
     "mrt",
     "mrt_derived",
     "daily_fundamentals",
+    "daily_fundamentals_restated",
 )
 
 CAPEX_METRICS = [
@@ -30,7 +32,10 @@ CAPEX_METRICS = [
     "art",
     "mrt_derived",
     "art_derived",
+    "ary_derived_restated",
+    "art_derived_restated",
     "daily_fundamentals",
+    "daily_fundamentals_restated",
 ]
 
 
@@ -80,7 +85,7 @@ def ensure_capex_populated(global_client: clickhouse_connect.driver.Client) -> N
         or not _table_exists(global_client, "art_derived")
         or not _has_column(global_client, "mrt", "capex")
         or not _has_column(global_client, "mrt_derived", "capex_to_ocf")
-        or not _has_column(global_client, "daily_fundamentals", "mrt_capex")
+        or not _has_column(global_client, "daily_fundamentals_restated", "mrt_capex")
         or not _has_column(global_client, "daily_fundamentals", "art_capex")
     )
     if need_schema:
@@ -89,7 +94,7 @@ def ensure_capex_populated(global_client: clickhouse_connect.driver.Client) -> N
         assert _table_exists(global_client, "art"), "art missing after load_schema"
         assert _table_exists(global_client, "art_derived"), "art_derived missing after load_schema"
         assert _has_column(global_client, "mrt", "capex"), "mrt.capex missing after load_schema"
-        assert _has_column(global_client, "daily_fundamentals", "mrt_capex")
+        assert _has_column(global_client, "daily_fundamentals_restated", "mrt_capex")
 
     need_populate = (
         _count(global_client, "art") == 0
@@ -107,9 +112,10 @@ def ensure_capex_populated(global_client: clickhouse_connect.driver.Client) -> N
         df_capex = int(
             global_client.query(
                 """
-                SELECT countIf(mrt_capex IS NOT NULL OR art_capex IS NOT NULL)
-                FROM daily_fundamentals FINAL
-                WHERE ticker = {t:String}
+                SELECT (SELECT countIf(mrt_capex IS NOT NULL) FROM daily_fundamentals_restated FINAL
+                        WHERE ticker = {t:String})
+                     + (SELECT countIf(art_capex IS NOT NULL) FROM daily_fundamentals FINAL
+                        WHERE ticker = {t:String})
                 """,
                 parameters={"t": TICKER},
             ).result_rows[0][0]
@@ -212,21 +218,21 @@ def test_mrt_derived_capex_ratios(
 def test_daily_fundamentals_exposes_mrt_and_art_capex(
     global_client: clickhouse_connect.driver.Client, ensure_capex_populated: None
 ) -> None:
-    cols = set(
-        global_client.query_df("DESCRIBE daily_fundamentals")["name"].astype(str).tolist()
-    )
-    for col in ("mrt_capex", "mrt_ncfo", "mrt_capex_to_ocf", "art_capex", "art_ncfo", "art_capex_to_ocf"):
-        assert col in cols, f"daily_fundamentals missing {col}"
+    # The restated mrt_* columns are in daily_fundamentals_restated (ADR 0105 rule 5).
+    for table, prefix in (("daily_fundamentals_restated", "mrt"), ("daily_fundamentals", "art")):
+        cols = set(global_client.query_df(f"DESCRIBE {table}")["name"].astype(str).tolist())
+        for col in (f"{prefix}_capex", f"{prefix}_ncfo", f"{prefix}_capex_to_ocf"):
+            assert col in cols, f"{table} missing {col}"
 
     row = global_client.query(
         """
-        SELECT mrt_capex, art_capex, mrt_capex_to_ocf, art_capex_to_ocf
-        FROM daily_fundamentals FINAL
-        WHERE ticker = {t:String}
-          AND (mrt_capex IS NOT NULL OR art_capex IS NOT NULL)
-        ORDER BY date DESC
-        LIMIT 1
+        SELECT
+            (SELECT countIf(mrt_capex IS NOT NULL) FROM daily_fundamentals_restated FINAL
+             WHERE ticker = {t:String}),
+            (SELECT countIf(art_capex IS NOT NULL) FROM daily_fundamentals FINAL
+             WHERE ticker = {t:String})
         """,
         parameters={"t": TICKER},
     ).result_rows
-    assert row, f"{TICKER} daily_fundamentals CapEx fields empty after populate"
+    mrt_capex_rows, art_capex_rows = row[0]
+    assert mrt_capex_rows + art_capex_rows > 0, f"{TICKER} daily CapEx fields empty after populate"

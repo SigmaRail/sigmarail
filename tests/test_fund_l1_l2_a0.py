@@ -35,7 +35,10 @@ FUND_METRICS = [
     "mrq_derived",
     "mrt_derived",
     "mry_derived",
+    "ary_derived_restated",
+    "art_derived_restated",
     "daily_fundamentals",
+    "daily_fundamentals_restated",
 ]
 
 
@@ -78,6 +81,7 @@ def ensure_fund_populated(global_client: clickhouse_connect.driver.Client) -> No
         or _count(global_client, "mrt") == 0
         or _count(global_client, "mrt_derived") == 0
         or _count(global_client, "daily_fundamentals") == 0
+        or _count(global_client, "daily_fundamentals_restated") == 0
     )
     if not need_populate:
         return
@@ -208,7 +212,11 @@ def test_mrq_dimension_is_mrq(
 def test_daily_fundamentals_zips_l1_and_l2(
     global_client: clickhouse_connect.driver.Client, ensure_fund_populated: None
 ) -> None:
-    """L4 ASOF: daily_fundamentals.mrt_* matches L1 mrt / L2 mrt_derived for a recent day."""
+    """L4 ASOF: daily_fundamentals_restated.mrt_* matches L1 mrt / L2 mrt_derived for a recent day.
+
+    The restated mrt_* columns left daily_fundamentals for daily_fundamentals_restated (ADR 0105
+    rule 5), which joins mrt on the same ``dm.date >= mrt.date``.
+    """
     dm = global_client.query(
         """
         SELECT toString(max(date))
@@ -224,14 +232,14 @@ def test_daily_fundamentals_zips_l1_and_l2(
     df_row = global_client.query(
         """
         SELECT mrt_roa, mrt_roa_industry_rank
-        FROM daily_fundamentals FINAL
+        FROM daily_fundamentals_restated FINAL
         WHERE ticker = {t:String} AND date = toDate({d:String})
         LIMIT 1
         """,
         parameters={"t": TICKER, "d": as_of},
     ).result_rows
     if not df_row:
-        pytest.skip(f"no daily_fundamentals row for {TICKER} on {as_of}")
+        pytest.skip(f"no daily_fundamentals_restated row for {TICKER} on {as_of}")
 
     df_roa, df_rank = df_row[0][0], df_row[0][1]
 
@@ -266,7 +274,7 @@ def test_daily_fundamentals_zips_l1_and_l2(
         return
     expected_rank = float(derived[0][0])
     assert df_rank is not None, (
-        f"daily_fundamentals.mrt_roa_industry_rank null but mrt_derived has "
+        f"daily_fundamentals_restated.mrt_roa_industry_rank null but mrt_derived has "
         f"{expected_rank} at {mrt_date}"
     )
     assert float(df_rank) == pytest.approx(expected_rank, rel=1e-9, abs=1e-9)
