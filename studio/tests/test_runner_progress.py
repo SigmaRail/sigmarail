@@ -118,8 +118,9 @@ def test_a_claimed_job_reads_as_being_prepared_from_the_claim(monkeypatch):
     """Without a stage a running job read as "Simulating" until its capture began (live check)."""
     reference = types.SimpleNamespace(
         job_id="job", ir_id="ir", status="pending", progress={}, error_message="",
-        configuration={"start_date": "2025-03-03", "end_date": "2025-04-30", "strategy_schema_version": 1},
-        strategy_snapshot={"kind": "legacy"}, save=lambda update_fields: None)
+        configuration={"start_date": "2025-03-03", "end_date": "2025-04-30", "strategy_schema_version": 3,
+                       "v3_run_spec": {"start": "2025-03-03", "end": "2025-04-30"}},
+        strategy_snapshot={"kind": "sigmarail.strategy"}, save=lambda update_fields: None)
 
     class _Query:
         def select_for_update(self, **kw):
