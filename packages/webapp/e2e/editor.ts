@@ -77,6 +77,8 @@ async function addName(page: Page, placeholder: string, name: string): Promise<v
 }
 
 async function fillOrderKeys(page: Page, path: string, keys: OrderKey[]): Promise<void> {
+  // The query's sort reads as one row until its Edit opens the keys (#1091).
+  await openExpr(page, path);
   while ((await at(page, `${path}[0]:remove`).count()) > 0) await at(page, `${path}[0]:remove`).click();
   for (const [i, key] of keys.entries()) {
     await at(page, `${path}:add`).click();
