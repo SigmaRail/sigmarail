@@ -205,7 +205,7 @@ describe("V3TickerQuickLook (issue #474)", () => {
   it("says when the summary can't load, with Retry", async () => {
     overview.mockRejectedValue(new Error("Server unavailable"));
     renderQuickLook();
-    expect((await screen.findByTestId("v3-quick-look-error")).textContent).toMatch(/Could not load BBB's summary/);
+    expect(await screen.findByTestId("v3-quick-look-error")).toHaveTextContent(/^Couldn't load BBB's summary\./);
     expect(screen.getByRole("button", { name: /Retry/ })).toBeTruthy();
   });
 });

@@ -750,6 +750,8 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     validate.mockRejectedValueOnce(new Error("Request failed 502: bad gateway")).mockResolvedValue({ valid: true, diagnostics: [] });
     renderPanel();
     const alert = await screen.findByTestId("strategy-check-error");
+    expect(alert).toHaveTextContent(/^Couldn't check the strategy\. /);
+    expect(alert).toHaveAttribute("data-state", "failed");
     expect(screen.getByTestId("strategy-status").textContent).toBe("Check failed");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable once saved"));

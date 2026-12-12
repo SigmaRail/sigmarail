@@ -118,6 +118,6 @@ describe("RunFunnelPanel (#439)", () => {
   it("shows a failed record with Retry", async () => {
     facts.mockRejectedValue(new Error("boom"));
     wrap(<RunFunnelPanel runId="run-1" />);
-    expect(await screen.findByTestId("run-funnel-error")).toHaveTextContent("Could not load the run's funnel");
+    expect(await screen.findByTestId("run-funnel-error")).toHaveTextContent(/^Couldn't load the run's funnel\./);
   });
 });

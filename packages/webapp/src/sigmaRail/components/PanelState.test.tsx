@@ -203,3 +203,16 @@ describe("panelStatus: a query's state as a panel state", () => {
     expect(panelStatus({ ...base, error, isFetching: true }, { what: "screens" })).toMatchObject({ kind: "failed", retrying: true });
   });
 });
+
+describe("a failure that wasn't a load (#1000 step 8)", () => {
+  it("names its own verb: Couldn't check …", () => {
+    render(
+      <PanelState
+        size="inline"
+        status={{ kind: "failed", verb: "check", what: "the strategy", error: new Error("The server ran into a problem."), onRetry: jest.fn() }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't check the strategy\./);
+  });
+});
+

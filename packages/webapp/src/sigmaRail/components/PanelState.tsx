@@ -25,7 +25,15 @@ export type LoadingStatus = {
   /** Offered from 30 s. */
   onRetry?: () => void;
 };
-export type FailedStatus = { kind: "failed"; what: string; error: unknown; onRetry: () => void; retrying?: boolean };
+export type FailedStatus = {
+  kind: "failed";
+  what: string;
+  error: unknown;
+  onRetry: () => void;
+  retrying?: boolean;
+  /** What failed to happen, when it wasn't a load: "check" reads "Couldn't check {what}." */
+  verb?: string;
+};
 export type EmptyStatus = { kind: "empty"; text: string; next?: NextStep };
 export type RefusedStatus = { kind: "refused" } & Refusal;
 export type ReadyStatus = { kind: "ready" };
@@ -81,7 +89,7 @@ export function PanelState({ status, size = "panel", testId, className = "", chi
       return (
         <div role="alert" {...common} className={`${place} text-danger`}>
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            Couldn&apos;t load {status.what}.{detail ? ` ${detail}` : ""}
+            Couldn&apos;t {status.verb ?? "load"} {status.what}.{detail ? ` ${detail}` : ""}
           </span>
           <Button type="button" size="sm" variant="outline" onClick={status.onRetry} disabled={status.retrying}>
             {status.retrying ? "Retrying…" : "Retry"}

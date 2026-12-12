@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { RunFactsProgress } from "./RunFactsProgress";
 import { skippedReason } from "./runSlotModel";
 import type { useRunFactsPages } from "./useRunFactsPages";
@@ -23,21 +23,19 @@ export function RunSlotShell({
   const { query, rows } = facts;
   if (query.isPending) {
     return (
-      <RequestPending
+      <PanelState
+        size="inline"
         testId={`${testId}-pending`}
-        label={`Loading the run's ${slot} record…`}
-        slowLabel="Still reading the run's record; long runs take a while."
+        status={{ kind: "loading", what: `the run's ${slot} record`, onRetry: () => void query.refetch() }}
       />
     );
   }
   if (query.isError && !query.data) {
     return (
-      <RequestError
+      <PanelState
+        size="inline"
         testId={`${testId}-error`}
-        what={`Could not load the run's ${slot} record`}
-        error={query.error}
-        retrying={query.isFetching}
-        onRetry={() => void query.refetch()}
+        status={{ kind: "failed", what: `the run's ${slot} record`, error: query.error, retrying: query.isFetching, onRetry: () => void query.refetch() }}
       />
     );
   }
@@ -53,7 +51,7 @@ export function RunSlotShell({
         onNext={() => void query.fetchNextPage()}
       />
       {facts.query.isFetchNextPageError ? (
-        <RequestError what="Could not load the next sessions" error={facts.query.error} onRetry={() => void facts.query.fetchNextPage()} />
+        <PanelState size="inline" status={{ kind: "failed", what: "the next sessions", error: facts.query.error, onRetry: () => void facts.query.fetchNextPage() }} />
       ) : null}
       {facts.failure ? (
         <p role="alert" className="text-danger">

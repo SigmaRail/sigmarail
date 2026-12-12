@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
 import { alphaSessionSummary, alphaTickerOutcome, ruleIds, skippedReason, type RuleTrace, type SlotRow } from "./runSlotModel";
 import { useRuleName } from "./ruleNames";
@@ -82,16 +82,14 @@ export function RunAlphaTab({ runId }: { runId: string }) {
   const anyTraces = summaries.some((s) => s.traced > 0);
 
   if (query.isPending) {
-    return <RequestPending testId="run-alpha-pending" label="Loading the run's Alpha record…" slowLabel="Still reading the run's record; long runs take a while." />;
+    return <PanelState size="inline" testId="run-alpha-pending" status={{ kind: "loading", what: "the run's Alpha record", onRetry: () => void query.refetch() }} />;
   }
   if (query.isError && !query.data) {
     return (
-      <RequestError
+      <PanelState
+        size="inline"
         testId="run-alpha-error"
-        what="Could not load the run's Alpha record"
-        error={query.error}
-        retrying={query.isFetching}
-        onRetry={() => void query.refetch()}
+        status={{ kind: "failed", what: "the run's Alpha record", error: query.error, retrying: query.isFetching, onRetry: () => void query.refetch() }}
       />
     );
   }
@@ -108,10 +106,9 @@ export function RunAlphaTab({ runId }: { runId: string }) {
         onNext={() => void query.fetchNextPage()}
       />
       {facts.query.isFetchNextPageError ? (
-        <RequestError
-          what="Could not load the next sessions"
-          error={facts.query.error}
-          onRetry={() => void facts.query.fetchNextPage()}
+        <PanelState
+          size="inline"
+          status={{ kind: "failed", what: "the next sessions", error: facts.query.error, onRetry: () => void facts.query.fetchNextPage() }}
         />
       ) : null}
       {facts.failure ? <p role="alert" className="text-danger">The run failed: {String(facts.failure.message ?? facts.failure.error ?? "see the run log")}.</p> : null}

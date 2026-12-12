@@ -196,7 +196,7 @@ describe("RunAlphaTab (#330)", () => {
     wrap(<RunAlphaTab runId="run-1" />);
     await screen.findByTestId("run-alpha-sessions");
     fireEvent.click(screen.getByRole("button", { name: "Load the next sessions" }));
-    expect(await screen.findByText(/Could not load the next sessions/)).toBeTruthy();
+    expect(await screen.findByText(/^Couldn't load the next sessions\./)).toBeTruthy();
     expect(screen.getByTestId("run-alpha-sessions")).toBeTruthy();
     expect(screen.queryByTestId("run-alpha-error")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -211,7 +211,7 @@ describe("RunAlphaTab (#330)", () => {
     unmount();
     facts.mockRejectedValueOnce(new Error("no version 3 session record for run run-2"));
     wrap(<RunAlphaTab runId="run-2" />);
-    expect(await screen.findByTestId("run-alpha-error")).toHaveTextContent("Could not load the run's Alpha record");
+    expect(await screen.findByTestId("run-alpha-error")).toHaveTextContent(/^Couldn't load the run's Alpha record\./);
   });
 });
 

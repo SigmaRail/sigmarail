@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { Button } from "@sb/webapp-core/components/ui/button";
 
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
 import { FUNNEL_STAGES, funnelSessions, funnelSummary } from "./runFunnel";
 import { skippedReason } from "./runSlotModel";
@@ -28,15 +28,13 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
 
   let body: React.ReactNode;
   if (query.isPending) {
-    body = <RequestPending testId="run-funnel-pending" label="Loading the run's funnel…" slowLabel="Still reading the run's record; long runs take a while." />;
+    body = <PanelState size="inline" testId="run-funnel-pending" status={{ kind: "loading", what: "the run's funnel", onRetry: () => void query.refetch() }} />;
   } else if (query.isError && !query.data) {
     body = (
-      <RequestError
+      <PanelState
+        size="inline"
         testId="run-funnel-error"
-        what="Could not load the run's funnel"
-        error={query.error}
-        retrying={query.isFetching}
-        onRetry={() => void query.refetch()}
+        status={{ kind: "failed", what: "the run's funnel", error: query.error, retrying: query.isFetching, onRetry: () => void query.refetch() }}
       />
     );
   } else {
@@ -52,7 +50,7 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
           onNext={() => void query.fetchNextPage()}
         />
         {query.isFetchNextPageError ? (
-          <RequestError what="Could not load the next sessions" error={query.error} onRetry={() => void query.fetchNextPage()} />
+          <PanelState size="inline" status={{ kind: "failed", what: "the next sessions", error: query.error, onRetry: () => void query.fetchNextPage() }} />
         ) : null}
         {facts.failure ? (
           <p role="alert" className="text-danger">

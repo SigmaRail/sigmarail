@@ -27,7 +27,7 @@ import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
-import { errorText, RequestError, useSlowPending } from "../RequestState";
+import { errorText, useSlowPending } from "../RequestState";
 import { PanelState } from "../PanelState";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
@@ -1109,21 +1109,31 @@ export function V3StrategyPanel({
           </div>
         ) : null}
         {validateError && doc && showBody ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-check-error"
-            what="Could not check the strategy"
-            error={validateError}
-            retrying={validating}
-            onRetry={() => setValidateAttempt((n) => n + 1)}
+            status={{
+              kind: "failed",
+              verb: "check",
+              what: "the strategy",
+              error: validateError,
+              retrying: validating,
+              onRetry: () => setValidateAttempt((n) => n + 1),
+            }}
           />
         ) : null}
         {headQuery.isError && showBody ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-head-error"
-            what="Can't check for saves made elsewhere"
-            error={headQuery.error}
-            retrying={headQuery.isFetching}
-            onRetry={() => void headQuery.refetch()}
+            status={{
+              kind: "failed",
+              verb: "check for",
+              what: "saves made elsewhere",
+              error: headQuery.error,
+              retrying: headQuery.isFetching,
+              onRetry: () => void headQuery.refetch(),
+            }}
           />
         ) : null}
 
