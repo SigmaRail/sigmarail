@@ -21,7 +21,7 @@ def _tree(root: Path) -> set[str]:
 #: A version 3 project holds this source and nothing of schema 2 (#1007); a backtest adds its
 #: metadata files, and a paper deployment its package and capture folder.
 V3_SOURCE = {"main.py", "config.json.template", "scripts", "sigmarail_spec", "sigmarail_lab",
-             "sigmarail_lab/__init__.py", "sigmarail_lab/v3"}
+             "sigmarail_lab/__init__.py", "sigmarail_lab/v3", "sigmarail_lab/models"}
 
 
 def test_stages_isolated_project_with_lab_code_and_selected_strategy(tmp_path: Path) -> None:
@@ -47,6 +47,25 @@ def test_stages_isolated_project_with_lab_code_and_selected_strategy(tmp_path: P
     }
 
 
+def test_the_staged_run_recorder_imports_from_the_project(tmp_path: Path) -> None:
+    """The runner records a backtest with the project's own ``scripts/insert_strategy_run.py``;
+    its ``sigmarail_lab`` imports must resolve inside the staged project (#1007)."""
+    import subprocess
+    import sys
+
+    staged = stage_lean_project(tmp_path, job_id="job-rec", strategy_id="strategy-abc")
+    assert sorted(p.name for p in (staged.root / "scripts").iterdir()) == [
+        "insert_strategy_run.py", "lean_backtest_composite.py"]
+    probe = (
+        "import runpy, sys; sys.argv = ['insert_strategy_run.py', '--help']; "
+        f"runpy.run_path({str(staged.root / 'scripts' / 'insert_strategy_run.py')!r}, run_name='__main__')"
+    )
+    # Run from the project with only the project (and the installed packages) importable.
+    result = subprocess.run([sys.executable, "-I", "-c", probe], cwd=staged.root, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "sigmarail_lab" not in result.stderr
+
+
 def test_a_paper_project_stages_the_same_source(tmp_path: Path) -> None:
     from sigmarail_lab.live import project
 
@@ -54,7 +73,7 @@ def test_a_paper_project_stages_the_same_source(tmp_path: Path) -> None:
     project.stage(folder, repo_root=REPO_ROOT, package={"hashes": {"package": "p" * 64}}, deployment_id="dep-1")
 
     assert _tree(folder.project) == V3_SOURCE | {"config.json", project.RUN_PACKAGE_FILE, "capture"}
-    assert not any(p.name in {"ir", "runtime", "lean", "models"} for p in folder.project.rglob("*") if p.is_dir())
+    assert not any(p.name in {"ir", "runtime", "lean"} for p in folder.project.rglob("*") if p.is_dir())
 
 
 def test_rejects_path_traversal_in_job_id(tmp_path: Path) -> None:

@@ -1,8 +1,10 @@
 """The maintained source a version 3 LEAN project holds, for backtests and paper alike (#1007).
 
 A project gets the version 3 package and what it reads, nothing else: ``sigmarail_lab/v3`` with
-an empty package root, the generated ``sigmarail_spec`` subset, the config template, and the
-LEAN CLI wrapper a backtest launches. ``v3/lean_main.py`` is the project's ``main.py``.
+an empty package root, the generated ``sigmarail_spec`` subset and the config template, plus the
+two scripts a backtest runs from the project: the LEAN CLI wrapper, and the script that records
+the run, with the ``sigmarail_lab/models`` it imports. ``v3/lean_main.py`` is the project's
+``main.py``.
 """
 
 from __future__ import annotations
@@ -10,10 +12,13 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-#: Copied from ``trading_lab/``: the generated Spec subset, the config template, the backtest wrapper.
-LAB_PATHS = ("sigmarail_spec", "config.json.template", "scripts/lean_backtest_composite.py")
-#: Copied from ``src/sigmarail_lab/``: the empty package root and the version 3 package.
-PACKAGE_PATHS = ("__init__.py", "v3")
+#: Copied from ``trading_lab/``: the generated Spec subset, the config template, and the scripts
+#: the backtest runner launches from the project (the LEAN CLI wrapper, the run recorder).
+LAB_PATHS = ("sigmarail_spec", "config.json.template", "scripts/lean_backtest_composite.py",
+             "scripts/insert_strategy_run.py")
+#: Copied from ``src/sigmarail_lab/``: the empty package root, the version 3 package, and the run
+#: records ``scripts/insert_strategy_run.py`` imports.
+PACKAGE_PATHS = ("__init__.py", "v3", "models")
 ENTRY_POINT = "v3/lean_main.py"
 
 _IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", ".DS_Store")

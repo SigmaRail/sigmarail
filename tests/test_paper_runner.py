@@ -114,6 +114,8 @@ def setup(tmp_path):
     (repo / "trading_lab" / "sigmarail_spec").mkdir(parents=True)
     (repo / "trading_lab" / "scripts").mkdir()
     (repo / "trading_lab" / "scripts" / "lean_backtest_composite.py").write_text("# wrapper\n")
+    (repo / "trading_lab" / "scripts" / "insert_strategy_run.py").write_text("# recorder\n")
+    (repo / "src" / "sigmarail_lab" / "models").mkdir(parents=True)
     (repo / "trading_lab" / "config.json.template").write_text('{"description": "lab"}')
     (repo / "src" / "sigmarail_lab" / "v3").mkdir(parents=True)
     (repo / "src" / "sigmarail_lab" / "__init__.py").write_text("")
