@@ -385,7 +385,7 @@ FROM (
         SELECT ticker, date, sicindustry FROM ticker_classification_daily FINAL
         WHERE date <= toDate({chunk_end_date:String})
           AND ticker IN (
-              SELECT ticker FROM daily_fundamentals
+              SELECT ticker FROM daily_fundamentals FINAL
               WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
           )
     ) AS c ON df.ticker = c.ticker AND df.date >= c.date

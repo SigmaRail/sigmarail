@@ -50,10 +50,12 @@ years AS (
         ticker,
         calendardate AS date,
         toYear(calendardate) AS year,
-        argMax(revenue, (filed, reportperiod)) AS revenue,
-        argMax(netmargin, (filed, reportperiod)) AS netmargin,
-        argMax(ebitdamargin, (filed, reportperiod)) AS ebitdamargin
-    FROM (SELECT *, date AS filed FROM ary FINAL)
+        -- One tuple per filing (vals), so every value comes from the same latest filing: argMax on a Nullable
+        -- column skips NULLs and would take an older filing's value (ADR 0105 rule 5).
+        tupleElement(argMax(vals, (filed, reportperiod)), 1) AS revenue,
+        tupleElement(argMax(vals, (filed, reportperiod)), 2) AS netmargin,
+        tupleElement(argMax(vals, (filed, reportperiod)), 3) AS ebitdamargin
+    FROM (SELECT *, date AS filed, tuple(revenue, netmargin, ebitdamargin) AS vals FROM ary FINAL)
     WHERE calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND toDate({chunk_end_date:String})
     GROUP BY ticker, calendardate
 ),

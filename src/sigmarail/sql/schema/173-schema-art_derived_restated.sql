@@ -43,9 +43,11 @@ quarters AS (
     SELECT
         ticker,
         calendardate AS date,
-        argMax(capex_abs, (filed, reportperiod)) AS capex_abs,
-        argMax(ncfo, (filed, reportperiod)) AS ncfo
-    FROM (SELECT *, date AS filed FROM art FINAL)
+        -- One tuple per filing (vals), so both values come from the same latest filing: argMax on a Nullable
+        -- column skips NULLs and would take an older filing's value (ADR 0105 rule 5).
+        tupleElement(argMax(vals, (filed, reportperiod)), 1) AS capex_abs,
+        tupleElement(argMax(vals, (filed, reportperiod)), 2) AS ncfo
+    FROM (SELECT *, date AS filed, tuple(capex_abs, ncfo) AS vals FROM art FINAL)
     WHERE calendardate BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
     GROUP BY ticker, calendardate
 ),

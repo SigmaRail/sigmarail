@@ -430,6 +430,28 @@ def test_art_derived_restated_ranks_a_quarter_and_compares_cash_posture_with_mrt
     ]
 
 
+
+@needs_local
+def test_restated_values_all_come_from_the_latest_filing_even_when_it_leaves_one_unknown():
+    # AAA refiles its quarter with no capex: the restated value is unknown, never the older
+    # filing's capex beside the newer filing's cash flow (ADR 0105 rule 5).
+    setup = [
+        SF1_DDL, TICKERS_DDL,
+        "CREATE TABLE mrt_derived (ticker String, date Date, cash_posture Nullable(Int8)) ENGINE = ReplacingMergeTree ORDER BY (ticker, date);\n"
+        "INSERT INTO mrt_derived VALUES ('AAA', '2024-03-31', 1), ('BBB', '2024-03-31', 0);\n",
+        sf1_row("AAA", "ART", "2024-05-01", "2024-03-30", "2024-03-31", ncfo=100, capex=-30),
+        sf1_row("BBB", "ART", "2024-05-02", "2024-03-30", "2024-03-31", ncfo=100, capex=-60),
+        fill(AS_REPORTED["art"]),
+        # The test SF1 has no NULLs, so the refiling goes straight into the as-reported table.
+        "INSERT INTO art (ticker, date, reportperiod, calendardate, ncfo, capex_abs) "
+        "VALUES ('AAA', '2024-08-01', '2024-03-30', '2024-03-31', 200, NULL);\n",
+        fill("173-schema-art_derived_restated.sql"),
+    ]
+    got = rows(setup, "SELECT ticker, cash_posture_disagree FROM art_derived_restated FINAL ORDER BY ticker")
+    # Taking capex from the first filing would give AAA a posture of 0 (30 / 200) and a disagreement.
+    assert got == [("AAA", "\\N"), ("BBB", "1")]
+
+
 # --- rules 2 and 4: daily_fundamentals reads what a session knows ----------------
 
 DAILY = "15-schema-daily_fundamentals.sql"
