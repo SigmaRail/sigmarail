@@ -49,7 +49,8 @@ jobs:
             printf 'python=true\nwebapp=true\nlean=true\ne2e=true\ne2e_lean=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git diff --name-only "$BASE_SHA"...HEAD > changed.txt
+          # --no-renames lists both names of a renamed file, so a .py renamed to .md still counts.
+          git diff --no-renames --name-only "$BASE_SHA"...HEAD > changed.txt
           echo "Changed files:"; cat changed.txt
           # Areas and their paths: scripts/ci_changed_areas.py (issue #177).
           python3 scripts/ci_changed_areas.py changed.txt >> "$GITHUB_OUTPUT"

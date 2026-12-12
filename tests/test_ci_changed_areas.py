@@ -6,6 +6,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location("ci_changed_areas", ROOT / "scripts" / "ci_changed_areas.py")
@@ -116,7 +117,6 @@ def test_markdown_generated_from_source_comes_from_the_contracts_table():
 
 
 def test_ci_runs_the_citation_check_and_reports_on_every_pull_request():
-    yaml = pytest.importorskip("yaml")
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     # Jobs are skipped through the changes job, never by path filters on the trigger: a workflow
     # that never starts leaves the required ci-ok check waiting (#1067).
@@ -126,6 +126,9 @@ def test_ci_runs_the_citation_check_and_reports_on_every_pull_request():
     jobs = workflow["jobs"]
     runs = [step.get("run") for step in jobs["changes"]["steps"]]
     assert "python3 scripts/check_hook_citations.py" in runs
+    # A rename lists both names, so a .py renamed to .md still runs the jobs for the .py.
+    lines = [line.strip() for run in runs if run for line in run.splitlines()]
+    assert 'git diff --no-renames --name-only "$BASE_SHA"...HEAD > changed.txt' in lines
     assert "if" not in jobs["changes"]
     assert jobs["ci-ok"]["if"] == "always()"
     assert sorted(jobs["ci-ok"]["needs"]) == sorted(
