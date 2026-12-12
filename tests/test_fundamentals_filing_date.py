@@ -373,3 +373,58 @@ def test_art_derived_a_missing_quarter_leaves_its_comparisons_unknown():
     assert got["2021-03-31"][0] == "0.2857", "capex 18 against 14"
     # The 20-quarter average needs every quarter: unknown while the gap is inside the window.
     assert got["2025-03-31"][1] == "\\N" and got["2025-06-30"][1] != "\\N"
+
+
+# --- rule 5: the restated ranks keep today's calendar-period values --------------
+
+TICKERS_DDL = (
+    "CREATE TABLE tickers (`table` String, ticker String, sector String, industry String, lastupdated DateTime DEFAULT now()) "
+    "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);\n"
+    "INSERT INTO tickers (`table`, ticker, sector, industry) VALUES "
+    "('SEP', 'AAA', 'Tech', 'Software'), ('SEP', 'BBB', 'Tech', 'Software'), ('SEP', 'CCC', 'Tech', 'Software');\n"
+)
+
+
+@needs_local
+def test_ary_derived_restated_ranks_each_calendar_year_from_each_tickers_latest_filing():
+    setup = [
+        SF1_DDL, TICKERS_DDL,
+        sf1_row("AAA", "ARY", "2023-02-10", "2022-12-31", "2022-12-31", revenue=100, netmargin=0.10),
+        sf1_row("AAA", "ARY", "2024-02-10", "2023-12-31", "2023-12-31", revenue=110, netmargin=0.10),
+        sf1_row("BBB", "ARY", "2023-03-10", "2022-12-31", "2022-12-31", revenue=100, netmargin=0.20),
+        sf1_row("BBB", "ARY", "2024-03-10", "2023-12-31", "2023-12-31", revenue=150, netmargin=0.05),
+        # BBB refiles 2023 later with a margin above AAA's: the restated rank takes it.
+        sf1_row("BBB", "ARY", "2024-09-10", "2023-12-31", "2023-12-31", revenue=150, netmargin=0.30),
+        fill(AS_REPORTED["ary"]),
+        fill("172-schema-ary_derived_restated.sql"),
+    ]
+    got = rows(setup, "SELECT ticker, date, revenue_yoy_growth_industry_rank, netmargin_industry_rank "
+                      "FROM ary_derived_restated FINAL ORDER BY date, ticker")
+    assert got == [
+        ("AAA", "2022-12-31", "0", "0"),
+        ("BBB", "2022-12-31", "0", "100"),
+        ("AAA", "2023-12-31", "0", "0"),
+        ("BBB", "2023-12-31", "100", "100"),
+    ]
+
+
+@needs_local
+def test_art_derived_restated_ranks_a_quarter_and_compares_cash_posture_with_mrt():
+    setup = [
+        SF1_DDL, TICKERS_DDL,
+        "CREATE TABLE mrt_derived (ticker String, date Date, cash_posture Nullable(Int8)) ENGINE = ReplacingMergeTree ORDER BY (ticker, date);\n"
+        "INSERT INTO mrt_derived VALUES ('AAA', '2024-03-31', 1), ('BBB', '2024-03-31', 0);\n",
+        sf1_row("AAA", "ART", "2024-05-01", "2024-03-30", "2024-03-31", ncfo=100, capex=-30),
+        sf1_row("BBB", "ART", "2024-05-02", "2024-03-30", "2024-03-31", ncfo=100, capex=-60),
+        sf1_row("CCC", "ART", "2024-05-03", "2024-03-30", "2024-03-31", ncfo=-5, capex=-10),
+        fill(AS_REPORTED["art"]),
+        fill("173-schema-art_derived_restated.sql"),
+    ]
+    got = rows(setup, "SELECT ticker, date, capex_to_ocf_industry_rank, cash_posture_disagree "
+                      "FROM art_derived_restated FINAL ORDER BY ticker")
+    # CCC's negative cash flow ranks lowest; its posture is unknown and has no MRT row.
+    assert got == [
+        ("AAA", "2024-03-31", "50", "0"),
+        ("BBB", "2024-03-31", "100", "1"),
+        ("CCC", "2024-03-31", "0", "\\N"),
+    ]

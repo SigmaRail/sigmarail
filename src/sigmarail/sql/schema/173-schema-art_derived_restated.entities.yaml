@@ -1,0 +1,51 @@
+version: 1
+source: 173-schema-art_derived_restated.sql
+entities:
+- id: sigmarail.mart.art_derived_restated.ticker
+  kind: concept
+  title: ticker
+  definition: Ticker Symbol. Unique identifier for a security.
+  binds:
+    column: ticker
+    table: art_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.art_derived_restated.date
+  kind: concept
+  title: date
+  definition: Calendar quarter end (sf1 calendardate) of the ranked period.
+  binds:
+    column: date
+    table: art_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.art_derived_restated.capex_to_ocf_industry_rank
+  kind: concept
+  title: capex_to_ocf_industry_rank
+  definition: 'kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today''s industry labels.'
+  binds:
+    column: capex_to_ocf_industry_rank
+    table: art_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.art_derived_restated.capex_to_ocf_sector_rank
+  kind: concept
+  title: capex_to_ocf_sector_rank
+  definition: 'kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today''s sector labels.'
+  binds:
+    column: capex_to_ocf_sector_rank
+    table: art_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.art_derived_restated.cash_posture_disagree
+  kind: concept
+  title: cash_posture_disagree
+  definition: 'kind=sigmarail_derived. Restated: 1 when the ART cash_posture of the quarter differs from the MRT cash_posture on the same calendar date (both known); 0 when equal; NULL if either is missing.'
+  binds:
+    column: cash_posture_disagree
+    table: art_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.art_derived_restated.lastupdated
+  kind: concept
+  title: lastupdated
+  definition: Timestamp of the last update to this record.
+  binds:
+    column: lastupdated
+    table: art_derived_restated
+  computability: sigmarail_native

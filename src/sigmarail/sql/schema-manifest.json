@@ -49,6 +49,8 @@
     "169-schema-mrq_derived.sql",
     "170-schema-mrt_derived.sql",
     "171-schema-mry_derived.sql",
+    "172-schema-ary_derived_restated.sql",
+    "173-schema-art_derived_restated.sql",
     "174-schema-art.sql",
     "175-schema-art_derived.sql",
     "176-schema-screener_price_tech_daily.sql",

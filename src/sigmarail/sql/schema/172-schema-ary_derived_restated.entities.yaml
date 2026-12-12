@@ -1,0 +1,75 @@
+version: 1
+source: 172-schema-ary_derived_restated.sql
+entities:
+- id: sigmarail.mart.ary_derived_restated.ticker
+  kind: concept
+  title: ticker
+  definition: Ticker Symbol. Unique identifier for a security.
+  binds:
+    column: ticker
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.date
+  kind: concept
+  title: date
+  definition: Calendar year end (sf1 calendardate) of the ranked period.
+  binds:
+    column: date
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.revenue_yoy_growth_industry_rank
+  kind: concept
+  title: revenue_yoy_growth_industry_rank
+  definition: 'kind=sigmarail_derived. Restated: industry percentile rank for ARY Revenue YoY Growth (0-100), by today''s industry labels.'
+  binds:
+    column: revenue_yoy_growth_industry_rank
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.revenue_yoy_growth_sector_rank
+  kind: concept
+  title: revenue_yoy_growth_sector_rank
+  definition: 'kind=sigmarail_derived. Restated: sector percentile rank for ARY Revenue YoY Growth (0-100), by today''s sector labels.'
+  binds:
+    column: revenue_yoy_growth_sector_rank
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.netmargin_industry_rank
+  kind: concept
+  title: netmargin_industry_rank
+  definition: 'kind=sigmarail_derived. Restated: industry percentile rank for ARY Net Margin (0-100), by today''s industry labels.'
+  binds:
+    column: netmargin_industry_rank
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.netmargin_sector_rank
+  kind: concept
+  title: netmargin_sector_rank
+  definition: 'kind=sigmarail_derived. Restated: sector percentile rank for ARY Net Margin (0-100), by today''s sector labels.'
+  binds:
+    column: netmargin_sector_rank
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.ebitdamargin_industry_rank
+  kind: concept
+  title: ebitdamargin_industry_rank
+  definition: 'kind=sigmarail_derived. Restated: industry percentile rank for ARY EBITDA Margin (0-100), by today''s industry labels.'
+  binds:
+    column: ebitdamargin_industry_rank
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.ebitdamargin_sector_rank
+  kind: concept
+  title: ebitdamargin_sector_rank
+  definition: 'kind=sigmarail_derived. Restated: sector percentile rank for ARY EBITDA Margin (0-100), by today''s sector labels.'
+  binds:
+    column: ebitdamargin_sector_rank
+    table: ary_derived_restated
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived_restated.lastupdated
+  kind: concept
+  title: lastupdated
+  definition: Timestamp of the last update to this record.
+  binds:
+    column: lastupdated
+    table: ary_derived_restated
+  computability: sigmarail_native
