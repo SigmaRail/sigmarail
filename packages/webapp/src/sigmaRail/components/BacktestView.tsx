@@ -9,7 +9,7 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -65,6 +65,7 @@ import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
 import { RunIdDetails } from "./RunIdDetails";
 import { RunVerdict } from "./RunVerdict";
+import { MeasureRow } from "./MeasureRow";
 import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
@@ -142,6 +143,7 @@ function RunListItem({
   const status = runStatusWord(run.status);
   const revision = runRevision(run);
   const headline = runHeadline(run);
+  const measures = runMeasures(run);
   const strategy = runStrategyName(run);
   const timing = runTiming(run.schedule);
 
@@ -209,7 +211,9 @@ function RunListItem({
           ) : null}
         </div>
 
-        {headline ? (
+        {measures ? (
+          <MeasureRow testIdPrefix="run" measures={measures} className="mt-1 text-[10.5px]" />
+        ) : headline ? (
           <div
             className={`mt-1 truncate text-[10.5px] ${isFailed ? "text-rose-400" : "text-ink"}`}
             title={headline}
@@ -480,7 +484,9 @@ function ReportPanel({
         <h2 data-testid="report-strategy-name" className="text-base font-semibold text-ink">
           {run?.spec_title || strategyTitle || "Strategy not recorded"}
         </h2>
-        {run && runHeadline(run) ? (
+        {run && runMeasures(run) ? (
+          <MeasureRow testIdPrefix="report" measures={runMeasures(run)!} className="mb-2 text-[12px]" />
+        ) : run && runHeadline(run) ? (
           <p data-testid="report-headline" className="mb-2 text-[12px] text-ink">
             {runHeadline(run)}
           </p>

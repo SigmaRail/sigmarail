@@ -1,6 +1,6 @@
 import type { BacktestRunSummary, RunPhase, RunSchedule, RunSessions } from "../types";
 import { formatDateTime } from "./format";
-import { formatMeasure } from "./measures";
+import type { MeasureKey } from "./measures";
 import { failureWords } from "./runFailureWords";
 
 /** A run's status as a word (#553): readable without colour and by a screen reader. */
@@ -26,19 +26,31 @@ export function isLiveRun(run: Pick<BacktestRunSummary, "status">): boolean {
   return run.status === "pending" || run.status === "running";
 }
 
+/** One measure of a run's result: the measures table's key and the stored value, null when not recorded. */
+export type RunMeasure = { key: MeasureKey; value: number | null };
+
 /**
- * The headline of a run's row, in words. A finished run gives its return, Sharpe and worst
- * drawdown, each "not recorded" when the run did not record it (never 0). A queued run says it is
- * waiting: what it waits for is not served yet (#451), so the row says so instead of guessing.
+ * A finished run's result as its three measures (#1003): return, Sharpe and worst drawdown, each
+ * its own item so a row can wrap them rather than cut one off. Null for a run that isn't finished.
  */
-export function runHeadline(run: BacktestRunSummary): string {
+export function runMeasures(run: BacktestRunSummary): RunMeasure[] | null {
+  if (run.status !== "done") return null;
+  return [
+    { key: "total_return", value: run.total_return ?? null },
+    { key: "sharpe_ratio", value: run.sharpe_ratio ?? null },
+    { key: "max_drawdown", value: run.max_drawdown ?? null },
+  ];
+}
+
+/**
+ * The headline of a run's row that isn't finished, in words; a finished run's headline is its
+ * measures (`runMeasures`), so it has none here. A queued run says it is waiting: what it waits
+ * for is not served yet (#451), so the row says so instead of guessing.
+ */
+export function runHeadline(run: BacktestRunSummary): string | null {
   switch (run.status) {
-    case "done": {
-      const ret = run.total_return != null ? formatMeasure("total_return", run.total_return) : "not recorded";
-      const sharpe = run.sharpe_ratio != null ? formatMeasure("sharpe_ratio", run.sharpe_ratio) : "not recorded";
-      const dd = run.max_drawdown != null ? formatMeasure("max_drawdown", run.max_drawdown) : "not recorded";
-      return `Return ${ret} · Sharpe ${sharpe} · worst drawdown ${dd}`;
-    }
+    case "done":
+      return null;
     case "running":
     case "pending":
       return runProgressLine(run) ?? (run.status === "pending" ? "Queued" : "Running");
@@ -48,7 +60,7 @@ export function runHeadline(run: BacktestRunSummary): string {
     case "failed":
       return failureWords(run.error_message).sentence;
     default:
-      return "";
+      return null;
   }
 }
 

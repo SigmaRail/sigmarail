@@ -35,7 +35,8 @@ import { DecisionTimelineFor } from "./DecisionTimeline";
 import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { deployVerdict } from "../lib/deployVerdict";
-import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
+import { runHeadline, runMeasures, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
+import { MeasureRow } from "./MeasureRow";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
 import { useLearn } from "../learn/LearnProvider";
@@ -574,6 +575,12 @@ function DeploymentMonitor({
   );
 }
 
+/** A Deploy row's schedule and time, after its measures: the schedule first, so the time gives way first (#1003). */
+function runRowAfter(run: BacktestRunSummary): string | null {
+  const time = runTimeLabel(run.run_timestamp);
+  return [runTiming(run.schedule), time && `ran ${time}`].filter(Boolean).join(" · ") || null;
+}
+
 export function PromotePanel({
   initialRunId,
 }: {
@@ -777,11 +784,19 @@ export function PromotePanel({
               >
                 <div className="w-full min-w-0">
                   <div className="truncate text-[12px] font-medium text-ink">{runStrategyName(run)}</div>
-                  <div className="mt-0.5 truncate text-[10px] text-ink-muted">
-                    {[runTimeLabel(run.run_timestamp) && `ran ${runTimeLabel(run.run_timestamp)}`, runTiming(run.schedule), runHeadline(run)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
+                  {/* The measures first, each whole; then the schedule and time, which give way (#1003). */}
+                  {runMeasures(run) ? (
+                    <MeasureRow
+                      testIdPrefix="deploy-run"
+                      measures={runMeasures(run)!}
+                      after={runRowAfter(run)}
+                      className="mt-0.5 text-[10px]"
+                    />
+                  ) : (
+                    <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+                      {[runHeadline(run), runRowAfter(run)].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
                 </div>
               </Button>
             ))
@@ -794,9 +809,18 @@ export function PromotePanel({
           {selectedRun ? (
             <div ref={selectedRunRef} data-testid="deploy-selected-run" className="scroll-mt-2 rounded border border-line bg-surface p-3">
               <h2 className="text-base font-semibold text-ink">{runStrategyName(selectedRun)}</h2>
-              <p className="mt-0.5 text-[12px] text-ink-muted">
-                {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
-              </p>
+              {runMeasures(selectedRun) ? (
+                <MeasureRow
+                  testIdPrefix="deploy-selected"
+                  measures={runMeasures(selectedRun)!}
+                  after={runTiming(selectedRun.schedule)}
+                  className="mt-0.5 text-[12px]"
+                />
+              ) : (
+                <p className="mt-0.5 text-[12px] text-ink-muted">
+                  {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
+                </p>
+              )}
               {selectedRun.ir_id ? (
                 <div className="mt-2">
                   {/* The same chip and Next line as the run's own page (#949 point 1). */}

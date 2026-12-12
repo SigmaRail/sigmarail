@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import { fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
@@ -17,6 +17,8 @@ jest.mock("../api/backtests", () => {
   return mocked;
 });
 jest.mock("../api/live");
+// The glossary that names the measures (#1003): served with no entries, names read as words.
+jest.mock("../api/glossary", () => ({ fetchGlossary: jest.fn(async () => []) }));
 jest.mock("../api/evidence");
 jest.mock("./RunReportStatus", () => ({
   ...jest.requireActual("./RunReportStatus"),
@@ -195,5 +197,26 @@ describe("the run report's Highlights (#1003, designer on 02a97916)", () => {
     expect((await screen.findAllByText("2024-01-02 → 2024-12-31")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Highlights")).toBeNull();
     expect(screen.queryByText("Max drawdown: 18.50%")).toBeNull();
+  });
+});
+
+describe("Backtests' run rows never cut off a measure (#1003 step 2)", () => {
+  it("writes the run's three measures as whole items on a line that wraps", async () => {
+    (fetchBacktestRuns as jest.Mock)
+      .mockReset()
+      .mockResolvedValue([{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done", total_return: 0.155, sharpe_ratio: 0.591, max_drawdown: -0.157 }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/en/backtests"]}>
+          <BacktestView activeTab={"runs" as never} onTabChange={jest.fn()} savedScreens={[]} savedScreenId={null} liveSpec={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const row = await screen.findByTestId("run-list-item");
+    const measures = await within(row).findAllByTestId("run-measure");
+    expect(measures.map((m) => m.textContent)).toEqual(["Total return +15.5%", "Sharpe 0.59", "Max drawdown 15.7%"]);
+    expect(within(row).getByTestId("run-measures")).toHaveClass("flex-wrap");
   });
 });

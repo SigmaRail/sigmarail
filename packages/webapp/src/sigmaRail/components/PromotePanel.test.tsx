@@ -671,3 +671,15 @@ describe("Deploy's lists in the shared states (#1000 step 6)", () => {
   });
 });
 
+
+describe("Deploy's run rows never cut off a measure (#1003 step 2)", () => {
+  it("puts the three measures first, each whole, then the schedule and time", async () => {
+    renderPanel({ run: { ...RUN, schedule: AT_OPEN, run_timestamp: "2026-12-10T22:58:00+00:00" } });
+    const list = await screen.findByTestId("deploy-runs");
+    const measures = await within(list).findAllByTestId("deploy-run-measure");
+    expect(measures.map((m) => m.textContent)).toEqual(["Total return +12.0%", "Sharpe 1.10", "Max drawdown 8.0%"]);
+    const after = within(list).getByTestId("deploy-run-after");
+    expect(after).toHaveTextContent(/^Trade at the open · ran (10|11) Dec 2026, \d\d:58$/);
+    expect(measures[2]!.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

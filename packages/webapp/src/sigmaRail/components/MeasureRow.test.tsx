@@ -1,0 +1,74 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import { fetchGlossary } from "../api/glossary";
+import { MeasureRow } from "./MeasureRow";
+
+jest.mock("../api/glossary", () => ({ fetchGlossary: jest.fn() }));
+
+const MEASURES = [
+  { key: "total_return", value: 0.155 },
+  { key: "sharpe_ratio", value: 0.591 },
+  { key: "max_drawdown", value: -0.157 },
+] as const;
+
+function renderRow(after?: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MeasureRow testIdPrefix="row" measures={[...MEASURES]} after={after} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  jest.mocked(fetchGlossary).mockResolvedValue([
+    { id: "total_return", term: "Total return", definition: "…", records: [] },
+    { id: "max_drawdown", term: "Max drawdown", definition: "…", records: [] },
+  ]);
+});
+
+// #1003: a run row never cuts off its return, Sharpe or drawdown.
+describe("MeasureRow (#1003)", () => {
+  it("writes each measure as one unbreakable item, named as the glossary names it", async () => {
+    renderRow();
+    const items = await screen.findAllByTestId("row-measure");
+    expect(items.map((item) => item.textContent)).toEqual(["Total return +15.5%", "Sharpe 0.59", "Max drawdown 15.7%"]);
+    for (const item of items) {
+      expect(item).toHaveClass("whitespace-nowrap");
+      expect(item).not.toHaveClass("truncate");
+    }
+  });
+
+  it("never truncates the line that holds the measures; it wraps instead", async () => {
+    renderRow();
+    const row = await screen.findByTestId("row-measures");
+    expect(row).toHaveClass("flex-wrap");
+    for (let el: HTMLElement | null = row; el; el = el.parentElement) expect(el).not.toHaveClass("truncate");
+  });
+
+  it("puts the time and schedule after the measures, the only part that truncates", async () => {
+    renderRow("Trade at the close · ran 11 Dec 2026, 22:12");
+    const after = await screen.findByTestId("row-after");
+    expect(after).toHaveTextContent(/^Trade at the close · ran 11 Dec 2026, 22:12$/);
+    expect(after).toHaveClass("truncate");
+    const all = Array.from(screen.getByTestId("row-measures").children);
+    expect(all.indexOf(after)).toBe(all.length - 1);
+  });
+
+  it("says not recorded for a measure the run didn't record, never 0", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MeasureRow testIdPrefix="row" measures={[{ key: "sharpe_ratio", value: null }]} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("row-measure")).toHaveTextContent(/^Sharpe not recorded$/);
+  });
+
+  it("shows no name before the glossary has loaded", () => {
+    jest.mocked(fetchGlossary).mockReturnValue(new Promise(() => undefined));
+    renderRow();
+    expect(screen.queryByText("Total return")).toBeNull();
+    expect(screen.queryByText("+15.5%")).toBeNull();
+  });
+});
