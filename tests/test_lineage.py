@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -145,6 +146,14 @@ def test_a_chunk_or_key_query_reports_no_orphans():
     keyed = staleness_sql(node, _inputs()[:1], keys=[("A", date(2024, 1, 1), date(2024, 1, 31))], all_rows=True)
     assert "'orphan'" not in keyed and "('A', toDate('2024-01-01'), toDate('2024-01-31'))" in keyed
     assert "WHERE cause != ''" not in keyed
+
+
+def test_the_driver_reads_a_key_condition_as_prewhere_only_on_key_columns():
+    assert lineage.where_on_key(_node())  # ticker and date in the key
+    assert lineage.where_on_key(replace(_node("market_breadth", "date"), keys=["date"]))
+    # A ticker batch filters on ticker: not in this key, so the condition stays a WHERE.
+    assert not lineage.where_on_key(replace(_node(), keys=["date", "sector"]))
+    assert not lineage.where_on_key(replace(_node(), date_column="filed"))
 
 
 def test_the_code_fingerprint_ignores_layout_and_comments():

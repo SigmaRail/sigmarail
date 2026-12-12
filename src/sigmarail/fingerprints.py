@@ -234,6 +234,7 @@ def fingerprint_query(
     date_column: str = "date",
     final: bool = True,
     where: Optional[str] = None,
+    where_on_key: bool = False,
     database: Optional[str] = None,
     with_date_pieces: bool = False,
 ) -> str:
@@ -248,6 +249,13 @@ def fingerprint_query(
     required), ``date`` by ``date_column``, ``ticker`` by ticker, ``table`` as one piece.
     ``where`` narrows the rows read, for example to a range of tickers or periods; a caller
     that narrows must keep whole pieces.
+
+    ``where_on_key`` says that ``where`` names only key columns. With ``FINAL`` it is then read
+    as ``PREWHERE``, so the merge reads only the rows kept, not every row of the parts it touches
+    (a 12-ticker stamp of 8 years of ``daily_metrics`` read 17.5M rows and 2.8 GiB as a WHERE,
+    91 MiB as a PREWHERE, 2026-12-12). A key condition keeps or drops every version of a row
+    together, so the pieces are the same. On another column it could drop the newest version
+    and keep an older one, so the caller passes ``where_on_key`` only for key conditions.
 
     ``with_date_pieces`` (only with ``ticker_period``) also returns the table's ``date`` pieces
     from the same read, through ``GROUPING SETS``: one pass over the rows for both kinds.
@@ -312,7 +320,7 @@ def fingerprint_query(
     source = quote_identifier(table) if database is None else f"{quote_identifier(database)}.{quote_identifier(table)}"
     inner_sql = f"SELECT {', '.join(inner)} FROM {source}{' FINAL' if final else ''}"
     if where:
-        inner_sql += f" WHERE {where}"
+        inner_sql += f" {'PREWHERE' if final and where_on_key else 'WHERE'} {where}"
     if with_date_pieces:
         # grouping(_date) is 1 on rows of the (ticker, period) set, where _date is not a key.
         by_ticker = "grouping(_date) = 1"
