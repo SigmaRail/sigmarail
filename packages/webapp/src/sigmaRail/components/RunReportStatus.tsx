@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { ApiError } from "../api/httpErrors";
-import { useSecondsSince } from "./PanelState";
+import { PanelState, useSecondsSince } from "./PanelState";
 
 /** How often a finished run's report is asked for again while its results are still written. */
 export const REPORT_PREPARE_RETRY_MS = 3_000;
@@ -26,18 +26,32 @@ export function retryReport(failureCount: number, error: unknown): boolean {
 /**
  * The run page while a finished run's report is on its way (#860): "Run finished. Preparing the
  * report…" while its results are written, and, once a load takes a while, what it waits for.
+ * A plain load is the shared loading state (#1000).
  */
-export function RunReportWaiting({ preparing }: { preparing: boolean }) {
+export function RunReportWaiting({ preparing, onRetry }: { preparing: boolean; onRetry?: () => void }) {
   const seconds = useSecondsSince();
   const slow = seconds * 1_000 >= REPORT_SLOW_MS;
+  if (!preparing) {
+    return (
+      <div className="flex flex-1">
+        <PanelState
+          testId="run-report-waiting"
+          status={{
+            kind: "loading",
+            what: "this run's report",
+            waitingOn: "the server to read this run's results, trades and daily values",
+            onRetry,
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <div role="status" data-testid="run-report-waiting" className="flex flex-1 flex-col items-center justify-center gap-1 p-8 text-center">
-      <p className="text-[13px] font-medium text-ink">{preparing ? "Run finished. Preparing the report…" : "Loading report…"}</p>
+      <p className="text-[13px] font-medium text-ink">Run finished. Preparing the report…</p>
       {slow ? (
         <p className="max-w-md text-[12px] text-ink-muted">
-          {preparing
-            ? "Waiting for the run's results to be saved, then reading them."
-            : "Waiting for the server to read this run's results, trades and daily values."}{" "}
+          Waiting for the run&apos;s results to be saved, then reading them.{" "}
           <span className="font-mono tabular-nums">{seconds} s</span>
         </p>
       ) : null}
@@ -47,20 +61,12 @@ export function RunReportWaiting({ preparing }: { preparing: boolean }) {
 
 /** A report that really can't be loaded (#860): why, in plain words, and Retry. */
 export function RunReportFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  const reason = reportNotReady(error)
-    ? "The run finished, but its results still weren't saved after about two minutes."
-    : error instanceof Error && error.message
-      ? error.message
-      : "The server ran into a problem.";
+  const shown = reportNotReady(error)
+    ? new Error("The run finished, but its results still weren't saved after about two minutes.")
+    : error;
   return (
     <div className="flex flex-1 items-center justify-center p-8">
-      <div role="alert" data-testid="run-report-failed" className="max-w-md space-y-2 rounded border border-danger/30 bg-danger-soft px-4 py-3 text-[12px] text-danger">
-        <p className="font-semibold">The report couldn't be loaded.</p>
-        <p>{reason}</p>
-        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
+      <PanelState size="inline" testId="run-report-failed" status={{ kind: "failed", what: "this run's report", error: shown, onRetry }} />
     </div>
   );
 }

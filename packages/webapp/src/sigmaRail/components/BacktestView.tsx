@@ -67,7 +67,7 @@ import { RunIdDetails } from "./RunIdDetails";
 import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel, WIN_RATE_BASIS } from "./RunVerdict";
 import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
-import { PanelState, type WholePanelStatus } from "./PanelState";
+import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -645,7 +645,7 @@ function ReportPanel({
           {/* Monthly Returns Heatmap */}
           <MonthlyReturnsHeatmap
             data={monthlyReturnsQuery.data}
-            isLoading={monthlyReturnsQuery.isLoading}
+            status={panelStatus(monthlyReturnsQuery, { what: "the monthly returns" })}
           />
 
           {/* Core Metrics Grid */}
@@ -684,7 +684,7 @@ function ReportPanel({
           {/* Trade Quality Scorecards & MAE/MFE Scatter */}
           <TradeAnalyticsPanel
             data={tradeAnalyticsQuery.data}
-            isLoading={tradeAnalyticsQuery.isLoading}
+            status={panelStatus(tradeAnalyticsQuery, { what: "the trade analytics" })}
           />
 
           {/* Closed & Open Trades DataGrid */}
@@ -693,7 +693,7 @@ function ReportPanel({
             openTrades={closedTradesQuery.data?.open_trades ?? []}
             total={closedTradesQuery.data?.total}
             openTotal={closedTradesQuery.data?.open_count}
-            isLoading={closedTradesQuery.isLoading}
+            status={panelStatus(closedTradesQuery, { what: "the trade log" })}
             onSelectTrade={(t) => handleSelectTrade(t)}
             chartOrigin={
               report.ir_id
@@ -998,12 +998,12 @@ function ReportPanel({
                       </Button>
                       {open ? (
                         <div className="border-t border-line px-2.5 py-2">
-                          {artifactPreviewQuery.isLoading ? (
-                            <p className="text-[11px] text-ink-muted">Loading…</p>
-                          ) : artifactPreviewQuery.isError ? (
-                            <p className="text-[11px] text-danger">
-                              {(artifactPreviewQuery.error as Error).message}
-                            </p>
+                          {artifactPreviewQuery.isPending || artifactPreviewQuery.isError ? (
+                            <PanelState
+                              size="row"
+                              testId="artifact-preview-state"
+                              status={panelStatus(artifactPreviewQuery, { what: "this file's preview" })}
+                            />
                           ) : artifactPreviewQuery.data?.error ? (
                             <p className="text-[11px] text-warn">
                               {artifactPreviewQuery.data.error}
@@ -1588,7 +1588,7 @@ function RunsTab({
                 </Card>
               </div>
             ) : reportQuery.isPending || (reportQuery.isError && reportQuery.isFetching) ? (
-              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} />
+              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.isError ? (
               <RunReportFailed error={reportQuery.error} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.data ? (

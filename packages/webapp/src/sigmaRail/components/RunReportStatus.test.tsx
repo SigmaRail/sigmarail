@@ -15,9 +15,11 @@ describe("a finished run's report on its way (#860)", () => {
   it("says what a long load waits for, with the seconds so far", () => {
     jest.useFakeTimers();
     render(<RunReportWaiting preparing={false} />);
-    expect(screen.getByRole("status")).toHaveTextContent(/^Loading report…$/);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Loading this run's report…$/);
     act(() => jest.advanceTimersByTime(5_000));
-    expect(screen.getByRole("status")).toHaveTextContent("Waiting for the server to read this run's results, trades and daily values. 5 s");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^Loading this run's report…Waiting for the server to read this run's results, trades and daily values\. 5 s$/,
+    );
   });
 
   it("names the preparing phase while the run's results are saved", () => {

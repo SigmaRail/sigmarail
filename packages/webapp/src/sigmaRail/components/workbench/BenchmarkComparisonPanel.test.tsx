@@ -70,6 +70,6 @@ describe("ReportPartBoundary (#860)", () => {
         <Throws />
       </ReportPartBoundary>,
     );
-    expect(screen.getByTestId("run-report-failed")).toHaveTextContent("The report couldn't be loaded.");
+    expect(screen.getByTestId("run-report-failed")).toHaveTextContent(/^Couldn't load this run's report\./);
   });
 });

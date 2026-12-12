@@ -17,6 +17,7 @@ import type { ClosedTradeItem } from "../types";
 import type { ChartOrigin } from "../routes";
 import { TickerLink } from "./TickerLink";
 import { Learnable } from "../learn/Learnable";
+import { PanelState, type PanelStatus } from "./PanelState";
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -64,7 +65,7 @@ export function ClosedTradesTable({
   openTrades = [],
   total,
   openTotal,
-  isLoading,
+  status,
   onSelectTrade,
   chartOrigin = null,
 }: {
@@ -72,7 +73,8 @@ export function ClosedTradesTable({
   openTrades?: ClosedTradeItem[];
   total?: number;
   openTotal?: number;
-  isLoading?: boolean;
+  /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
+  status?: PanelStatus;
   onSelectTrade?: (trade: ClosedTradeItem) => void;
   /** The run's strategy, named by each ticker's chart link (issue #473). */
   chartOrigin?: ChartOrigin | null;
@@ -146,10 +148,10 @@ export function ClosedTradesTable({
     }
   };
 
-  if (isLoading) {
+  if (status && status.kind !== "ready" && status.kind !== "empty") {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
-        Loading trade log…
+      <div className="mb-4 rounded border border-line bg-surface">
+        <PanelState size="inline" testId="trade-log-state" status={status} />
       </div>
     );
   }

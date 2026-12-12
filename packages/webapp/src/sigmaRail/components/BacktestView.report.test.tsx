@@ -74,8 +74,7 @@ describe("the run page when a run finishes (#860)", () => {
       .mockResolvedValue(REPORT);
     renderRun("done");
     const failed = await screen.findByTestId("run-report-failed");
-    expect(failed).toHaveTextContent("The report couldn't be loaded.");
-    expect(failed).toHaveTextContent("The server ran into a problem.");
+    expect(failed).toHaveTextContent(/^Couldn't load this run's report\. The server ran into a problem\.Retry$/);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.getAllByText("2024-01-02 → 2024-12-31").length).toBeGreaterThan(0));
   });

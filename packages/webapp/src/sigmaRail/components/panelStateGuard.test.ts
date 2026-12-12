@@ -13,7 +13,6 @@ import { join, relative } from "path";
  */
 const NOT_YET_MIGRATED = [
   "components/AlphaMembershipProbe.tsx",
-  "components/BacktestView.tsx",
   "components/DataTable.tsx",
   "components/LeftRail.tsx",
   "components/MonitorView.tsx",
