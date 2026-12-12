@@ -14,7 +14,15 @@ Angles:
 
 - **correctness**: bugs, wrong edge cases, broken error handling, data loss, behaviour that differs from what the issue asks for.
 - **contract**: conflicts with `docs/architecture/principles.md`, `packages/sigmarail-spec`, an accepted design record, a removal, rename or redefinition of a surface in `docs/architecture/contracts.md` that the owner did not approve (ADR 0066), the five fixed strategy slots, or the ownership rules in `AGENTS.md`. Check that an edit to a path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py` comes with a refreshed lock.
-- **tests**: behaviour the change adds or alters that no test exercises, tests that cannot fail, tests using production data, and what `gh pr checks <n>` actually reports.
+- **tests**: rules 1–6 of [Test quality](../../docs/architecture/code-health.md#test-quality-owner-2026-12-11):
+  - a test the developer didn't show failing first;
+  - an assertion weaker than the exact value;
+  - a mock of anything but brokers, the network or the clock, such as a mocked ClickHouse client;
+  - a rule of the governing record (null, boundaries, empty inputs) with no test;
+  - a skip with no reason, or a test the change relies on that CI doesn't run;
+  - a deleted or loosened test without the Architect's yes.
+
+  Also look for behaviour the change adds or alters that no test exercises, tests using production data, and what `gh pr checks <n>` actually reports.
 - **efficiency**: needless work or complexity: repeated queries or loads, work redone per session or per ticker that could be done once, duplicated logic that already exists elsewhere, dead code, and a simpler way to do the same thing. Name the cost (time, memory, queries) where you can.
 - **challenge**: argue that the change should not merge as written. Look for a simpler design, a missing piece of the issue, or a step the pull request claims but does not do.
 
