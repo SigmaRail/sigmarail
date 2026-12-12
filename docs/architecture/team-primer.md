@@ -75,13 +75,13 @@ Paths in the Spec's `SOURCES` list stay with their area, but a change to one ref
 3. **Design record,** if a contract changes: the Architect writes one record, checks it with one spec-checker and one scope-critic, and the Lead accepts it (0065 rule 8) or sends it to the owner (0066).
 4. **Goal.** The Lead claims the goal's first issue (`scripts/agent-board.py claim`), switches the work folder `~/FinanceProjects/sigmarail` to the goal branch, and briefs each area developer on its part.
 5. **Build.** Each developer works in its own area's files, runs focused tests only, and commits only its own paths. Never push, merge, stash or switch the folder's branch.
-6. **Live review on 4300** (turnip:8445 on the tailnet): the work folder's Studio against the staging backend. The developer messages the product designer, the Architect for Spec or teaching text, and the Lead in one line. Reviewers answer within the hour; the developer fixes live.
+6. **Live review on 4300** (turnip:8445 on the tailnet): the work folder's Studio against the staging backend. The developer reports it to the Lead, which launches the product designer and, for Spec or teaching text, the Architect, and passes their findings back; the developer fixes live.
 7. **CI.** The Lead pushes at checkpoints; GitHub runs the full suite. `ci-ok` must pass.
 8. **Sign-off and merge.** The pull request's checklist: designer usable, Architect records and domain truth, a reviewer subagent, `ci-ok`. The Lead squash-merges.
 9. **Staging rebuild.** The Lead rebuilds the staging services the goal touched from the work folder (never the data updater, built only from `origin/main`).
 10. **Verified.** A fresh verifier subagent and the designer's live check confirm the behaviour on the running stack. Done means verified live.
 
-Status goes to the Lead as the four-line block from the `cycle` skill: at the start, ready for review, blocked and done; an agreement that changes the plan is recorded on the issue. Decisions go on the issue or pull request, never only in a message. Hard stop: 3 attempts on one failure or 2 hours.
+Every role runs as a background agent the Lead launches. Its final report is the four-line block from the `cycle` skill: ready for review, blocked or done; an agreement that changes the plan is recorded on the issue. Decisions go on the issue or pull request, never only in a message. Hard stop: 3 attempts on one failure or 2 hours.
 
 ## 5. The roles
 
