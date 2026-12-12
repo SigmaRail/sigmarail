@@ -281,3 +281,201 @@ def test_peers_take_each_tickers_latest_classification_without_grouping_its_hist
         assert "date <= toDate(%(as_of)s)" in joined
         assert "lastupdated <= toDateTime64" in joined
         assert ") c ON c.ticker = p.ticker\n" in sql
+
+
+# Earnings the summary cannot know (#1078), on the test ClickHouse. Tickers and the 2031 dates
+# are used by no other test, and the rows are removed afterwards.
+_SEEDED_TABLES = (
+    "screener_price_tech_daily",
+    "screener_fundamentals_daily",
+    "screener_forecast_models_daily",
+    "ticker_classification_daily",
+)
+# growth, EPS 1y, EPS 2y, 15x target, normal P/E target, CAGR, PEG (exact in Float32)
+_FORECAST_ROW = (10.0, 2.25, 2.5, 37.5, 50.0, 10.0, 2.0)
+_FORECAST_COLUMNS = ("growth_rate_pct", "fwd_eps_1y", "fwd_eps_2y", "target_price_15x",
+                     "target_price_normal_pe", "fwd_cagr_2y_normal_pe", "fwd_peg_ratio")
+
+
+def _day(n):
+    return datetime.date(2031, 12, n)
+
+
+def _insert(client, table, rows):
+    columns = list(rows[0])
+    client.insert(table, [[row[c] for c in columns] for row in rows], column_names=columns)
+
+
+@pytest.fixture
+def seeded(global_client):
+    """Seeds one ticker's candles as (day, close, trailing EPS, quarter EPS) and returns its summary."""
+
+    def remove():
+        for table in _SEEDED_TABLES:
+            global_client.command(f"DELETE FROM {table} WHERE ticker LIKE 'ZZQ%'")
+
+    def summary(candles, *, forecast_row=None, peers=(), as_of_index=-1):
+        as_of = _day(candles[as_of_index][0])
+        _insert(global_client, "screener_price_tech_daily", [
+            {"ticker": "ZZQ", "date": _day(d), "open": close, "high": close, "low": close,
+             "close": close, "volume": 1000.0, "category": "Domestic Common Stock"}
+            for d, close, _, _ in candles
+        ])
+        _insert(global_client, "screener_fundamentals_daily", [
+            {"ticker": "ZZQ", "date": _day(d), "mrt_epsdil": eps, "mrq_epsdil": mrq}
+            for d, _, eps, mrq in candles
+        ])
+        if forecast_row:
+            _insert(global_client, "screener_forecast_models_daily",
+                    [{"ticker": "ZZQ", "date": as_of, **dict(zip(_FORECAST_COLUMNS, forecast_row))}])
+        if peers:
+            _insert(global_client, "ticker_classification_daily", [
+                {"ticker": t, "date": _day(1), "sector": "ZZQ Sector", "industry": "ZZQ Industry"}
+                for t in ("ZZQ", *peers)
+            ])
+            _insert(global_client, "screener_price_tech_daily", [
+                {"ticker": t, "date": as_of, "close": 50.0, "rs_rating": 80.0, "company_name": "Peer Co",
+                 "category": "Domestic Common Stock"}
+                for t in peers
+            ])
+        return stock_introspection.get_stock_introspection(
+            global_client, "ZZQ", as_of.isoformat(), history_days=30, include_dossier=bool(peers)
+        )
+
+    remove()
+    yield summary
+    remove()
+
+
+_UNKNOWN_FORECAST = dict.fromkeys(
+    ("growth_rate_pct", "fwd_eps_1y", "fwd_eps_2y", "target_price_15x", "target_price_normal_pe",
+     "fwd_cagr_2y_normal_pe", "fwd_cagr_2y_15x", "fwd_peg_ratio")
+)
+
+
+@pytest.mark.parametrize("forecast_row", [None, _FORECAST_ROW], ids=["no forecast row", "stale forecast row"])
+def test_a_ticker_without_trailing_earnings_loads_with_its_earnings_values_unknown(seeded, forecast_row):
+    """#1078: an unknown trailing EPS raised a TypeError, so the quick look showed an error."""
+    out = seeded([(2, 9.0, None, None), (3, 9.5, None, None), (4, 10.0, None, None)],
+                 forecast_row=forecast_row)
+
+    assert out["historical_median_pe"] is None
+    assert out["valuation_forecast"] == {
+        **_UNKNOWN_FORECAST,
+        "historical_median_pe": None,
+        "ttm_eps": None,
+        "fair_value_price": None,
+        "valuation_spread_pct": None,
+        "valuation_status": None,
+    }
+    calibration = out["forecast_calibration"]
+    assert [calibration[k] for k in
+            ("projected_eps_1y", "projected_eps_2y", "projected_target_normal_pe", "expected_cagr_2y")
+            ] == [None] * 4
+    series = out["chart_series"]
+    # The prices are served, and no forecast bars are drawn from an earnings figure nobody has.
+    assert [(c["time"], c["close"]) for c in series] == [
+        ("2031-12-02", 9.0), ("2031-12-03", 9.5), ("2031-12-04", 10.0)
+    ]
+    for key in ("eps_trailing_12m", "eps_line_val", "fair_value_15pe", "normal_pe_val"):
+        assert [c[key] for c in series] == [None] * 3, key
+    assert not any(k.startswith("ghost_") for c in series for k in c)
+
+
+def test_a_loss_is_served_as_reported_and_nothing_is_projected_from_it(seeded):
+    """Earlier profits must not be extrapolated over a later or earlier loss."""
+    out = seeded([(1, 8.0, -0.2, -0.05), (2, 20.0, 1.0, 0.25), (3, 40.0, 2.0, 0.5), (4, 10.0, -0.5, -1.0)],
+                 forecast_row=_FORECAST_ROW)
+
+    series = out["chart_series"]
+    assert [c["eps_trailing_12m"] for c in series] == [-0.2, 1.0, 2.0, -0.5]
+    # Both profitable days traded at 20x, so their lines are EPS x 20.
+    assert [c["eps_line_val"] for c in series] == [None, 20.0, 40.0, None]
+    assert [c.get("fair_value_price") for c in series] == [None, 20.0, 40.0, None]
+    assert out["valuation_forecast"] == {
+        **_UNKNOWN_FORECAST,
+        "historical_median_pe": 20.0,
+        "ttm_eps": -0.5,
+        "fair_value_price": None,
+        "valuation_spread_pct": None,
+        "valuation_status": None,
+    }
+
+
+def test_earnings_without_a_forecast_row_assume_no_growth_rate(seeded):
+    out = seeded([(3, 40.0, 2.0, 0.5), (4, 40.0, 2.0, 0.5)])
+
+    assert out["valuation_forecast"] == {
+        **_UNKNOWN_FORECAST,
+        "historical_median_pe": 20.0,
+        "ttm_eps": 2.0,
+        "fair_value_price": 40.0,
+        "valuation_spread_pct": 0.0,
+        "valuation_status": "Fairly Valued",
+    }
+    assert [c["time"] for c in out["chart_series"]] == ["2031-12-03", "2031-12-04"]
+
+
+def test_earnings_with_a_forecast_row_still_project_it(seeded):
+    out = seeded([(4, 40.0, 2.0, 0.5)], forecast_row=_FORECAST_ROW)
+
+    assert out["valuation_forecast"] == {
+        "growth_rate_pct": 10.0,
+        "fwd_eps_1y": 2.25,
+        "fwd_eps_2y": 2.5,
+        "target_price_15x": 37.5,
+        "target_price_normal_pe": 50.0,  # EPS 2y 2.5 x the median multiple 20
+        "fwd_cagr_2y_normal_pe": 11.8,  # 40 to 50 over two years
+        "fwd_cagr_2y_15x": -3.18,  # 40 to 37.5
+        "fwd_peg_ratio": 2.0,
+        "historical_median_pe": 20.0,
+        "ttm_eps": 2.0,
+        "fair_value_price": 40.0,
+        "valuation_spread_pct": 0.0,
+        "valuation_status": "Fairly Valued",
+    }
+    ahead = [c for c in out["chart_series"] if c["is_forecast"]]
+    assert ahead and ahead[0]["eps_trailing_12m"] > 2.0
+
+
+def test_no_usable_price_to_earnings_history_leaves_the_median_multiple_unknown(seeded):
+    """A P/E of 400 is outside the sampled 3x-120x range, so there is no median to apply."""
+    out = seeded([(4, 40.0, 0.1, 0.02)], forecast_row=_FORECAST_ROW)
+
+    assert out["historical_median_pe"] is None
+    forecast = out["valuation_forecast"]
+    assert [forecast[k] for k in
+            ("target_price_normal_pe", "fwd_cagr_2y_normal_pe", "fair_value_price",
+             "valuation_spread_pct", "valuation_status")] == [None] * 5
+    assert (forecast["ttm_eps"], forecast["growth_rate_pct"]) == (0.1, 10.0)
+    today = out["chart_series"][0]
+    assert (today["eps_line_val"], today["normal_pe_val"], today["fair_value_15pe"]) == (None, None, 1.5)
+    ahead = next(c for c in out["chart_series"] if c["is_forecast"])
+    assert (ahead["normal_pe_val"], ahead["fv_band_p30"]) == (None, None)
+    assert ahead["fair_value_15pe"] is not None
+
+
+def test_a_peer_without_a_forecast_row_reads_unknown(seeded):
+    """An unmatched join answers ClickHouse's type defaults (zeros and an empty string)."""
+    out = seeded([(4, 40.0, 2.0, 0.5)], peers=("ZZQA", "ZZQB", "ZZQC"))
+
+    assert sorted(p["ticker"] for p in out["industry_peers"]) == ["ZZQA", "ZZQB", "ZZQC"]
+    assert {**out["industry_peers"][0], "ticker": "ZZQA"} == {
+        "ticker": "ZZQA", "company_name": "Peer Co", "peer_group": "ZZQ Industry",
+        "close": 50.0, "rs_rating": 80.0,
+        "growth_rate_pct": None, "historical_median_pe": None, "target_price_15x": None,
+        "target_price_normal_pe": None, "fwd_cagr_2y_normal_pe": None,
+        "valuation_spread_pct": None, "valuation_status": None,
+    }
+
+
+def test_a_historical_date_without_earnings_compares_later_reports_with_no_forecast(seeded):
+    out = seeded([(2, 10.0, None, None), (3, 12.0, 1.0, 0.25), (4, 15.0, 1.0, 0.25)],
+                 forecast_row=_FORECAST_ROW, as_of_index=0)
+
+    calibration = out["forecast_calibration"]
+    assert (calibration["forward_sessions_evaluated"], calibration["actual_peak_price"]) == (2, 15.0)
+    assert calibration["actual_eps_1y"] == 1.0
+    assert [calibration[k] for k in
+            ("projected_eps_1y", "eps_beat_1y_pct", "projected_target_normal_pe", "target_achieved_pct")
+            ] == [None] * 4
