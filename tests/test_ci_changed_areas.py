@@ -118,6 +118,11 @@ def test_markdown_generated_from_source_comes_from_the_contracts_table():
 def test_ci_runs_the_citation_check_and_reports_on_every_pull_request():
     yaml = pytest.importorskip("yaml")
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    # Jobs are skipped through the changes job, never by path filters on the trigger: a workflow
+    # that never starts leaves the required ci-ok check waiting (#1067).
+    triggers = workflow[True]  # YAML 1.1 reads the key `on` as true.
+    assert [key for event in triggers.values() if event for key in event
+            if key in ("paths", "paths-ignore")] == []
     jobs = workflow["jobs"]
     runs = [step.get("run") for step in jobs["changes"]["steps"]]
     assert "python3 scripts/check_hook_citations.py" in runs
