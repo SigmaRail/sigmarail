@@ -16,6 +16,8 @@ describe("report highlights in words (#536, #552)", () => {
     expect(highlightWords("Total return: -2.80%")).toBeNull();
     expect(highlightWords("Sharpe: -0.39")).toBeNull();
     expect(highlightWords("Max drawdown: 18.50%")).toBeNull();
+    // The same line after #1005 renames the measure (Architect on c824c60e).
+    expect(highlightWords("Worst drawdown: 18.50%")).toBeNull();
     expect(highlightWords("Orders: 36")).toBeNull();
   });
 });

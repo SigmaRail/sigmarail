@@ -6,7 +6,9 @@ import type { BacktestSection } from "../routes";
  * strategy the run's heading names (the id is under the run header's Details). The report keeps
  * every line as it returns it to every client, MCP included.
  */
-const SHOWN_ELSEWHERE = /^(Total return|Sharpe|Max drawdown|Orders|Model ir_id):/;
+// A stopgap until the data area serves values here, not text (filed by the Architect on #1003);
+// "Worst drawdown" covers #1005's rename of the measure.
+const SHOWN_ELSEWHERE = /^(Total return|Sharpe|Max drawdown|Worst drawdown|Orders|Model ir_id):/;
 
 /** A backtest report highlight as Studio shows it; null for a line not to show. */
 export function highlightWords(highlight: string): string | null {
