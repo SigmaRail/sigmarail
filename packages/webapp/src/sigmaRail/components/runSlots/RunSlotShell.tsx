@@ -4,6 +4,7 @@ import { PanelState } from "../PanelState";
 import { RunFactsProgress } from "./RunFactsProgress";
 import { skippedReason } from "./runSlotModel";
 import type { useRunFactsPages } from "./useRunFactsPages";
+import { formatDate } from "../../lib/format";
 
 /**
  * The states every run slot tab shares (#330, #418): loading, a failed first page, which
@@ -69,8 +70,8 @@ export const cell = "px-2 py-1 text-right tabular-nums";
 export function SessionCell({ session, skipped, onPick }: { session: string; skipped: string | null; onPick: (s: string) => void }) {
   return (
     <th scope="row" className="px-2 py-1 text-left font-normal">
-      <button type="button" className="font-mono text-accent hover:underline" onClick={() => onPick(session)}>
-        {session}
+      <button type="button" className="text-accent hover:underline" onClick={() => onPick(session)}>
+        {formatDate(session)}
       </button>
       {skipped != null ? (
         <span data-testid="session-skipped" className="ml-1 text-ink-muted">
@@ -96,11 +97,11 @@ export function SessionDetail({
   return (
     <section
       data-testid={testId}
-      aria-label={`${slot} on ${row.session}`}
+      aria-label={`${slot} on ${formatDate(row.session)}`}
       className="space-y-2 rounded border border-line bg-surface px-3 py-2 text-[12px]"
     >
       <h4 className="text-[12px] font-semibold text-ink">
-        {slot} on {row.session}
+        {slot} on {formatDate(row.session)}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
       {row.skipped != null ? (

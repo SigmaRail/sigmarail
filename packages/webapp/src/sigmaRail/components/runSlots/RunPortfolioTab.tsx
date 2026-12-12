@@ -12,11 +12,12 @@ import {
 } from "./runSlotModel";
 import { limitWords, reasonWords, statusWords } from "./portfolioWords";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatDate, formatMoney, formatPercent } from "../../lib/format";
 
 const cell = "px-2 py-1 text-right tabular-nums";
-const pct = (v: number | null | undefined) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
+const pct = (v: number | null | undefined) => formatPercent(v);
 const money = (v: number | null | undefined) =>
-  v == null ? "—" : v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  formatMoney(v);
 
 const OUTCOME_WORDS = { taken: "Taken", held: "Held", scaled: "Scaled", skipped: "Skipped", exited: "Exited" } as const;
 
@@ -30,7 +31,7 @@ function PortfolioSession({ row }: { row: SlotRow }) {
   const targets = Object.entries(allocation?.targets ?? {}).sort((a, b) => b[1] - a[1]);
   return (
     <section data-testid="portfolio-session" aria-label={`Portfolio on ${row.session}`} className="space-y-2 rounded border border-line bg-surface px-3 py-2">
-      <h4 className="text-[12px] font-semibold text-ink">Portfolio on {row.session}</h4>
+      <h4 className="text-[12px] font-semibold text-ink">Portfolio on {formatDate(row.session)}</h4>
       {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p> : null}
       {row.skipped == null && !allocation ? <p className="text-ink-muted">No allocation was recorded this session.</p> : null}
       {limits.length ? (
@@ -166,7 +167,7 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
                   <tr key={s.session} className={`border-t border-line/60 ${s.session === picked ? "bg-accent-soft" : ""}`}>
                     <th scope="row" className="px-2 py-1 text-left font-normal">
                       <button type="button" className="font-mono text-accent hover:underline" onClick={() => setPicked(s.session)}>
-                        {s.session}
+                        {formatDate(s.session)}
                       </button>
                       {s.skipped != null ? <span className="ml-1 text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
                     </th>

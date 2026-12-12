@@ -14,18 +14,19 @@ import {
 } from "./runSlotModel";
 import { useRuleName, useRuleNameFrom, type RuleName, type RuleSlot } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatMoney, formatPercent, plural } from "../../lib/format";
 
 /** A stop is set by a Risk rule or attached by an Execution rule's order. */
 const STOP_RULE_SLOTS: readonly RuleSlot[] = ["risk", "execution"];
 
-const price = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
+const price = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
 
 function describeAction(a: RiskAction, ruleName: RuleName): string {
   const by = `by ${ruleName(a.rule)}`;
-  if (a.kind === "exit") return a.fraction == null || a.fraction === 1 ? `exit ${by}` : `sell ${(a.fraction * 100).toFixed(0)}% ${by}`;
+  if (a.kind === "exit") return a.fraction == null || a.fraction === 1 ? `exit ${by}` : `sell ${formatPercent(a.fraction, { digits: 0 })} ${by}`;
   if (a.kind === "set_stop") return `stop set to ${price(a.price)} ${by}`;
   if (a.kind === "cooldown") return `cooldown of ${a.sessions ?? "?"} sessions ${by}`;
-  return `entries paused for ${a.days ?? "?"} days ${by}`;
+  return `entries paused for ${a.days != null ? plural(a.days, "day") : "a number of days not recorded"} ${by}`;
 }
 
 type Position = { quantity?: number; close?: number | null; close_session?: string | null };

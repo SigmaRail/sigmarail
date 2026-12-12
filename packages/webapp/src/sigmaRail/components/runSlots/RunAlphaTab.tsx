@@ -5,6 +5,7 @@ import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
 import { alphaSessionSummary, alphaTickerOutcome, ruleIds, skippedReason, type RuleTrace, type SlotRow } from "./runSlotModel";
 import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatDate, plural } from "../../lib/format";
 
 const cell = "px-2 py-1 text-right tabular-nums";
 const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -14,7 +15,7 @@ function AlphaTicker({ trace }: { trace: RuleTrace }) {
   const ruleName = useRuleName("alpha");
   const details: string[] = [];
   if (outcome.insight?.direction) details.push(outcome.insight.direction);
-  if (outcome.insight?.period_days != null) details.push(`${outcome.insight.period_days} days`);
+  if (outcome.insight?.period_days != null) details.push(plural(outcome.insight.period_days, "day"));
   if (outcome.insight?.setup) details.push(`setup ${outcome.insight.setup}`);
   return (
     <li data-alpha-ticker={trace.symbol} className="space-y-0.5 py-1.5">
@@ -50,7 +51,7 @@ function AlphaSession({ row }: { row: SlotRow }) {
   return (
     <section data-testid="alpha-session" aria-label={`Alpha on ${row.session}`} className="space-y-1 rounded border border-line bg-surface px-3 py-2 text-[12px]">
       <h4 className="text-[12px] font-semibold text-ink">
-        Alpha on {row.session}
+        Alpha on {formatDate(row.session)}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
       {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p> : null}
@@ -142,7 +143,7 @@ export function RunAlphaTab({ runId }: { runId: string }) {
                 <tr key={s.session} className={`border-t border-line/60 ${s.session === picked ? "bg-accent-soft" : ""}`}>
                   <th scope="row" className="px-2 py-1 text-left font-normal">
                     <button type="button" className="font-mono text-accent hover:underline" onClick={() => setPicked(s.session)}>
-                      {s.session}
+                      {formatDate(s.session)}
                     </button>
                     {s.skipped != null ? <span className="ml-1 text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
                   </th>

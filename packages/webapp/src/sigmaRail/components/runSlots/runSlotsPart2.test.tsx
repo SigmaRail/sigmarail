@@ -65,9 +65,9 @@ describe("Universe (#330)", () => {
     facts.mockResolvedValue(page("universe", UNIVERSE_ROWS));
     wrap(<RunUniverseTab runId="run-1" />);
     const table = await screen.findByTestId("run-universe-sessions");
-    expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "2", "—", "—", "—"]);
-    expect(cells(within(table).getByRole("button", { name: "2026-11-04" }).closest("tr")!)).toEqual(["4", "2", "1", "1", "50.0%"]);
-    fireEvent.click(within(table).getByRole("button", { name: "2026-11-04" }));
+    expect(cells(within(table).getByRole("button", { name: "2 Nov 2026" }).closest("tr")!)).toEqual(["3", "2", "—", "—", "—"]);
+    expect(cells(within(table).getByRole("button", { name: "4 Nov 2026" }).closest("tr")!)).toEqual(["4", "2", "1", "1", "50.0%"]);
+    fireEvent.click(within(table).getByRole("button", { name: "4 Nov 2026" }));
     const session = screen.getByTestId("universe-session");
     // One row per ticker, members first (#536).
     const members = within(session).getByTestId("universe-members");
@@ -77,7 +77,7 @@ describe("Universe (#330)", () => {
     expect(cells(members.querySelector('[data-universe-ticker="CCC"]')!)).toEqual(["CCC", "Member", "Entered", expect.stringMatching(/^included/)]);
     expect(cells(members.querySelector('[data-universe-ticker="BBB"]')!)).toEqual(["BBB", "Left out", "Left", "left out by rule u2"]);
     expect(cells(members.querySelector('[data-universe-ticker="DDD"]')!)).toEqual(["DDD", "Left out", "—", "no include rule matched"]);
-    fireEvent.click(within(table).getByRole("button", { name: "2026-11-03" }));
+    fireEvent.click(within(table).getByRole("button", { name: "3 Nov 2026" }));
     expect(screen.getByTestId("universe-session")).toHaveTextContent("The session decided nothing: no data for the session.");
     expect(screen.getByText(/how many rows each query condition removed, are not recorded/)).toBeTruthy();
   });
@@ -136,11 +136,11 @@ describe("Risk (#330)", () => {
     const rules = await screen.findByTestId("run-risk-rules");
     expect(cells(rules.querySelector('[data-risk-rule="r2"]')!)).toEqual(["rule r2", "1", "0", "0"]);
     const table = screen.getByTestId("run-risk-sessions");
-    expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["2", "1", "1", "1"]);
-    fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
+    expect(cells(within(table).getByRole("button", { name: "2 Nov 2026" }).closest("tr")!)).toEqual(["2", "1", "1", "1"]);
+    fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
     const session = screen.getByTestId("risk-session");
-    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("AAA10041.2038.50 (rule r1)stop set to 38.50 by rule r1");
-    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("BBB5012.00noneexit by rule r2");
+    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("AAA100$41.20$38.50 (rule r1)stop set to $38.50 by rule r1");
+    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("BBB50$12.00noneexit by rule r2");
   });
 
   it("says when the strategy has no Risk rules", async () => {
@@ -197,17 +197,17 @@ describe("Execution (#330)", () => {
       "Loaded sessions: 3 orders, 1 filled, 1 rejected, 1 canceled; fees $1.00.",
     );
     const table = screen.getByTestId("run-execution-sessions");
-    expect(cells(within(table).getByRole("button", { name: "2026-11-02" }).closest("tr")!)).toEqual(["3", "1", "0", "1", "1", "2", "$1.00"]);
+    expect(cells(within(table).getByRole("button", { name: "2 Nov 2026" }).closest("tr")!)).toEqual(["3", "1", "0", "1", "1", "2", "$1.00"]);
     // #871: the table starts on sessions with orders; the box shows every session.
     const rowsShown = () => within(screen.getByTestId("run-execution-sessions")).getAllByRole("row").length;
     const withOrders = rowsShown();
     fireEvent.click(screen.getByTestId("execution-only-with-orders"));
     expect(rowsShown()).toBeGreaterThanOrEqual(withOrders);
     fireEvent.click(screen.getByTestId("execution-only-with-orders"));
-    fireEvent.click(within(table).getByRole("button", { name: "2026-11-02" }));
+    fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
     const session = screen.getByTestId("execution-session");
-    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAAOpen: buy 100 shares+100Market on openFilled100 @ 41.25$1.00rule e1 · entry setup “breakout”");
-    expect(session.querySelector('[data-order="2"]')).toHaveTextContent("Limit, for the day · limit 25.00Canceled (expired at the close)");
+    expect(session.querySelector('[data-order="1"]')).toHaveTextContent("AAAOpen: buy 100 shares+100Market on openFilled100 @ $41.25$1.00rule e1 · entry setup “breakout”");
+    expect(session.querySelector('[data-order="2"]')).toHaveTextContent("Limit, for the day · limit $25.00Canceled (expired at the close)");
     expect(session.querySelector('[data-order="3"]')).toHaveTextContent("EEEnot recorded-10Market on openRejected");
     expect(screen.getByTestId("run-execution-purposes")).toHaveTextContent(
       "What they were for: 1 opened a position, 0 added to one, 0 trimmed one, 0 took one to zero shares (a share target of zero); for 2 the run kept no share target, so what they were for can't be told.",
@@ -250,11 +250,11 @@ describe("Execution (#330)", () => {
     );
     wrap(<RunExecutionTab runId="run-1" />);
     const table = await screen.findByTestId("run-execution-sessions");
-    expect(within(table).getByRole("button", { name: "2026-09-01" }).closest("tr")).toHaveTextContent(
+    expect(within(table).getByRole("button", { name: "1 Sep 2026" }).closest("tr")).toHaveTextContent(
       "skipped: no completed 2026-08-31 bar for any symbol: data not loaded",
     );
-    expect(within(table).getByRole("button", { name: "2026-09-02" }).closest("tr")).toHaveTextContent("skipped: reason not recorded");
-    expect(within(table).getByRole("button", { name: "2026-09-03" }).closest("tr")).not.toHaveTextContent("skipped");
+    expect(within(table).getByRole("button", { name: "2 Sep 2026" }).closest("tr")).toHaveTextContent("skipped: reason not recorded");
+    expect(within(table).getByRole("button", { name: "3 Sep 2026" }).closest("tr")).not.toHaveTextContent("skipped");
   });
 
   it("says when no orders were placed", async () => {
