@@ -1603,6 +1603,7 @@ function RunsTab({
         <LiveLogDrawer
           jobId={logModalJob.jobId}
           irId={logModalJob.irId}
+          strategyName={logModalJob.irId ? strategyNames[logModalJob.irId] : null}
           status={logModalJob.status}
           onClose={() => setLogModalJob(null)}
         />

@@ -1,3 +1,4 @@
+import { shortId } from "./IdBadge";
 import { useMemo } from "react";
 import type { MultiRunCompareRunItem } from "../types";
 
@@ -14,10 +15,6 @@ const W = 680;
 const H = 240;
 const PAD = { top: 20, right: 30, bottom: 36, left: 52 };
 
-function truncateId(id: string, head = 6, tail = 4): string {
-  if (id.length <= head + tail + 1) return id;
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
-}
 
 export function MultiEquityCurveChart({
   runs,
@@ -118,7 +115,7 @@ export function MultiEquityCurveChart({
                 style={{ backgroundColor: p.color.hex }}
               />
               <span className="font-semibold text-ink" title={`Run ${p.run.run_id}`}>
-                {labels[p.run.run_id] ?? truncateId(p.run.run_id)}
+                {labels[p.run.run_id] ?? `Backtest ${shortId(p.run.run_id)}`}
               </span>
               {p.run.metrics.total_return != null ? (
                 <span className={p.run.metrics.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}>

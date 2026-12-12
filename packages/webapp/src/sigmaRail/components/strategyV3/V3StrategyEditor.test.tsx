@@ -272,7 +272,7 @@ describe("the caption under a field picker (#715 C4)", () => {
   it("falls back to the basis and description from a server that sends no title", () => {
     renderRef("closeunadj", authoring.fields.map(({ title: _t, meaning: _m, ...f }) => f));
     const close = authoring.fields.find((f) => f.ns === "row" && f.name === "closeunadj")!;
-    expect(screen.getByTestId("field-description").textContent).toBe(`raw · ${close.description}`);
+    expect(screen.getByTestId("field-description").textContent).toBe(`as traded · ${close.description}`); // the basis in words, never its code (#1004)
   });
 });
 

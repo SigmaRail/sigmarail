@@ -31,3 +31,14 @@ describe("the decisions note writes dates as the page does (#1003 step 4)", () =
     expect(screen.getByText("14 Oct 2026, 15:59")).toBeTruthy();
   });
 });
+
+describe("the timeline names its version by a badge, never a cut hash (#1004)", () => {
+  it("shows the version's badge, or says the version wasn't recorded", () => {
+    const { unmount } = render(<StrategyDecisionTimeline events={[]} strategyHash="242584167e4c9a0b" />);
+    expect(screen.getByTestId("id-badge-version")).toHaveAttribute("title", "Version id: 242584167e4c9a0b");
+    expect(screen.queryByText(/spec 242584167e4c/)).toBeNull();
+    unmount();
+    render(<StrategyDecisionTimeline events={[]} />);
+    expect(screen.getByText("version not recorded")).toBeInTheDocument();
+  });
+});

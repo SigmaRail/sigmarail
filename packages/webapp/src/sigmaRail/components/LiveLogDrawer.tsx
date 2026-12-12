@@ -1,3 +1,5 @@
+import { IdBadge } from "./IdBadge";
+import { plainCode } from "../lib/servedTitle";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchBacktestJobLog } from "../api/backtests";
@@ -16,11 +18,14 @@ import {
 export function LiveLogDrawer({
   jobId,
   irId,
+  strategyName,
   status,
   onClose,
 }: {
   jobId: string;
   irId?: string | null;
+  /** The strategy's saved name, when Studio has it. */
+  strategyName?: string | null;
   status?: string;
   onClose: () => void;
 }) {
@@ -62,16 +67,16 @@ export function LiveLogDrawer({
                 aria-hidden="true"
                 className={isLive ? "h-2.5 w-2.5 rounded-full bg-emerald-500" : "h-2.5 w-2.5 rounded-full bg-muted-foreground"}
               />
-              <DialogTitle className="text-sm font-semibold">
-                Execution log · {jobId.slice(0, 8)}…{jobId.slice(-4)}
-              </DialogTitle>
-              <Badge variant={isLive ? "success" : "muted"} className="font-mono text-[10px]">
-                {status || "running"}
+              <DialogTitle className="text-sm font-semibold">Execution log</DialogTitle>
+              <IdBadge kind="backtest" id={jobId} />
+              <Badge variant={isLive ? "success" : "muted"} className="text-[10px]">
+                {plainCode(status || "running")}
               </Badge>
             </div>
             {irId ? (
-              <DialogDescription className="mt-1 truncate font-mono text-xs">
-                Strategy: {irId}
+              <DialogDescription className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                <span className="truncate">Strategy: {strategyName || "name not recorded"}</span>
+                <IdBadge kind="strategy" id={irId} />
               </DialogDescription>
             ) : null}
           </div>

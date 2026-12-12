@@ -389,7 +389,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
   test("with the preview refused, draws the run's line, says why, and words each row's outcome (#812)", async () => {
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules (from run 7bbffb95, 27 Nov 2026 → 30 Nov 2026)",
+      "Members after rules (from this version's backtest, 27 Nov 2026 → 30 Nov 2026)",
     );
     expect(fetchBacktestRuns).toHaveBeenCalledWith(expect.objectContaining({ irId: "rs-leaders", irContentHash: "sha256:rev1" }));
     expect(await screen.findByTestId("v3-universe-after-rules-refused")).toHaveTextContent(
@@ -437,7 +437,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     const line = await screen.findByTestId("sector-chart-after-rules");
     // The run read 2026-11-26 and 2026-11-27; only 11-27 is a session the chart shows.
     expect(line.getAttribute("points")!.trim().split(" ")).toHaveLength(1);
-    expect(screen.getByTestId("sector-chart-after-rules-legend")).toHaveTextContent("Members after rules (from run 7bbffb95");
+    expect(screen.getByTestId("sector-chart-after-rules-legend")).toHaveTextContent("Members after rules (from this version's backtest");
   });
 
   test("a run outside the window keeps its legend, saying to widen the window (#810 review)", async () => {
@@ -454,7 +454,7 @@ describe("members after the rules, from a run of this revision (#750 data amendm
     } as any);
     renderResults(null, doc, REV);
     expect(await screen.findByTestId("sector-chart-after-rules-legend")).toHaveTextContent(
-      "Members after rules: run 7bbffb95 covers 27 Nov 2026 → 30 Nov 2026; widen the window",
+      "Members after rules: this version's backtest covers 27 Nov 2026 → 30 Nov 2026; widen the window",
     );
     expect(screen.queryByTestId("sector-chart-after-rules")).toBeNull();
   });

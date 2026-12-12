@@ -4,7 +4,7 @@ import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 import { DescribedText, fallbackDescription, useExprView } from "./V3ExprView";
-import { fieldName, namespaceName, nodeName, servedLabel } from "../../lib/servedTitle";
+import { fieldName, namespaceName, nodeName, plainCode, servedLabel } from "../../lib/servedTitle";
 
 export type ExprExpect = "bool" | "number" | "any";
 
@@ -367,7 +367,7 @@ type FieldChoice = { name: string; type?: string; basis?: string; description?: 
  * description, after the price basis.
  */
 function FieldCaption({ field }: { field: FieldChoice }) {
-  const basis = field.basis && field.basis !== "none" ? field.basis.replace(/_/g, "-") : null;
+  const basis = field.basis && field.basis !== "none" ? (BASIS_WORDS[field.basis] ?? plainCode(field.basis)) : null;
   const text = field.title ?? field.description;
   if (!text && !basis) return null;
   return (

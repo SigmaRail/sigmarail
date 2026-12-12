@@ -200,15 +200,14 @@ export function V3UniverseResults({
   const runVerdicts = useRunUniverseSession(runId, runSession).data ?? null;
   const runAfterRules = useMemo(() => {
     if (!matchingRun || !runCounts?.counts.size) return null;
-    const run = matchingRun.runId.slice(0, 8);
     const days = [...runCounts.counts.keys()].sort();
     const first = matchingRun.start || days[0]!;
     const last = matchingRun.end || days[days.length - 1]!;
     const covers = formatDateRange(first.slice(0, 10), last.slice(0, 10));
     return {
       counts: runCounts.counts,
-      label: `Members after rules (from run ${run}, ${covers})`,
-      outsideLabel: `Members after rules: run ${run} covers ${covers}; widen the window`,
+      label: `Members after rules (from this version's backtest, ${covers})`,
+      outsideLabel: `Members after rules: this version's backtest covers ${covers}; widen the window`,
     };
   }, [matchingRun, runCounts]);
   const previewAfterRules = useMemo(() => {
