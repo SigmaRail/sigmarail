@@ -135,6 +135,9 @@ and one goal. Every role follows these rules:
   commits says "clean" or its blocking findings are fixed (owner, 2026-12-11;
   [`docs/architecture/code-health.md`](docs/architecture/code-health.md)). It tells the Lead with the
   status block and sends the Architect the commit SHAs; the Architect reviews within the hour.
+  Tests follow the owner's Test quality standard (2026-12-11;
+  [`code-health.md`](docs/architecture/code-health.md#test-quality-owner-2026-12-11)): fails first,
+  exact values, mock only the outside world, no silent skips.
   The goal's pull request says `Closes #<n>` for each issue. Post status blocks on it with links,
   never retold content.
 - **Hard stop** at 3 attempts on one failure or 2 hours: stop and report with the status block.

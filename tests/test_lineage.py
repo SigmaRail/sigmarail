@@ -234,3 +234,129 @@ def test_a_per_ticker_transform_reading_its_only_source_by_date_expects_that_sou
     assert "`table` = 'screener_forward_returns_daily'" in lineage.expected_sql(node, none), (
         "with no source state, only what is recorded"
     )
+
+
+# --- snapshots are never deleted (#996) --------------------------------------------------------
+
+
+class SnapshotTable:
+    """``ticker_classification_daily`` as the driver sees it: rows of (date, build_id).
+
+    The view writes a date only when it has no snapshot yet, so rerunning a piece writes
+    nothing; ``command`` applies the driver's row deletes to the rows.
+    """
+
+    def __init__(self, rows, newest, tickers):
+        self.rows = list(rows)
+        self.newest, self.tickers = newest, tickers
+        self.commands = []
+
+    def command(self, sql, **kwargs):
+        self.commands.append(sql)
+        if sql.startswith("DELETE FROM `ticker_classification_daily`") or sql.startswith(
+            "DELETE FROM ticker_classification_daily"
+        ):
+            # The chunk's rows not written by this run (build_id 2).
+            assert "build_id` != 2" in sql or "build_id != 2" in sql, sql
+            self.rows = [r for r in self.rows if r[1] == 2]
+
+    def query(self, sql, **kwargs):
+        self.queries = getattr(self, "queries", []) + [sql]
+        have = sum(1 for d, _ in self.rows if d == self.newest)
+
+        class Result:
+            result_rows = [(self.newest, have, self.tickers)]
+
+        return Result()
+
+    def insert(self, *a, **k):
+        pass
+
+
+def _snapshot_driver(monkeypatch, table, snapshot):
+    node = _node("ticker_classification_daily", kind="date", scoped=False, sources=("daily_metrics", "tickers"))
+    node.has_build_id, node.snapshot = True, snapshot
+    driver = object.__new__(lineage.Driver)
+    driver.client, driver.settings, driver.build_id, driver.build_text = table, {}, 2, "2"
+    driver.hook = None
+    driver.log = lambda *a: None
+
+    class Pop:
+        _chunk_scope = None
+
+        @staticmethod
+        def _execute_transform_for_chunk_with_recovery(*a, **k):
+            return True  # every date in the chunk already has its snapshot: nothing is written
+
+    driver.pop = Pop()
+    monkeypatch.setattr(lineage, "query_staleness", lambda *a, **k: [])
+    monkeypatch.setattr(lineage.Driver, "_hook", lambda self, *a: None)
+    monkeypatch.setattr(lineage.Driver, "_written_range", lambda self, node, chunk: chunk)
+    monkeypatch.setattr(lineage.Driver, "_fingerprint", lambda self, node, where, kind=None: {})
+    monkeypatch.setattr(lineage.Driver, "_empty_fp", lambda self: 0)
+    return driver, node
+
+
+# The nightly (build 1) wrote the 12-08 and 12-10 snapshots; the 12-11 catch-up (build 2)
+# reran the date pieces 12-08 to 12-10.
+NIGHTLY = [(date(2026, 12, 8), 1)] * 5 + [(date(2026, 12, 10), 1)] * 5
+CATCH_UP = Chunk(date(2026, 12, 8), date(2026, 12, 10))
+
+
+def test_the_old_delete_loses_snapshots_a_rerun_does_not_rewrite(monkeypatch):
+    table = SnapshotTable(NIGHTLY, newest=date(2026, 12, 10), tickers=5)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=False)
+    driver._build_chunk(node, [], CATCH_UP)
+    assert table.rows == [], "what #996 saw on staging"
+
+
+def test_a_rerun_keeps_every_snapshot_row(monkeypatch):
+    table = SnapshotTable(NIGHTLY, newest=date(2026, 12, 10), tickers=5)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=True)
+    driver._build_chunk(node, [], CATCH_UP)
+    assert table.rows == NIGHTLY
+    assert not any(c.startswith("DELETE FROM `ticker_classification_daily`")
+                   or c.startswith("DELETE FROM ticker_classification_daily") for c in table.commands)
+
+
+def test_a_short_snapshot_of_the_newest_date_fails_the_run(monkeypatch):
+    # 12-07 on staging: 3 rows where about 12,000 tickers were expected.
+    table = SnapshotTable([(date(2026, 12, 7), 1)] * 3, newest=date(2026, 12, 7), tickers=12_000)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=True)
+    with pytest.raises(RuntimeError, match="3 rows for 12,000 tickers") as raised:
+        driver._build_chunk(node, [], Chunk(date(2026, 12, 7), date(2026, 12, 7)))
+    # The error names the recovery: delete the short rows while the date is newest, then rerun.
+    assert "ALTER TABLE ticker_classification_daily DELETE WHERE date = '2026-12-07'" in str(raised.value)
+    assert "stops later transforms until the next data date" in str(raised.value)
+    assert "the Lead runs" in str(raised.value)
+    # The expected count leaves out index symbols, as the view does.
+    assert "NOT startsWith(dm.ticker, '^')" in table.queries[-1]
+
+
+def test_a_full_snapshot_or_a_chunk_without_the_newest_date_passes(monkeypatch):
+    table = SnapshotTable([(date(2026, 12, 7), 1)] * 11_000, newest=date(2026, 12, 7), tickers=12_000)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=True)
+    driver._build_chunk(node, [], Chunk(date(2026, 12, 7), date(2026, 12, 7)))
+    short = SnapshotTable([], newest=date(2026, 12, 7), tickers=12_000)
+    driver, node = _snapshot_driver(monkeypatch, short, snapshot=True)
+    driver._build_chunk(node, [], Chunk(date(2026, 11, 1), date(2026, 11, 30)))
+
+
+def test_only_snapshot_tables_are_marked_and_populate_shares_the_list():
+    from sigmarail.populate import DataPopulator
+
+    assert lineage.SNAPSHOT_TABLES == {"ticker_classification_daily"}
+    assert DataPopulator.SNAPSHOT_TABLES == set(lineage.SNAPSHOT_TABLES)
+
+
+def test_a_snapshot_orphan_keeps_its_rows_and_says_so(monkeypatch):
+    table = SnapshotTable(NIGHTLY, newest=date(2026, 12, 10), tickers=5)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=True)
+    lines = []
+    driver.log = lines.append
+    deleted = []
+    monkeypatch.setattr(lineage, "delete_where", lambda client, target, conds: deleted.append(target))
+    driver._delete_orphans(node, [("", date(2026, 12, 8), date(2026, 12, 8))])
+    assert deleted == ["build_state"]
+    assert lines == ["🧹 ticker_classification_daily: deleted the build state of 1 orphan piece(s); "
+                     "its rows are kept (snapshot)"]

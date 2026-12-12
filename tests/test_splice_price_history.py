@@ -1,5 +1,7 @@
 """Test-first: 4-for-1 splice across 5y window vs frozen older closeunadj."""
 
+import shutil
+import subprocess
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +10,7 @@ import pandas as pd
 import pytest
 
 from sigmarail.splice_price_history import (
+    DEFAULT_MAX_QUERY_SIZE,
     MONTHS_PER_INSERT,
     SpliceError,
     SpliceFactor,
@@ -16,6 +19,7 @@ from sigmarail.splice_price_history import (
     compute_splice_factor,
     factors_from_download_vs_ch,
     month_windows,
+    query_size_settings,
 )
 
 
@@ -164,7 +168,8 @@ def test_factors_spanning_more_than_100_partitions_are_written_in_month_windows(
     for sql, (start, end) in zip(client.commands, month_windows(date(1998, 1, 2), date(2026, 11, 27))):
         assert f"p.date >= toDate('{start}')" in sql and f"p.date < toDate('{end}')" in sql
         assert "p.date < f.splice_date" in sql
-        assert "p.ticker IN ('LAB', 'AAPL')" in sql
+        assert "('LAB', '2026-11-27', 35.0, 35.0)" in sql and "('AAPL', '2021-11-29', 1.0, 0.998)" in sql
+        assert "p.ticker IN (SELECT ticker FROM factors)" in sql
         assert "'SAME'" not in sql
         assert "max_partitions_per_insert_block" not in sql, "fits the limit rather than raising it"
 
@@ -260,3 +265,90 @@ def test_the_step_error_lists_the_downloads_already_spliced(tmp_path, monkeypatc
     with pytest.raises(sp.SpliceStepError) as err:
         sp.splice_downloaded_price_csvs(object(), tmp_path)
     assert err.value.spliced == [("sep", tmp_path / "SHARADAR_SEP_a.csv")]
+
+
+# --- any number of factors (#1020) ----------------------------------------------
+
+
+def _many_factors(n, splice_date="2020-06-01"):
+    return [
+        # Ticker i has factor 1 + i/10,000, so none is 1 (a factor of 1 needs no splice).
+        SpliceFactor(f"T{i:05d}.XYZW", splice_date, px_factor=1.0 + i / 1e4, tr_factor=1.0 + i / 2e4)
+        for i in range(1, n + 1)
+    ]
+
+
+class _SettingsClient(_FakeClient):
+    """Records the settings each statement is sent with."""
+
+    def __init__(self, first, fail_on=None):
+        super().__init__(first, fail_on)
+        self.settings = []
+
+    def query(self, sql, parameters=None, settings=None):
+        return super().query(sql, parameters)
+
+    def command(self, sql, settings=None):
+        super().command(sql)
+        self.settings.append(settings or {})
+
+
+def test_three_thousand_factors_fit_one_statement_per_window_under_the_default_query_size():
+    sql = build_splice_insert_sql("sfp", _many_factors(3000), window=(date(1997, 12, 1), date(2001, 12, 1)))
+    # 2,077 SFP factors passed 256 KiB on 2026-12-11 when each was its own SELECT.
+    assert len(sql.encode()) < DEFAULT_MAX_QUERY_SIZE
+    assert query_size_settings(sql) == {}
+    assert "UNION ALL" not in sql
+    assert sql.count("'T0") == 3000, "each ticker is named once, in the values() table"
+
+
+def test_a_statement_past_the_default_is_sent_with_a_max_query_size_that_holds_it():
+    client = _SettingsClient(date(1998, 1, 2))
+    written = apply_splice_factors(client, "sfp", _many_factors(12000), months_per_insert=48)
+    assert written == len(client.commands) > 1
+    for sql, settings in zip(client.commands, client.settings):
+        assert len(sql.encode()) > DEFAULT_MAX_QUERY_SIZE
+        assert settings["max_query_size"] > len(sql.encode())
+
+
+def test_a_failed_window_among_many_factors_still_names_exactly_the_windows_written():
+    # One statement per window, whatever the factor count: a window is written whole or not at all.
+    client = _SettingsClient(date(1998, 1, 2), fail_on=2)
+    with pytest.raises(SpliceError) as caught:
+        apply_splice_factors(client, "sfp", _many_factors(12000))
+    windows = month_windows(date(1998, 1, 2), date(2020, 6, 1))
+    assert caught.value.windows_written == windows[:2]
+    assert len(caught.value.factors) == 12000
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+def test_three_thousand_factors_scale_each_ticker_by_its_own_factor_in_clickhouse_local():
+    factors = _many_factors(3000)
+    sql = build_splice_insert_sql("sfp", factors, window=(date(1997, 12, 1), date(2021, 12, 1)))
+    setup = (
+        "CREATE TABLE sfp (ticker String, date Date, open Float64, high Float64, low Float64, close Float64, "
+        "volume Float64, closeadj Float64, closeunadj Float64, lastupdated DateTime) "
+        "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);\n"
+        # Each ticker: one bar before its splice date and one on it.
+        "INSERT INTO sfp SELECT concat('T', leftPad(toString(number % 3000 + 1), 5, '0'), '.XYZW'), "
+        "if(number < 3000, toDate('1999-01-04'), toDate('2020-06-01')), 10, 10, 10, 10, 100, 10, 10, "
+        "toDateTime('2020-01-01') FROM numbers(6000);\n"
+    )
+    query = (
+        "SELECT date, count(), round(sum(close), 4), round(sum(closeadj), 4), round(sum(volume * close), 2), "
+        "sum(closeunadj) FROM sfp FINAL GROUP BY date ORDER BY date FORMAT TSV"
+    )
+    done = subprocess.run(
+        # On stdin: 3,000 factors exceed Linux's 128 KiB limit on one argument (#1030).
+        ["clickhouse", "local", "--multiquery"], input=setup + sql + ";\n" + query,
+        capture_output=True, text=True, timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    before, on = [line.split("\t") for line in done.stdout.splitlines()]
+    px = sum(f.px_factor for f in factors) * 10
+    tr = sum(f.tr_factor for f in factors) * 10
+    assert before[:2] == ["1999-01-04", "3000"]
+    assert float(before[2]) == pytest.approx(px) and float(before[3]) == pytest.approx(tr)
+    assert float(before[4]) == pytest.approx(3000 * 100 * 10), "volume scales inversely to price"
+    assert before[5] == "30000", "closeunadj is never scaled"
+    assert on[:4] == ["2020-06-01", "3000", "30000", "30000"], "bars on the splice date are left as they are"

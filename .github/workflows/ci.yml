@@ -86,8 +86,19 @@ jobs:
           fi
       - name: Extension contracts match their SQL manifests
         run: python tools/generate_extension_contracts.py --check
+      # The transform SQL tests run each view in `clickhouse local` and skip without the binary
+      # (needs_local, #1030). Copy it from the test stack's server image, pinned by digest, so
+      # they run on every Python change, src/sigmarail/sql/ included.
+      - name: Install the ClickHouse binary for the SQL tests
+        run: |
+          image=clickhouse/clickhouse-server:26.5@sha256:84d05b9c205e8de9d8e471fc8fbb3aaf0c07a8bec1bd57ac3a4a4ac2399abe38
+          id=$(docker create "$image")
+          sudo docker cp "$id:/usr/bin/clickhouse" /usr/local/bin/clickhouse
+          docker rm "$id" >/dev/null
+          clickhouse local --query "SELECT 'clickhouse local ' || version()"
       - name: Run tests that need no database
-        run: python -m pytest
+        # -rs lists every skip with its reason, so a SQL test skipped for a missing binary shows.
+        run: python -m pytest -rs
 
   webapp:
     needs: changes
