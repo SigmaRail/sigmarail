@@ -15,7 +15,6 @@ const NOT_YET_MIGRATED = [
   "components/AlphaMembershipProbe.tsx",
   "components/DataTable.tsx",
   "components/LeftRail.tsx",
-  "components/MonitorView.tsx",
   "components/OptimizerRunInspector.tsx",
   "components/workbench/FieldEvaluatorDrawer.tsx",
   "components/workbench/MiniSparklineCard.tsx",
