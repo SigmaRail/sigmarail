@@ -158,7 +158,7 @@ class DataPopulator:
 
     # Snapshots that are written once and never rewritten (ADR 0047 rule 3): their
     # history can't be rebuilt from any source, so --rebuild never drops them.
-    SNAPSHOT_TABLES = {'ticker_classification_daily'}
+    SNAPSHOT_TABLES = set(lineage.SNAPSHOT_TABLES)
 
     # Before the earliest SEP/SFP session (1997-12-31); a full-history
     # refresh starts here.
