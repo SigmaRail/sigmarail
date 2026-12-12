@@ -34,6 +34,8 @@ describe("BacktestRunSetupDialog (issue #443)", () => {
     expect(shown.className).toMatch(/\bmin-w-0\b/);
     const trigger = screen.getByRole("combobox", { name: "Strategy" });
     expect(trigger.getAttribute("title")).toBe(LONG_TITLE);
+    // The chosen strategy's id rides on the trigger, not on screen, for tests to find (#1004).
+    expect(trigger).toHaveAttribute("data-ir-id", IR_ID);
 
     // The dialog's one grid track can shrink below its content, and so can its body.
     const dialog = screen.getByRole("dialog");

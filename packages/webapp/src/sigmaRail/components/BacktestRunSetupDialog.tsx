@@ -148,7 +148,7 @@ export function BacktestRunSetupDialog({
       <label className="block min-w-0 space-y-1 text-xs font-medium">
         <span>Strategy</span>
         <Select value={irId} onValueChange={setIrId}>
-          <SelectTrigger aria-label="Strategy" title={selectedLabel} className="w-full min-w-0">
+          <SelectTrigger aria-label="Strategy" title={selectedLabel} data-ir-id={irId || undefined} className="w-full min-w-0">
             <SelectValue placeholder={specsQuery.isLoading ? "Loading strategies…" : "Choose a saved strategy"}>
               {selectedLabel ? (
                 <span data-testid="backtest-setup-strategy" className="block min-w-0 truncate">

@@ -255,7 +255,9 @@ describe("returned fields are the table's columns (#833)", () => {
     await screen.findByTestId("v3-universe-rows");
     fireEvent.click(screen.getAllByTestId("add-column")[0]!);
     fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "adv20" } });
-    fireEvent.click(within(screen.getByTestId("add-column-choices")).getByText("Average daily dollar volume, 20 sessions (USD)"));
+    const adv = within(screen.getByTestId("add-column-choices")).getByText("Average daily dollar volume, 20 sessions (USD)");
+    expect(adv.closest("button")).toHaveAttribute("data-field", "adv20_dollar"); // e2e finds a choice by it
+    fireEvent.click(adv);
     expect(fieldNames().at(-1)).toBe("adv20_dollar");
     expect(current.universe.query!.fields.adv20_dollar).toEqual({ type: "ref", ns: "row", field: "adv20_dollar" });
   });

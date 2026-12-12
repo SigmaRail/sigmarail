@@ -44,7 +44,10 @@ test(
     await page.goto(`/en/backtests?ir_id=${encodeURIComponent(irId)}`);
     await page.getByRole('button', { name: 'New backtest' }).click();
     const dialog = page.getByRole('dialog', { name: 'New backtest' });
-    await expect(dialog.getByRole('combobox').first()).toContainText(irId, { timeout: PAGE_TIMEOUT_MS });
+    // The combobox shows the title; the chosen strategy is checked by the id it carries (#1004).
+    const strategy = dialog.getByRole('combobox', { name: 'Strategy' });
+    await expect(strategy).toHaveAttribute('data-ir-id', irId, { timeout: PAGE_TIMEOUT_MS });
+    await expect(strategy).toContainText('E2E trend breakout');
     const dates = dialog.locator('input[type="date"]');
     await dates.nth(0).fill(START);
     await dates.nth(1).fill(END);

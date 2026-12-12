@@ -308,6 +308,7 @@ function AddColumn({
                 <button
                   type="button"
                   className={itemClass}
+                  data-field={f.name}
                   title={`${f.meaning ?? f.description ?? ""}${f.meaning || f.description ? " " : ""}Exact name: ${f.name}`}
                   onClick={() => {
                     close();
