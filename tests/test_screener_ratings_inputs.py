@@ -1,0 +1,117 @@
+"""screener_ratings reads only what a session knew (ADR 0106, #983).
+
+Runs transforms 82 and 122 in ``clickhouse local`` over synthetic rows: DAILY's ratios count
+from the session after their row, the industry label is the snapshot on or before the session,
+and the market flag is computed by screener_ratings_daily.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from sigmarail.sql_script import split_sql_statements
+from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+
+SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema"
+RATINGS = "17-screener-ratings.sql"
+RATINGS_DAILY = "178-schema-screener_ratings_daily.sql"
+SOURCES = (
+    "daily_fundamentals", "stage_analysis", "daily_metrics_derived", "technical_ratings", "daily",
+    "ticker_classification_daily", "industry_group_strength", "market_regime_signals_daily",
+    "accumulation_distribution_rating",
+)
+# Monday 2024-06-03 to Wednesday 2024-06-05; Friday 2024-05-31 before them.
+SESSIONS = ("2024-06-03", "2024-06-04", "2024-06-05")
+
+needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+
+
+def _config(name):
+    return json.loads(re.search(r"COMMENT '(\{.*\})'\nAS", (SCHEMA / name).read_text()).group(1))
+
+
+def _create_table(name):
+    pattern = re.compile(rf"(?m)^CREATE TABLE IF NOT EXISTS {name}\s*$")
+    for path in sorted(SCHEMA.glob("*.sql")):
+        for statement in split_sql_statements(path.read_text()):
+            if pattern.search(statement):
+                return statement
+    raise AssertionError(name)
+
+
+def _run(inserts, select):
+    sql = ";\n".join(_create_table(n) for n in SOURCES) + ";\n"
+    sql += (SCHEMA / RATINGS).read_text() + "\n" + (SCHEMA / RATINGS_DAILY).read_text() + "\n"
+    sql += "INSERT INTO daily_fundamentals (ticker, date) VALUES " + ",".join(f"('AAA','{d}')" for d in SESSIONS) + ";\n"
+    sql += "".join(i + ";\n" for i in inserts)
+    params = {"chunk_start_date": SESSIONS[0], "chunk_end_date": SESSIONS[-1]}
+    for name in (RATINGS, RATINGS_DAILY):
+        sql += chunk_insert_sql(parse_transform((SCHEMA / name).read_text()), params) + ";\n"
+    sql += select + " FORMAT TSV;\n"
+    done = subprocess.run(["clickhouse", "local", "--multiquery"], input=sql, capture_output=True, text=True,
+                          timeout=300, check=False)
+    assert done.returncode == 0, done.stderr[:2000]
+    return {r[0]: tuple(r[1:]) for r in (line.split("\t") for line in done.stdout.splitlines())}
+
+
+def test_ratings_declare_only_point_in_time_inputs():
+    config = _config(RATINGS)
+    assert config["reads"]["daily"] == ["pb", "pe", "ps"]
+    for gone in ("daily_valuation", "tickers", "market_regime_signals_daily", "daily_fundamentals_restated"):
+        assert gone not in config["sources"], gone
+    assert "ticker_classification_daily" in config["sources"]
+    assert config["lookback"] == "7d"
+    assert not any(c.startswith("mrt_") for c in config["reads"]["daily_fundamentals"])
+    assert {"art_roe", "art_currentratio", "art_grossmargin", "art_netmargin"} <= set(config["reads"]["daily_fundamentals"])
+    assert "is_bull_market" not in (SCHEMA / RATINGS).read_text().split("CREATE TABLE IF NOT EXISTS screener_ratings")[1].split("ENGINE")[0]
+    daily = _config(RATINGS_DAILY)
+    assert "is_bull_market" not in daily["reads"]["screener_ratings"]
+    assert daily["reads"]["market_regime_signals_daily"] == ["weekly_allocation_fraction"]
+
+
+@needs_local
+def test_valuation_for_a_session_is_unchanged_by_that_sessions_daily_row():
+    # The row dated 06-04 carries a filing dated 06-04 (ps 3 -> 20): it counts from 06-05.
+    got = _run(
+        ["INSERT INTO daily (ticker, date, pe, pb, ps) VALUES "
+         "('AAA','2024-05-31',18,4,3),('AAA','2024-06-03',18,4,3),('AAA','2024-06-04',18,4,20),('AAA','2024-06-05',18,4,20)"],
+        "SELECT toString(date), valuation_rating FROM screener_ratings FINAL ORDER BY date",
+    )
+    assert got["2024-06-03"] == ("65",)       # (70 + 55 + 70) / 3
+    assert got["2024-06-04"] == ("65",), "the filing dated 06-04 is not known on 06-04"
+    assert got["2024-06-05"] == ("45",)       # (70 + 55 + 10) / 3
+
+
+@needs_local
+def test_valuation_is_unknown_without_a_daily_row_in_the_seven_days_before():
+    got = _run(["INSERT INTO daily (ticker, date, pe, pb, ps) VALUES ('AAA','2024-05-27',18,4,3)"],
+               "SELECT toString(date), ifNull(toString(valuation_rating), 'NULL') FROM screener_ratings FINAL ORDER BY date")
+    # 05-27 is seven days before 06-03 and eight before 06-04.
+    assert got == {"2024-06-03": ("65",), "2024-06-04": ("NULL",), "2024-06-05": ("NULL",)}
+
+
+@needs_local
+def test_is_leading_industry_follows_a_label_change_from_its_snapshot_session():
+    got = _run(
+        ["INSERT INTO ticker_classification_daily (ticker, date, sicindustry) VALUES "
+         "('AAA','1970-01-01','Software'),('AAA','2024-06-04','Hardware')",
+         "INSERT INTO industry_group_strength (date, industry, industry_group_rank) VALUES " + ",".join(
+             f"('{d}','Software',90),('{d}','Hardware',10)" for d in SESSIONS)],
+        "SELECT toString(date), toString(is_leading_industry) FROM screener_ratings FINAL ORDER BY date",
+    )
+    assert got == {"2024-06-03": ("true",), "2024-06-04": ("false",), "2024-06-05": ("false",)}
+
+
+@needs_local
+def test_is_bull_market_is_computed_by_the_daily_slice():
+    got = _run(
+        ["INSERT INTO market_regime_signals_daily (date, weekly_allocation_fraction) VALUES "
+         "('2024-06-03',0.8),('2024-06-04',0.5),('2024-06-05',0.2)"],
+        "SELECT toString(date), toString(is_bull_market) FROM screener_ratings_daily FINAL ORDER BY date",
+    )
+    assert got == {"2024-06-03": ("true",), "2024-06-04": ("true",), "2024-06-05": ("false",)}

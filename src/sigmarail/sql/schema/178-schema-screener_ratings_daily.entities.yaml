@@ -248,7 +248,7 @@ entities:
   kind: concept
   title: Market in a bull regime (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "Market in bull regime: weekly_allocation_fraction >= 0.50 in market_regime_signals_daily for the session; unknown without a row (ADR 0106 rule 4)"
   binds:
     column: is_bull_market
     table: screener_ratings_daily
@@ -257,7 +257,7 @@ entities:
   kind: concept
   title: In a leading industry group (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "From screener_ratings: industry_group_rank >= 75 for the ticker's industry label in the latest classification snapshot on or before the session. Past sessions use, in effect, today's industry labels; classification_pit is the guard (ADR 0047 rule 4, 0106 rule 3)"
   binds:
     column: is_leading_industry
     table: screener_ratings_daily

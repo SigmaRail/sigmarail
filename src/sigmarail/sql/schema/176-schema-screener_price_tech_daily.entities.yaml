@@ -992,7 +992,7 @@ entities:
   kind: concept
   title: Industry group strength rank (percentile 0-100)
   unit: percentile
-  definition: "Percentile of this stock's SIC industry among all industries by average RS rating on the data date (0–100; higher is stronger, unlike rankings where 1 is best). Small industries count too, so a one-stock group can top the list. Unknown when the stock has no SIC industry."
+  definition: "Percentile of this stock's SIC industry among all industries by average RS rating on the data date (0–100; higher is stronger, unlike rankings where 1 is best). Small industries count too, so a one-stock group can top the list. The industry is the stock's label in the latest classification snapshot on or before the data date; no genuine snapshot exists before late 2026, so past sessions use, in effect, today's industry labels, and classification_pit is the guard. Unknown when the stock has no SIC industry."
   binds:
     column: industry_group_rank
     table: screener_price_tech_daily

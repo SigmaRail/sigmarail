@@ -72,7 +72,7 @@ class TestScreenerRatingsSchema:
             # Screens
             'screen_eps_yearly', 'screen_revenue_yearly', 'screens_passed',
             # Flags
-            'has_vcp_setup', 'is_stage_2_advancing', 'is_bull_market'
+            'has_vcp_setup', 'is_stage_2_advancing'
         ]
         
         for field in required_fields:
