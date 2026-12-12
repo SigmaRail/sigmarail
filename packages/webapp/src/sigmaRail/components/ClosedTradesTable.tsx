@@ -18,6 +18,7 @@ import type { ChartOrigin } from "../routes";
 import { TickerLink } from "./TickerLink";
 import { Learnable } from "../learn/Learnable";
 import { PanelState, type PanelStatus } from "./PanelState";
+import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -29,9 +30,7 @@ type OpenFilterMode = "all" | "gains" | "drawdowns";
  * several buys holds several lots; sales use the oldest shares first, as LEAN matches them.
  */
 export function openLotsWords(lots: number, positions: number): string {
-  const lotWord = lots === 1 ? "lot" : "lots";
-  const positionWord = positions === 1 ? "position" : "positions";
-  return `${lots} purchase ${lotWord} still held in ${positions} ${positionWord}; sales use the oldest shares first`;
+  return `${plural(lots, "purchase lot")} still held in ${plural(positions, "position")}; sales use the oldest shares first`;
 }
 
 /**
@@ -41,23 +40,33 @@ export function openLotsWords(lots: number, positions: number): string {
  * of the run's trades are loaded it says so.
  */
 export function closedWinRateWords(wins: number, loaded: number, total?: number | null): string {
-  const pct = loaded ? Math.round((wins / loaded) * 100) : 0;
-  const ofWhat = total != null && total > loaded ? `${loaded} loaded of ${total} closed trades` : `${loaded} closed trades`;
+  const pct = formatPercent(loaded ? wins / loaded : 0, { digits: 0 });
+  const ofWhat =
+    total != null && total > loaded ? `${formatNumber(loaded)} loaded of ${plural(total, "closed trade")}` : plural(loaded, "closed trade");
   // Never "win rate" alone here: that name is the closing-fill figure (#866, ADR 0089 rule 4).
-  return `${wins} of ${ofWhat} made money before fees (${pct}%)`;
+  return `${formatNumber(wins)} of ${ofWhat} made money before fees (${pct})`;
 }
 
-/** Money with its sign written one way everywhere (#688 review): `+$1,234.50`, `−$1,654.05`. */
+/** A trade's money with its sign written one way everywhere (#688 review, #1003): `+$1,234.50`, `−$1,654.05`, `$0.00`. */
 export function signedMoney(value: number): string {
-  const amount = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `${value < 0 ? "−" : "+"}$${amount}`;
+  return formatMoney(value, { digits: 2, sign: "always" });
 }
+
+const price = (v: number) => formatMoney(v, { digits: 2 });
+/** The recorded day of a trade's time, as the page writes dates; the time itself is the exchange's. */
+const tradeDay = (time: string | null | undefined) => (time ? formatDate(time.slice(0, 10)) : MISSING);
+const tradeReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
+/** How long a closed trade was held, from LEAN's "days.hours:minutes:seconds". */
+const heldFor = (duration: string | undefined) => {
+  const seconds = parseLeanDuration(duration);
+  return seconds == null ? MISSING : formatDuration({ seconds });
+};
 
 /** A trade row's value for Learn mode: its recorded side, size, entry, exit and result. */
 function tradeValue(t: ClosedTradeItem, closed: boolean): string {
-  const entry = `${t.direction} ${Math.abs(t.quantity).toLocaleString()} ${t.symbol}, entry $${t.entry_price.toFixed(2)} on ${t.entry_time.slice(0, 10)}`;
+  const entry = `${t.direction} ${formatNumber(Math.abs(t.quantity))} ${t.symbol}, entry ${price(t.entry_price)} on ${tradeDay(t.entry_time)}`;
   if (!closed || t.exit_price == null) return entry;
-  return `${entry}, exit $${t.exit_price.toFixed(2)}${t.exit_time ? ` on ${t.exit_time.slice(0, 10)}` : ""}, ${signedMoney(t.profit_loss)}`;
+  return `${entry}, exit ${price(t.exit_price)}${t.exit_time ? ` on ${tradeDay(t.exit_time)}` : ""}, ${signedMoney(t.profit_loss)}`;
 }
 
 export function ClosedTradesTable({
@@ -328,22 +337,22 @@ export function ClosedTradesTable({
                     onOpen={onSelectTrade ? () => onSelectTrade(trade) : undefined}
                     className="block truncate text-sm font-semibold"
                   />
-                  <div className="text-xs text-muted-foreground">{displayDate}</div>
+                  <div className="text-xs text-muted-foreground">{tradeDay(activeTab === "closed" ? trade.exit_time : trade.entry_time)}</div>
                 </div>
                 <Badge variant={isLong ? "info" : "secondary"} className="shrink-0">{side}</Badge>
               </div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                 <span className="text-muted-foreground">{activeTab === "closed" ? "Exit price" : "Mark price"}</span>
-                <span className="text-right tabular-nums">${targetPx.toFixed(2)}</span>
+                <span className="text-right tabular-nums">{price(targetPx)}</span>
                 <span className="text-muted-foreground">Quantity</span>
-                <span className="text-right tabular-nums">{trade.quantity.toLocaleString()}</span>
+                <span className="text-right tabular-nums">{formatNumber(trade.quantity)}</span>
                 <span className="text-muted-foreground">P/L</span>
                 <span className={`text-right font-semibold tabular-nums ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
                   {signedMoney(trade.profit_loss)}
                 </span>
                 <span className="text-muted-foreground">Return</span>
                 <span className={`text-right tabular-nums ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
-                  {isProfit ? "+" : ""}{(trade.return_pct * 100).toFixed(2)}%
+                  {tradeReturn(trade.return_pct)}
                 </span>
                 {activeTab === "closed" ? (
                   <>
@@ -428,7 +437,6 @@ export function ClosedTradesTable({
                   ? t.exit_time ? t.exit_time.slice(0, 10) : "—"
                   : t.entry_time ? t.entry_time.slice(0, 10) : "—";
               const isProfit = t.profit_loss >= 0;
-              const retPct = (t.return_pct * 100).toFixed(2);
               const isLong =
                 t.direction.toLowerCase() === "buy" ||
                 t.direction.toLowerCase() === "long";
@@ -443,8 +451,8 @@ export function ClosedTradesTable({
                   onClick={() => onSelectTrade?.(t)}
                   className="border-t border-line/60 transition-colors hover:bg-surface-sunk/50 cursor-pointer"
                 >
-                  <WorkspaceTableCell className="px-2 py-1 font-mono text-[10px] text-ink-muted">
-                    {displayDate}
+                  <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-[10px] text-ink-muted">
+                    {tradeDay(activeTab === "closed" ? t.exit_time : t.entry_time)}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 font-mono font-bold text-ink">
                     <TickerLink
@@ -466,13 +474,13 @@ export function ClosedTradesTable({
                     </span>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink-muted">
-                    {t.quantity.toLocaleString()}
+                    {formatNumber(t.quantity)}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">
-                    ${t.entry_price.toFixed(2)}
+                    {price(t.entry_price)}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">
-                    ${targetPx.toFixed(2)}
+                    {price(targetPx)}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell
                     className={`px-2 py-1 font-mono font-semibold tabular-nums ${
@@ -486,7 +494,7 @@ export function ClosedTradesTable({
                       isProfit ? "text-emerald-400" : "text-rose-400"
                     }`}
                   >
-                    {isProfit ? "+" : ""}{retPct}%
+                    {tradeReturn(t.return_pct)}
                   </WorkspaceTableCell>
                   {activeTab === "closed" ? (
                     <>
@@ -501,7 +509,7 @@ export function ClosedTradesTable({
                   <WorkspaceTableCell className="px-2 py-1 text-right font-mono text-[10px]">
                     {activeTab === "closed" ? (
                       <span className="text-ink-faint">
-                        {t.duration ? `${t.duration.split(".")[0]}d` : "—"}
+                        {heldFor(t.duration)}
                       </span>
                     ) : (
                       <span className="inline-block rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
