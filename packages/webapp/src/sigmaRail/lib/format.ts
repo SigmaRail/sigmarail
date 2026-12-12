@@ -70,11 +70,23 @@ export function formatMoney(value: number | null | undefined, { digits = 0, sign
 export function formatCompactMoney(value: number | null | undefined): string {
   if (!finite(value)) return MISSING;
   const size = Math.abs(value);
-  if (size >= 1e12) return `${formatMoney(value / 1e12, { digits: 2 })}T`;
-  if (size >= 1e9) return `${formatMoney(value / 1e9, { digits: 1 })}B`;
-  if (size >= 1e6) return `${formatMoney(value / 1e6)}M`;
-  return formatMoney(value);
+  // The unit is chosen after rounding: 999,500,000 is "$1B", never "$1,000M" (#1040 review).
+  let unit = -1;
+  if (Math.round(size) >= 1e6) unit = 0;
+  while (unit >= 0 && unit < COMPACT_UNITS.length - 1 && size >= COMPACT_UNITS[unit + 1]!.at) unit += 1;
+  while (unit >= 0 && unit < COMPACT_UNITS.length - 1 && roundTo(size / COMPACT_UNITS[unit]!.at, COMPACT_UNITS[unit]!.digits) >= 1000) unit += 1;
+  if (unit < 0) return formatMoney(value);
+  const { at, suffix, digits } = COMPACT_UNITS[unit]!;
+  return `${formatMoney(value / at, { digits })}${suffix}`;
 }
+
+const COMPACT_UNITS = [
+  { at: 1e6, suffix: "M", digits: 0 },
+  { at: 1e9, suffix: "B", digits: 1 },
+  { at: 1e12, suffix: "T", digits: 2 },
+] as const;
+
+const roundTo = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits;
 
 export function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
   const count = formatNumber(n, { digits: Number.isInteger(n) ? 0 : 1 });
@@ -168,9 +180,10 @@ export function formatDuration(value: number | { seconds: number } | null | unde
   if (typeof value === "number") return finite(value) ? oneDecimal(value, "day") : MISSING;
   const seconds = value.seconds;
   if (!finite(seconds)) return MISSING;
-  if (seconds < 60) return `${formatNumber(seconds)} s`;
-  if (seconds < 3600) return `${formatNumber(seconds / 60)} min`;
-  if (seconds < 86400) return oneDecimal(seconds / 3600, "hour");
+  // Each unit is chosen after rounding: 59.6 s is "1 min", 3,570 s "1 hour", never "60 min".
+  if (Math.round(seconds) < 60) return `${formatNumber(seconds)} s`;
+  if (Math.round(seconds / 60) < 60) return `${formatNumber(seconds / 60)} min`;
+  if (roundTo(seconds / 3600, 1) < 24) return oneDecimal(seconds / 3600, "hour");
   return oneDecimal(seconds / 86400, "day");
 }
 

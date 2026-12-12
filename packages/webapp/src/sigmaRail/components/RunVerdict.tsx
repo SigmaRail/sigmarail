@@ -214,8 +214,8 @@ export function RunVerdict({
 }: {
   report: BacktestReport;
   trades: number | "loading" | null;
-  /** When the run's version was first saved, from the runs list (#1035). */
-  versionSavedAt?: string | null;
+  /** When the run's version was first saved, from the runs list (#1035); "loading" while it is looked up. */
+  versionSavedAt?: string | null | "loading";
 }) {
   // Names come from the served glossary, loaded once with the app shell (#1003).
   const terms = useMeasureTerms() ?? {};
@@ -245,7 +245,10 @@ export function RunVerdict({
   settings.push(["model:run.costs", costsPhrase(report)]);
   settings.push(["model:run.benchmark", ticker ? `benchmark ${ticker}` : "no benchmark recorded"]);
   const hash = report.provenance?.ir_content_hash;
-  settings.push(["glossary:revision", versionName(versionSavedAt, hash) ?? "version not recorded"]);
+  settings.push([
+    "glossary:revision",
+    versionSavedAt === "loading" ? "version (save time loading)" : (versionName(versionSavedAt, hash) ?? "version not recorded"),
+  ]);
 
   return (
     <section data-testid="run-verdict" className="mb-4 space-y-2 rounded border border-line bg-surface px-3 py-2.5">

@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import {
   axisSpanDays,
   formatAxisDate,
@@ -120,9 +122,22 @@ describe("formatDate", () => {
   });
 
   it("never moves a market session date by the viewer's time zone", () => {
-    // A bare session date is a calendar day, not an instant: it reads the same in every zone.
-    expect(formatDate("2026-12-01")).toBe("1 Dec 2026");
-    expect(formatDate("2026-12-31")).toBe("31 Dec 2026");
+    // A bare session date is a calendar day, not an instant: it reads the same in every zone. CI
+    // runs in UTC, where a parse as a UTC instant would pass too, so this runs the helpers in a
+    // zone behind UTC, where that parse is the evening before (#1040 review). A jest worker can't
+    // change its own zone, so a child Node loads this file's module with TZ set.
+    const script = `import(${JSON.stringify(path.join(__dirname, "format.ts"))}).then((m) => console.log(JSON.stringify([
+      new Date("2026-12-01").getDate(),
+      m.formatDate("2026-12-01"),
+      m.formatDate("2026-12-31"),
+      m.formatAxisDate("2026-01-01", 30),
+    ])))`;
+    const out = execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "-e", script], {
+      env: { ...process.env, TZ: "America/Los_Angeles" },
+      encoding: "utf8",
+    });
+    // The first value shows the trap is live in that zone: a UTC parse lands on 30 November.
+    expect(JSON.parse(out)).toEqual([30, "1 Dec 2026", "31 Dec 2026", "1 Jan"]);
   });
 
   it("writes a Date as its day in the viewer's time zone", () => {
@@ -240,5 +255,26 @@ describe("formatCompactMoney (#1003 step 7)", () => {
     expect(formatCompactMoney(-2.5e9)).toBe("−$2.5B");
     expect(formatCompactMoney(0)).toBe("$0");
     expect(formatCompactMoney(null)).toBe("—");
+  });
+});
+
+describe("a unit is chosen after rounding, so a figure never reads as 1,000 of a smaller unit (#1040 review)", () => {
+  it("moves money up a unit at the boundary", () => {
+    expect(formatCompactMoney(999_999.4)).toBe("$999,999");
+    expect(formatCompactMoney(999_999.6)).toBe("$1M");
+    expect(formatCompactMoney(999_499_999)).toBe("$999M");
+    expect(formatCompactMoney(999_500_000)).toBe("$1.0B");
+    expect(formatCompactMoney(999_949_999_999)).toBe("$999.9B");
+    expect(formatCompactMoney(999_950_000_000)).toBe("$1.00T");
+    expect(formatCompactMoney(-999_500_000)).toBe("−$1.0B");
+  });
+
+  it("moves a duration up a unit at the boundary", () => {
+    expect(formatDuration({ seconds: 59.4 })).toBe("59 s");
+    expect(formatDuration({ seconds: 59.6 })).toBe("1 min");
+    expect(formatDuration({ seconds: 3569 })).toBe("59 min");
+    expect(formatDuration({ seconds: 3570 })).toBe("1 hour");
+    expect(formatDuration({ seconds: 86219 })).toBe("23.9 hours");
+    expect(formatDuration({ seconds: 86220 })).toBe("1 day");
   });
 });

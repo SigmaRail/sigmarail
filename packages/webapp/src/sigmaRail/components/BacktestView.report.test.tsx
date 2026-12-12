@@ -243,3 +243,24 @@ describe("Backtests' run rows never cut off a measure (#1003 step 2)", () => {
     expect(rows[1]).not.toHaveTextContent("2026-09-01");
   });
 });
+
+describe("a run outside the list's rows still names its version by save time (#1040 review)", () => {
+  it("looks the version up by strategy and hash instead of saying the save time is not on record", async () => {
+    (fetchBacktestRuns as jest.Mock).mockReset().mockImplementation(async (opts: { irContentHash?: string }) =>
+      opts?.irContentHash === "abc12345def"
+        ? [{ run_id: "run-0", ir_id: "ir-1", ir_content_hash: "abc12345def", ir_content_saved_at: "2026-12-10T12:00:00Z", status: "done" }]
+        : [{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done" }],
+    );
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({ ...REPORT, run_id: "run-old", provenance: { ir_content_hash: "abc12345def" } });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/en/backtests/run-old/overview"]}>
+          <BacktestView activeTab={"runs" as never} onTabChange={jest.fn()} savedScreens={[]} savedScreenId={null} liveSpec={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/version saved 10 Dec 2026/)).toBeInTheDocument();
+    expect(screen.queryByText(/save time not on record/)).toBeNull();
+    expect(fetchBacktestRuns).toHaveBeenCalledWith({ limit: 1, irId: "ir-1", irContentHash: "abc12345def" });
+  });
+});

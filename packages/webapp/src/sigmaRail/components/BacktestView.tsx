@@ -354,6 +354,21 @@ function ReportPanel({
     window.history.replaceState({}, "", url.toString());
   }, []);
 
+  // A run outside the list's rows has no row to carry its version's save time (#1040 review):
+  // the runs list serves it for one run of the same strategy and version, so ask for that one.
+  const versionHash = report.provenance?.ir_content_hash ?? null;
+  const savedAtQuery = useQuery({
+    queryKey: ["backtest-version-saved-at", report.ir_id, versionHash],
+    queryFn: () => fetchBacktestRuns({ limit: 1, irId: report.ir_id!, irContentHash: versionHash! }),
+    enabled: !run && Boolean(report.ir_id && versionHash),
+    staleTime: Infinity,
+  });
+  const versionSavedAt: string | null | "loading" = run
+    ? (run.ir_content_saved_at ?? null)
+    : savedAtQuery.isLoading && savedAtQuery.fetchStatus !== "idle"
+      ? "loading"
+      : (savedAtQuery.data?.[0]?.ir_content_saved_at ?? null);
+
   const monthlyReturnsQuery = useQuery({
     ...runMonthlyReturnsQuery(report.run_id),
     enabled: Boolean(report.run_id),
@@ -600,7 +615,7 @@ function ReportPanel({
               order a person asks: against the benchmark, drawdown, where the result came from. */}
           <RunVerdict
             report={report}
-            versionSavedAt={run?.ir_content_saved_at}
+            versionSavedAt={versionSavedAt}
             trades={
               closedTradesQuery.isLoading
                 ? "loading"
