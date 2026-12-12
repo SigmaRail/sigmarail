@@ -268,7 +268,8 @@ describe("Execution (#330)", () => {
     wrap(<RunExecutionTab runId="run-1" />);
     const table = await screen.findByTestId("run-execution-sessions");
     expect(within(table).getByRole("button", { name: "1 Sep 2026" }).closest("tr")).toHaveTextContent(
-      "skipped: no completed 2026-08-31 bar for any symbol: data not loaded",
+      // The runtime's words, said plainly with the date as the page writes dates (#1003).
+      "1 Sep 2026 skipped: no prices loaded for 31 Aug 2026",
     );
     expect(within(table).getByRole("button", { name: "2 Sep 2026" }).closest("tr")).toHaveTextContent("skipped: reason not recorded");
     expect(within(table).getByRole("button", { name: "3 Sep 2026" }).closest("tr")).not.toHaveTextContent("skipped");

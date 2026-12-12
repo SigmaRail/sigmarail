@@ -5,9 +5,9 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { PanelState } from "../PanelState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
 import { FUNNEL_STAGES, funnelSessions, funnelSummary } from "./runFunnel";
-import { skippedReason } from "./runSlotModel";
 import { useRunFactsPages } from "./useRunFactsPages";
 import { formatDate, formatNumber, formatPercent } from "../../lib/format";
+import { skipReasonWords } from "../../lib/skipReasonWords";
 
 const cell = "px-2 py-1 text-right tabular-nums";
 const avg = (v: number | null) => formatNumber(v, { digits: v != null && v >= 100 ? 0 : 1 });
@@ -110,7 +110,7 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
                   <tr key={s.session} className="border-t border-line/60">
                     <th scope="row" className="px-2 py-1 text-left font-mono font-normal">
                       {formatDate(s.session)}
-                      {s.skipped != null ? <span className="ml-1 font-sans text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
+                      {s.skipped != null ? <> <span className="font-sans text-ink-muted">skipped: {skipReasonWords(s.skipped, "backtest")}</span></> : null}
                     </th>
                     {FUNNEL_STAGES.map((stage) => (
                       <td key={stage.key} className={cell}>

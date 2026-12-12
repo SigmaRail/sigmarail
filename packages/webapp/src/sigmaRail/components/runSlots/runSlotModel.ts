@@ -340,18 +340,6 @@ export function noRiskRules(rows: SlotRow[]): boolean {
   return heldIntoDecision && !anyTrace;
 }
 
-/** A skipped session's recorded reason, or that none was recorded (#566). */
-export function skippedReason(skipped: string): string {
-  const text = skipped.trim();
-  if (!text) return "reason not recorded";
-  // The runtime's words for a data date with no captured universe rows (#871).
-  const noUniverse = /^no captured universe for (\S+)$/.exec(text);
-  if (noUniverse) {
-    return `the run had no universe rows for ${noUniverse[1]}, so there was nothing to choose from. This usually means that day's data wasn't loaded when the run was set up; a run ending a day earlier avoids it`;
-  }
-  return text;
-}
-
 // -- Execution --------------------------------------------------------------------------------
 
 /** An order as the run recorded it (sigmarail_lab.v3.lean_algorithm). */

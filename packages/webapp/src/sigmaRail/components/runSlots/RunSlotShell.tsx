@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 
 import { PanelState } from "../PanelState";
 import { RunFactsProgress } from "./RunFactsProgress";
-import { skippedReason } from "./runSlotModel";
 import type { useRunFactsPages } from "./useRunFactsPages";
 import { formatDate } from "../../lib/format";
+import { skipReasonWords } from "../../lib/skipReasonWords";
 
 /**
  * The states every run slot tab shares (#330, #418): loading, a failed first page, which
@@ -74,9 +74,12 @@ export function SessionCell({ session, skipped, onPick }: { session: string; ski
         {formatDate(session)}
       </button>
       {skipped != null ? (
-        <span data-testid="session-skipped" className="ml-1 text-ink-muted">
-          skipped: {skippedReason(skipped)}
-        </span>
+        <>
+          {" "}
+          <span data-testid="session-skipped" className="text-ink-muted">
+            skipped: {skipReasonWords(skipped, "backtest")}
+          </span>
+        </>
       ) : null}
     </th>
   );
@@ -105,7 +108,7 @@ export function SessionDetail({
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
       {row.skipped != null ? (
-        <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p>
+        <p className="text-ink-muted">The session decided nothing: {skipReasonWords(row.skipped, "backtest")}.</p>
       ) : (
         children
       )}

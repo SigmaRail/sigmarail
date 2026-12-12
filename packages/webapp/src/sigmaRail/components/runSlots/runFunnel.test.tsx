@@ -106,7 +106,7 @@ describe("RunFunnelPanel (#439)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show each session" }));
     const table = screen.getByTestId("run-funnel-sessions");
     const skipped = [...table.querySelectorAll("tbody tr")][1]!;
-    expect(skipped).toHaveTextContent("3 Nov 2026skipped: no data for the session————2");
+    expect(skipped).toHaveTextContent("3 Nov 2026 skipped: no data for the session————2");
   });
 
   it("says when no loaded session decided anything", async () => {

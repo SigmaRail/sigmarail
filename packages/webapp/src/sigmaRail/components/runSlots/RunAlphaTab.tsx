@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 
 import { PanelState } from "../PanelState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
-import { alphaSessionSummary, alphaTickerOutcome, ruleIds, skippedReason, type RuleTrace, type SlotRow } from "./runSlotModel";
+import { alphaSessionSummary, alphaTickerOutcome, ruleIds, type RuleTrace, type SlotRow } from "./runSlotModel";
 import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 import { formatDate, plural } from "../../lib/format";
+import { skipReasonWords } from "../../lib/skipReasonWords";
 
 const cell = "px-2 py-1 text-right tabular-nums";
 const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -54,7 +55,7 @@ function AlphaSession({ row }: { row: SlotRow }) {
         Alpha on {formatDate(row.session)}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
-      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p> : null}
+      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skipReasonWords(row.skipped, "backtest")}.</p> : null}
       {row.skipped == null && !traces.length ? <p className="text-ink-muted">No tickers reached Alpha this session.</p> : null}
       {traces.length ? (
         <ul className="divide-y divide-line/60">
@@ -145,7 +146,7 @@ export function RunAlphaTab({ runId }: { runId: string }) {
                     <button type="button" className="font-mono text-accent hover:underline" onClick={() => setPicked(s.session)}>
                       {formatDate(s.session)}
                     </button>
-                    {s.skipped != null ? <span className="ml-1 text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
+                    {s.skipped != null ? <> <span className="text-ink-muted">skipped: {skipReasonWords(s.skipped, "backtest")}</span></> : null}
                   </th>
                   <td className={cell}>{s.traced}</td>
                   {rules.map((id) => (

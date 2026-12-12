@@ -20,7 +20,6 @@ import {
   fetchPaperSession,
   requestDeployment,
   runnerWords,
-  skipReasonWords,
   type DeploymentAction,
   type PaperAlert,
   type PaperSessionLine,
@@ -39,6 +38,7 @@ import { runHeadline, runMeasures, runRevision, runStrategyName, runTiming, runT
 import { MeasureRow } from "./MeasureRow";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
+import { skipReasonWords } from "../lib/skipReasonWords";
 import { useLearn } from "../learn/LearnProvider";
 import { DEPLOY_TOPICS } from "../learn/tours";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
@@ -267,7 +267,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span>
           <span className="font-medium tabular-nums">{line.session}</span>
-          {line.skipped ? `: skipped, ${skipReasonWords(line.reason)}` : ": decided"}
+          {line.skipped ? `: skipped, ${skipReasonWords(line.reason, "paper")}` : ": decided"}
         </span>
         {line.record && !recordQuery.isError ? (
           <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -548,7 +548,7 @@ function DeploymentMonitor({
                 <ul className="mt-1 space-y-1">
                   {skipped.map((item) => (
                     <li key={item.session} className="rounded bg-surface-sunk px-2 py-1">
-                      <span className="font-medium tabular-nums">{item.session}</span>: {skipReasonWords(item.reason)}
+                      <span className="font-medium tabular-nums">{item.session}</span>: {skipReasonWords(item.reason, "paper")}
                     </li>
                   ))}
                 </ul>
