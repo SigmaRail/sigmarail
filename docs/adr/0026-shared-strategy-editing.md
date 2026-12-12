@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-11-30, #85)
 - **Date:** 2026-11-30
-- **Amended:** 2026-12-11 (#1004), rule 7, accepted by the Lead 2026-12-11 (ADR 0065 rule 8, #1033): a served version hash carries the time that version was first saved. Need: the product designer's Done-when line 3 on #1004: "A version is named by when it was saved, not only by its hash." It is on the M3 path. On Deploy a person picks the version to promote and paper trade from a list that reads "version #24258416" (`PromotePanel.tsx`), and can't tell one version from another. Cost: five `*_saved_at` keys on four answers where a person chooses or names a version, and their MCP operations; one grouped lookup per answer, `api.graphql` descriptions, and the webapp's hand-written types (`types.ts`); no new store.
+- **Amended:** 2026-12-11 (#1004), rule 7, accepted by the Lead 2026-12-11 (ADR 0065 rule 8, #1033): a served version hash carries the time that version was first saved. Need: the product designer's Done-when line 3 on #1004: "A version is named by when it was saved, not only by its hash." It is on the M3 path. On Deploy a person picks the version to promote and paper trade from a list that reads "version #24258416" (`PromotePanel.tsx`), and can't tell one version from another. Cost: six `*_saved_at` keys on five answers where a person chooses or names a version, and their MCP operations; one grouped lookup per answer, `api.graphql` descriptions, and the webapp's hand-written types (`types.ts`); no new store.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.12; refines its `strategy.patch` row. Builds on 0009, 0014 and 0025.
 
 ## Decision
@@ -14,11 +14,12 @@
 5. **Agents edit with small operations, applied in one step.** An MCP edit tool takes operations addressed by ID, never by position: add a rule after `a1`, move `p2`, remove `r1`, set `alpha.rules[id=a2].when`, set `portfolio.allocation.max_positions`, set `params.target`. The server reads the document, applies the operations, validates and saves in one transaction against the given hash. It returns the new hash, the diagnostics and each touched rule's readable description. `sigmarail-spec` defines the operations and a pure function that applies them.
 6. **Each save is kept in a history.** The history records the document, its hash, who saved it (person or agent) and when. It provides attribution and undo.
 7. **A served version hash carries when that version was first saved** (amended 2026-12-11, #1004).
-   - Where a person chooses or names a version, the backend serves beside its content hash the time that version was first saved. That is in GraphQL and the SigmaRail MCP alike; all of these are inside `GenericScalar` answers, so `api.graphql` changes only in descriptions. The keys:
+   - Where a person chooses or names a version, the backend serves beside its content hash the time that version was first saved. That is in GraphQL and the SigmaRail MCP alike; all of these are inside `GenericScalar` answers, so `api.graphql` changes only in descriptions. (Corrected 2026-12-12, #1034: the record first gave the run list's `ir_content_hash` to `sigmarailBacktestRuns`, which serves `strategy_content_hash`; Studio's REST run list serves `ir_content_hash`. Both get the key.) The keys:
 
      | Answer | Hash served today | Added beside it |
      |---|---|---|
-     | `sigmarailBacktestRuns`, a completed run | `ir_content_hash` | `ir_content_saved_at` |
+     | `sigmarailBacktestRuns`, every row | `strategy_content_hash` | `strategy_content_saved_at` |
+     | Studio's run list (`/api/backtests/runs`), a completed run | `ir_content_hash` | `ir_content_saved_at` |
      | `sigmarailBacktestJob` | `strategy_content_hash` | `strategy_content_saved_at` |
      | a deployment (0103 rule 2) | `strategy_content_hash` | `strategy_content_saved_at` |
      | `sigmarailStrategyEvidence` | `versions[].content_hash`, `current_content_hash` | `versions[].saved_at`, `current_saved_at` |
