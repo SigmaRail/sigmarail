@@ -92,6 +92,6 @@ Rejected:
   - the runner's supervise, restart, clock and capture jobs;
   - Monitor reads the status the runner writes.
 - **#872:** moves the backtest runner out of `studio/`. The paper-runner is built outside `studio/` from the start.
-- **AGENTS.md "Test containers":** the live stack is Compose project `sigmarail` plus the runner's `sigmarail-live-*` containers, labelled `org.sigmarail.purpose=live`. Test cleanup and the local test scripts never stop them.
+- **[`working-rules.md`](../architecture/working-rules.md), "Test containers"** (moved from `AGENTS.md`, #1061): the live stack is Compose project `sigmarail` plus the runner's `sigmarail-live-*` containers, labelled `org.sigmarail.purpose=live`. Test cleanup and the local test scripts never stop them.
 - **contracts.md:** the "GraphQL operations and SigmaRail MCP tools" row adds 0100.
 - **Retired for version 3:** `studio/screens/live_runtime.py` and `live_promotion.py`. The legacy path stays until its strategies are ported.

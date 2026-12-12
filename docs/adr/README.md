@@ -10,7 +10,7 @@ One decision per file. Read only the records your task touches; the index below 
 4. **Change:** never rewrite an accepted record's decision. Write a new record and set the old one to `Superseded by NNNN`.
 5. **Implement:** implementation work is a GitHub issue labeled `design` that names the records it implements; its PRs cite them. The PR that finishes a record updates its **Built** cell in the index.
 
-Every record is checked against the owner's [principles](../architecture/principles.md); the [contract map](../architecture/contracts.md) says what each contract surface is and how it may change (ADR 0066). Long-lived rules that predate this folder remain in the repository `AGENTS.md`.
+Every record is checked against the owner's [principles](../architecture/principles.md); the [contract map](../architecture/contracts.md) says what each contract surface is and how it may change (ADR 0066). Long-lived rules that predate this folder remain in the repository `AGENTS.md` and [`working-rules.md`](../architecture/working-rules.md).
 
 ## Index
 
