@@ -363,7 +363,7 @@ function ReportPanel({
   const strategyTitle = strategyQuery.data?.title ?? null;
   // The served highlights in words, leaving out those the Metrics grid already shows (#1003).
   const highlights = (report.highlights ?? []).flatMap((h) => {
-    const words = highlightWords(h, strategyTitle);
+    const words = highlightWords(h);
     return words == null ? [] : [words];
   });
   const timing = runTiming(report.schedule ?? schedule);

@@ -2,14 +2,11 @@ import { BACKTEST_SECTIONS } from "../routes";
 import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "./reportWords";
 
 describe("report highlights in words (#536, #552)", () => {
-  it("names the strategy by its title, not its internal id", () => {
-    expect(highlightWords("Model ir_id: 3f9c-uuid", "Liquid RS leaders")).toBe("Strategy: Liquid RS leaders");
+  it("leaves the strategy line out: the run's heading already names it (#1003, designer on c824c60e)", () => {
+    expect(highlightWords("Model ir_id: 3f9c-uuid")).toBeNull();
   });
 
-  it("leaves the id line out when the title isn't known, and other highlights alone", () => {
-    expect(highlightWords("Model ir_id: 3f9c-uuid", null)).toBeNull();
-    expect(highlightWords("Model ir_id: 3f9c-uuid", "  ")).toBeNull();
-    expect(highlightWords("Model ir_id: 3f9c-uuid", "3f9c-uuid")).toBeNull();
+  it("leaves other highlights alone", () => {
     expect(highlightWords("Turnover: high")).toBe("Turnover: high");
   });
 
