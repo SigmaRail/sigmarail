@@ -195,6 +195,10 @@ def list_workspace_backtest_runs(
         strategy.ir_id: strategy
         for strategy in WorkspaceStrategyReference.objects.filter(tenant=workspace, ir_id__in=ir_ids)
     }
+    # ADR 0026 rule 7: a completed run's version, by its first save; a job row serves no hash.
+    saved = strategy_store.first_saved(
+        (strategies.get(str(run.get("ir_id") or "")), str(run.get("ir_content_hash") or ""))
+        for run in completed["runs"])
     enriched = []
     for run in runs:
         strategy = strategies.get(str(run.get("ir_id") or ""))
@@ -203,6 +207,9 @@ def list_workspace_backtest_runs(
         if strategy is not None and isinstance(strategy.spec, dict):
             current = strategy.content_hash or strategy_store.content_hash(strategy.spec)
         used = (reference.strategy_content_hash if reference is not None else "") or run.get("ir_content_hash") or ""
+        if "ir_content_hash" in run:
+            run = {**run, "ir_content_saved_at": saved.get(
+                (strategy.pk, run["ir_content_hash"])) if strategy is not None else None}
         enriched.append({
             **run,
             "job_id": reference.job_id if reference is not None else run.get("run_id"),

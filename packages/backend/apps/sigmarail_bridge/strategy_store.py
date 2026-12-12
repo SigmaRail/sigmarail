@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import timezone
 from typing import Any
 
 from django.db import IntegrityError, transaction
@@ -148,6 +150,26 @@ def last_saved(reference: WorkspaceStrategyReference) -> dict[str, Any] | None:
         "at": revision.created_at.isoformat(),
         "content_hash": revision.content_hash,
     }
+
+
+def first_saved(versions: Iterable[tuple[WorkspaceStrategyReference | None, str]]) -> dict[tuple[Any, str], str]:
+    """When each (strategy, content hash) was first saved, in UTC ISO 8601 (ADR 0026 rule 7).
+
+    One grouped query for all of them: the earliest history entry of that strategy record with
+    that hash. Looked up by the strategy record the caller resolved, never by ``ir_id`` or hash
+    alone, so another workspace's history is never read. A version with no entry is left out:
+    its caller serves null, never another time. Keys are ``(strategy.pk, content_hash)``.
+    """
+    from django.db.models import Min
+
+    pairs = {(strategy.pk, h) for strategy, h in versions if strategy is not None and h}
+    if not pairs:
+        return {}
+    rows = (StrategyRevision.objects
+            .filter(strategy_id__in={pk for pk, _ in pairs}, content_hash__in={h for _, h in pairs})
+            .values("strategy_id", "content_hash").annotate(first=Min("created_at")))
+    return {(row["strategy_id"], row["content_hash"]): row["first"].astimezone(timezone.utc).isoformat()
+            for row in rows if (row["strategy_id"], row["content_hash"]) in pairs}
 
 
 def _check_source(source: str) -> None:

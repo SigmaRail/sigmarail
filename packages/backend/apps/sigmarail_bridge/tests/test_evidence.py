@@ -24,6 +24,7 @@ from apps.sigmarail_bridge.deployments import REFUSAL_WORDS, request_deployment_
 from apps.sigmarail_bridge.graphql import Mutation, Query
 from apps.sigmarail_bridge.models import (
     RiskSignOff,
+    StrategyRevision,
     ValidatorDecision,
     ValidatorOverride,
     WorkspaceBacktestReference,
@@ -359,8 +360,9 @@ def test_the_mutations_record_and_the_read_shows_what_stands(setup):
         read = Query.resolve_sigmarail_strategy_evidence(None, info, "t", "leaders")
 
     assert signed["ok"] and decided["ok"]
+    saved = StrategyRevision.objects.get(strategy__ir_id="leaders").created_at.isoformat()  # ADR 0026 rule 7
     assert read["versions"] == [{
-        "content_hash": setup.hash, "standing_sign_off_id": signed["sign_off"]["sign_off_id"],
+        "content_hash": setup.hash, "saved_at": saved, "standing_sign_off_id": signed["sign_off"]["sign_off_id"],
         "standing_decision": "reject", "standing_decision_id": decided["decision"]["decision_id"],
         "rejection_overridden": False,
     }]

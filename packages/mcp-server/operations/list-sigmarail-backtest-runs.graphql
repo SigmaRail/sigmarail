@@ -1,4 +1,6 @@
 # List backtest runs visible to the selected tenant, optionally filtered to a visible strategy, each with its document's schedule (Trade at the open or Trade at the close). Use the returned run IDs with GetSigmaRailBacktestReport or CompareSigmaRailBacktests; ownership is enforced before analytical artifacts are accessed.
+# strategy_content_saved_at is when each run's version (strategy_content_hash) was first saved, in UTC, or null
+# when no save of it is on record; name the version by it and match versions by the hash (ADR 0026 rule 7).
 query ListSigmaRailBacktestRuns($tenantId: ID!, $irId: String, $limit: Int) {
   sigmarailBacktestRuns(tenantId: $tenantId, irId: $irId, limit: $limit)
 }
