@@ -487,9 +487,9 @@ Paths are relative to the repository root.
 | Nested extension limit | `packages/sigmarail-spec/docs/IMPLEMENTATIONS.md` |
 | Two rule models and executors | `packages/sigmarail-spec/src/sigmarail_spec/strategy/rules.py`, `strategy/pipeline.py`, `implementation_catalog.py` |
 | New format not compilable or runnable | `strategy/compiler.py` `compile_pipeline`, `strategy/readiness.py` |
-| Runtime defaults | `src/sigmarail_lab/runtime/qc_sigmarail_screener_framework.py`, `qc_risk_budgeted_pcm.py`, `qc_swing_risk.py` |
+| Runtime defaults | Schema 2 runtime, deleted with it (#1007) |
 | Generated ladders | `strategy/risk_ladder.py`, `strategy/pcm_ladder.py` |
 | Optimizer uses LEAN parameters | `studio/sigmarail_studio_mcp/backtest_runner/optimizer_runner.py` |
-| Run fallbacks | `src/sigmarail_lab/ir/evaluation_coalesce.py` |
+| Run fallbacks | Schema 2 `ir` package, deleted with it (#1007) |
 | Live requires a backtest | `studio/screens/live_runtime.py` |
 | Earlier gap analysis (archive branch) | `docs/strategy/five-slot-composable-rules-gap-analysis.md` |

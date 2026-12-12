@@ -72,7 +72,7 @@ Because LEAN reads only its package and price data, a run package file is enough
 | Python MCP | `studio/sigmarail_studio_mcp` (domains, spec resources) | Retired; Spec resources served through GraphQL if still needed |
 | Old UI | `studio/frontend` | Retired; `packages/webapp/src/sigmaRail` only |
 | Run tables | ClickHouse schema in `studio/screens/sql/schema`, applied by `sigmarail-studio-schema` | Moved with the worker; home chosen when moved |
-| Runtime | About 9,900 lines of schema 2 runtime in `src/sigmarail_lab/runtime` and one-off `*_ir.py` scripts beside about 1,700 lines in `v3/` | `v3/` only ([0025](../adr/0025-v3-only.md)) |
+| Runtime | `v3/` only; the schema 2 runtime, its `ir`, `lean` and one-off `*_ir.py` modules were deleted (#1007) | Done ([0025](../adr/0025-v3-only.md)) |
 | Prices in LEAN | Read from ClickHouse at run time | Captured with the run, as ADR 0014 requires |
 | Guidance | `AGENTS.md` and `studio/AGENTS.md` name `studio/` as owner of UI, API and MCP | Follow section 2 |
 
