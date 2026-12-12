@@ -7,8 +7,10 @@ through on stderr; an allowed call exits 0 and prints nothing.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -44,23 +46,23 @@ def edit_call(path: Path, tool: str = "Edit") -> dict:
 
 # --- A3: git in the shared work folder ------------------------------------------------------
 
-ADD_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Working and validation rules\"): "
+ADD_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Hard rules\"): "
            "`git add -A`, `git add --all` and `git add .` stage other roles' changes too. "
            "Commit only your own paths: git commit -- <your files>")
-COMMIT_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Working and validation rules\"): "
-              "`git commit -a` commits other roles' changes too. "
+COMMIT_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Hard rules\"): "
+              "`git commit -a` and `git commit -- .` commit other roles' changes too. "
               "Commit only your own paths: git commit -- <your files>")
-STASH = ("Blocked by the shared-folder rule (AGENTS.md, \"Working and validation rules\"): "
+STASH = ("Blocked by the shared-folder rule (AGENTS.md, \"Hard rules\"): "
          "`git stash` changes the one stash every worktree and session shares; only `git stash list` "
          "and `git stash show` pass. Set your work aside with a commit of your own paths: "
          "git commit -- <your files>")
-RESET = ("Blocked by the shared-folder rule (AGENTS.md, \"Working and validation rules\"): "
+RESET = ("Blocked by the shared-folder rule (AGENTS.md, \"Hard rules\"): "
          "`git reset` moves the index or the branch under every role in the work folder. "
          "Unstage your own files with git restore --staged -- <your files>; undo a commit with a new commit")
-CHECKOUT_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Working and validation rules\"): "
+CHECKOUT_ALL = ("Blocked by the shared-folder rule (AGENTS.md, \"Hard rules\"): "
                 "`git checkout -- .` discards every uncommitted change in the folder, other roles' included. "
                 "Restore only your own files: git restore -- <your files>")
-ATTRIBUTION = ("Blocked by the no-attribution rule: Git artifacts carry no AI co-author or "
+ATTRIBUTION = ("Blocked by the no-attribution rule (AGENTS.md, \"Hard rules\"): Git artifacts carry no AI co-author or "
                "\"Generated with\" line. Remove that line from the message and commit again")
 
 
@@ -76,6 +78,11 @@ ATTRIBUTION = ("Blocked by the no-attribution rule: Git artifacts carry no AI co
     ("git commit -a -m wip", COMMIT_ALL),
     ("git commit -am wip", COMMIT_ALL),
     ("git commit --all -m wip", COMMIT_ALL),
+    # A pathspec of the whole folder commits every role's changes, as -a does.
+    ("git commit -m wip -- .", COMMIT_ALL),
+    ("git commit -m wip .", COMMIT_ALL),
+    ("git commit -m wip -- ./", COMMIT_ALL),
+    ("git commit -m wip -- :/", COMMIT_ALL),
     ("git stash", STASH),
     ("git stash -u", STASH),
     ("git stash push -u -m mine", STASH),
@@ -114,7 +121,7 @@ def test_git_guard_blocks(command, message):
     "git add -p scripts/x.py",
     "git commit -m 'Hooks: refuse git add -A' -- .claude/hooks/bash_guard.py",
     "git commit -m 'fix the -a flag' -- x.py",
-    "git commit -m wip -- .",
+    "git commit -m wip -- ./scripts/x.py docs/",
     "git commit -F - -- AGENTS.md <<'EOF'\nNever run git add -A or git reset\nEOF",
     'git commit -m "Add x\n\nCo-Authored-By: Jane Doe <jane@example.com>" -- x.py',
     "git commit -m 'Catalogs generated with build.py' -- x.json",
@@ -160,22 +167,22 @@ def test_git_guard_reads_a_message_file(tmp_path):
 
 # --- A6: the live stack ---------------------------------------------------------------------
 
-DATA_UPDATER = ("Blocked by the live-stack rule (AGENTS.md, \"Production and LEAN\"): "
+DATA_UPDATER = ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Production and LEAN\"): "
                 "`scripts/data-updater.sh up` and `build` rebuild the data updater, and only the Lead "
                 "runs them, during a data step. The Lead runs: "
                 "SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-updater.sh <up|build>")
-COMPOSE_DOWN = ("Blocked by the live-stack rule (AGENTS.md, \"Test containers\"): "
+COMPOSE_DOWN = ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Test containers\"): "
                 "`docker compose -p sigmarail down` takes the live stack down. Remove test containers "
                 "with scripts/docker-test-cleanup.sh; the Lead rebuilds named services with: "
                 "docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>")
-COMPOSE_UP = ("Blocked by the live-stack rule (AGENTS.md, \"Production and LEAN\"): "
+COMPOSE_UP = ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Production and LEAN\"): "
               "`docker compose -p sigmarail up` with no services named, or with data-updater, recreates "
               "the data updater from the work folder. Name the services, never data-updater: "
               "docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps <services>")
 
 
 def docker_stop(verb: str, name: str) -> str:
-    return ("Blocked by the live-stack rule (AGENTS.md, \"Test containers\"): "
+    return ("Blocked by the live-stack rule (docs/architecture/working-rules.md, \"Test containers\"): "
             f"`docker {verb} {name}` stops a live stack or paper deployment container. "
             "Remove test containers with scripts/docker-test-cleanup.sh")
 
@@ -419,3 +426,25 @@ def test_each_tool_calls_hooks_run_under_100_ms(hook, payload):
         times.append(time.perf_counter() - start)
         assert result.returncode == 0
     assert min(times) < 0.100
+
+
+def test_each_cited_rule_is_a_heading_in_the_cited_file():
+    # A blocked call names the rule by file and heading; a moved heading would point nowhere.
+    cited = set()
+    for hook in (BASH_GUARD, GENERATED, E2E_TEXT):
+        spec = importlib.util.spec_from_file_location(hook.stem, hook)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for value in vars(module).values():
+            if isinstance(value, str):
+                cited |= set(re.findall(r'\(([\w./-]+\.md), "([^"]+)"\)', value))
+    assert cited == {
+        ("AGENTS.md", "Hard rules"),
+        ("docs/architecture/working-rules.md", "Test containers"),
+        ("docs/architecture/working-rules.md", "Production and LEAN"),
+        ("docs/architecture/contracts.md", "Generated and copied files"),
+    }
+    missing = [(path, heading) for path, heading in sorted(cited)
+               if not any(line.startswith(f"## {heading}")
+                          for line in (ROOT / path).read_text(encoding="utf-8").splitlines())]
+    assert missing == []
