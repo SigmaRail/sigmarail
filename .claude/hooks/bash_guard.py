@@ -58,8 +58,8 @@ def live_stack(heading: str) -> str:
 
 DATA_UPDATER = (live_stack("Production and LEAN")
                 + "`scripts/data-updater.sh up` and `build` rebuild the data updater, and only the Lead "
-                "runs them, during a data step. The Lead runs: "
-                "SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-updater.sh <up|build>")
+                "runs them, during a data step, as the cycle skill (step 4.1) says. Ask the Lead "
+                "if the data updater needs a rebuild.")
 COMPOSE_DOWN = (live_stack("Test containers")
                 + "`docker compose -p sigmarail down` takes the live stack down. Remove test containers "
                 "with scripts/docker-test-cleanup.sh; the Lead rebuilds named services with: " + REBUILD)
