@@ -37,7 +37,7 @@ export const MEASURES = {
   relative_return: { label: "Return vs benchmark", kind: "points", digits: 1, sign: "always" },
   // Worst drawdown is a size: no sign, 1 decimal, whichever sign is stored.
   max_drawdown: { glossary: "max_drawdown", short: "Max DD", ...percent(1, "none") },
-  // LEAN records its win rate to the whole percent; more digits would be false precision.
+  // Win rates: whole percent, no sign (the designer's rule on #1003), for LEAN's rate and SigmaRail's own count alike.
   win_rate: { glossary: "win_rate", ...percent(0, "none") },
   closed_record_win_rate: { glossary: "win_rate", ...percent(0, "none") },
   // Ratios: 2 decimals.
