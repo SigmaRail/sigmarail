@@ -12,7 +12,8 @@ import {
   SCREEN_TEMPLATES_QUERY,
   screenTemplateDetailQuery,
 } from "../../lib/screenCatalogQueries";
-import { RequestError, useSlowPending } from "../RequestState";
+import { PanelState } from "../PanelState";
+import { joinWords } from "../../lib/joinWords";
 import { InlineScreenerPanel, type OriginScreen } from "./InlineScreenerPanel";
 import { SaveScreenDialog } from "./SaveScreenDialog";
 import type {
@@ -331,13 +332,13 @@ export function ScreensView({
     persistMutation.mutate(payload);
   };
 
-  // Every request the page needs: a failure says what failed with a Retry, and a request still
-  // pending after a few seconds says what the page is waiting for (#418).
+  // Every request the page needs: a failure says what failed with a Retry, and a pending one says
+  // at once what the page is loading (#418, #1000).
   const pageRequests = [
-    { key: "templates", what: "Could not load the built-in screens", waiting: "the built-in screens", query: templatesQuery },
-    { key: "fields", what: "Could not load the fields for filters and columns", waiting: "the fields", query: fieldsQuery },
-    { key: "saved", what: "Could not load your saved screens", waiting: "your saved screens", query: savedScreensQuery },
-    { key: "template", what: "Could not load the chosen screen", waiting: "the chosen screen", query: templateDetailQuery },
+    { key: "templates", what: "the built-in screens", waiting: "the built-in screens", query: templatesQuery },
+    { key: "fields", what: "the fields for filters and columns", waiting: "the fields", query: fieldsQuery },
+    { key: "saved", what: "your saved screens", waiting: "your saved screens", query: savedScreensQuery },
+    { key: "template", what: "the chosen screen", waiting: "the chosen screen", query: templateDetailQuery },
   ];
   // The screen shown, by name and kind (#417), and the one still loading, if any (#416).
   const templateLabel = (id: string) =>
@@ -362,29 +363,40 @@ export function ScreensView({
   const screenKind = shownSaved ? (shownSaved.is_shared ? "Shared screen" : "Saved screen") : screenName ? "System template" : null;
 
   const failedRequests = pageRequests.filter((r) => r.query.isError);
-  const waitingFor = pageRequests.filter((r) => r.query.isLoading).map((r) => r.waiting);
-  const slowPage = useSlowPending(waitingFor.length > 0);
+  const pendingRequests = pageRequests.filter((r) => r.query.isLoading);
 
   return (
     <div className="h-full min-h-0 w-full overflow-y-auto overscroll-y-contain bg-canvas">
         {failedRequests.length > 0 ? (
           <div className="space-y-1 border-b border-line px-3 py-2" data-testid="screens-request-errors">
             {failedRequests.map((r) => (
-              <RequestError
+              <PanelState
                 key={r.key}
+                size="inline"
                 testId={`screens-error-${r.key}`}
-                what={r.what}
-                error={r.query.error}
-                retrying={r.query.isFetching}
-                onRetry={() => void r.query.refetch()}
+                status={{
+                  kind: "failed",
+                  what: r.what,
+                  error: r.query.error,
+                  retrying: r.query.isFetching,
+                  onRetry: () => void r.query.refetch(),
+                }}
               />
             ))}
           </div>
         ) : null}
-        {slowPage && waitingFor.length > 0 ? (
-          <p role="status" data-testid="screens-waiting" className="border-b border-line px-3 py-1.5 text-[11px] text-ink-muted">
-            Still waiting for the server to send {waitingFor.join(", ")}.
-          </p>
+        {pendingRequests.length > 0 ? (
+          <div className="border-b border-line px-3 py-1.5">
+            <PanelState
+              size="inline"
+              testId="screens-waiting"
+              status={{
+                kind: "loading",
+                what: joinWords(pendingRequests.map((r) => r.waiting)),
+                onRetry: () => pendingRequests.forEach((r) => void r.query.refetch()),
+              }}
+            />
+          </div>
         ) : null}
         {savedNotice ? (
           <div
@@ -436,6 +448,7 @@ export function ScreensView({
               : null
           }
           onRetrySavedScreens={() => void savedScreensQuery.refetch()}
+          onRetryTemplates={() => void templatesQuery.refetch()}
           templatesLoading={templatesQuery.isLoading}
           templatesError={
             templatesQuery.error instanceof Error ? templatesQuery.error.message : null

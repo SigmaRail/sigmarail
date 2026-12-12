@@ -4,6 +4,9 @@ import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProv
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ErrorBanner, errorText } from "./components/RequestState";
+import { PanelState } from "./components/PanelState";
+import { ViewLoading } from "./components/ViewLoading";
+import { joinWords } from "./lib/joinWords";
 import {
   SAVED_SCREENS_QUERY,
   SCREEN_FIELDS_QUERY,
@@ -70,43 +73,12 @@ const BACKTEST_VIEW_TABS = new Set<WorkbenchTab>(["compose", "runs", "optimize",
 // Tabs that open on a market date: with none in the address, the latest loaded session.
 const DATED_TABS = new Set<WorkbenchTab>(["screens", "charts", "market"]);
 
-const VIEW_LOADING_LABEL: Partial<Record<WorkbenchTab, string>> = {
-  compose: "Opening Strategies…",
-  runs: "Opening Backtests…",
-  screens: "Opening Screens…",
-  charts: "Opening Charts…",
-};
-
-/**
- * Shown the moment a rail click changes the view (issue #418). Each view group gets its own
- * Suspense boundary (keyed below): a new boundary shows its fallback at once, where the
- * application-wide one would keep the previous view on screen during the route transition.
- */
-function ViewLoading({ tab }: { tab: WorkbenchTab }) {
-  return (
-    <div
-      role="status"
-      aria-busy="true"
-      data-testid="view-loading"
-      className="flex min-h-0 flex-1 flex-col gap-3 bg-surface-raised p-4 sm:p-6"
-    >
-      <p className="text-[12px] text-ink-muted">{VIEW_LOADING_LABEL[tab] ?? "Opening…"}</p>
-      <div className="h-10 w-full animate-pulse rounded bg-surface-sunk" />
-      <div className="h-64 w-full animate-pulse rounded bg-surface-sunk" />
-    </div>
-  );
-}
 const MarketView = lazy(() => import("./components/workbench/MarketView").then(({ MarketView }) => ({ default: MarketView })));
 const MonitorView = lazy(() => import("./components/MonitorView").then(({ MonitorView }) => ({ default: MonitorView })));
 const ScreenerStudioModal = lazy(() => import("./components/workbench/ScreenerStudioModal").then(({ ScreenerStudioModal }) => ({ default: ScreenerStudioModal })));
 const ScreensView = lazy(() => import("./components/workbench/ScreensView").then(({ ScreensView }) => ({ default: ScreensView })));
 const ChartsView = lazy(() => import("./components/workbench/ChartsView").then(({ ChartsView }) => ({ default: ChartsView })));
 const WatchlistsView = lazy(() => import("./components/workbench/WatchlistsView").then(({ WatchlistsView }) => ({ default: WatchlistsView })));
-
-/** "a", "a and b", "a, b and c". */
-function joinWords(words: string[]): string {
-  return words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
-}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -162,8 +134,8 @@ function TenantBoundSigmaRailApp() {
 
   if (!tenantId) {
     return (
-      <div className="flex h-full min-h-48 items-center justify-center text-sm text-muted-foreground" role="status">
-        Loading organization…
+      <div className="flex h-full min-h-48 flex-col">
+        <PanelState status={{ kind: "loading", what: "your organization" }} />
       </div>
     );
   }

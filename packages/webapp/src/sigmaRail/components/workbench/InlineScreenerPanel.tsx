@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import type { ChartOrigin } from "../../routes";
 import { TickerLink } from "../TickerLink";
 import { V3TickerQuickLook } from "../strategyV3/V3TickerQuickLook";
-import { RequestError, useSlowPending } from "../RequestState";
+import { PanelState, panelStatus, UpdatingBadge, type PanelStatus } from "../PanelState";
 import { SCREEN_CONTROL_HINTS, screenCanRun } from "../../lib/screenStart";
 import { useQuery } from "@tanstack/react-query";
 import { UniverseTreeEditor, asGroup } from "./UniverseTreeEditor";
@@ -156,6 +156,8 @@ interface InlineScreenerPanelProps {
   savedScreensError?: string | null;
   savedScreensWarning?: string | null;
   onRetrySavedScreens?: () => void;
+  /** Asks for the built-in screens again after they failed to load. */
+  onRetryTemplates?: () => void;
   templatesLoading?: boolean;
   templatesError?: string | null;
   /** Available fields for the filter builder */
@@ -213,6 +215,7 @@ export function InlineScreenerPanel({
   savedScreensError = null,
   savedScreensWarning = null,
   onRetrySavedScreens,
+  onRetryTemplates,
   templatesLoading = false,
   templatesError = null,
   fields,
@@ -352,7 +355,6 @@ export function InlineScreenerPanel({
     ...AS_OF_RANGE_QUERY,
   });
   const datesDesc: string[] = datesQuery.data ?? [];
-  const slowDates = useSlowPending(datesQuery.isLoading);
   useEffect(() => {
     if (!asOf && datesDesc.length > 0) setAsOf(datesDesc[0]);
   }, [asOf, datesDesc]);
@@ -537,10 +539,20 @@ export function InlineScreenerPanel({
     staleTime: 30_000,
   });
 
-  const slowPreview = useSlowPending(previewQuery.isFetching && !previewQuery.data);
-
   // Rows as returned directly from the ClickHouse screen spec query
   const rows: RankedRow[] = useMemo(() => rankRows(previewQuery.data?.rows as RankedRow[] | undefined), [previewQuery.data?.rows]);
+  // The results' first-load state: one sentence for no matches, with the step that changes it (#1000).
+  const resultsStatus: PanelStatus = !asOf
+    ? { kind: "empty", text: "Pick a date to run the screen." }
+    : // A failed run shows no rows, never an earlier run's rows under this screen's name (#418).
+      panelStatus(previewQuery.isError ? { ...previewQuery, data: undefined } : previewQuery, {
+        what: "this screen's results",
+        waitingOn: "the server to run the screen",
+        empty: () =>
+          rows.length === 0
+            ? { text: "No stocks matched this screen.", next: { label: "Edit the filters", onClick: () => setCriteriaOpen(true) } }
+            : null,
+      });
   const firstTicker = rows.length ? String(rows[0]!.ticker ?? "").trim().toUpperCase() || null : null;
   const chartTicker = selectedTicker ?? firstTicker;
   const count = previewQuery.data?.count ?? rows.length;
@@ -752,14 +764,7 @@ export function InlineScreenerPanel({
                     ? "Loading"
                     : `${count} matches`}
           </Badge>
-          {slowPreview ? (
-            <span role="status" data-testid="screen-preview-slow" className="text-[11px] text-muted-foreground">
-              Still waiting for the server to run the screen.
-            </span>
-          ) : null}
-          {previewQuery.isFetching && previewQuery.data && (
-            <span className="text-[11px] text-muted-foreground animate-pulse">Updating…</span>
-          )}
+          <UpdatingBadge active={previewQuery.isFetching && Boolean(previewQuery.data)} />
           {editedFrom && !loading ? (
             <span data-testid="screen-edited" className="truncate text-[11px] text-ink-muted" title={`Edited from the loaded ${editedFrom}; save it to keep these changes.`}>
               Edited from the {editedFrom}, not saved
@@ -950,27 +955,19 @@ export function InlineScreenerPanel({
         </DialogContent>
       </Dialog>
 
-      {datesQuery.isError ? (
+      {datesQuery.isError || datesQuery.isLoading ? (
         <div className="mx-3 mt-3">
-          <RequestError
-            testId="screen-dates-error"
-            what="Could not load the dates with data, so the screen has no date to run on"
-            error={datesQuery.error}
-            retrying={datesQuery.isFetching}
-            onRetry={() => void datesQuery.refetch()}
+          <PanelState
+            size="inline"
+            testId={datesQuery.isError ? "screen-dates-error" : "screen-dates-loading"}
+            status={panelStatus(datesQuery, { what: "the dates with data, so the screen has no date to run on" })}
           />
         </div>
-      ) : slowDates ? (
-        <p role="status" data-testid="screen-dates-slow" className="mx-3 mt-3 text-[11px] text-muted-foreground">
-          Still waiting for the server to send the dates with data.
-        </p>
       ) : null}
 
       {/* Candidates Results */}
       {loading ? (
-        <p role="status" data-testid="screen-loading" className="mx-3 my-4 text-sm text-ink-muted">
-          Loading {loadingScreen}…
-        </p>
+        <PanelState size="inline" className="mx-3 my-4" testId="screen-loading" status={{ kind: "loading", what: loadingScreen ?? "the screen" }} />
       ) : !canRun ? (
         <section className="mx-3 my-4 rounded-lg border border-dashed border-line p-4 text-sm" data-testid="screen-start">
           <h3 className="font-semibold text-ink">Start a screen</h3>
@@ -1040,25 +1037,8 @@ export function InlineScreenerPanel({
             }}
           />
         </ScreenerMembershipHistory>
-        {previewQuery.isError && (
-          <div className="p-4">
-            <RequestError
-              testId="screen-preview-error"
-              what="The screen could not run"
-              error={previewQuery.error}
-              retrying={previewQuery.isFetching}
-              onRetry={() => void previewQuery.refetch()}
-            />
-          </div>
-        )}
-        {!previewQuery.isError && rows.length === 0 && !previewQuery.isLoading && (
-          <div className="p-6 text-center text-[12px] text-ink-muted">
-            {asOf ? "No universe candidates matched the screen criteria." : "Select a date to run the screen."}
-          </div>
-        )}
-
         {/* A failed run shows no rows: not an empty "no matches" table, nor an earlier run's rows (#418). */}
-        {previewQuery.isError ? null : viewMode === "list" ? (
+        {viewMode === "list" ? (
           <>
             <div className="min-w-0 overflow-x-auto">
               <DataTable<RankedRow>
@@ -1066,8 +1046,7 @@ export function InlineScreenerPanel({
                 columns={[...panelColumns, ...extraColumns]}
                 viewId={`inline-screener.v2.${activePresetId || "custom"}`}
                 getRowId={(r) => `${r.ticker}-${r.rank}`}
-                loading={previewQuery.isLoading}
-                emptyLabel="No candidates matched the screen criteria."
+                status={resultsStatus}
                 sortMode="server"
                 sortBy={sortBy}
                 onRowClick={(row) => setSelectedTicker(String(row.ticker ?? "").toUpperCase())}
@@ -1082,6 +1061,8 @@ export function InlineScreenerPanel({
               />
             </div>
           </>
+        ) : resultsStatus.kind !== "ready" ? (
+          <PanelState size="row" testId="screen-results-state" status={resultsStatus} />
         ) : (
           rows.length > 0 && (
             <div
@@ -1147,6 +1128,7 @@ export function InlineScreenerPanel({
         screensError={savedScreensError}
         screensWarning={savedScreensWarning}
         onRetryLoad={onRetrySavedScreens}
+        onRetryTemplates={onRetryTemplates}
         onSelectTemplate={onSelectPreset}
         onSelectScreen={(s) => {
           onSelectSaved(s);

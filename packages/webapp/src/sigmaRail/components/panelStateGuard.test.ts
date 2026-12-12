@@ -8,7 +8,6 @@ import { join, relative } from "path";
  * and when a listed file no longer has one, so the list only shrinks.
  */
 const NOT_YET_MIGRATED = [
-  "App.tsx",
   "components/ActiveBacktestBanner.tsx",
   "components/AlphaMembershipProbe.tsx",
   "components/BacktestView.tsx",
@@ -20,7 +19,6 @@ const NOT_YET_MIGRATED = [
   "components/RunFilterBar.tsx",
   "components/strategyV3/V3UniverseResults.tsx",
   "components/workbench/FieldEvaluatorDrawer.tsx",
-  "components/workbench/InlineScreenerPanel.tsx",
   "components/workbench/MiniSparklineCard.tsx",
   "components/workbench/StockChartEngine.tsx",
   "components/workbench/StockIntrospectionPanel.tsx",

@@ -137,7 +137,7 @@ describe("Screens runs nothing until the screen's definition is known (#416)", (
     await screen.findByText("1 matches");
 
     rerender(view(client, { initialTemplateId: "canslim" }));
-    expect(await screen.findByTestId("screens-error-template")).toHaveTextContent("Could not load the chosen screen");
+    expect(await screen.findByTestId("screens-error-template")).toHaveTextContent(/^Couldn't load the chosen screen\. Gateway TimeoutRetry$/);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
     // The previous template is not run, nor shown, as CANSLIM.
     expect(previewedFields()).toEqual([JSON.stringify(HIGH_RS.where)]);

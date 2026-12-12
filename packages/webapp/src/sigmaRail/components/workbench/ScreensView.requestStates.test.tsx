@@ -58,27 +58,32 @@ describe("Screens request states (#418)", () => {
     (fetchSavedScreens as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
     const fields = await screen.findByTestId("screens-error-fields");
-    expect(fields).toHaveTextContent("Could not load the fields for filters and columns");
-    expect(await screen.findByTestId("screens-error-saved")).toHaveTextContent("Could not load your saved screens");
+    expect(fields).toHaveTextContent(/^Couldn't load the fields for filters and columns\. Gateway TimeoutRetry$/);
+    expect(await screen.findByTestId("screens-error-saved")).toHaveTextContent(/^Couldn't load your saved screens\. Gateway TimeoutRetry$/);
     expect(screen.queryByTestId("screens-error-templates")).toBeNull();
     fireEvent.click(within(fields).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("screens-error-fields")).toBeNull());
     expect(fetchFields).toHaveBeenCalledTimes(2);
   });
 
-  it("says what it is still waiting for after a few seconds", async () => {
+  it("says what it is loading at once, and the time so far from 3 s (#1000)", async () => {
     jest.useFakeTimers();
     try {
       (fetchFields as jest.Mock).mockReturnValue(new Promise(() => undefined));
       (fetchSavedScreens as jest.Mock).mockReturnValue(new Promise(() => undefined));
       renderScreens();
-      expect(screen.queryByTestId("screens-waiting")).toBeNull();
+      // The other requests answer at once; only the two held ones are left.
+      // (React Query hands results to the page on a zero-length timer.)
+      for (let i = 0; i < 3; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(0);
+        });
+      }
+      expect(screen.getByTestId("screens-waiting")).toHaveTextContent(/^Loading the fields and your saved screens…$/);
       await act(async () => {
-        jest.advanceTimersByTime(SLOW_REQUEST_MS + 100);
+        jest.advanceTimersByTime(SLOW_REQUEST_MS);
       });
-      expect(screen.getByTestId("screens-waiting")).toHaveTextContent(
-        "Still waiting for the server to send the fields, your saved screens.",
-      );
+      expect(screen.getByTestId("screens-waiting")).toHaveTextContent(/^Loading the fields and your saved screens…3 s$/);
     } finally {
       jest.useRealTimers();
     }
@@ -88,7 +93,7 @@ describe("Screens request states (#418)", () => {
     (fetchTemplates as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
     const error = await screen.findByTestId("screens-error-templates");
-    expect(error).toHaveTextContent("Could not load the built-in screens");
+    expect(error).toHaveTextContent(/^Couldn't load the built-in screens\. Gateway TimeoutRetry$/);
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("screens-error-templates")).toBeNull());
     expect(fetchTemplates).toHaveBeenCalledTimes(2);
@@ -98,6 +103,7 @@ describe("Screens request states (#418)", () => {
     (fetchAsOfRange as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
     const error = await screen.findByTestId("screen-dates-error");
+    expect(error).toHaveTextContent(/^Couldn't load the dates with data, so the screen has no date to run on\. Gateway TimeoutRetry$/);
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("screen-dates-error")).toBeNull());
   });
@@ -105,12 +111,29 @@ describe("Screens request states (#418)", () => {
   it("never shows a failed screen as 0 matches, and retries it", async () => {
     (previewIr as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
-    const error = await screen.findByTestId("screen-preview-error");
-    expect(error).toHaveTextContent("The screen could not run");
+    const error = await screen.findByRole("alert");
+    expect(error).toHaveTextContent(/^Couldn't load this screen's results\. Gateway TimeoutRetry$/);
     expect(screen.getByText("Not run")).toBeInTheDocument();
     expect(screen.queryByText("0 matches")).toBeNull();
     expect(screen.queryByText(/No candidates matched|No universe candidates matched/)).toBeNull();
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("1 matches")).toBeInTheDocument();
+  });
+
+  it("says it is running the screen at once, in the results (#1000)", async () => {
+    (previewIr as jest.Mock).mockReturnValue(new Promise(() => undefined));
+    renderScreens();
+    expect(await screen.findByTestId("data-table-state")).toHaveTextContent(/^Loading this screen's results…$/);
+  });
+
+  it("says one no-match sentence, with the next step (#1000)", async () => {
+    (previewIr as jest.Mock).mockResolvedValue({ rows: [], count: 0 });
+    renderScreens();
+    await screen.findByText("No stocks matched this screen.");
+    const empty = screen.getByTestId("data-table-state");
+    expect(empty).toHaveTextContent(/^No stocks matched this screen\.Edit the filters$/);
+    expect(screen.getAllByText(/matched/)).toHaveLength(1);
+    fireEvent.click(within(empty).getByRole("button", { name: "Edit the filters" }));
+    expect(await screen.findByRole("dialog", { name: "Screen filters" })).toBeInTheDocument();
   });
 });

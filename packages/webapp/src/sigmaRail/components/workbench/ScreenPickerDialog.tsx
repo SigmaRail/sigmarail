@@ -11,6 +11,7 @@ import {
 } from '@sb/webapp-core/components/ui/dialog';
 import { Input } from '@sb/webapp-core/components/ui/input';
 import { deleteSavedScreen } from '../../api/screens';
+import { PanelState } from '../PanelState';
 import type { SavedScreen, ScreenTemplateSummary } from '../../types';
 
 interface ScreenPickerDialogProps {
@@ -24,6 +25,8 @@ interface ScreenPickerDialogProps {
   screensError?: string | null;
   screensWarning?: string | null;
   onRetryLoad?: () => void;
+  /** Asks for the built-in screens again after they failed to load. */
+  onRetryTemplates?: () => void;
   onSelectTemplate: (templateId: string) => void;
   onSelectScreen: (screen: SavedScreen) => void;
 }
@@ -41,6 +44,7 @@ export function ScreenPickerDialog({
   screensError = null,
   screensWarning = null,
   onRetryLoad,
+  onRetryTemplates,
   onSelectTemplate,
   onSelectScreen,
 }: ScreenPickerDialogProps) {
@@ -164,24 +168,21 @@ export function ScreenPickerDialog({
 
         <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-y-contain [webkit-overflow-scrolling:touch]">
           {templatesError && filter !== 'custom' && (
-            <div
-              role="alert"
-              className="border-b border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive"
-            >
-              Built-in templates could not be loaded: {templatesError}
+            <div className="border-b border-line px-4 py-3">
+              <PanelState
+                size="inline"
+                testId="picker-templates-error"
+                status={{ kind: 'failed', what: 'the built-in screens', error: templatesError, onRetry: () => onRetryTemplates?.() }}
+              />
             </div>
           )}
           {screensError && filter !== 'system' && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive"
-            >
-              <span>Saved screens could not be loaded. Built-in templates remain available. {screensError}</span>
-              {onRetryLoad && (
-                <Button type="button" variant="outline" size="sm" onClick={onRetryLoad}>
-                  Retry
-                </Button>
-              )}
+            <div className="border-b border-line px-4 py-3">
+              <PanelState
+                size="inline"
+                testId="picker-screens-error"
+                status={{ kind: 'failed', what: 'your saved screens', error: screensError, onRetry: () => onRetryLoad?.() }}
+              />
             </div>
           )}
           {screensWarning && filter === 'all' && !screensError && (
@@ -193,23 +194,23 @@ export function ScreenPickerDialog({
             </div>
           )}
           {resultCount === 0 && (screensLoading || templatesLoading) ? (
-            <p
-              role="status"
-              className="p-8 text-center text-sm text-muted-foreground"
-            >
-              Loading screen catalog…
-            </p>
+            <PanelState size="row" testId="picker-loading" status={{ kind: 'loading', what: 'the screen catalog' }} />
           ) : resultCount === 0 &&
             (screensError || screensWarning || templatesError) ? null : resultCount === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">
-              {search.trim()
-                ? 'No screens match your search.'
-                : filter === 'custom'
-                  ? 'You have no saved screens yet. Save a screen from the Screener and it will appear here.'
-                  : filter === 'system'
-                    ? 'No built-in screens are available.'
-                    : 'No screens are available yet.'}
-            </p>
+            <PanelState
+              size="row"
+              testId="picker-empty"
+              status={{
+                kind: 'empty',
+                text: search.trim()
+                  ? 'No screens match your search.'
+                  : filter === 'custom'
+                    ? 'You have no saved screens yet. Save a screen from the Screener and it will appear here.'
+                    : filter === 'system'
+                      ? 'No built-in screens are available.'
+                      : 'No screens are available yet.',
+              }}
+            />
           ) : (
             <>
               {displayedTemplates.map((template) => (
