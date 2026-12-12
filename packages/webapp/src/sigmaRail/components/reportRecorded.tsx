@@ -81,8 +81,14 @@ function feeOf(row: Record<string, unknown>): number | undefined {
   return undefined;
 }
 
-/** A word with its first letter capital: "filled" → "Filled", "sell" → "Sell". */
-const capital = (word: string) => (word ? word[0]!.toUpperCase() + word.slice(1).toLowerCase() : word);
+/**
+ * A status or side in sentence case: "filled" → "Filled", "sell" → "Sell", and the engine's
+ * PascalCase split into words: "PartiallyFilled" → "Partially filled".
+ */
+const capital = (word: string) => {
+  const words = word.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : words;
+};
 
 /** An order event's fields in the page's words (#1003): what the Orders table and its cards show. */
 export type OrderWords = {

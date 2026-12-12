@@ -90,7 +90,7 @@ describe("the regime and sector attribution write values with the shared helper 
     expect(card).toHaveTextContent("Fewer than 40% of S&P 500 stocks above their 40-week average, or a bear-market signal");
     expect(card).toHaveTextContent("Profit factorno losses");
     expect(screen.getByText(/Closed trades grouped by market breadth/)).toHaveTextContent(
-      "Closed trades grouped by market breadth on the day each was bought: the share of S&P 500 stocks above their 40-week average, measured weekly.",
+      "Closed trades grouped by market breadth in the week each was bought: the share of S&P 500 stocks above their 40-week average, measured weekly.",
     );
     const row = within(await screen.findByTestId("sector-table")).getAllByRole("row")[1]!;
     expect(cellsOf(row)[4]).toBe("no losses");

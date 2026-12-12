@@ -165,6 +165,11 @@ describe("the Orders table writes an order as the page writes values (#1003 step
     });
   });
 
+  it("splits the engine's PascalCase status into words", () => {
+    expect(orderWords({ status: "PartiallyFilled" }).status).toBe("Partially filled");
+    expect(orderWords({ status: "UpdateSubmitted" }).status).toBe("Update submitted");
+  });
+
   it("writes what an order lacks as the missing mark", () => {
     expect(orderWords({})).toEqual({ isoDay: "—", day: "—", dir: "—", side: "—", shares: "—", fillPrice: "—", status: "—", sym: "—" });
   });

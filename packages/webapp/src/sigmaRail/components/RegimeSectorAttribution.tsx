@@ -125,7 +125,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
         <div className="border-b border-line pb-3">
           <h3 className="text-sm font-semibold text-ink">Results by market regime</h3>
           <p className="text-[11px] text-ink-muted">
-            Closed trades grouped by market breadth on the day each was bought: the share of S&P 500 stocks above their 40-week average, measured weekly.
+            Closed trades grouped by market breadth in the week each was bought: the share of S&P 500 stocks above their 40-week average, measured weekly.
           </p>
         </div>
 
