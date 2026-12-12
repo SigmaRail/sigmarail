@@ -1,3 +1,4 @@
+import { plainCode } from "../../lib/servedTitle";
 import type { OrderEventWithCosts } from "../../lib/costWords";
 /**
  * What a version 3 run's slot tabs show, read from runFacts rows (ADR 0061 rule 4, issue #330).
@@ -448,14 +449,14 @@ const ORDER_TYPE_WORDS: Record<string, string> = {
   stop_limit_day: "Stop limit, for the day",
   stop: "Stop",
   limit: "Limit",
+  trailing_stop: "Trailing stop",
 };
 
 /** An order type in words (#536): "moo" is "Market on open". */
 export function orderTypeWords(orderType: string): string {
   const words = ORDER_TYPE_WORDS[orderType];
   if (words) return words;
-  const plain = orderType.replace(/_/g, " ");
-  return plain.charAt(0).toUpperCase() + plain.slice(1);
+  return plainCode(orderType);
 }
 
 /** What an order was for (#566). */

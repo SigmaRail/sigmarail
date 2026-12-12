@@ -10,6 +10,7 @@ import {
   modelFieldName,
   namespaceName,
   nodeName,
+  plainCode,
 } from "./servedTitle";
 
 const AUTHORING = {
@@ -76,5 +77,12 @@ describe("the gap list against the Spec's authoring fixture (#1004)", () => {
     for (const field of authoring.fields) fieldName(authoring, field.ns, field.name);
     for (const node of authoring.nodes) nodeName(authoring, node.type);
     expect(missingTitles()).toEqual(NODES_WITH_NO_PLAIN_NAME.map((name) => ({ kind: "node", name })));
+  });
+});
+
+describe("a recorded code with no served words (#1004)", () => {
+  it("keeps a plain word and marks any other code, never swapping underscores for spaces", () => {
+    expect(plainCode("slippage")).toBe("slippage");
+    expect(plainCode("slippage_bps")).toBe("slippage_bps (no plain name yet)");
   });
 });

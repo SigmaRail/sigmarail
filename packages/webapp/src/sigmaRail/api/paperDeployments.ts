@@ -7,6 +7,7 @@
  * a request; the paper runner acts on it and writes `runner_status` and `heartbeat_at`.
  * Paper only: there is no live-account path, and no key ever passes through Studio.
  */
+import { plainCode } from "../lib/servedTitle";
 import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
@@ -272,7 +273,7 @@ export function orderWords(order: PaperOrder): string {
   const filled = order.fill_quantity
     ? `filled ${formatNumber(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
     : order.status
-      ? String(order.status).replace(/_/g, " ")
+      ? plainCode(String(order.status))
       : null;
   return [`${side} ${formatNumber(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }

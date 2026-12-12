@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 import type { BacktestReport } from "../types";
-import { annualReturnLabel, costsPhrase, metricDefinition, RunVerdict, totalCosts } from "./RunVerdict";
+import { annualReturnLabel, benchmarkReasonWords, costsPhrase, metricDefinition, RunVerdict, totalCosts } from "./RunVerdict";
 
 const base: BacktestReport = {
   run_id: "run-1",
@@ -103,7 +103,7 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
     });
     expect(
       costsPhrase({ ...base, costs: { stated: true, terms: { commission: { describe: "1 per order" }, slippage_bps: { expression: {} } } } }),
-    ).toBe("costs as stated expressions (commission: 1 per order; slippage bps)");
+    ).toBe("costs as stated expressions (commission: 1 per order; slippage_bps (no plain name yet))"); // a term with no served name is marked (#1004)
     expect(metricDefinition(base, "sharpe_ratio")).toMatch(/volatility/);
   });
 });
@@ -118,3 +118,11 @@ describe("the verdict names its measures as the glossary does (#1003)", () => {
   });
 });
 
+
+describe("why the benchmark isn't available, in words (#1004)", () => {
+  it("words each reason the report writes and marks any other", () => {
+    expect(benchmarkReasonWords("benchmark_read_failed")).toBe("it couldn't be read");
+    expect(benchmarkReasonWords("short_series")).toBe("short series");
+    expect(benchmarkReasonWords("new_reason")).toBe("new_reason (no plain name yet)");
+  });
+});

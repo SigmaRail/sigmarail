@@ -1,3 +1,4 @@
+import { plainCode } from "../lib/servedTitle";
 import { versionName } from "../lib/versionWords";
 import { tradingCostsLine } from "../lib/costWords";
 import { formatDateRange, formatMoney, formatNumber, MISSING, plural } from "../lib/format";
@@ -118,6 +119,33 @@ function benchmarkOf(report: BacktestReport): Benchmark | null {
   return b && typeof b === "object" ? (b as Benchmark) : null;
 }
 
+/**
+ * Why the benchmark isn't available, in words. No text is served for these codes (#1004 gap list),
+ * so Studio words the ones the report writes; any other reads as its exact name, marked.
+ */
+const BENCHMARK_REASON_WORDS: Record<string, string> = {
+  benchmark_chart_mismatch: "its chart doesn't match the run's dates",
+  benchmark_read_failed: "it couldn't be read",
+  corporate_action_without_close: "a corporate action has no close",
+  invalid_market_observations: "some of its prices are invalid",
+  invalid_observation: "a price is invalid",
+  invalid_period: "the run's period is invalid",
+  invalid_price: "a price is invalid",
+  invalid_price_basis: "its prices are on the wrong basis",
+  invalid_series: "its series is invalid",
+  missing_market_observation: "a session's price is missing",
+  missing_market_observations: "some sessions' prices are missing",
+  missing_period: "the run's period wasn't recorded",
+  missing_series: "it has no series",
+  short_series: "short series",
+  stale_series: "its series is out of date",
+  unaligned_or_duplicate_dates: "its dates don't line up with the run's",
+};
+
+export function benchmarkReasonWords(reason: string): string {
+  return BENCHMARK_REASON_WORDS[reason] ?? plainCode(reason);
+}
+
 /** What the run's costs were, in one phrase, from the recorded cost model. */
 export function costsPhrase(report: BacktestReport): string {
   const costs = report.costs;
@@ -126,7 +154,7 @@ export function costsPhrase(report: BacktestReport): string {
   if (costs.terms) {
     const terms = Object.entries(costs.terms).map(([term, v]) => {
       const said = v && typeof v === "object" ? (v as { describe?: unknown }).describe : undefined;
-      return typeof said === "string" && said.trim() ? `${term.replace(/_/g, " ")}: ${said.trim()}` : term.replace(/_/g, " ");
+      return typeof said === "string" && said.trim() ? `${plainCode(term)}: ${said.trim()}` : plainCode(term);
     });
     return `costs as stated expressions (${terms.join("; ")})`;
   }
@@ -207,7 +235,7 @@ export function RunVerdict({
   else if (benchReturn != null && relative != null)
     sentence = `Returned ${formatMeasure("total_return", total)} against ${formatMeasure("benchmark_return", benchReturn)} for ${ticker ?? "the benchmark"} over the same sessions (${signedPoints(relative)}).`;
   else
-    sentence = `Returned ${formatMeasure("total_return", total)}. ${ticker ? `${ticker} as benchmark` : "The benchmark"} isn't available for this run${bench?.reason ? ` (${bench.reason.replace(/_/g, " ")})` : ""}.`;
+    sentence = `Returned ${formatMeasure("total_return", total)}. ${ticker ? `${ticker} as benchmark` : "The benchmark"} isn't available for this run${bench?.reason ? ` (${benchmarkReasonWords(bench.reason)})` : ""}.`;
 
   // Each run setting is a Learn target (#684); the line reads the same either way.
   const settings: [string, string][] = [];

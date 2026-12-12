@@ -2,13 +2,14 @@
  * Plain words for a Strategy library card (issue #471): what a strategy trades and when it was
  * last saved. Never a runtime class name, an internal id or a storage detail.
  */
+import { plainCode } from "../../lib/servedTitle";
 import { isV3Document, type V3Expr } from "../strategyV3/v3Document";
 import type { BacktestSpecSummary } from "../../types";
 import { formatDate, MISSING } from "../../lib/format";
 
-/** `rs_rating` -> "rs rating". */
+/** A field the card names, as its exact name marked when it has no plain name (#1004). */
 function words(field: string): string {
-  return field.replace(/_/g, " ").trim();
+  return plainCode(field.trim());
 }
 
 function count(n: number, one: string, many: string): string {

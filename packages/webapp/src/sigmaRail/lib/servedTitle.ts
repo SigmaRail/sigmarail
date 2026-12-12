@@ -41,6 +41,15 @@ export function servedLabel(name: ServedName): string {
   return name.source === "none" ? `${name.exact} (${NO_PLAIN_NAME})` : name.text;
 }
 
+/**
+ * A recorded code with no served words (a reason, a limit, an order type or status, a measure key):
+ * a single plain word reads as it is ("slippage"); anything else reads as its exact name, marked
+ * (#1004). It never swaps underscores for spaces.
+ */
+export function plainCode(code: string): string {
+  return /^[a-z]+$/i.test(code) ? code : servedLabel(named("field", code, undefined));
+}
+
 /** The names looked up this session that had no served title or comment, for the #1004 gap list. */
 export function missingTitles(): Gap[] {
   return [...gaps.values()].sort((a, b) => `${a.kind}:${a.name}`.localeCompare(`${b.kind}:${b.name}`));

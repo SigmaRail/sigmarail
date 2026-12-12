@@ -1,3 +1,4 @@
+import { plainCode } from "../../lib/servedTitle";
 import { useMemo, useState } from "react";
 
 import { PanelState } from "../PanelState";
@@ -64,7 +65,7 @@ function PortfolioSession({ row }: { row: SlotRow }) {
                   <td className={cell}>{pct(d.weight)}</td>
                   <td className="px-2 py-1 text-ink-muted">
                     {reasonWords(d.reason)}
-                    {d.limit === "group_limit" ? " (a group limit)" : d.limit ? ` (${d.limit.replace(/_/g, " ")})` : ""}
+                    {d.limit === "group_limit" ? " (a group limit)" : d.limit ? ` (${plainCode(d.limit)})` : ""}
                   </td>
                 </tr>
               );
