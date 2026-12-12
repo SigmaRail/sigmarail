@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-11-30, #85)
 - **Date:** 2026-11-30
-- **Amended:** 2026-12-11 (#1004), rule 7, Proposed: a served version hash carries the time that version was first saved. Need: the product designer's Done-when line 3 on #1004: "A version is named by when it was saved, not only by its hash." It is on the M3 path. On Deploy a person picks the version to promote and paper trade from a list that reads "version #24258416" (`PromotePanel.tsx`), and can't tell one version from another. Cost: five `*_saved_at` keys on four answers where a person chooses or names a version, and their MCP operations; one grouped lookup per answer, `api.graphql` descriptions, and the webapp's hand-written types (`types.ts`); no new store.
+- **Amended:** 2026-12-11 (#1004), rule 7, accepted by the Lead 2026-12-11 (ADR 0065 rule 8, #1033): a served version hash carries the time that version was first saved. Need: the product designer's Done-when line 3 on #1004: "A version is named by when it was saved, not only by its hash." It is on the M3 path. On Deploy a person picks the version to promote and paper trade from a list that reads "version #24258416" (`PromotePanel.tsx`), and can't tell one version from another. Cost: five `*_saved_at` keys on four answers where a person chooses or names a version, and their MCP operations; one grouped lookup per answer, `api.graphql` descriptions, and the webapp's hand-written types (`types.ts`); no new store.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.12; refines its `strategy.patch` row. Builds on 0009, 0014 and 0025.
 
 ## Decision
