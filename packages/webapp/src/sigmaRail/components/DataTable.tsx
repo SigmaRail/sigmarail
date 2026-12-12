@@ -22,6 +22,7 @@ import {
 import { cn } from "../lib/utils";
 import type { ScreenField, IrOperand } from "../types";
 import { FieldInfoPopover } from "./workbench/FieldInfoPopover";
+import { PanelState, UpdatingBadge, type PanelStatus } from "./PanelState";
 import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import {
@@ -127,10 +128,15 @@ export interface DataTableProps<T> {
   /** Multi-selection bound value */
   selectedRows?: RowSelectionState;
   onSelectedRowsChange?: (sel: RowSelectionState) => void;
-  /** Loading overlay */
+  /** A refetch is running. Over rows already on screen it shows the "Updating…" badge. */
   loading?: boolean;
-  /** Empty-state label */
+  /** Empty-state label, for a table that passes no `status`. */
   emptyLabel?: string;
+  /**
+   * The first load's state (#1000). With no rows, a table that isn't ready draws it as a
+   * full-width row, so a failed load can't read as empty.
+   */
+  status?: PanelStatus;
   /** Compact (dense) by default */
   density?: "compact" | "comfortable";
   /** Initial client-side sort state (client mode only) */
@@ -211,6 +217,7 @@ export function DataTable<T>({
   onSelectedRowsChange,
   loading = false,
   emptyLabel = "No rows to display",
+  status,
   initialSorting,
   onSortingChange,
   toolbar,
@@ -227,6 +234,8 @@ export function DataTable<T>({
   const serverSort = sortMode === "server";
   const selectionEnabled = selectionMode !== "none";
   const tablePreferences = useTableViewPreferences(viewId);
+  // The first load's state, drawn while there are no rows to show.
+  const showState = rows.length === 0 && status !== undefined && status.kind !== "ready";
   const columnsSignature = columns.map((column) => `${column.id}:${column.always ? 1 : 0}`).join("|");
   const [hydratedViewId, setHydratedViewId] = useState<string | null>(null);
   const userChangedColumns = useRef(false);
@@ -437,11 +446,8 @@ export function DataTable<T>({
           height === "fill" && "flex-1 min-h-0",
         )}
       >
-        {loading && (
-          <div className="absolute inset-0 z-10 flex items-start justify-center bg-surface-raised/60 pt-16 text-xs text-ink-muted">
-            Loading…
-          </div>
-        )}
+        {/* With no rows yet, the status under the table says what is loading (#1000). */}
+        {loading && rows.length > 0 ? <UpdatingBadge active className="absolute right-2 top-1 z-10" /> : null}
         <WorkspaceTable
           containerClassName={height === "fill" ? "h-full min-h-0" : undefined}
           className="border-collapse text-left text-[11px] leading-tight"
@@ -594,7 +600,7 @@ export function DataTable<T>({
             ))}
           </WorkspaceTableHeader>
           <WorkspaceTableBody className="divide-y divide-border/60">
-            {table.getRowModel().rows.length === 0 && !loading ? (
+            {table.getRowModel().rows.length === 0 && !loading && !showState ? (
               <WorkspaceTableRow>
                 <WorkspaceTableCell
                   colSpan={table.getVisibleLeafColumns().length}
@@ -680,6 +686,8 @@ export function DataTable<T>({
           </WorkspaceTableBody>
         </WorkspaceTable>
       </div>
+      {/* Under the table, not in a row: a wide table would centre it off the visible width (#1000). */}
+      {showState ? <PanelState status={status} size="row" testId="data-table-state" /> : null}
     </div>
   );
 }

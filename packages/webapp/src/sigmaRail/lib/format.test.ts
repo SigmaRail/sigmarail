@@ -1,0 +1,210 @@
+import {
+  formatDate,
+  formatDateRange,
+  formatDateTime,
+  formatDuration,
+  formatMoney,
+  formatNumber,
+  formatPercent,
+  formatPoints,
+  MISSING,
+  parseLeanDuration,
+  plural,
+} from "./format";
+
+// #1003: one helper writes every date, percent, money amount and duration in Studio,
+// by the Product designer's rules on #1003.
+
+describe("missing values", () => {
+  it.each([null, undefined, Number.NaN, Number.POSITIVE_INFINITY])("%p reads as the one missing mark", (value) => {
+    expect(formatNumber(value)).toBe(MISSING);
+    expect(formatPercent(value)).toBe(MISSING);
+    expect(formatPoints(value)).toBe(MISSING);
+    expect(formatMoney(value)).toBe(MISSING);
+    expect(formatDuration(value)).toBe(MISSING);
+  });
+
+  it("is an em dash", () => {
+    expect(MISSING).toBe("—");
+  });
+});
+
+describe("formatNumber", () => {
+  it("writes counts with thousands separators", () => {
+    expect(formatNumber(999)).toBe("999");
+    expect(formatNumber(1000)).toBe("1,000");
+    expect(formatNumber(12380)).toBe("12,380");
+    expect(formatNumber(1_000_000)).toBe("1,000,000");
+  });
+
+  it("keeps the decimals it is asked for", () => {
+    expect(formatNumber(1.4249, { digits: 2 })).toBe("1.42");
+    expect(formatNumber(0.5, { digits: 2 })).toBe("0.50");
+    expect(formatNumber(12345.67, { digits: 1 })).toBe("12,345.7");
+  });
+
+  it("writes a negative with the true minus sign", () => {
+    expect(formatNumber(-2.814, { digits: 2 })).toBe("−2.81");
+    expect(formatNumber(-1500)).toBe("−1,500");
+  });
+
+  it("never writes a minus or plus on a value that rounds to zero", () => {
+    expect(formatNumber(-0.001, { digits: 2 })).toBe("0.00");
+    expect(formatNumber(0.001, { digits: 2, sign: "always" })).toBe("0.00");
+    expect(formatNumber(0, { sign: "always" })).toBe("0");
+  });
+
+  it("signs a positive only when asked", () => {
+    expect(formatNumber(1.2, { digits: 1, sign: "always" })).toBe("+1.2");
+    expect(formatNumber(-1.2, { digits: 1, sign: "none" })).toBe("1.2");
+  });
+});
+
+describe("formatPercent", () => {
+  it("writes a fraction as a percent with 1 decimal by default", () => {
+    expect(formatPercent(0.157)).toBe("15.7%");
+    expect(formatPercent(-0.1571)).toBe("−15.7%");
+  });
+
+  it("follows the sign rule: always, auto and none", () => {
+    expect(formatPercent(0.155, { sign: "always" })).toBe("+15.5%");
+    expect(formatPercent(-0.162, { sign: "always" })).toBe("−16.2%");
+    expect(formatPercent(0, { sign: "always" })).toBe("0.0%");
+    expect(formatPercent(-0.1571, { sign: "none" })).toBe("15.7%");
+  });
+
+  it("keeps the decimals it is asked for", () => {
+    expect(formatPercent(0.4712, { digits: 0 })).toBe("47%");
+    expect(formatPercent(0.0050158, { digits: 2, sign: "always" })).toBe("+0.50%");
+  });
+
+  it("puts thousands separators in a large percent", () => {
+    expect(formatPercent(12.345)).toBe("1,234.5%");
+  });
+});
+
+describe("formatPoints", () => {
+  it("writes a difference of two rates in percentage points, signed", () => {
+    expect(formatPoints(-0.0512)).toBe("−5.1 pts");
+    expect(formatPoints(0.1)).toBe("+10.0 pts");
+    expect(formatPoints(0)).toBe("0.0 pts");
+  });
+});
+
+describe("formatMoney", () => {
+  it("writes account money with no cents and thousands separators", () => {
+    expect(formatMoney(100000)).toBe("$100,000");
+    expect(formatMoney(131234.56)).toBe("$131,235");
+    expect(formatMoney(999)).toBe("$999");
+  });
+
+  it("puts the sign before the dollar sign", () => {
+    expect(formatMoney(1378, { sign: "always" })).toBe("+$1,378");
+    expect(formatMoney(-52)).toBe("−$52");
+    expect(formatMoney(-6842.4, { sign: "always" })).toBe("−$6,842");
+  });
+
+  it("keeps cents on prices and costs", () => {
+    expect(formatMoney(60.549, { digits: 2 })).toBe("$60.55");
+    expect(formatMoney(1462.6, { digits: 2 })).toBe("$1,462.60");
+  });
+});
+
+describe("formatDate", () => {
+  it("writes a date as day, short month and year", () => {
+    expect(formatDate("2026-12-10")).toBe("10 Dec 2026");
+    expect(formatDate("2026-01-04")).toBe("4 Jan 2026");
+  });
+
+  it("never moves a market session date by the viewer's time zone", () => {
+    // A bare session date is a calendar day, not an instant: it reads the same in every zone.
+    expect(formatDate("2026-12-01")).toBe("1 Dec 2026");
+    expect(formatDate("2026-12-31")).toBe("31 Dec 2026");
+  });
+
+  it("writes a Date as its day in the viewer's time zone", () => {
+    expect(formatDate(new Date(2026, 11, 10, 23, 59))).toBe("10 Dec 2026");
+  });
+
+  it("reads a date-time string with no zone as the viewer's local time", () => {
+    expect(formatDate("2026-12-10T14:49:00")).toBe("10 Dec 2026");
+  });
+
+  it("gives the missing mark for nothing or nonsense", () => {
+    expect(formatDate(null)).toBe(MISSING);
+    expect(formatDate("")).toBe(MISSING);
+    expect(formatDate("not a date")).toBe(MISSING);
+  });
+});
+
+describe("formatDateTime", () => {
+  it("writes a date and a time on a 24-hour clock in the viewer's time zone", () => {
+    expect(formatDateTime(new Date(2026, 11, 10, 14, 49))).toBe("10 Dec 2026, 14:49");
+    expect(formatDateTime(new Date(2026, 0, 4, 9, 5))).toBe("4 Jan 2026, 09:05");
+  });
+
+  it("takes an epoch time in milliseconds", () => {
+    const at = new Date(2026, 11, 10, 0, 0).getTime();
+    expect(formatDateTime(at)).toBe("10 Dec 2026, 00:00");
+  });
+
+  it("gives the missing mark for nothing or nonsense", () => {
+    expect(formatDateTime(undefined)).toBe(MISSING);
+    expect(formatDateTime("yesterday")).toBe(MISSING);
+  });
+});
+
+describe("formatDateRange", () => {
+  it("joins two dates with an arrow", () => {
+    expect(formatDateRange("2025-12-04", "2026-12-04")).toBe("4 Dec 2025 → 4 Dec 2026");
+  });
+});
+
+describe("plural", () => {
+  it("is singular only for exactly one", () => {
+    expect(plural(1, "day")).toBe("1 day");
+    expect(plural(2, "day")).toBe("2 days");
+    expect(plural(0, "day")).toBe("0 days");
+    expect(plural(1.5, "day")).toBe("1.5 days");
+  });
+
+  it("takes an irregular plural", () => {
+    expect(plural(1, "match", "matches")).toBe("1 match");
+    expect(plural(3, "match", "matches")).toBe("3 matches");
+  });
+
+  it("puts thousands separators in the count", () => {
+    expect(plural(12380, "stock")).toBe("12,380 stocks");
+  });
+});
+
+describe("formatDuration", () => {
+  it("writes days with one decimal at most, singular when 1", () => {
+    expect(formatDuration(1)).toBe("1 day");
+    expect(formatDuration(3.84)).toBe("3.8 days");
+    expect(formatDuration(2)).toBe("2 days");
+    expect(formatDuration(1.04)).toBe("1 day");
+  });
+
+  it("writes seconds, minutes and hours for a short span", () => {
+    expect(formatDuration({ seconds: 45 })).toBe("45 s");
+    expect(formatDuration({ seconds: 720 })).toBe("12 min");
+    expect(formatDuration({ seconds: 3600 })).toBe("1 hour");
+    expect(formatDuration({ seconds: 5 * 3600 + 1800 })).toBe("5.5 hours");
+    expect(formatDuration({ seconds: 3 * 86400 + 19 * 3600 })).toBe("3.8 days");
+  });
+});
+
+describe("parseLeanDuration", () => {
+  it("reads LEAN's day.hours:minutes:seconds string as seconds", () => {
+    expect(parseLeanDuration("3.19:46:36")).toBe(3 * 86400 + 19 * 3600 + 46 * 60 + 36);
+    expect(parseLeanDuration("19:46:36")).toBe(19 * 3600 + 46 * 60 + 36);
+    expect(parseLeanDuration("1.00:00:00.5000000")).toBe(86400.5);
+  });
+
+  it("gives null for anything else", () => {
+    expect(parseLeanDuration("3 days")).toBeNull();
+    expect(parseLeanDuration(null)).toBeNull();
+    expect(parseLeanDuration("")).toBeNull();
+  });
+});

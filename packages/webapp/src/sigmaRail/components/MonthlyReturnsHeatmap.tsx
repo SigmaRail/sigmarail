@@ -8,6 +8,7 @@ import {
 } from "@sb/webapp-core/components/ui/table";
 import { useMemo } from "react";
 import type { MonthlyReturnsResponse } from "../types";
+import { PanelState, type PanelStatus } from "./PanelState";
 
 const MONTH_NAMES = [
   "Jan",
@@ -44,20 +45,21 @@ function formatCell(val: number | undefined): string {
 
 export function MonthlyReturnsHeatmap({
   data,
-  isLoading,
+  status,
 }: {
   data: MonthlyReturnsResponse | undefined;
-  isLoading?: boolean;
+  /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
+  status?: PanelStatus;
 }) {
   const years = useMemo(() => {
     if (!data?.years || data.years.length === 0) return [];
     return [...data.years].sort((a, b) => b - a); // Descending years
   }, [data]);
 
-  if (isLoading) {
+  if (status && status.kind !== "ready" && status.kind !== "empty") {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
-        Loading monthly returns…
+      <div className="mb-4 rounded border border-line bg-surface">
+        <PanelState size="inline" testId="monthly-returns-state" status={status} />
       </div>
     );
   }

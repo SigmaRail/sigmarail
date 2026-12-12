@@ -27,7 +27,8 @@ import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
-import { errorText, RequestError, RequestPending, useSlowPending } from "../RequestState";
+import { errorText, useSlowPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { StoredStrategyReadOnly } from "../workbench/StoredStrategyReadOnly";
 import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
@@ -1020,22 +1021,21 @@ export function V3StrategyPanel({
         </Card>
 
         {opening ? (
-          <Card className="px-3 py-6 shadow-none">
-            <RequestPending
-              testId="strategy-opening"
-              label="Opening the strategy…"
-              slowLabel="Still waiting for the server to send the saved strategy."
-              className="justify-center"
-            />
+          <Card className="flex shadow-none">
+            <PanelState testId="strategy-opening" status={{ kind: "loading", what: "this strategy", waitingOn: "the saved strategy" }} />
           </Card>
         ) : null}
         {loadError ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-load-error"
-            what="Could not open the strategy"
-            error={loadError}
-            retrying={Boolean(loadingId)}
-            onRetry={() => setLoadAttempt((n) => n + 1)}
+            status={{
+              kind: "failed",
+              what: "this strategy",
+              error: loadError,
+              retrying: Boolean(loadingId),
+              onRetry: () => setLoadAttempt((n) => n + 1),
+            }}
           />
         ) : null}
         {choosingScreen && pendingScreen && showBody ? (
@@ -1109,21 +1109,31 @@ export function V3StrategyPanel({
           </div>
         ) : null}
         {validateError && doc && showBody ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-check-error"
-            what="Could not check the strategy"
-            error={validateError}
-            retrying={validating}
-            onRetry={() => setValidateAttempt((n) => n + 1)}
+            status={{
+              kind: "failed",
+              verb: "check",
+              what: "the strategy",
+              error: validateError,
+              retrying: validating,
+              onRetry: () => setValidateAttempt((n) => n + 1),
+            }}
           />
         ) : null}
         {headQuery.isError && showBody ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="strategy-head-error"
-            what="Can't check for saves made elsewhere"
-            error={headQuery.error}
-            retrying={headQuery.isFetching}
-            onRetry={() => void headQuery.refetch()}
+            status={{
+              kind: "failed",
+              verb: "check for",
+              what: "saves made elsewhere",
+              error: headQuery.error,
+              retrying: headQuery.isFetching,
+              onRetry: () => void headQuery.refetch(),
+            }}
           />
         ) : null}
 
@@ -1174,12 +1184,15 @@ export function V3StrategyPanel({
         {isLegacy && loaded && showBody ? <StoredStrategyReadOnly spec={loaded} /> : null}
 
         {doc && editable && authoringQuery.isPending ? (
-          <Card className="px-3 py-6 shadow-none">
-            <RequestPending
+          <Card className="flex shadow-none">
+            <PanelState
               testId="authoring-pending"
-              label="Loading the strategy editor…"
-              slowLabel="Still waiting for the server to send the fields and rule types the editor needs."
-              className="justify-center"
+              status={{
+                kind: "loading",
+                what: "the strategy editor",
+                waitingOn: "the fields and rule types the editor needs",
+                onRetry: () => void authoringQuery.refetch(),
+              }}
             />
           </Card>
         ) : null}
@@ -1220,12 +1233,16 @@ export function V3StrategyPanel({
           />
         ) : null}
         {doc && editable && authoringQuery.isError && !authoringQuery.data ? (
-          <RequestError
+          <PanelState
+            size="inline"
             testId="authoring-error"
-            what="Could not load the strategy editor"
-            error={authoringQuery.error}
-            retrying={authoringQuery.isFetching}
-            onRetry={() => void authoringQuery.refetch()}
+            status={{
+              kind: "failed",
+              what: "the strategy editor",
+              error: authoringQuery.error,
+              retrying: authoringQuery.isFetching,
+              onRetry: () => void authoringQuery.refetch(),
+            }}
           />
         ) : null}
       </div>

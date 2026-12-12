@@ -36,7 +36,9 @@ it("names runs, says periods differ, marks no winner and has no stray signs (#86
   const text = document.body.textContent ?? "";
   expect(text).not.toContain("★");
   expect(text).not.toContain("+-");
-  expect(text).not.toContain("+17.90%");
-  expect(text).toContain("−17.90%");
+  // Worst drawdown is a size on every page, with no sign and 1 decimal (#1003's rules).
+  expect(text).not.toContain("+17.9%");
+  expect(text).not.toContain("−17.9%");
+  expect(text).toContain("Max drawdown17.9%");
   expect(text).toContain("−0.639 × average loss");
 });

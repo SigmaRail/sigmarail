@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchBacktestRuns, fetchTickerCandles } from "../../api/backtests";
 import { fetchRunFacts } from "../../api/runFacts";
 import { fetchAsOfRange } from "../../api/screens";
@@ -102,7 +102,7 @@ function renderResults(
     </QueryClientProvider>
   );
   const result = render(tree(document));
-  return { ...result, rerenderDoc: (d: V3Document) => result.rerender(tree(d)) };
+  return { ...result, client, rerenderDoc: (d: V3Document) => result.rerender(tree(d)) };
 }
 
 beforeEach(() => {
@@ -520,6 +520,59 @@ describe("members after the rules for the document as edited (ADR 0097, #812)", 
     renderResults();
     await waitFor(() => expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("Fix the Universe's problems"));
     expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("This condition is empty.");
+  });
+});
+
+
+describe("the query's rows and dates in the shared states (#1000)", () => {
+  test("a failed load of the rows says so with Retry, never as an empty table", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null)).mockResolvedValueOnce(MEMBERS);
+    renderResults();
+    await screen.findByText(/^Couldn't load the query's rows\./);
+    const failed = screen.getByTestId("v3-universe-rows-state");
+    expect(failed).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Retry$/);
+    expect(screen.queryByText("No members for this date.")).toBeNull();
+    // The rows table draws no loading text of its own under a failure (Architect on b0906863).
+    expect(screen.getByTestId("v3-universe-rows")).not.toHaveTextContent(/Loading/);
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("AAA")).toBeTruthy();
+  });
+
+  test("a failed refetch of the same date shows the failure, not that date's rows (Architect on ade12acd)", async () => {
+    const { client } = renderResults();
+    expect(await screen.findByText("AAA")).toBeTruthy();
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["v3-universe-members"] });
+    });
+    expect(await screen.findByText(/^Couldn't load the query's rows\./)).toBeTruthy();
+    expect(within(screen.getByTestId("v3-universe-rows")).queryByText("AAA")).toBeNull();
+    expect(screen.getByTestId("v3-universe-rows")).not.toHaveTextContent(/Loading/);
+  });
+
+  test("says it is loading the query's rows while they are on their way", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise(() => undefined));
+    renderResults();
+    expect(await screen.findByTestId("v3-universe-rows-state")).toHaveTextContent(/^Loading the query's rows…$/);
+  });
+
+  test("says it is loading the market dates, and a failed load has Retry", async () => {
+    jest.mocked(fetchAsOfRange).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    renderResults();
+    await screen.findByText(/^Couldn't load the market dates\./);
+    const failed = screen.getByTestId("v3-universe-dates-state");
+    expect(failed).toHaveTextContent(/^Couldn't load the market dates\. The server took too long to answer\.Retry$/);
+  });
+
+  test("while the rows refetch, Updating… sits beside the count, not at the line's end (designer on ade12acd)", async () => {
+    const { client } = renderResults();
+    expect(await screen.findByText("AAA")).toBeTruthy();
+    jest.mocked(fetchV3UniverseMembers).mockReturnValue(new Promise(() => undefined));
+    act(() => {
+      void client.refetchQueries({ queryKey: ["v3-universe-members"] });
+    });
+    const badge = (await screen.findByText("Updating…")).closest("[role=status]")!;
+    expect(badge.parentElement).toBe(screen.getByTestId("v3-universe-funnel-line").parentElement);
   });
 });
 

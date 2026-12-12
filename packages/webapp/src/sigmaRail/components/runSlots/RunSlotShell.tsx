@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { RunFactsProgress } from "./RunFactsProgress";
-import { skippedReason } from "./runSlotModel";
 import type { useRunFactsPages } from "./useRunFactsPages";
+import { formatDate } from "../../lib/format";
+import { skipReasonWords } from "../../lib/skipReasonWords";
 
 /**
  * The states every run slot tab shares (#330, #418): loading, a failed first page, which
@@ -23,21 +24,19 @@ export function RunSlotShell({
   const { query, rows } = facts;
   if (query.isPending) {
     return (
-      <RequestPending
+      <PanelState
+        size="inline"
         testId={`${testId}-pending`}
-        label={`Loading the run's ${slot} record…`}
-        slowLabel="Still reading the run's record; long runs take a while."
+        status={{ kind: "loading", what: `the run's ${slot} record`, onRetry: () => void query.refetch() }}
       />
     );
   }
   if (query.isError && !query.data) {
     return (
-      <RequestError
+      <PanelState
+        size="inline"
         testId={`${testId}-error`}
-        what={`Could not load the run's ${slot} record`}
-        error={query.error}
-        retrying={query.isFetching}
-        onRetry={() => void query.refetch()}
+        status={{ kind: "failed", what: `the run's ${slot} record`, error: query.error, retrying: query.isFetching, onRetry: () => void query.refetch() }}
       />
     );
   }
@@ -53,7 +52,7 @@ export function RunSlotShell({
         onNext={() => void query.fetchNextPage()}
       />
       {facts.query.isFetchNextPageError ? (
-        <RequestError what="Could not load the next sessions" error={facts.query.error} onRetry={() => void facts.query.fetchNextPage()} />
+        <PanelState size="inline" status={{ kind: "failed", what: "the next sessions", error: facts.query.error, onRetry: () => void facts.query.fetchNextPage() }} />
       ) : null}
       {facts.failure ? (
         <p role="alert" className="text-danger">
@@ -71,13 +70,16 @@ export const cell = "px-2 py-1 text-right tabular-nums";
 export function SessionCell({ session, skipped, onPick }: { session: string; skipped: string | null; onPick: (s: string) => void }) {
   return (
     <th scope="row" className="px-2 py-1 text-left font-normal">
-      <button type="button" className="font-mono text-accent hover:underline" onClick={() => onPick(session)}>
-        {session}
+      <button type="button" className="text-accent hover:underline" onClick={() => onPick(session)}>
+        {formatDate(session)}
       </button>
       {skipped != null ? (
-        <span data-testid="session-skipped" className="ml-1 text-ink-muted">
-          skipped: {skippedReason(skipped)}
-        </span>
+        <>
+          {" "}
+          <span data-testid="session-skipped" className="text-ink-muted">
+            skipped: {skipReasonWords(skipped, "backtest")}
+          </span>
+        </>
       ) : null}
     </th>
   );
@@ -98,15 +100,15 @@ export function SessionDetail({
   return (
     <section
       data-testid={testId}
-      aria-label={`${slot} on ${row.session}`}
+      aria-label={`${slot} on ${formatDate(row.session)}`}
       className="space-y-2 rounded border border-line bg-surface px-3 py-2 text-[12px]"
     >
       <h4 className="text-[12px] font-semibold text-ink">
-        {slot} on {row.session}
+        {slot} on {formatDate(row.session)}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
       {row.skipped != null ? (
-        <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p>
+        <p className="text-ink-muted">The session decided nothing: {skipReasonWords(row.skipped, "backtest")}.</p>
       ) : (
         children
       )}

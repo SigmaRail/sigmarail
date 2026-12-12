@@ -1,4 +1,5 @@
 import type { PreviewResponse, RankDelta, RankedRow, TurnoverResponse } from "../types";
+import { formatNumber } from "./format";
 
 export function priorDateInRange(
   datesDesc: string[],
@@ -90,15 +91,10 @@ export function enrichRows(
   return ranked;
 }
 
+/** A screener value as a number (lib/format, #1003); a numeric string is read first. */
 export function formatNum(value: unknown, digits = 1): string {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value.toFixed(digits);
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const n = Number(value);
-    if (Number.isFinite(n)) return n.toFixed(digits);
-  }
-  return "—";
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return formatNumber(typeof n === "number" ? n : null, { digits });
 }
 
 /** Compact volume for AvgVol50 / similar (e.g. 689920 → 690k). */

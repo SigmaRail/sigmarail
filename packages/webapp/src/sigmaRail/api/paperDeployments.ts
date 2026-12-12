@@ -10,8 +10,9 @@
 import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
-import { failedResponse } from "./httpErrors";
+import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
 import type { LiveAccountProfile } from "../types";
+import { skipReasonWords } from "../lib/skipReasonWords";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
@@ -349,8 +350,6 @@ export function hasPaperAccount(deployment: PaperDeployment): boolean {
   return Boolean(deployment.configuration?.account_profile_id);
 }
 
-/** Said for a refusal that came without the server's sentence (ADR 0103 rule 5). */
-export const REFUSAL_FALLBACK = "The server refused this request. Nothing was changed.";
 
 export type RunnerState = { tone: "ok" | "wait" | "warn" | "off"; text: string };
 
@@ -475,16 +474,6 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   }
 }
 
-/** A skipped session's reason in plain words: the runtime writes file names and paths. */
-export function skipReasonWords(reason: string | null | undefined): string {
-  const text = reason ?? "";
-  if (/data not loaded/.test(text)) return "that day's market data hadn't loaded";
-  if (/has \d+ lines for/.test(text)) return "that day's data file was listed twice";
-  if (/missing|has no line/.test(text)) return "that day's members file was missing";
-  if (/sha256|hash/i.test(text)) return "that day's members file didn't match its checksum";
-  return text ? "that day's members file couldn't be used" : "no reason was recorded";
-}
-
 export type AlertWords = {
   /** What happened, in a sentence. */
   what: string;
@@ -507,7 +496,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "session_skipped": {
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
-        what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message)}`,
+        what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
         did: "No new orders that session; resting orders and stops kept.",
         act: false,
       };

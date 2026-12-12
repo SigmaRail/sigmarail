@@ -1,19 +1,18 @@
 import type { BacktestSection } from "../routes";
 
 /**
- * A backtest report highlight as Studio shows it (#536, #552). The report keeps
- * "Model ir_id: <id>" as it returns it to every client, MCP included; Studio names the strategy
- * by its title instead, and leaves the line out when the title isn't known or is the id itself (the id is under the
- * run header's Details). Returns null for a line not to show.
+ * The served highlights Studio leaves out, by their served name (#536, #1003): those that repeat
+ * a measure the Metrics grid shows in the measures table's form, and "Model ir_id: <id>", whose
+ * strategy the run's heading names (the id is under the run header's Details). The report keeps
+ * every line as it returns it to every client, MCP included.
  */
-export function highlightWords(highlight: string, strategyTitle?: string | null): string | null {
-  const id = /^Model ir_id:\s*(.*)$/.exec(highlight);
-  if (id) {
-    // A strategy saved without a title is served with its id as the title: that is still an id.
-    const title = strategyTitle?.trim();
-    return title && title !== id[1]!.trim() ? `Strategy: ${title}` : null;
-  }
-  return highlight;
+// A stopgap until the data area serves values here, not text (#1045): delete it with that fix;
+// "Worst drawdown" covers #1005's rename of the measure.
+const SHOWN_ELSEWHERE = /^(Total return|Sharpe|Max drawdown|Worst drawdown|Orders|Model ir_id):/;
+
+/** A backtest report highlight as Studio shows it; null for a line not to show. */
+export function highlightWords(highlight: string): string | null {
+  return SHOWN_ELSEWHERE.test(highlight) ? null : highlight;
 }
 
 /**

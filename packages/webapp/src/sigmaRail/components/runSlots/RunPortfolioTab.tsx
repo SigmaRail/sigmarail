@@ -1,22 +1,23 @@
 import { useMemo, useState } from "react";
 
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { RunFactsProgress } from "./RunFactsProgress";
 import {
   accountRow,
   decisionOutcome,
   portfolioSessionSummary,
-  skippedReason,
   type AllocationDecision,
   type SlotRow,
 } from "./runSlotModel";
 import { limitWords, reasonWords, statusWords } from "./portfolioWords";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatDate, formatMoney, formatPercent } from "../../lib/format";
+import { skipReasonWords } from "../../lib/skipReasonWords";
 
 const cell = "px-2 py-1 text-right tabular-nums";
-const pct = (v: number | null | undefined) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
+const pct = (v: number | null | undefined) => formatPercent(v);
 const money = (v: number | null | undefined) =>
-  v == null ? "—" : v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  formatMoney(v);
 
 const OUTCOME_WORDS = { taken: "Taken", held: "Held", scaled: "Scaled", skipped: "Skipped", exited: "Exited" } as const;
 
@@ -30,8 +31,8 @@ function PortfolioSession({ row }: { row: SlotRow }) {
   const targets = Object.entries(allocation?.targets ?? {}).sort((a, b) => b[1] - a[1]);
   return (
     <section data-testid="portfolio-session" aria-label={`Portfolio on ${row.session}`} className="space-y-2 rounded border border-line bg-surface px-3 py-2">
-      <h4 className="text-[12px] font-semibold text-ink">Portfolio on {row.session}</h4>
-      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p> : null}
+      <h4 className="text-[12px] font-semibold text-ink">Portfolio on {formatDate(row.session)}</h4>
+      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skipReasonWords(row.skipped, "backtest")}.</p> : null}
       {row.skipped == null && !allocation ? <p className="text-ink-muted">No allocation was recorded this session.</p> : null}
       {limits.length ? (
         <p data-testid="portfolio-limits" className="text-[11px] text-ink-muted">
@@ -103,16 +104,14 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
   const anyDecisions = summaries.some((s) => s.decisions > 0);
 
   if (query.isPending) {
-    return <RequestPending testId="run-portfolio-pending" label="Loading the run's Portfolio record…" slowLabel="Still reading the run's record; long runs take a while." />;
+    return <PanelState size="inline" testId="run-portfolio-pending" status={{ kind: "loading", what: "the run's Portfolio record", onRetry: () => void query.refetch() }} />;
   }
   if (query.isError && !query.data) {
     return (
-      <RequestError
+      <PanelState
+        size="inline"
         testId="run-portfolio-error"
-        what="Could not load the run's Portfolio record"
-        error={query.error}
-        retrying={query.isFetching}
-        onRetry={() => void query.refetch()}
+        status={{ kind: "failed", what: "the run's Portfolio record", error: query.error, retrying: query.isFetching, onRetry: () => void query.refetch() }}
       />
     );
   }
@@ -129,10 +128,9 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
         onNext={() => void query.fetchNextPage()}
       />
       {facts.query.isFetchNextPageError ? (
-        <RequestError
-          what="Could not load the next sessions"
-          error={facts.query.error}
-          onRetry={() => void facts.query.fetchNextPage()}
+        <PanelState
+          size="inline"
+          status={{ kind: "failed", what: "the next sessions", error: facts.query.error, onRetry: () => void facts.query.fetchNextPage() }}
         />
       ) : null}
       {facts.failure ? <p role="alert" className="text-danger">The run failed: {String(facts.failure.message ?? facts.failure.error ?? "see the run log")}.</p> : null}
@@ -169,9 +167,9 @@ export function RunPortfolioTab({ runId }: { runId: string }) {
                   <tr key={s.session} className={`border-t border-line/60 ${s.session === picked ? "bg-accent-soft" : ""}`}>
                     <th scope="row" className="px-2 py-1 text-left font-normal">
                       <button type="button" className="font-mono text-accent hover:underline" onClick={() => setPicked(s.session)}>
-                        {s.session}
+                        {formatDate(s.session)}
                       </button>
-                      {s.skipped != null ? <span className="ml-1 text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
+                      {s.skipped != null ? <> <span className="text-ink-muted">skipped: {skipReasonWords(s.skipped, "backtest")}</span></> : null}
                     </th>
                     <td className={cell}>{s.outcomes.taken}</td>
                     <td className={cell}>{s.outcomes.held}</td>

@@ -1,5 +1,6 @@
 import type { BacktestRunSummary, MultiRunCompareRunItem } from "../types";
-import { comparability, compareDifferences, compareRunLabel, lossPct, plainPct, signedPct } from "./compareWords";
+import { comparability, compareDifferences, compareRunLabel } from "./compareWords";
+import { formatMeasure } from "./measures";
 
 const run = (id: string, start: string, end: string, equity = 100_000): MultiRunCompareRunItem => ({
   run_id: id,
@@ -27,7 +28,7 @@ describe("comparing runs (#868)", () => {
     const label = compareRunLabel(a, sa);
     expect(label.name).toBe("My edit");
     expect(label.timing).toBe("Trade at the close");
-    expect(label.date).toMatch(/^2026-12-/);
+    expect(label.date).toMatch(/^\d{1,2} Dec 2026, \d{2}:\d{2}$/);
   });
 
   it("ranks no winner when periods or capital differ, and says why", () => {
@@ -42,11 +43,11 @@ describe("comparing runs (#868)", () => {
     expect(rows[1]!.values).toEqual(["#aaaaaaaa", "#bbbbbbbb"]);
   });
 
-  it("has no stray signs: drawdown is a loss, win rate has none", () => {
-    expect(lossPct(0.179)).toBe("−17.90%");
-    expect(lossPct(-0.179)).toBe("−17.90%");
-    expect(plainPct(0.4)).toBe("40.00%");
-    expect(signedPct(-0.031)).toBe("−3.10%");
-    expect(signedPct(0.12)).toBe("+12.00%");
+  it("has no stray signs: drawdown is a size, win rate has none (#1003's rules)", () => {
+    expect(formatMeasure("max_drawdown", 0.179)).toBe("17.9%");
+    expect(formatMeasure("max_drawdown", -0.179)).toBe("17.9%");
+    expect(formatMeasure("win_rate", 0.4)).toBe("40%");
+    expect(formatMeasure("total_return", -0.031)).toBe("−3.1%");
+    expect(formatMeasure("total_return", 0.12)).toBe("+12.0%");
   });
 });

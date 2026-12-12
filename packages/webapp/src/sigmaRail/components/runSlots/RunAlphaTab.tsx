@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 
-import { RequestError, RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
-import { alphaSessionSummary, alphaTickerOutcome, ruleIds, skippedReason, type RuleTrace, type SlotRow } from "./runSlotModel";
+import { alphaSessionSummary, alphaTickerOutcome, ruleIds, type RuleTrace, type SlotRow } from "./runSlotModel";
 import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
+import { formatDate, plural } from "../../lib/format";
+import { skipReasonWords } from "../../lib/skipReasonWords";
 
 const cell = "px-2 py-1 text-right tabular-nums";
 const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -14,7 +16,7 @@ function AlphaTicker({ trace }: { trace: RuleTrace }) {
   const ruleName = useRuleName("alpha");
   const details: string[] = [];
   if (outcome.insight?.direction) details.push(outcome.insight.direction);
-  if (outcome.insight?.period_days != null) details.push(`${outcome.insight.period_days} days`);
+  if (outcome.insight?.period_days != null) details.push(plural(outcome.insight.period_days, "day"));
   if (outcome.insight?.setup) details.push(`setup ${outcome.insight.setup}`);
   return (
     <li data-alpha-ticker={trace.symbol} className="space-y-0.5 py-1.5">
@@ -50,10 +52,10 @@ function AlphaSession({ row }: { row: SlotRow }) {
   return (
     <section data-testid="alpha-session" aria-label={`Alpha on ${row.session}`} className="space-y-1 rounded border border-line bg-surface px-3 py-2 text-[12px]">
       <h4 className="text-[12px] font-semibold text-ink">
-        Alpha on {row.session}
+        Alpha on {formatDate(row.session)}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {row.data_through}</span> : null}
       </h4>
-      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skippedReason(row.skipped)}.</p> : null}
+      {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skipReasonWords(row.skipped, "backtest")}.</p> : null}
       {row.skipped == null && !traces.length ? <p className="text-ink-muted">No tickers reached Alpha this session.</p> : null}
       {traces.length ? (
         <ul className="divide-y divide-line/60">
@@ -82,16 +84,14 @@ export function RunAlphaTab({ runId }: { runId: string }) {
   const anyTraces = summaries.some((s) => s.traced > 0);
 
   if (query.isPending) {
-    return <RequestPending testId="run-alpha-pending" label="Loading the run's Alpha record…" slowLabel="Still reading the run's record; long runs take a while." />;
+    return <PanelState size="inline" testId="run-alpha-pending" status={{ kind: "loading", what: "the run's Alpha record", onRetry: () => void query.refetch() }} />;
   }
   if (query.isError && !query.data) {
     return (
-      <RequestError
+      <PanelState
+        size="inline"
         testId="run-alpha-error"
-        what="Could not load the run's Alpha record"
-        error={query.error}
-        retrying={query.isFetching}
-        onRetry={() => void query.refetch()}
+        status={{ kind: "failed", what: "the run's Alpha record", error: query.error, retrying: query.isFetching, onRetry: () => void query.refetch() }}
       />
     );
   }
@@ -108,10 +108,9 @@ export function RunAlphaTab({ runId }: { runId: string }) {
         onNext={() => void query.fetchNextPage()}
       />
       {facts.query.isFetchNextPageError ? (
-        <RequestError
-          what="Could not load the next sessions"
-          error={facts.query.error}
-          onRetry={() => void facts.query.fetchNextPage()}
+        <PanelState
+          size="inline"
+          status={{ kind: "failed", what: "the next sessions", error: facts.query.error, onRetry: () => void facts.query.fetchNextPage() }}
         />
       ) : null}
       {facts.failure ? <p role="alert" className="text-danger">The run failed: {String(facts.failure.message ?? facts.failure.error ?? "see the run log")}.</p> : null}
@@ -145,9 +144,9 @@ export function RunAlphaTab({ runId }: { runId: string }) {
                 <tr key={s.session} className={`border-t border-line/60 ${s.session === picked ? "bg-accent-soft" : ""}`}>
                   <th scope="row" className="px-2 py-1 text-left font-normal">
                     <button type="button" className="font-mono text-accent hover:underline" onClick={() => setPicked(s.session)}>
-                      {s.session}
+                      {formatDate(s.session)}
                     </button>
-                    {s.skipped != null ? <span className="ml-1 text-ink-muted">skipped: {skippedReason(s.skipped)}</span> : null}
+                    {s.skipped != null ? <> <span className="text-ink-muted">skipped: {skipReasonWords(s.skipped, "backtest")}</span></> : null}
                   </th>
                   <td className={cell}>{s.traced}</td>
                   {rules.map((id) => (

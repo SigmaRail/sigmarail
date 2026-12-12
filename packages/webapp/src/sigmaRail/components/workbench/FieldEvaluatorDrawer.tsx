@@ -6,6 +6,7 @@ import { Input } from "@sb/webapp-core/components/ui/input";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
 import { readResponse } from "../../api/httpErrors";
 import { errorText } from "../RequestState";
+import { PanelState } from "../PanelState";
 
 export interface FieldEvaluatorDrawerProps {
   fieldName: string;
@@ -116,9 +117,7 @@ export function FieldEvaluatorDrawer({
       </div>
 
       {loading && (
-        <div className="py-4 text-center font-mono text-[10.5px] text-ink-muted animate-pulse">
-          Evaluating {ticker} on ClickHouse...
-        </div>
+        <PanelState size="row" testId="field-evaluator-state" status={{ kind: "loading", what: `this field for ${ticker}` }} />
       )}
 
       {error && (

@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchPromotionGate } from "../api/live";
+import { formatDate, formatDateRange } from "../lib/format";
 import { deployVerdict } from "../lib/deployVerdict";
 import { strategyRevision } from "../routes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSection } from "../routes";
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
   fetchBacktestReport,
@@ -64,9 +65,11 @@ import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
 import { RunIdDetails } from "./RunIdDetails";
-import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel, WIN_RATE_BASIS } from "./RunVerdict";
-import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
+import { RunVerdict } from "./RunVerdict";
+import { MeasureRow } from "./MeasureRow";
+import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
+import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -113,8 +116,8 @@ function formatPeriod(run: BacktestRunSummary): string {
   const start = run.period_start ?? "";
   const end = run.period_end ?? "";
   if (!start && !end) return "—";
-  if (start && end) return `${start} → ${end}`;
-  return start || end;
+  if (start && end) return formatDateRange(start, end);
+  return formatDate(start || end);
 }
 
 function RunListItem({
@@ -141,6 +144,7 @@ function RunListItem({
   const status = runStatusWord(run.status);
   const revision = runRevision(run);
   const headline = runHeadline(run);
+  const measures = runMeasures(run);
   const strategy = runStrategyName(run);
   const timing = runTiming(run.schedule);
 
@@ -208,7 +212,9 @@ function RunListItem({
           ) : null}
         </div>
 
-        {headline ? (
+        {measures ? (
+          <MeasureRow testIdPrefix="run" measures={measures} className="mt-1 text-[10.5px]" />
+        ) : headline ? (
           <div
             className={`mt-1 truncate text-[10.5px] ${isFailed ? "text-rose-400" : "text-ink"}`}
             title={headline}
@@ -321,11 +327,6 @@ function ReportPanel({
   onPromote?: () => void;
   onEditInComposer?: () => void;
 }) {
-  const metricEntries = useMemo(
-    () => shownMetricEntries(report.metrics as Record<string, number | null | undefined> | undefined),
-    [report.metrics],
-  );
-  const benchmarkTicker = (report.metric_metadata?.benchmark as { ticker?: string | null } | undefined)?.ticker ?? null;
 
   const [expandedArtifact, setExpandedArtifact] = useState<string | null>(null);
   const isV3 = Boolean(report.v3_sessions);
@@ -365,6 +366,11 @@ function ReportPanel({
     staleTime: 60_000,
   });
   const strategyTitle = strategyQuery.data?.title ?? null;
+  // The served highlights in words, leaving out those the Metrics grid already shows (#1003).
+  const highlights = (report.highlights ?? []).flatMap((h) => {
+    const words = highlightWords(h);
+    return words == null ? [] : [words];
+  });
   const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
   const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
@@ -479,7 +485,9 @@ function ReportPanel({
         <h2 data-testid="report-strategy-name" className="text-base font-semibold text-ink">
           {run?.spec_title || strategyTitle || "Strategy not recorded"}
         </h2>
-        {run && runHeadline(run) ? (
+        {run && runMeasures(run) ? (
+          <MeasureRow testIdPrefix="report" measures={runMeasures(run)!} className="mb-2 text-[12px]" />
+        ) : run && runHeadline(run) ? (
           <p data-testid="report-headline" className="mb-2 text-[12px] text-ink">
             {runHeadline(run)}
           </p>
@@ -507,11 +515,9 @@ function ReportPanel({
         {report.period || timing ? (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[12px] text-ink-muted">
             {report.period ? (
-              <span>
+              <span data-testid="report-period">
                 Period:{" "}
-                <span className="font-medium text-ink">
-                  {report.period.start || "—"} → {report.period.end || "—"}
-                </span>
+                <span className="font-medium text-ink">{formatDateRange(report.period.start || null, report.period.end || null)}</span>
               </span>
             ) : null}
             {timing ? (
@@ -644,36 +650,10 @@ function ReportPanel({
           {/* Monthly Returns Heatmap */}
           <MonthlyReturnsHeatmap
             data={monthlyReturnsQuery.data}
-            isLoading={monthlyReturnsQuery.isLoading}
+            status={panelStatus(monthlyReturnsQuery, { what: "the monthly returns" })}
           />
 
-          {/* Core Metrics Grid */}
-          {metricEntries.length > 0 ? (
-            <section className="mb-4">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-                Metrics
-              </h3>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {metricEntries.map(([key, value]) => (
-                  <div
-                    key={key}
-                    className="rounded border border-line bg-surface px-2.5 py-2"
-                    title={metricDefinition(report, key)}
-                  >
-                    <div className="text-[10px] text-ink-muted">
-                      {key === "annual_return" ? annualReturnLabel(report) : (sessionAnnualisedLabel(report, key) ?? metricLabel(key, benchmarkTicker))}
-                    </div>
-                    <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-                      {formatMetricValue(key, value)}
-                    </div>
-                    {WIN_RATE_BASIS[key] ? (
-                      <div className="text-[10px] text-ink-muted">{WIN_RATE_BASIS[key]}</div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
+          <MetricsGrid report={report} />
         </>
       ) : null}
 
@@ -683,7 +663,7 @@ function ReportPanel({
           {/* Trade Quality Scorecards & MAE/MFE Scatter */}
           <TradeAnalyticsPanel
             data={tradeAnalyticsQuery.data}
-            isLoading={tradeAnalyticsQuery.isLoading}
+            status={panelStatus(tradeAnalyticsQuery, { what: "the trade analytics" })}
           />
 
           {/* Closed & Open Trades DataGrid */}
@@ -692,7 +672,7 @@ function ReportPanel({
             openTrades={closedTradesQuery.data?.open_trades ?? []}
             total={closedTradesQuery.data?.total}
             openTotal={closedTradesQuery.data?.open_count}
-            isLoading={closedTradesQuery.isLoading}
+            status={panelStatus(closedTradesQuery, { what: "the trade log" })}
             onSelectTrade={(t) => handleSelectTrade(t)}
             chartOrigin={
               report.ir_id
@@ -902,22 +882,17 @@ function ReportPanel({
         )
       ) : null}
 
-      {report.highlights && report.highlights.length > 0 ? (
+      {highlights.length > 0 ? (
         <section className="mb-4">
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
             Highlights
           </h3>
           <ul className="mt-2 space-y-1">
-            {report.highlights.flatMap((h) => {
-              const words = highlightWords(h, strategyTitle);
-              return words == null
-                ? []
-                : [
-                    <li key={h} className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
-                      {words}
-                    </li>,
-                  ];
-            })}
+            {highlights.map((words) => (
+              <li key={words} className="rounded border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink">
+                {words}
+              </li>
+            ))}
           </ul>
         </section>
       ) : null}
@@ -997,12 +972,12 @@ function ReportPanel({
                       </Button>
                       {open ? (
                         <div className="border-t border-line px-2.5 py-2">
-                          {artifactPreviewQuery.isLoading ? (
-                            <p className="text-[11px] text-ink-muted">Loading…</p>
-                          ) : artifactPreviewQuery.isError ? (
-                            <p className="text-[11px] text-danger">
-                              {(artifactPreviewQuery.error as Error).message}
-                            </p>
+                          {artifactPreviewQuery.isPending || artifactPreviewQuery.isError ? (
+                            <PanelState
+                              size="row"
+                              testId="artifact-preview-state"
+                              status={panelStatus(artifactPreviewQuery, { what: "this file's preview" })}
+                            />
                           ) : artifactPreviewQuery.data?.error ? (
                             <p className="text-[11px] text-warn">
                               {artifactPreviewQuery.data.error}
@@ -1258,6 +1233,20 @@ function RunsTab({
     (Object.keys(INITIAL_RUN_FILTERS) as (keyof RunFilters)[]).some(
       (key) => key !== "search" && filters[key] !== INITIAL_RUN_FILTERS[key] && !(key === "irId" && filters.irId === "all"),
     );
+  // The runs list's state (#1000): loading, failed, or empty with its next step.
+  const runsListStatus: WholePanelStatus = runsQuery.isError && !runsQuery.data
+    ? { kind: "failed", what: "your backtest runs", error: runsQuery.error, retrying: runsQuery.isFetching, onRetry: () => void runsQuery.refetch() }
+    : runsQuery.isPending
+      ? { kind: "loading", what: "your backtest runs", onRetry: () => void runsQuery.refetch() }
+      : runs.length === 0 && !narrowed
+        ? {
+            kind: "empty",
+            text: "No backtests yet. Run one from a strategy.",
+            next: { label: "Open Strategies", onClick: () => navigate(localePath(generateLocalePath, "/strategies")) },
+          }
+        : filteredRuns.length === 0
+          ? { kind: "empty", text: "No runs match these filters.", next: { label: "Reset the filters", onClick: () => setFilters(INITIAL_RUN_FILTERS) } }
+          : { kind: "ready" };
   const openRunHidden = Boolean(
     selectedRunId && narrowed && runsQuery.isSuccess && !runsUpdating && !filteredRuns.some((r) => r.run_id === selectedRunId),
   );
@@ -1402,33 +1391,9 @@ function RunsTab({
             className={`${narrowShowsRun ? "hidden lg:flex" : "flex"} min-h-0 w-full flex-1 flex-col border-b bg-background lg:w-80 lg:flex-none lg:border-b-0 lg:border-r`}
           >
             <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line/60">
-              {runsQuery.isLoading ? (
-                <div className="px-3 py-6 text-[12px] text-ink-muted">Loading runs…</div>
-              ) : runsQuery.isError ? (
-                <div className="p-2">
-                  <Alert variant="destructive" className="p-2">
-                    <AlertTitle className="text-[11px]">Backtest runs are unavailable</AlertTitle>
-                    <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                      <span>{(runsQuery.error as Error).message}</span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7"
-                        onClick={() => void runsQuery.refetch()}
-                        disabled={runsQuery.isFetching}
-                      >
-                        Retry
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : filteredRuns.length === 0 ? (
-                <div className="px-3 py-8 text-center">
-                  <p className="text-[13px] font-medium text-ink">No matching runs</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                    Adjust or reset filters in the top toolbar to reveal backtest runs.
-                  </p>
+              {runsListStatus.kind !== "ready" ? (
+                <div className="flex min-h-40 p-2">
+                  <PanelState testId="runs-list-state" status={runsListStatus} />
                 </div>
               ) : (
                 filteredRuns.map((run) => (
@@ -1481,17 +1446,19 @@ function RunsTab({
                   setIsCompareMode(false);
                 }}
               />
-            ) : runsQuery.isError ? (
-              <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-destructive" role="alert">
-                Run details are unavailable until the run list loads successfully.
+            ) : runsListStatus.kind === "loading" || runsListStatus.kind === "failed" || (!selectedRunId && runsListStatus.kind === "empty") ? (
+              // The list beside it says what is happening; this pane adds no second sign (#1000). On a
+              // phone the list is hidden while a run is open, so this pane carries the list's state there.
+              <div className="flex flex-1">
+                {narrowShowsRun ? (
+                  <div className="flex flex-1 lg:hidden">
+                    <PanelState testId="run-pane-state" status={runsListStatus} />
+                  </div>
+                ) : null}
               </div>
             ) : !selectedRunId ? (
               <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-ink-muted">
-                {runsQuery.isLoading
-                  ? "Loading…"
-                  : filteredRuns.length === 0
-                    ? "No runs match filters. Adjust filters above to inspect runs."
-                    : "Select a run from the list."}
+                Select a run from the list.
               </div>
             ) : openRunHidden ? (
               <div data-testid="run-hidden" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-[13px] text-ink-muted">
@@ -1602,7 +1569,7 @@ function RunsTab({
                 </Card>
               </div>
             ) : reportQuery.isPending || (reportQuery.isError && reportQuery.isFetching) ? (
-              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} />
+              <RunReportWaiting key={selectedRunId} preparing={reportPreparing} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.isError ? (
               <RunReportFailed error={reportQuery.error} onRetry={() => void reportQuery.refetch()} />
             ) : reportQuery.data ? (

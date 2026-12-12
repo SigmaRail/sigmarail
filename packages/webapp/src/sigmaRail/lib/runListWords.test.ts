@@ -1,5 +1,5 @@
 import type { BacktestRunSummary } from "../types";
-import { byRunTime, isLiveRun, runHeadline, runRevision, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
+import { byRunTime, isLiveRun, runHeadline, runMeasures, runRevision, runStatusWord, runProgressFraction, runProgressLine, runStrategyName, runTime, runTimeLabel, runTiming } from "./runListWords";
 
 const run = (over: Partial<BacktestRunSummary>): BacktestRunSummary => ({ run_id: "r-1", ...over });
 
@@ -24,13 +24,22 @@ describe("Backtests list rows in words (#553)", () => {
     expect(runRevision(run({}))).toBeNull();
   });
 
-  it("gives a finished run's headline result, with missing values as not recorded, not zero", () => {
-    expect(runHeadline(run({ status: "done", total_return: 0.1234, sharpe_ratio: 1.2, max_drawdown: -0.08 }))).toBe(
-      "Return +12.3% · Sharpe 1.20 · worst drawdown 8.0%",
-    );
-    expect(runHeadline(run({ status: "done", total_return: -0.05 }))).toBe(
-      "Return -5.0% · Sharpe not recorded · worst drawdown not recorded",
-    );
+  it("gives a finished run's result as its three measures, each its own item, missing ones null, not zero (#1003)", () => {
+    expect(runMeasures(run({ status: "done", total_return: 0.1234, sharpe_ratio: 1.2, max_drawdown: -0.08 }))).toEqual([
+      { key: "total_return", value: 0.1234 },
+      { key: "sharpe_ratio", value: 1.2 },
+      { key: "max_drawdown", value: -0.08 },
+    ]);
+    expect(runMeasures(run({ status: "done", total_return: -0.05 }))).toEqual([
+      { key: "total_return", value: -0.05 },
+      { key: "sharpe_ratio", value: null },
+      { key: "max_drawdown", value: null },
+    ]);
+    // A finished run has no sentence: its measures are its headline.
+    expect(runHeadline(run({ status: "done", total_return: 0.1 }))).toBeNull();
+    // A run that isn't finished has no measures.
+    expect(runMeasures(run({ status: "running" }))).toBeNull();
+    expect(runMeasures(run({ status: "failed" }))).toBeNull();
   });
 
   it("says what queued, running and failed runs are doing", () => {
@@ -52,7 +61,8 @@ describe("run times in one form and order (#596)", () => {
     expect(runTime("2026-12-07T21:19:05+00:00")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
     expect(runTime("2026-12-07 21:19:05")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
     expect(runTimeLabel("2026-12-07T21:19:05+00:00")).toBe(runTimeLabel("2026-12-07 21:19:05"));
-    expect(runTimeLabel("2026-12-07 21:19:05")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    // One form for a date with a time everywhere (#1003): "7 Dec 2026, 21:19".
+    expect(runTimeLabel("2026-12-07 21:19:05")).toMatch(/^\d{1,2} Dec 2026, \d{2}:\d{2}$/);
     expect(runTime(null)).toBeNull();
     expect(runTimeLabel("not a time")).toBeNull();
   });

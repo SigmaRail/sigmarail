@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { TradeAnalyticsResponse, TradeExcursionPoint } from "../types";
 import { EXPECTANCY_LABEL, expectancyDefinition, expectancyWords } from "../lib/expectancyWords";
+import { PanelState, type PanelStatus } from "./PanelState";
 
 const SCATTER_W = 600;
 const SCATTER_H = 220;
@@ -31,10 +32,11 @@ export function streakWords(count: number | null | undefined, outcome: "won" | "
 
 export function TradeAnalyticsPanel({
   data,
-  isLoading,
+  status,
 }: {
   data: TradeAnalyticsResponse | undefined;
-  isLoading?: boolean;
+  /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
+  status?: PanelStatus;
 }) {
   const [hoveredTrade, setHoveredTrade] = useState<TradeExcursionPoint | null>(null);
 
@@ -71,10 +73,10 @@ export function TradeAnalyticsPanel({
     };
   }, [excursions]);
 
-  if (isLoading) {
+  if (status && status.kind !== "ready" && status.kind !== "empty") {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
-        Loading trade analytics…
+      <div className="mb-4 rounded border border-line bg-surface">
+        <PanelState size="inline" testId="trade-analytics-state" status={status} />
       </div>
     );
   }

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
@@ -14,12 +14,20 @@ jest.mock("../api/paperDeployments", () => ({
   fetchPaperDeployment: jest.fn(),
 }));
 
-function renderMonitor(deployments: unknown[], onModeChange = jest.fn(), onOpenDeployment?: jest.Mock) {
-  jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
+let lastClient: QueryClient;
+
+function renderMonitor(
+  deployments: unknown[] | (() => Promise<never>),
+  onModeChange = jest.fn(),
+  onOpenDeployment?: jest.Mock,
+) {
+  if (typeof deployments === "function") jest.mocked(paper.fetchPaperDeployments).mockImplementation(deployments);
+  else jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
   if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
+  lastClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={lastClient}>
       <MonitorView onModeChange={onModeChange} onOpenDeployment={onOpenDeployment} />
     </QueryClientProvider>,
   );
@@ -117,3 +125,38 @@ describe("Monitor: a sale that couldn't run (#942 point 1)", () => {
     expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent(/nothing was sold\. The account still holds its positions/);
   });
 });
+
+describe("Monitor's deployments in the shared states (#1000 step 7)", () => {
+  const TIMEOUT = new ApiError("Gateway Timeout", 504, null);
+
+  it("says it is loading your paper deployments", async () => {
+    renderMonitor(() => new Promise(() => undefined));
+    expect(await screen.findByTestId("monitor-deployments-state")).toHaveTextContent(/^Loading your paper deployments…$/);
+  });
+
+  it("a failed load says Couldn't load with Retry", async () => {
+    let calls = 0;
+    renderMonitor(() => (++calls === 1 ? Promise.reject(TIMEOUT) : Promise.resolve([running] as never)));
+    await screen.findByText(/^Couldn't load your paper deployments\./);
+    const failed = screen.getByTestId("monitor-deployments-state");
+    expect(failed).toHaveTextContent(/^Couldn't load your paper deployments\. The server took too long to answer\.Retry$/);
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("monitor-paper-deployments")).toBeInTheDocument();
+  });
+
+  it("a failed refetch keeps the rows on screen (Architect on ea3c0518)", async () => {
+    renderMonitor([running]);
+    expect(await screen.findByTestId("monitor-paper-deployments")).toBeInTheDocument();
+    jest.mocked(paper.fetchPaperDeployments).mockRejectedValue(TIMEOUT);
+    await act(async () => {
+      await lastClient.refetchQueries({ queryKey: ["paper-deployments"] });
+    });
+    expect(lastClient.getQueryState(["paper-deployments"])?.status).toBe("error");
+    // React Query tells the page on a zero-length timer: wait until the error has been drawn.
+    await waitFor(() => expect(screen.queryByTestId("monitor-paper-deployments")).toBeInTheDocument());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(screen.getByTestId("monitor-paper-deployments")).toBeInTheDocument();
+    expect(screen.queryByTestId("monitor-deployments-state")).toBeNull();
+  });
+});
+

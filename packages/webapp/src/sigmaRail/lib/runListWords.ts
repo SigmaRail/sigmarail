@@ -1,4 +1,6 @@
 import type { BacktestRunSummary, RunPhase, RunSchedule, RunSessions } from "../types";
+import { formatDateTime } from "./format";
+import type { MeasureKey } from "./measures";
 import { failureWords } from "./runFailureWords";
 
 /** A run's status as a word (#553): readable without colour and by a screen reader. */
@@ -24,24 +26,31 @@ export function isLiveRun(run: Pick<BacktestRunSummary, "status">): boolean {
   return run.status === "pending" || run.status === "running";
 }
 
-function pct(value: number, signed = false): string {
-  const text = `${(value * 100).toFixed(1)}%`;
-  return signed && value > 0 ? `+${text}` : text;
+/** One measure of a run's result: the measures table's key and the stored value, null when not recorded. */
+export type RunMeasure = { key: MeasureKey; value: number | null };
+
+/**
+ * A finished run's result as its three measures (#1003): return, Sharpe and worst drawdown, each
+ * its own item so a row can wrap them rather than cut one off. Null for a run that isn't finished.
+ */
+export function runMeasures(run: BacktestRunSummary): RunMeasure[] | null {
+  if (run.status !== "done") return null;
+  return [
+    { key: "total_return", value: run.total_return ?? null },
+    { key: "sharpe_ratio", value: run.sharpe_ratio ?? null },
+    { key: "max_drawdown", value: run.max_drawdown ?? null },
+  ];
 }
 
 /**
- * The headline of a run's row, in words. A finished run gives its return, Sharpe and worst
- * drawdown, each "not recorded" when the run did not record it (never 0). A queued run says it is
- * waiting: what it waits for is not served yet (#451), so the row says so instead of guessing.
+ * The headline of a run's row that isn't finished, in words; a finished run's headline is its
+ * measures (`runMeasures`), so it has none here. A queued run says it is waiting: what it waits
+ * for is not served yet (#451), so the row says so instead of guessing.
  */
-export function runHeadline(run: BacktestRunSummary): string {
+export function runHeadline(run: BacktestRunSummary): string | null {
   switch (run.status) {
-    case "done": {
-      const ret = run.total_return != null ? pct(run.total_return, true) : "not recorded";
-      const sharpe = run.sharpe_ratio != null ? run.sharpe_ratio.toFixed(2) : "not recorded";
-      const dd = run.max_drawdown != null ? pct(Math.abs(run.max_drawdown)) : "not recorded";
-      return `Return ${ret} · Sharpe ${sharpe} · worst drawdown ${dd}`;
-    }
+    case "done":
+      return null;
     case "running":
     case "pending":
       return runProgressLine(run) ?? (run.status === "pending" ? "Queued" : "Running");
@@ -51,7 +60,7 @@ export function runHeadline(run: BacktestRunSummary): string {
     case "failed":
       return failureWords(run.error_message).sentence;
     default:
-      return "";
+      return null;
   }
 }
 
@@ -79,13 +88,10 @@ export function runTime(timestamp: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
-
-/** A run's time in one form for every row, in the viewer's time zone: "2026-12-07 13:19". */
+/** A run's time in Studio's one form, in the viewer's time zone: "7 Dec 2026, 13:19" (#1003). */
 export function runTimeLabel(timestamp: string | null | undefined): string | null {
   const date = runTime(timestamp);
-  if (!date) return null;
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  return date ? formatDateTime(date) : null;
 }
 
 /** Live runs first, then newest first by when each was made; a run with no time goes last. */

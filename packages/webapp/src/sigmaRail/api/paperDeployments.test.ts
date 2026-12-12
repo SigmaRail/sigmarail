@@ -1,8 +1,8 @@
 import { setActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
+import { REFUSAL_FALLBACK } from "./httpErrors";
 import {
   fetchPaperDeployments,
-  REFUSAL_FALLBACK,
   requestDeployment,
   alertWords,
   canRestart,

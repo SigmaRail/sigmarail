@@ -1701,9 +1701,7 @@ export function StockChartEngine({
           {/* Range Jump Selector & Lazy Loading Indicator */}
           <div className="flex items-center gap-2">
             {isLoadingMoreHistory && (
-              <span className="text-[10px] text-accent animate-pulse font-mono flex items-center gap-1">
-                <span>⏳</span> Loading historical depth…
-              </span>
+              <span role="status" className="font-mono text-[10px] text-ink-muted">Loading earlier prices…</span>
             )}
             {visibleRange ? null : (
             <Select value={activeRange} onValueChange={(value) => handleRangePreset(value as ChartRangePreset)}>

@@ -20,7 +20,6 @@ import {
   fetchPaperSession,
   requestDeployment,
   runnerWords,
-  skipReasonWords,
   type DeploymentAction,
   type PaperAlert,
   type PaperSessionLine,
@@ -35,15 +34,18 @@ import { DecisionTimelineFor } from "./DecisionTimeline";
 import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { deployVerdict } from "../lib/deployVerdict";
-import { runHeadline, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
+import { runHeadline, runMeasures, runRevision, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
+import { MeasureRow } from "./MeasureRow";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
+import { skipReasonWords } from "../lib/skipReasonWords";
 import { useLearn } from "../learn/LearnProvider";
 import { DEPLOY_TOPICS } from "../learn/tours";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { PanelState, panelStatus } from "./PanelState";
 
 /**
  * The verdict's line above the gate's checklist: the first failing check already says the gate's
@@ -265,7 +267,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span>
           <span className="font-medium tabular-nums">{line.session}</span>
-          {line.skipped ? `: skipped, ${skipReasonWords(line.reason)}` : ": decided"}
+          {line.skipped ? `: skipped, ${skipReasonWords(line.reason, "paper")}` : ": decided"}
         </span>
         {line.record && !recordQuery.isError ? (
           <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -275,7 +277,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
       </div>
       {open ? (
         recordQuery.isPending ? (
-          <p className="mt-1 text-ink-muted">Loading the record…</p>
+          <PanelState size="row" testId="session-record-state" status={{ kind: "loading", what: "this session's record" }} />
         ) : recordQuery.isError ? (
           <p className="mt-1 text-ink-muted">This session's record can't be opened yet.</p>
         ) : (
@@ -376,8 +378,13 @@ function DeploymentMonitor({
   });
 
   if (!deployment) {
-    if (detailQuery.isError) return <p className="text-[12px] text-danger">{(detailQuery.error as Error).message}</p>;
-    return <p className="text-[12px] text-ink-muted">Loading status…</p>;
+    return (
+      <PanelState
+        size="inline"
+        testId="deployment-status-state"
+        status={panelStatus(detailQuery, { what: "this deployment's status" })}
+      />
+    );
   }
   const running = deployment.holds_slot;
   // A sale already asked for and still waiting adds nothing (#909); the server admits it anyway.
@@ -541,7 +548,7 @@ function DeploymentMonitor({
                 <ul className="mt-1 space-y-1">
                   {skipped.map((item) => (
                     <li key={item.session} className="rounded bg-surface-sunk px-2 py-1">
-                      <span className="font-medium tabular-nums">{item.session}</span>: {skipReasonWords(item.reason)}
+                      <span className="font-medium tabular-nums">{item.session}</span>: {skipReasonWords(item.reason, "paper")}
                     </li>
                   ))}
                 </ul>
@@ -566,6 +573,15 @@ function DeploymentMonitor({
       ) : null}
     </div>
   );
+}
+
+/**
+ * A Deploy row's time and schedule, under its measures (#1003). The time comes first: it alone
+ * tells same-named runs apart, so the schedule gives way before it (designer on c2b3f1a7).
+ */
+function runRowAfter(run: BacktestRunSummary): string | null {
+  const time = runTimeLabel(run.run_timestamp);
+  return [time && `ran ${time}`, runTiming(run.schedule)].filter(Boolean).join(" · ") || null;
 }
 
 export function PromotePanel({
@@ -612,6 +628,13 @@ export function PromotePanel({
   const account = paperAccounts.find((item) => item.id === selectedAccountId) ?? paperAccounts[0];
 
   const runs = runsQuery.data ?? [];
+  // Each list's first-load state (#1000). A failed refetch keeps the list on screen: ready.
+  const runsStatus = panelStatus(runsQuery, {
+    what: "the finished runs",
+    empty: (data) => (data.length === 0 ? { text: "No finished runs yet. Run a backtest from a strategy first." } : null),
+  });
+  const accountsStatus = panelStatus(accountQuery, { what: "the paper accounts" });
+  const deploymentsStatus = panelStatus(deploymentsQuery, { what: "your paper deployments" });
   const readiness = usePaperReadiness(runsQuery.data);
   const deployments = deploymentsQuery.data ?? [];
   const slotsHeld = deployments.filter((d) => d.holds_slot).length;
@@ -743,10 +766,8 @@ export function PromotePanel({
           <p className="mt-0.5 text-xs text-muted-foreground">Choose a run to see whether it can be deployed.</p>
         </div>
         <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden p-2">
-          {runsQuery.isLoading ? (
-            <div className="px-3 py-6 text-sm text-muted-foreground">Loading runs…</div>
-          ) : runs.length === 0 ? (
-            <div className="px-3 py-6 text-center text-sm text-muted-foreground">No completed runs yet.</div>
+          {runsStatus.kind !== "ready" ? (
+            <PanelState size="inline" testId="deploy-runs-state" status={runsStatus} />
           ) : (
             runs.map((run) => (
               <Button
@@ -766,11 +787,19 @@ export function PromotePanel({
               >
                 <div className="w-full min-w-0">
                   <div className="truncate text-[12px] font-medium text-ink">{runStrategyName(run)}</div>
-                  <div className="mt-0.5 truncate text-[10px] text-ink-muted">
-                    {[runTimeLabel(run.run_timestamp) && `ran ${runTimeLabel(run.run_timestamp)}`, runTiming(run.schedule), runHeadline(run)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
+                  {/* The measures first, each whole; then the schedule and time, which give way (#1003). */}
+                  {runMeasures(run) ? (
+                    <MeasureRow
+                      testIdPrefix="deploy-run"
+                      measures={runMeasures(run)!}
+                      after={runRowAfter(run)}
+                      className="mt-0.5 text-[10px]"
+                    />
+                  ) : (
+                    <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+                      {[runHeadline(run), runRowAfter(run)].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
                 </div>
               </Button>
             ))
@@ -783,9 +812,18 @@ export function PromotePanel({
           {selectedRun ? (
             <div ref={selectedRunRef} data-testid="deploy-selected-run" className="scroll-mt-2 rounded border border-line bg-surface p-3">
               <h2 className="text-base font-semibold text-ink">{runStrategyName(selectedRun)}</h2>
-              <p className="mt-0.5 text-[12px] text-ink-muted">
-                {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
-              </p>
+              {runMeasures(selectedRun) ? (
+                <MeasureRow
+                  testIdPrefix="deploy-selected"
+                  measures={runMeasures(selectedRun)!}
+                  after={runTiming(selectedRun.schedule)}
+                  className="mt-0.5 text-[12px]"
+                />
+              ) : (
+                <p className="mt-0.5 text-[12px] text-ink-muted">
+                  {[runTiming(selectedRun.schedule), runHeadline(selectedRun)].filter(Boolean).join(" · ")}
+                </p>
+              )}
               {selectedRun.ir_id ? (
                 <div className="mt-2">
                   {/* The same chip and Next line as the run's own page (#949 point 1). */}
@@ -863,8 +901,10 @@ export function PromotePanel({
                   It trades the strategy exactly as this run saved it, on a paper account: no real money.
                 </p>
               </Learnable>
-              {accountQuery.isLoading ? (
-                <p className="mt-3 text-[12px] text-ink-muted">Loading paper accounts…</p>
+              {accountsStatus.kind !== "ready" ? (
+                <div className="mt-3">
+                  <PanelState size="inline" testId="paper-accounts-state" status={accountsStatus} />
+                </div>
               ) : paperAccounts.length === 0 ? (
                 <p data-testid="no-paper-account" className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
                   There is no paper account on this server. A person must add the account's key file; Studio never
@@ -973,10 +1013,14 @@ export function PromotePanel({
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
           <div data-testid="paper-deployments" className="mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row lg:min-h-0 lg:flex-1">
             <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
-              {deploymentsQuery.isLoading ? (
-                <div className="px-3 py-6 text-[12px] text-ink-muted">Loading…</div>
-              ) : deploymentsQuery.isError ? (
-                <div className="px-3 py-6 text-[12px] text-danger">{(deploymentsQuery.error as Error).message}</div>
+              {deploymentsStatus.kind !== "ready" ? (
+                <div className="p-2">
+                  <PanelState size="inline" testId="deployments-state" status={deploymentsStatus} />
+                </div>
+              ) : deployments.length === 0 && readiness.kind === "checking" ? (
+                // The sentence depends on the approval check, which the header says is running: hold
+                // it until the check answers, so it reads once (designer on 7e58d8fc).
+                <div className="px-3 py-8" />
               ) : deployments.length === 0 ? (
                 <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">{readiness.kind === "closed"
                     ? "No paper deployments yet. None can start until a run is approved for paper."

@@ -1,5 +1,4 @@
-import { ApiError } from "../api/httpErrors";
-import { REFUSAL_FALLBACK } from "../api/paperDeployments";
+import { ApiError, REFUSAL_FALLBACK } from "../api/httpErrors";
 import type { BacktestRunSummary, PromotionGateResult } from "../types";
 
 /**

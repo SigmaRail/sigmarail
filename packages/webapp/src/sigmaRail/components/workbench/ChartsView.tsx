@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { fetchStockIntrospection } from "../../api/screens";
-import { RequestPending } from "../RequestState";
+import { PanelState } from "../PanelState";
 import { StockChartEngine } from "./StockChartEngine";
 import { QuoteHeader } from "./QuoteHeader";
 import { StockOverviewPanel } from "./StockOverviewPanel";
@@ -155,10 +155,9 @@ export function ChartsView({
         <main className="relative isolate z-0 flex w-full min-w-0 flex-col border-b border-border lg:p-2">
           {chartQuery.isLoading && !data ? (
             <div className="flex h-full items-center justify-center py-6">
-              <RequestPending
+              <PanelState
                 testId="chart-pending"
-                label={`Loading the ${ticker} chart…`}
-                slowLabel={`Still loading the ${ticker} chart; long price histories take a while.`}
+                status={{ kind: "loading", what: `the ${ticker} chart`, waitingOn: "the price history", onRetry: () => void chartQuery.refetch() }}
               />
             </div>
           ) : chartQuery.isError ? (
