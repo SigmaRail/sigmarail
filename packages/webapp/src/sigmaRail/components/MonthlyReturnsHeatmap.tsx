@@ -8,6 +8,7 @@ import {
 } from "@sb/webapp-core/components/ui/table";
 import { useMemo } from "react";
 import type { MonthlyReturnsResponse } from "../types";
+import { formatNumber, formatPercent } from "../lib/format";
 import { PanelState, type PanelStatus } from "./PanelState";
 
 const MONTH_NAMES = [
@@ -36,11 +37,9 @@ function getCellColor(val: number | undefined): string {
   return "text-ink-muted bg-surface/40";
 }
 
+/** A month's return as the page writes returns: one decimal, signed, zero unsigned (#1003). */
 function formatCell(val: number | undefined): string {
-  if (val == null) return "—";
-  const pct = val * 100;
-  const prefix = pct > 0 ? "+" : "";
-  return `${prefix}${pct.toFixed(2)}%`;
+  return formatPercent(val, { sign: "always" });
 }
 
 export function MonthlyReturnsHeatmap({
@@ -72,18 +71,17 @@ export function MonthlyReturnsHeatmap({
     );
   }
 
-  const winPct = (data.win_rate_months * 100).toFixed(1);
 
   return (
     <section className="mb-4">
       <div className="flex items-center justify-between">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-          Monthly Returns
+          Monthly returns
         </h3>
         <span className="text-[11px] text-ink-muted">
           Profitable months:{" "}
           <span className="font-semibold text-emerald-400">
-            {data.win_months} / {data.total_months} ({winPct}%)
+            {formatNumber(data.win_months)} of {formatNumber(data.total_months)} ({formatPercent(data.win_rate_months, { digits: 0 })})
           </span>
         </span>
       </div>
@@ -99,7 +97,7 @@ export function MonthlyReturnsHeatmap({
                 </WorkspaceTableHead>
               ))}
               <WorkspaceTableHead className="border-l border-line px-2 py-1.5 font-semibold text-ink">
-                YTD
+                Total
               </WorkspaceTableHead>
             </WorkspaceTableRow>
           </WorkspaceTableHeader>
@@ -132,7 +130,7 @@ export function MonthlyReturnsHeatmap({
                     className={`border-l border-line px-2 py-1 font-mono text-[11px] font-bold tabular-nums ${getCellColor(
                       ytd,
                     )}`}
-                    title={`Year ${yr} Total: ${formatCell(ytd)}`}
+                    title={`${yr} total: ${formatCell(ytd)}`}
                   >
                     {formatCell(ytd)}
                   </WorkspaceTableCell>
