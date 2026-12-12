@@ -911,10 +911,10 @@ class Driver:
             raise RuntimeError(
                 f"{node.target}: the snapshot of {newest} has {have:,} rows for {want:,} tickers. "
                 "The view writes a date only while it has no snapshot, so this one stays short, and "
-                "this check stops every later transform every night until it is fixed. While "
-                f"{newest} is still the newest data date, the operator deletes the short rows, "
-                f"ALTER TABLE {node.target} DELETE WHERE date = '{newest}' SETTINGS mutations_sync = 2, "
-                "and reruns the populate, which writes the date whole from tonight's TICKERS (#996)"
+                "this check stops later transforms until the next data date. To keep this date's "
+                f"labels, delete the short rows while {newest} is still newest, then rerun: the Lead "
+                f"runs ALTER TABLE {node.target} DELETE WHERE date = '{newest}' SETTINGS mutations_sync = 2, "
+                "and the rerun writes the date whole from tonight's TICKERS (#996)"
             )
 
     def _refresh_date_pieces(self, node: Node, ranges: Sequence[Tuple[date, date]]) -> None:

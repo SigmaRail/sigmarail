@@ -327,7 +327,8 @@ def test_a_short_snapshot_of_the_newest_date_fails_the_run(monkeypatch):
         driver._build_chunk(node, [], Chunk(date(2026, 12, 7), date(2026, 12, 7)))
     # The error names the recovery: delete the short rows while the date is newest, then rerun.
     assert "ALTER TABLE ticker_classification_daily DELETE WHERE date = '2026-12-07'" in str(raised.value)
-    assert "every later transform" in str(raised.value)
+    assert "stops later transforms until the next data date" in str(raised.value)
+    assert "the Lead runs" in str(raised.value)
     # The expected count leaves out index symbols, as the view does.
     assert "NOT startsWith(dm.ticker, '^')" in table.queries[-1]
 
