@@ -332,7 +332,7 @@ def test_backtest_submit_requires_stated_costs(user, tenant, tenant_membership_f
     tenant_membership_factory(user=user, tenant=tenant)
     WorkspaceStrategyReference.objects.create(
         tenant=tenant, owner_user=user, created_by=user, ir_id="strategy-a",
-        spec={"SchemaVersion": 2}, spec_schema_version=2, content_hash="f" * 64, synced=True,
+        spec=example("spy-buy-and-hold"), spec_schema_version=3, content_hash="f" * 64, synced=True,
     )
     client = APIClient()
     client.force_authenticate(user=user)
@@ -353,7 +353,7 @@ def test_submitted_backtest_is_assigned_to_the_active_workspace(user, tenant, te
     tenant_membership_factory(user=user, tenant=tenant)
     WorkspaceStrategyReference.objects.create(
         tenant=tenant, owner_user=user, created_by=user, ir_id="strategy-a",
-        spec={"SchemaVersion": 2}, spec_schema_version=2, content_hash="f" * 64, synced=True,
+        spec=example("spy-buy-and-hold"), spec_schema_version=3, content_hash="f" * 64, synced=True,
     )
     client = APIClient()
     client.force_authenticate(user=user)
@@ -380,7 +380,7 @@ def test_submitted_backtest_is_assigned_to_the_active_workspace(user, tenant, te
     assert reference.created_by == user
     assert response.json()["status"] == "pending"
     assert response.json()["run_id"] == reference.run_id
-    assert reference.strategy_snapshot == {"SchemaVersion": 2}
+    assert reference.strategy_snapshot == example("spy-buy-and-hold")
     assert reference.strategy_content_hash == "f" * 64
     assert reference.configuration["evaluation"] == {
         "initial-cash": "250000",
