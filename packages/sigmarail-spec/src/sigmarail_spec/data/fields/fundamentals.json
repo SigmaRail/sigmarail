@@ -16,12 +16,36 @@
         "definition": "Current Ratio (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_currentratio",
         "kind": "concept",
-        "title": "Current ratio, quarter as reported (ratio)"
+        "title": "Current ratio, quarter as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "arq_currentratio",
       "sql": "screener_fundamentals_daily.arq_currentratio",
       "table": "screener_fundamentals_daily",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "arq_datekey",
+      "description": "kind=delivery_projection. Filing date of the ARQ values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+      "id": "sigmarail.field.screener_fundamentals_daily.arq_datekey.arq_datekey",
+      "lineage_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The date of the filing behind this row's quarter-as-reported figures. The figures count from the session after it. When a later filing of the same quarter arrives, this moves to that filing's date on the session after it. Unknown with no known filing.",
+        "id": "sigmarail.mart.screener_fundamentals_daily.arq_datekey",
+        "kind": "concept",
+        "title": "Filing date of the quarter figures in use, quarter as reported (date)",
+        "unit": "date"
+      },
+      "name": "arq_datekey",
+      "sql": "screener_fundamentals_daily.arq_datekey",
+      "table": "screener_fundamentals_daily",
+      "type": "Nullable(Date)"
     },
     {
       "column": "arq_de",
@@ -38,7 +62,8 @@
         "definition": "Debt to Equity (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_de",
         "kind": "concept",
-        "title": "Debt to equity, quarter as reported (ratio)"
+        "title": "Debt to equity, quarter as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "arq_de",
       "sql": "screener_fundamentals_daily.arq_de",
@@ -57,10 +82,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (ARQ)",
+        "definition": "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebit",
         "kind": "concept",
-        "title": "EBIT, earnings before interest and taxes, quarter as reported (reporting currency)"
+        "title": "EBIT, earnings before interest and taxes, quarter as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "arq_ebit",
       "sql": "screener_fundamentals_daily.arq_ebit",
@@ -79,10 +105,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (ARQ)",
+        "definition": "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebitda",
         "kind": "concept",
-        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "arq_ebitda",
       "sql": "screener_fundamentals_daily.arq_ebitda",
@@ -104,7 +131,8 @@
         "definition": "EBITDA Margin (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_ebitdamargin",
         "kind": "concept",
-        "title": "EBITDA margin, quarter as reported (fraction)"
+        "title": "EBITDA margin, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_ebitdamargin",
       "sql": "screener_fundamentals_daily.arq_ebitdamargin",
@@ -123,10 +151,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete",
+        "definition": "ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_q2",
         "kind": "concept",
-        "title": "Year-over-year EPS growth rose 2 quarters in a row, quarter as reported (yes/no)"
+        "title": "Year-over-year EPS growth rose 2 quarters in a row, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_eps_acceleration_q2",
       "sql": "screener_fundamentals_daily.arq_eps_acceleration_q2",
@@ -145,10 +174,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete",
+        "definition": "ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_q3",
         "kind": "concept",
-        "title": "Year-over-year EPS growth rose 3 quarters in a row, quarter as reported (yes/no)"
+        "title": "Year-over-year EPS growth rose 3 quarters in a row, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_eps_acceleration_q3",
       "sql": "screener_fundamentals_daily.arq_eps_acceleration_q3",
@@ -167,10 +197,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EPS acceleration QoQ (ARQ)",
+        "definition": "EPS acceleration QoQ (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_acceleration_qoq",
         "kind": "concept",
-        "title": "EPS growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)"
+        "title": "EPS growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_eps_acceleration_qoq",
       "sql": "screener_fundamentals_daily.arq_eps_acceleration_qoq",
@@ -189,10 +220,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "QoQ EPS growth (ARQ)",
+        "definition": "QoQ EPS growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_growth_qoq",
         "kind": "concept",
-        "title": "Diluted EPS growth from the prior quarter, quarter as reported (fraction)"
+        "title": "Diluted EPS growth from the prior quarter, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_eps_growth_qoq",
       "sql": "screener_fundamentals_daily.arq_eps_growth_qoq",
@@ -211,10 +243,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY EPS growth (ARQ)",
+        "definition": "YoY EPS growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_eps_growth_yoy",
         "kind": "concept",
-        "title": "Diluted EPS growth from a year earlier, quarter as reported (fraction)"
+        "title": "Diluted EPS growth from a year earlier, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_eps_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_eps_growth_yoy",
@@ -233,10 +266,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (ARQ)",
+        "definition": "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_epsdil",
         "kind": "concept",
-        "title": "Diluted earnings per share, quarter as reported (reporting currency per share)"
+        "title": "Diluted earnings per share, quarter as reported (reporting currency per share)",
+        "unit": "reporting_currency"
       },
       "name": "arq_epsdil",
       "sql": "screener_fundamentals_daily.arq_epsdil",
@@ -255,10 +289,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ARQ)",
+        "definition": "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_fcf",
         "kind": "concept",
-        "title": "Free cash flow, quarter as reported (reporting currency)"
+        "title": "Free cash flow, quarter as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "arq_fcf",
       "sql": "screener_fundamentals_daily.arq_fcf",
@@ -277,15 +312,39 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY FCF growth (ARQ)",
+        "definition": "YoY FCF growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_fcf_growth_yoy",
         "kind": "concept",
-        "title": "Free cash flow growth from a year earlier, quarter as reported (fraction)"
+        "title": "Free cash flow growth from a year earlier, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_fcf_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_fcf_growth_yoy",
       "table": "screener_fundamentals_daily",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "arq_filings",
+      "description": "kind=delivery_projection. How many filings of the current ARQ period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+      "id": "sigmarail.field.screener_fundamentals_daily.arq_filings.arq_filings",
+      "lineage_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many filings of the current quarter were known on this date. 1 is the original filing. More than 1 means the figures in use come from a later filing, such as an amended report or, after a merger, another company's figures. A rule such as arq_filings == 1 keeps those out. Unknown with no known filing.",
+        "id": "sigmarail.mart.screener_fundamentals_daily.arq_filings",
+        "kind": "concept",
+        "title": "Filings of the current quarter known so far, quarter as reported (count)",
+        "unit": "count"
+      },
+      "name": "arq_filings",
+      "sql": "screener_fundamentals_daily.arq_filings",
+      "table": "screener_fundamentals_daily",
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "arq_gp",
@@ -299,10 +358,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (ARQ)",
+        "definition": "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_gp",
         "kind": "concept",
-        "title": "Gross profit, quarter as reported (reporting currency)"
+        "title": "Gross profit, quarter as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "arq_gp",
       "sql": "screener_fundamentals_daily.arq_gp",
@@ -324,7 +384,8 @@
         "definition": "Gross Margin (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_grossmargin",
         "kind": "concept",
-        "title": "Gross margin, quarter as reported (fraction)"
+        "title": "Gross margin, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_grossmargin",
       "sql": "screener_fundamentals_daily.arq_grossmargin",
@@ -343,10 +404,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (ARQ)",
+        "definition": "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_netinccmn",
         "kind": "concept",
-        "title": "Net income to common shareholders, quarter as reported (reporting currency)"
+        "title": "Net income to common shareholders, quarter as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "arq_netinccmn",
       "sql": "screener_fundamentals_daily.arq_netinccmn",
@@ -365,10 +427,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY net income growth (ARQ)",
+        "definition": "YoY net income growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_netincome_growth_yoy",
         "kind": "concept",
-        "title": "Net income growth from a year earlier, quarter as reported (fraction)"
+        "title": "Net income growth from a year earlier, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_netincome_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_netincome_growth_yoy",
@@ -390,7 +453,8 @@
         "definition": "Net Margin (ARQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_netmargin",
         "kind": "concept",
-        "title": "Net margin, quarter as reported (fraction)"
+        "title": "Net margin, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_netmargin",
       "sql": "screener_fundamentals_daily.arq_netmargin",
@@ -409,10 +473,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete",
+        "definition": "ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_pmi_up_q2",
         "kind": "concept",
-        "title": "Net margin rose 2 quarters in a row, quarter as reported (yes/no)"
+        "title": "Net margin rose 2 quarters in a row, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_pmi_up_q2",
       "sql": "screener_fundamentals_daily.arq_pmi_up_q2",
@@ -431,10 +496,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete",
+        "definition": "ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_pmi_up_q3",
         "kind": "concept",
-        "title": "Net margin rose 3 quarters in a row, quarter as reported (yes/no)"
+        "title": "Net margin rose 3 quarters in a row, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_pmi_up_q3",
       "sql": "screener_fundamentals_daily.arq_pmi_up_q3",
@@ -453,10 +519,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ARQ)",
+        "definition": "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue",
         "kind": "concept",
-        "title": "Revenue, quarter as reported (reporting currency)"
+        "title": "Revenue, quarter as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "arq_revenue",
       "sql": "screener_fundamentals_daily.arq_revenue",
@@ -475,10 +542,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete",
+        "definition": "ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_q2",
         "kind": "concept",
-        "title": "Year-over-year revenue growth rose 2 quarters in a row, quarter as reported (yes/no)"
+        "title": "Year-over-year revenue growth rose 2 quarters in a row, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_revenue_acceleration_q2",
       "sql": "screener_fundamentals_daily.arq_revenue_acceleration_q2",
@@ -497,10 +565,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete",
+        "definition": "ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_q3",
         "kind": "concept",
-        "title": "Year-over-year revenue growth rose 3 quarters in a row, quarter as reported (yes/no)"
+        "title": "Year-over-year revenue growth rose 3 quarters in a row, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_revenue_acceleration_q3",
       "sql": "screener_fundamentals_daily.arq_revenue_acceleration_q3",
@@ -519,10 +588,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue acceleration QoQ (ARQ)",
+        "definition": "Revenue acceleration QoQ (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_acceleration_qoq",
         "kind": "concept",
-        "title": "Revenue growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)"
+        "title": "Revenue growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "arq_revenue_acceleration_qoq",
       "sql": "screener_fundamentals_daily.arq_revenue_acceleration_qoq",
@@ -541,10 +611,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "QoQ revenue growth (ARQ)",
+        "definition": "QoQ revenue growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_growth_qoq",
         "kind": "concept",
-        "title": "Revenue growth from the prior quarter, quarter as reported (fraction)"
+        "title": "Revenue growth from the prior quarter, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_revenue_growth_qoq",
       "sql": "screener_fundamentals_daily.arq_revenue_growth_qoq",
@@ -563,10 +634,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY revenue growth (ARQ)",
+        "definition": "YoY revenue growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.arq_revenue_growth_yoy",
         "kind": "concept",
-        "title": "Revenue growth from a year earlier, quarter as reported (fraction)"
+        "title": "Revenue growth from a year earlier, quarter as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "arq_revenue_growth_yoy",
       "sql": "screener_fundamentals_daily.arq_revenue_growth_yoy",
@@ -585,10 +657,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx (ART)",
+        "definition": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex",
         "kind": "concept",
-        "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)"
+        "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "art_capex",
       "sql": "screener_fundamentals_daily.art_capex",
@@ -607,10 +680,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "abs(capex) ART",
+        "definition": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_abs",
         "kind": "concept",
-        "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)"
+        "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "art_capex_abs",
       "sql": "screener_fundamentals_daily.art_capex_abs",
@@ -632,7 +706,8 @@
         "definition": "CapEx/DA ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_da",
         "kind": "concept",
-        "title": "Capital spending to depreciation and amortization, trailing 12 months as reported (ratio)"
+        "title": "Capital spending to depreciation and amortization, trailing 12 months as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "art_capex_to_da",
       "sql": "screener_fundamentals_daily.art_capex_to_da",
@@ -654,7 +729,8 @@
         "definition": "CapEx/OCF ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf",
         "kind": "concept",
-        "title": "Capital spending to operating cash flow, trailing 12 months as reported (ratio)"
+        "title": "Capital spending to operating cash flow, trailing 12 months as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "art_capex_to_ocf",
       "sql": "screener_fundamentals_daily.art_capex_to_ocf",
@@ -673,10 +749,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank ART CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Industry rank ART CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_industry_rank",
         "kind": "concept",
-        "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within industry (percentile 0-100)"
+        "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within industry, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "art_capex_to_ocf_industry_rank",
       "sql": "screener_fundamentals_daily.art_capex_to_ocf_industry_rank",
@@ -695,10 +772,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank ART CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Sector rank ART CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_sector_rank",
         "kind": "concept",
-        "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within sector (percentile 0-100)"
+        "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within sector, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "art_capex_to_ocf_sector_rank",
       "sql": "screener_fundamentals_daily.art_capex_to_ocf_sector_rank",
@@ -717,10 +795,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx vs 5y ART",
+        "definition": "CapEx vs 5y ART Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_vs_5y",
         "kind": "concept",
-        "title": "Capital spending to its 5-year average, trailing 12 months as reported (ratio)"
+        "title": "Capital spending to its 5-year average, trailing 12 months as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "art_capex_vs_5y",
       "sql": "screener_fundamentals_daily.art_capex_vs_5y",
@@ -739,10 +818,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx YoY ART",
+        "definition": "CapEx YoY ART Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_yoy_growth",
         "kind": "concept",
-        "title": "Capital spending growth from a year earlier, trailing 12 months as reported (fraction)"
+        "title": "Capital spending growth from a year earlier, trailing 12 months as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "art_capex_yoy_growth",
       "sql": "screener_fundamentals_daily.art_capex_yoy_growth",
@@ -764,7 +844,8 @@
         "definition": "Cash posture ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_cash_posture",
         "kind": "concept",
-        "title": "Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months as reported (code 0-2)"
+        "title": "Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months as reported (code 0-2)",
+        "unit": "count"
       },
       "name": "art_cash_posture",
       "sql": "screener_fundamentals_daily.art_cash_posture",
@@ -783,15 +864,39 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ART vs MRT cash_posture disagree",
+        "definition": "Restated; shows values that were not known on this date. ART vs MRT cash_posture disagree",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_cash_posture_disagree",
         "kind": "concept",
-        "title": "Cash posture differs between as-reported and restated figures, trailing 12 months as reported (yes/no)"
+        "title": "Cash posture differs between as-reported and restated figures, trailing 12 months as reported, restated (yes/no)",
+        "unit": "bool"
       },
       "name": "art_cash_posture_disagree",
       "sql": "screener_fundamentals_daily.art_cash_posture_disagree",
       "table": "screener_fundamentals_daily",
       "type": "Nullable(Int8)"
+    },
+    {
+      "column": "art_datekey",
+      "description": "kind=delivery_projection. Filing date of the ART values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+      "id": "sigmarail.field.screener_fundamentals_daily.art_datekey.art_datekey",
+      "lineage_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The date of the filing behind this row's trailing-12-months-as-reported figures. The figures count from the session after it. When a later filing of the same trailing 12 months arrives, this moves to that filing's date on the session after it. Unknown with no known filing.",
+        "id": "sigmarail.mart.screener_fundamentals_daily.art_datekey",
+        "kind": "concept",
+        "title": "Filing date of the trailing 12 months figures in use, trailing 12 months as reported (date)",
+        "unit": "date"
+      },
+      "name": "art_datekey",
+      "sql": "screener_fundamentals_daily.art_datekey",
+      "table": "screener_fundamentals_daily",
+      "type": "Nullable(Date)"
     },
     {
       "column": "art_depamor",
@@ -805,10 +910,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Depreciation/Amortization (ART)",
+        "definition": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_depamor",
         "kind": "concept",
-        "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)"
+        "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "art_depamor",
       "sql": "screener_fundamentals_daily.art_depamor",
@@ -827,10 +933,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ART)",
+        "definition": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf",
         "kind": "concept",
-        "title": "Free cash flow, trailing 12 months as reported (reporting currency)"
+        "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "art_fcf",
       "sql": "screener_fundamentals_daily.art_fcf",
@@ -852,7 +959,8 @@
         "definition": "FCF margin ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf_margin",
         "kind": "concept",
-        "title": "Free cash flow margin, trailing 12 months as reported (fraction)"
+        "title": "Free cash flow margin, trailing 12 months as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "art_fcf_margin",
       "sql": "screener_fundamentals_daily.art_fcf_margin",
@@ -871,10 +979,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "FCF recon gap ART",
+        "definition": "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf_recon_gap",
         "kind": "concept",
-        "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)"
+        "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "art_fcf_recon_gap",
       "sql": "screener_fundamentals_daily.art_fcf_recon_gap",
@@ -896,12 +1005,36 @@
         "definition": "FCF/OCF ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf_to_ocf",
         "kind": "concept",
-        "title": "Free cash flow to operating cash flow, trailing 12 months as reported (ratio)"
+        "title": "Free cash flow to operating cash flow, trailing 12 months as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "art_fcf_to_ocf",
       "sql": "screener_fundamentals_daily.art_fcf_to_ocf",
       "table": "screener_fundamentals_daily",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "art_filings",
+      "description": "kind=delivery_projection. How many filings of the current ART period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+      "id": "sigmarail.field.screener_fundamentals_daily.art_filings.art_filings",
+      "lineage_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many filings of the current trailing 12 months were known on this date. 1 is the original filing. More than 1 means the figures in use come from a later filing, such as an amended report or, after a merger, another company's figures. A rule such as art_filings == 1 keeps those out. Unknown with no known filing.",
+        "id": "sigmarail.mart.screener_fundamentals_daily.art_filings",
+        "kind": "concept",
+        "title": "Filings of the current trailing 12 months known so far, trailing 12 months as reported (count)",
+        "unit": "count"
+      },
+      "name": "art_filings",
+      "sql": "screener_fundamentals_daily.art_filings",
+      "table": "screener_fundamentals_daily",
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "art_fxusd",
@@ -918,7 +1051,8 @@
         "definition": "FXUSD (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fxusd",
         "kind": "concept",
-        "title": "Exchange rate to US dollars, trailing 12 months as reported (USD per unit of reporting currency)"
+        "title": "Exchange rate to US dollars, trailing 12 months as reported (USD per unit of reporting currency)",
+        "unit": "ratio"
       },
       "name": "art_fxusd",
       "sql": "screener_fundamentals_daily.art_fxusd",
@@ -937,10 +1071,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Cash Flow from Operations (ART)",
+        "definition": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_ncfo",
         "kind": "concept",
-        "title": "Operating cash flow, trailing 12 months as reported (reporting currency)"
+        "title": "Operating cash flow, trailing 12 months as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "art_ncfo",
       "sql": "screener_fundamentals_daily.art_ncfo",
@@ -962,7 +1097,8 @@
         "definition": "OCF margin ART",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_ocf_margin",
         "kind": "concept",
-        "title": "Operating cash flow margin, trailing 12 months as reported (fraction)"
+        "title": "Operating cash flow margin, trailing 12 months as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "art_ocf_margin",
       "sql": "screener_fundamentals_daily.art_ocf_margin",
@@ -981,10 +1117,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ART)",
+        "definition": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_revenue",
         "kind": "concept",
-        "title": "Revenue, trailing 12 months as reported (reporting currency)"
+        "title": "Revenue, trailing 12 months as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "art_revenue",
       "sql": "screener_fundamentals_daily.art_revenue",
@@ -1006,7 +1143,8 @@
         "definition": "ROIC (ART)",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_roic",
         "kind": "concept",
-        "title": "Return on invested capital, trailing 12 months as reported (fraction)"
+        "title": "Return on invested capital, trailing 12 months as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "art_roic",
       "sql": "screener_fundamentals_daily.art_roic",
@@ -1028,12 +1166,36 @@
         "definition": "Current Ratio (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_currentratio",
         "kind": "concept",
-        "title": "Current ratio, fiscal year as reported (ratio)"
+        "title": "Current ratio, fiscal year as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "ary_currentratio",
       "sql": "screener_fundamentals_daily.ary_currentratio",
       "table": "screener_fundamentals_daily",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ary_datekey",
+      "description": "kind=delivery_projection. Filing date of the ARY values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+      "id": "sigmarail.field.screener_fundamentals_daily.ary_datekey.ary_datekey",
+      "lineage_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The date of the filing behind this row's year-as-reported figures. The figures count from the session after it. When a later filing of the same fiscal year arrives, this moves to that filing's date on the session after it. Unknown with no known filing.",
+        "id": "sigmarail.mart.screener_fundamentals_daily.ary_datekey",
+        "kind": "concept",
+        "title": "Filing date of the fiscal year figures in use, fiscal year as reported (date)",
+        "unit": "date"
+      },
+      "name": "ary_datekey",
+      "sql": "screener_fundamentals_daily.ary_datekey",
+      "table": "screener_fundamentals_daily",
+      "type": "Nullable(Date)"
     },
     {
       "column": "ary_de",
@@ -1050,7 +1212,8 @@
         "definition": "Debt to Equity (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_de",
         "kind": "concept",
-        "title": "Debt to equity, fiscal year as reported (ratio)"
+        "title": "Debt to equity, fiscal year as reported (ratio)",
+        "unit": "ratio"
       },
       "name": "ary_de",
       "sql": "screener_fundamentals_daily.ary_de",
@@ -1069,10 +1232,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividends Per Share (ARY)",
+        "definition": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_dps",
         "kind": "concept",
-        "title": "Dividends per share, fiscal year as reported (reporting currency per share)"
+        "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
+        "unit": "reporting_currency"
       },
       "name": "ary_dps",
       "sql": "screener_fundamentals_daily.ary_dps",
@@ -1091,10 +1255,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (ARY)",
+        "definition": "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebit",
         "kind": "concept",
-        "title": "EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)"
+        "title": "EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "ary_ebit",
       "sql": "screener_fundamentals_daily.ary_ebit",
@@ -1113,10 +1278,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (ARY)",
+        "definition": "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitda",
         "kind": "concept",
-        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "ary_ebitda",
       "sql": "screener_fundamentals_daily.ary_ebitda",
@@ -1138,7 +1304,8 @@
         "definition": "EBITDA Margin (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin",
         "kind": "concept",
-        "title": "EBITDA margin, fiscal year as reported (fraction)"
+        "title": "EBITDA margin, fiscal year as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "ary_ebitdamargin",
       "sql": "screener_fundamentals_daily.ary_ebitdamargin",
@@ -1157,10 +1324,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank ARY EBITDA margin",
+        "definition": "Restated; shows values that were not known on this date. Industry rank ARY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin_industry_rank",
         "kind": "concept",
-        "title": "EBITDA margin, fiscal year as reported, rank within industry (percentile 0-100)"
+        "title": "EBITDA margin, fiscal year as reported, rank within industry, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "ary_ebitdamargin_industry_rank",
       "sql": "screener_fundamentals_daily.ary_ebitdamargin_industry_rank",
@@ -1179,10 +1347,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank ARY EBITDA margin",
+        "definition": "Restated; shows values that were not known on this date. Sector rank ARY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_ebitdamargin_sector_rank",
         "kind": "concept",
-        "title": "EBITDA margin, fiscal year as reported, rank within sector (percentile 0-100)"
+        "title": "EBITDA margin, fiscal year as reported, rank within sector, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "ary_ebitdamargin_sector_rank",
       "sql": "screener_fundamentals_daily.ary_ebitdamargin_sector_rank",
@@ -1201,10 +1370,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EPS acceleration FY (ARY)",
+        "definition": "EPS acceleration FY (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_eps_acceleration_fy",
         "kind": "concept",
-        "title": "EPS growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)"
+        "title": "EPS growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "ary_eps_acceleration_fy",
       "sql": "screener_fundamentals_daily.ary_eps_acceleration_fy",
@@ -1223,10 +1393,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "3y EPS CAGR (ARY)",
+        "definition": "3y EPS CAGR (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_eps_growth_3y_cagr",
         "kind": "concept",
-        "title": "Diluted EPS growth, 3-year annual rate, fiscal year as reported (fraction)"
+        "title": "Diluted EPS growth, 3-year annual rate, fiscal year as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "ary_eps_growth_3y_cagr",
       "sql": "screener_fundamentals_daily.ary_eps_growth_3y_cagr",
@@ -1245,10 +1416,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY EPS growth (ARY)",
+        "definition": "YoY EPS growth (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_eps_growth_yoy",
         "kind": "concept",
-        "title": "Diluted EPS growth from a year earlier, fiscal year as reported (fraction)"
+        "title": "Diluted EPS growth from a year earlier, fiscal year as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "ary_eps_growth_yoy",
       "sql": "screener_fundamentals_daily.ary_eps_growth_yoy",
@@ -1267,10 +1439,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (ARY)",
+        "definition": "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_epsdil",
         "kind": "concept",
-        "title": "Diluted earnings per share, fiscal year as reported (reporting currency per share)"
+        "title": "Diluted earnings per share, fiscal year as reported (reporting currency per share)",
+        "unit": "reporting_currency"
       },
       "name": "ary_epsdil",
       "sql": "screener_fundamentals_daily.ary_epsdil",
@@ -1289,15 +1462,39 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ARY)",
+        "definition": "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_fcf",
         "kind": "concept",
-        "title": "Free cash flow, fiscal year as reported (reporting currency)"
+        "title": "Free cash flow, fiscal year as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "ary_fcf",
       "sql": "screener_fundamentals_daily.ary_fcf",
       "table": "screener_fundamentals_daily",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ary_filings",
+      "description": "kind=delivery_projection. How many filings of the current ARY period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+      "id": "sigmarail.field.screener_fundamentals_daily.ary_filings.ary_filings",
+      "lineage_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many filings of the current fiscal year were known on this date. 1 is the original filing. More than 1 means the figures in use come from a later filing, such as an amended report or, after a merger, another company's figures. A rule such as ary_filings == 1 keeps those out. Unknown with no known filing.",
+        "id": "sigmarail.mart.screener_fundamentals_daily.ary_filings",
+        "kind": "concept",
+        "title": "Filings of the current fiscal year known so far, fiscal year as reported (count)",
+        "unit": "count"
+      },
+      "name": "ary_filings",
+      "sql": "screener_fundamentals_daily.ary_filings",
+      "table": "screener_fundamentals_daily",
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "ary_gp",
@@ -1311,10 +1508,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (ARY)",
+        "definition": "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_gp",
         "kind": "concept",
-        "title": "Gross profit, fiscal year as reported (reporting currency)"
+        "title": "Gross profit, fiscal year as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "ary_gp",
       "sql": "screener_fundamentals_daily.ary_gp",
@@ -1336,7 +1534,8 @@
         "definition": "Gross Margin (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_grossmargin",
         "kind": "concept",
-        "title": "Gross margin, fiscal year as reported (fraction)"
+        "title": "Gross margin, fiscal year as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "ary_grossmargin",
       "sql": "screener_fundamentals_daily.ary_grossmargin",
@@ -1355,10 +1554,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (ARY)",
+        "definition": "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netinccmn",
         "kind": "concept",
-        "title": "Net income to common shareholders, fiscal year as reported (reporting currency)"
+        "title": "Net income to common shareholders, fiscal year as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "ary_netinccmn",
       "sql": "screener_fundamentals_daily.ary_netinccmn",
@@ -1380,7 +1580,8 @@
         "definition": "Net Margin (ARY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netmargin",
         "kind": "concept",
-        "title": "Net margin, fiscal year as reported (fraction)"
+        "title": "Net margin, fiscal year as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "ary_netmargin",
       "sql": "screener_fundamentals_daily.ary_netmargin",
@@ -1399,10 +1600,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank ARY net margin",
+        "definition": "Restated; shows values that were not known on this date. Industry rank ARY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netmargin_industry_rank",
         "kind": "concept",
-        "title": "Net margin, fiscal year as reported, rank within industry (percentile 0-100)"
+        "title": "Net margin, fiscal year as reported, rank within industry, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "ary_netmargin_industry_rank",
       "sql": "screener_fundamentals_daily.ary_netmargin_industry_rank",
@@ -1421,10 +1623,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank ARY net margin",
+        "definition": "Restated; shows values that were not known on this date. Sector rank ARY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_netmargin_sector_rank",
         "kind": "concept",
-        "title": "Net margin, fiscal year as reported, rank within sector (percentile 0-100)"
+        "title": "Net margin, fiscal year as reported, rank within sector, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "ary_netmargin_sector_rank",
       "sql": "screener_fundamentals_daily.ary_netmargin_sector_rank",
@@ -1443,10 +1646,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ARY)",
+        "definition": "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue",
         "kind": "concept",
-        "title": "Revenue, fiscal year as reported (reporting currency)"
+        "title": "Revenue, fiscal year as reported (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "ary_revenue",
       "sql": "screener_fundamentals_daily.ary_revenue",
@@ -1465,10 +1669,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue acceleration FY (ARY)",
+        "definition": "Revenue acceleration FY (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_acceleration_fy",
         "kind": "concept",
-        "title": "Revenue growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)"
+        "title": "Revenue growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)",
+        "unit": "bool"
       },
       "name": "ary_revenue_acceleration_fy",
       "sql": "screener_fundamentals_daily.ary_revenue_acceleration_fy",
@@ -1487,10 +1692,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "3y revenue CAGR (ARY)",
+        "definition": "3y revenue CAGR (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_growth_3y_cagr",
         "kind": "concept",
-        "title": "Revenue growth, 3-year annual rate, fiscal year as reported (fraction)"
+        "title": "Revenue growth, 3-year annual rate, fiscal year as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "ary_revenue_growth_3y_cagr",
       "sql": "screener_fundamentals_daily.ary_revenue_growth_3y_cagr",
@@ -1509,10 +1715,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY revenue growth (ARY)",
+        "definition": "YoY revenue growth (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth",
         "kind": "concept",
-        "title": "Revenue growth from a year earlier, fiscal year as reported (fraction)"
+        "title": "Revenue growth from a year earlier, fiscal year as reported (fraction)",
+        "unit": "fraction"
       },
       "name": "ary_revenue_yoy_growth",
       "sql": "screener_fundamentals_daily.ary_revenue_yoy_growth",
@@ -1531,10 +1738,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank ARY revenue YoY",
+        "definition": "Restated; shows values that were not known on this date. Industry rank ARY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth_industry_rank",
         "kind": "concept",
-        "title": "Revenue growth from a year earlier, fiscal year as reported, rank within industry (percentile 0-100)"
+        "title": "Revenue growth from a year earlier, fiscal year as reported, rank within industry, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "ary_revenue_yoy_growth_industry_rank",
       "sql": "screener_fundamentals_daily.ary_revenue_yoy_growth_industry_rank",
@@ -1553,10 +1761,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank ARY revenue YoY",
+        "definition": "Restated; shows values that were not known on this date. Sector rank ARY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_revenue_yoy_growth_sector_rank",
         "kind": "concept",
-        "title": "Revenue growth from a year earlier, fiscal year as reported, rank within sector (percentile 0-100)"
+        "title": "Revenue growth from a year earlier, fiscal year as reported, rank within sector, restated (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "ary_revenue_yoy_growth_sector_rank",
       "sql": "screener_fundamentals_daily.ary_revenue_yoy_growth_sector_rank",
@@ -1573,7 +1782,8 @@
         "definition": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
         "id": "sigmarail.mart.screener_fundamentals_daily.build_id",
         "kind": "concept",
-        "title": "Populate run that wrote the row (id)"
+        "title": "Populate run that wrote the row (id)",
+        "unit": "count"
       },
       "name": "build_id",
       "sql": "screener_fundamentals_daily.build_id",
@@ -1592,10 +1802,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Company name",
+        "definition": "Today's label from the vendor, shown on every date. It may not be the label the company had on this date.",
         "id": "sigmarail.mart.screener_fundamentals_daily.company_name",
         "kind": "concept",
-        "title": "Company name (text)"
+        "title": "Company name (text)",
+        "unit": "text"
       },
       "name": "company_name",
       "sql": "screener_fundamentals_daily.company_name",
@@ -1617,7 +1828,8 @@
         "definition": "Trading date",
         "id": "sigmarail.mart.screener_fundamentals_daily.date",
         "kind": "concept",
-        "title": "Date (date)"
+        "title": "Date (date)",
+        "unit": "date"
       },
       "name": "date",
       "sql": "screener_fundamentals_daily.date",
@@ -1636,10 +1848,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry",
+        "definition": "Today's label from the vendor, shown on every date. It may not be the label the company had on this date.",
         "id": "sigmarail.mart.screener_fundamentals_daily.industry",
         "kind": "concept",
-        "title": "Industry (text)"
+        "title": "Industry (text)",
+        "unit": "text"
       },
       "name": "industry",
       "sql": "screener_fundamentals_daily.industry",
@@ -1656,7 +1869,8 @@
         "definition": "ReplacingMergeTree version column",
         "id": "sigmarail.mart.screener_fundamentals_daily.lastupdated",
         "kind": "concept",
-        "title": "Time the row was written (date and time)"
+        "title": "Time the row was written (date and time)",
+        "unit": "date"
       },
       "name": "lastupdated",
       "sql": "screener_fundamentals_daily.lastupdated",
@@ -1675,10 +1889,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Current Ratio (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Current Ratio (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_currentratio",
         "kind": "concept",
-        "title": "Current ratio, quarter, restated (ratio)"
+        "title": "Current ratio, quarter, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrq_currentratio",
       "sql": "screener_fundamentals_daily.mrq_currentratio",
@@ -1697,10 +1912,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Debt to Equity (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Debt to Equity (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_de",
         "kind": "concept",
-        "title": "Debt to equity, quarter, restated (ratio)"
+        "title": "Debt to equity, quarter, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrq_de",
       "sql": "screener_fundamentals_daily.mrq_de",
@@ -1719,10 +1935,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. EBIT (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebit",
         "kind": "concept",
-        "title": "EBIT, earnings before interest and taxes, quarter, restated (reporting currency)"
+        "title": "EBIT, earnings before interest and taxes, quarter, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrq_ebit",
       "sql": "screener_fundamentals_daily.mrq_ebit",
@@ -1741,10 +1958,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. EBITDA (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitda",
         "kind": "concept",
-        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter, restated (reporting currency)"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrq_ebitda",
       "sql": "screener_fundamentals_daily.mrq_ebitda",
@@ -1763,10 +1981,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA Margin (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. EBITDA Margin (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin",
         "kind": "concept",
-        "title": "EBITDA margin, quarter, restated (fraction)"
+        "title": "EBITDA margin, quarter, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrq_ebitdamargin",
       "sql": "screener_fundamentals_daily.mrq_ebitdamargin",
@@ -1785,10 +2004,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank MRQ EBITDA margin",
+        "definition": "Restated; shows values that were not known on this date. Industry rank MRQ EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin_industry_rank",
         "kind": "concept",
-        "title": "EBITDA margin, quarter, restated, rank within industry (percentile 0-100)"
+        "title": "EBITDA margin, quarter, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrq_ebitdamargin_industry_rank",
       "sql": "screener_fundamentals_daily.mrq_ebitdamargin_industry_rank",
@@ -1807,10 +2027,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank MRQ EBITDA margin",
+        "definition": "Restated; shows values that were not known on this date. Sector rank MRQ EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_ebitdamargin_sector_rank",
         "kind": "concept",
-        "title": "EBITDA margin, quarter, restated, rank within sector (percentile 0-100)"
+        "title": "EBITDA margin, quarter, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrq_ebitdamargin_sector_rank",
       "sql": "screener_fundamentals_daily.mrq_ebitdamargin_sector_rank",
@@ -1829,10 +2050,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_epsdil",
         "kind": "concept",
-        "title": "Diluted earnings per share, quarter, restated (reporting currency per share)"
+        "title": "Diluted earnings per share, quarter, restated (reporting currency per share)",
+        "unit": "reporting_currency"
       },
       "name": "mrq_epsdil",
       "sql": "screener_fundamentals_daily.mrq_epsdil",
@@ -1851,10 +2073,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_fcf",
         "kind": "concept",
-        "title": "Free cash flow, quarter, restated (reporting currency)"
+        "title": "Free cash flow, quarter, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrq_fcf",
       "sql": "screener_fundamentals_daily.mrq_fcf",
@@ -1873,10 +2096,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_gp",
         "kind": "concept",
-        "title": "Gross profit, quarter, restated (reporting currency)"
+        "title": "Gross profit, quarter, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrq_gp",
       "sql": "screener_fundamentals_daily.mrq_gp",
@@ -1895,10 +2119,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Gross Margin (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin",
         "kind": "concept",
-        "title": "Gross margin, quarter, restated (fraction)"
+        "title": "Gross margin, quarter, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrq_grossmargin",
       "sql": "screener_fundamentals_daily.mrq_grossmargin",
@@ -1917,10 +2142,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank MRQ gross margin",
+        "definition": "Restated; shows values that were not known on this date. Industry rank MRQ gross margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin_industry_rank",
         "kind": "concept",
-        "title": "Gross margin, quarter, restated, rank within industry (percentile 0-100)"
+        "title": "Gross margin, quarter, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrq_grossmargin_industry_rank",
       "sql": "screener_fundamentals_daily.mrq_grossmargin_industry_rank",
@@ -1939,10 +2165,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank MRQ gross margin",
+        "definition": "Restated; shows values that were not known on this date. Sector rank MRQ gross margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_grossmargin_sector_rank",
         "kind": "concept",
-        "title": "Gross margin, quarter, restated, rank within sector (percentile 0-100)"
+        "title": "Gross margin, quarter, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrq_grossmargin_sector_rank",
       "sql": "screener_fundamentals_daily.mrq_grossmargin_sector_rank",
@@ -1961,10 +2188,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Net Income Common (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netinccmn",
         "kind": "concept",
-        "title": "Net income to common shareholders, quarter, restated (reporting currency)"
+        "title": "Net income to common shareholders, quarter, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrq_netinccmn",
       "sql": "screener_fundamentals_daily.mrq_netinccmn",
@@ -1983,10 +2211,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Margin (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Net Margin (MRQ)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netmargin",
         "kind": "concept",
-        "title": "Net margin, quarter, restated (fraction)"
+        "title": "Net margin, quarter, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrq_netmargin",
       "sql": "screener_fundamentals_daily.mrq_netmargin",
@@ -2005,10 +2234,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank MRQ net margin",
+        "definition": "Restated; shows values that were not known on this date. Industry rank MRQ net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netmargin_industry_rank",
         "kind": "concept",
-        "title": "Net margin, quarter, restated, rank within industry (percentile 0-100)"
+        "title": "Net margin, quarter, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrq_netmargin_industry_rank",
       "sql": "screener_fundamentals_daily.mrq_netmargin_industry_rank",
@@ -2027,10 +2257,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank MRQ net margin",
+        "definition": "Restated; shows values that were not known on this date. Sector rank MRQ net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_netmargin_sector_rank",
         "kind": "concept",
-        "title": "Net margin, quarter, restated, rank within sector (percentile 0-100)"
+        "title": "Net margin, quarter, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrq_netmargin_sector_rank",
       "sql": "screener_fundamentals_daily.mrq_netmargin_sector_rank",
@@ -2049,10 +2280,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (MRQ)",
+        "definition": "Restated; shows values that were not known on this date. Revenue (MRQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrq_revenue",
         "kind": "concept",
-        "title": "Revenue, quarter, restated (reporting currency)"
+        "title": "Revenue, quarter, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrq_revenue",
       "sql": "screener_fundamentals_daily.mrq_revenue",
@@ -2071,10 +2303,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Assets (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Average Assets (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_assetsavg",
         "kind": "concept",
-        "title": "Average total assets, trailing 12 months, restated (reporting currency)"
+        "title": "Average total assets, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_assetsavg",
       "sql": "screener_fundamentals_daily.mrt_assetsavg",
@@ -2093,10 +2326,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx (TTM)",
+        "definition": "Restated; shows values that were not known on this date. CapEx (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex",
         "kind": "concept",
-        "title": "Capital spending, negative when spent, trailing 12 months, restated (reporting currency)"
+        "title": "Capital spending, negative when spent, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_capex",
       "sql": "screener_fundamentals_daily.mrt_capex",
@@ -2115,10 +2349,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "abs(capex) TTM",
+        "definition": "Restated; shows values that were not known on this date. abs(capex) TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_abs",
         "kind": "concept",
-        "title": "Capital spending, absolute amount, trailing 12 months, restated (reporting currency)"
+        "title": "Capital spending, absolute amount, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_capex_abs",
       "sql": "screener_fundamentals_daily.mrt_capex_abs",
@@ -2137,10 +2372,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx/DA TTM",
+        "definition": "Restated; shows values that were not known on this date. CapEx/DA TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_da",
         "kind": "concept",
-        "title": "Capital spending to depreciation and amortization, trailing 12 months, restated (ratio)"
+        "title": "Capital spending to depreciation and amortization, trailing 12 months, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrt_capex_to_da",
       "sql": "screener_fundamentals_daily.mrt_capex_to_da",
@@ -2159,10 +2395,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx/OCF TTM",
+        "definition": "Restated; shows values that were not known on this date. CapEx/OCF TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf",
         "kind": "concept",
-        "title": "Capital spending to operating cash flow, trailing 12 months, restated (ratio)"
+        "title": "Capital spending to operating cash flow, trailing 12 months, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrt_capex_to_ocf",
       "sql": "screener_fundamentals_daily.mrt_capex_to_ocf",
@@ -2181,10 +2418,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Industry rank CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank",
         "kind": "concept",
-        "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within industry (percentile 0-100)"
+        "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_capex_to_ocf_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank",
@@ -2203,10 +2441,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Sector rank CapEx/OCF",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank",
         "kind": "concept",
-        "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within sector (percentile 0-100)"
+        "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_capex_to_ocf_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank",
@@ -2225,10 +2464,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx vs 5y avg TTM",
+        "definition": "Restated; shows values that were not known on this date. CapEx vs 5y avg TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_vs_5y",
         "kind": "concept",
-        "title": "Capital spending to its 5-year average, trailing 12 months, restated (ratio)"
+        "title": "Capital spending to its 5-year average, trailing 12 months, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrt_capex_vs_5y",
       "sql": "screener_fundamentals_daily.mrt_capex_vs_5y",
@@ -2247,10 +2487,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx YoY TTM",
+        "definition": "Restated; shows values that were not known on this date. CapEx YoY TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_yoy_growth",
         "kind": "concept",
-        "title": "Capital spending growth from a year earlier, trailing 12 months, restated (fraction)"
+        "title": "Capital spending growth from a year earlier, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_capex_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_capex_yoy_growth",
@@ -2269,10 +2510,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Cash posture TTM",
+        "definition": "Restated; shows values that were not known on this date. Cash posture TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_cash_posture",
         "kind": "concept",
-        "title": "Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months, restated (code 0-2)"
+        "title": "Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months, restated (code 0-2)",
+        "unit": "count"
       },
       "name": "mrt_cash_posture",
       "sql": "screener_fundamentals_daily.mrt_cash_posture",
@@ -2291,10 +2533,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Current Ratio (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Current Ratio (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_currentratio",
         "kind": "concept",
-        "title": "Current ratio, trailing 12 months, restated (ratio)"
+        "title": "Current ratio, trailing 12 months, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrt_currentratio",
       "sql": "screener_fundamentals_daily.mrt_currentratio",
@@ -2313,10 +2556,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Debt to Equity (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Debt to Equity (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_de",
         "kind": "concept",
-        "title": "Debt to equity, trailing 12 months, restated (ratio)"
+        "title": "Debt to equity, trailing 12 months, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrt_de",
       "sql": "screener_fundamentals_daily.mrt_de",
@@ -2335,10 +2579,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Depreciation/Amortization (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Depreciation/Amortization (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_depamor",
         "kind": "concept",
-        "title": "Depreciation and amortization, trailing 12 months, restated (reporting currency)"
+        "title": "Depreciation and amortization, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_depamor",
       "sql": "screener_fundamentals_daily.mrt_depamor",
@@ -2357,10 +2602,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (TTM)",
+        "definition": "Restated; shows values that were not known on this date. EBIT (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebit",
         "kind": "concept",
-        "title": "EBIT, earnings before interest and taxes, trailing 12 months, restated (reporting currency)"
+        "title": "EBIT, earnings before interest and taxes, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_ebit",
       "sql": "screener_fundamentals_daily.mrt_ebit",
@@ -2379,10 +2625,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (TTM)",
+        "definition": "Restated; shows values that were not known on this date. EBITDA (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebitda",
         "kind": "concept",
-        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, trailing 12 months, restated (reporting currency)"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_ebitda",
       "sql": "screener_fundamentals_daily.mrt_ebitda",
@@ -2401,10 +2648,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_epsdil",
         "kind": "concept",
-        "title": "Diluted earnings per share, trailing 12 months, restated (reporting currency per share)"
+        "title": "Diluted earnings per share, trailing 12 months, restated (reporting currency per share)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_epsdil",
       "sql": "screener_fundamentals_daily.mrt_epsdil",
@@ -2423,10 +2671,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Equity (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Average Equity (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_equityavg",
         "kind": "concept",
-        "title": "Average shareholders' equity, trailing 12 months, restated (reporting currency)"
+        "title": "Average shareholders' equity, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_equityavg",
       "sql": "screener_fundamentals_daily.mrt_equityavg",
@@ -2445,10 +2694,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf",
         "kind": "concept",
-        "title": "Free cash flow, trailing 12 months, restated (reporting currency)"
+        "title": "Free cash flow, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_fcf",
       "sql": "screener_fundamentals_daily.mrt_fcf",
@@ -2467,10 +2717,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "FCF margin TTM",
+        "definition": "Restated; shows values that were not known on this date. FCF margin TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf_margin",
         "kind": "concept",
-        "title": "Free cash flow margin, trailing 12 months, restated (fraction)"
+        "title": "Free cash flow margin, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_fcf_margin",
       "sql": "screener_fundamentals_daily.mrt_fcf_margin",
@@ -2489,10 +2740,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "FCF recon gap TTM",
+        "definition": "Restated; shows values that were not known on this date. FCF recon gap TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf_recon_gap",
         "kind": "concept",
-        "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months, restated (reporting currency)"
+        "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_fcf_recon_gap",
       "sql": "screener_fundamentals_daily.mrt_fcf_recon_gap",
@@ -2511,10 +2763,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "FCF/OCF TTM",
+        "definition": "Restated; shows values that were not known on this date. FCF/OCF TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf_to_ocf",
         "kind": "concept",
-        "title": "Free cash flow to operating cash flow, trailing 12 months, restated (ratio)"
+        "title": "Free cash flow to operating cash flow, trailing 12 months, restated (ratio)",
+        "unit": "ratio"
       },
       "name": "mrt_fcf_to_ocf",
       "sql": "screener_fundamentals_daily.mrt_fcf_to_ocf",
@@ -2533,10 +2786,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "FXUSD (TTM)",
+        "definition": "Restated; shows values that were not known on this date. FXUSD (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fxusd",
         "kind": "concept",
-        "title": "Exchange rate to US dollars, trailing 12 months, restated (USD per unit of reporting currency)"
+        "title": "Exchange rate to US dollars, trailing 12 months, restated (USD per unit of reporting currency)",
+        "unit": "ratio"
       },
       "name": "mrt_fxusd",
       "sql": "screener_fundamentals_daily.mrt_fxusd",
@@ -2555,10 +2809,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_gp",
         "kind": "concept",
-        "title": "Gross profit, trailing 12 months, restated (reporting currency)"
+        "title": "Gross profit, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_gp",
       "sql": "screener_fundamentals_daily.mrt_gp",
@@ -2577,10 +2832,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_grossmargin",
         "kind": "concept",
-        "title": "Gross margin, trailing 12 months, restated (fraction)"
+        "title": "Gross margin, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_grossmargin",
       "sql": "screener_fundamentals_daily.mrt_grossmargin",
@@ -2599,10 +2855,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Invested Capital (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Average Invested Capital (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_invcapavg",
         "kind": "concept",
-        "title": "Average invested capital, trailing 12 months, restated (reporting currency)"
+        "title": "Average invested capital, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_invcapavg",
       "sql": "screener_fundamentals_daily.mrt_invcapavg",
@@ -2621,10 +2878,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Cash Flow from Operations (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Net Cash Flow from Operations (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ncfo",
         "kind": "concept",
-        "title": "Operating cash flow, trailing 12 months, restated (reporting currency)"
+        "title": "Operating cash flow, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_ncfo",
       "sql": "screener_fundamentals_daily.mrt_ncfo",
@@ -2643,10 +2901,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Net Income Common (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netinccmn",
         "kind": "concept",
-        "title": "Net income to common shareholders, trailing 12 months, restated (reporting currency)"
+        "title": "Net income to common shareholders, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_netinccmn",
       "sql": "screener_fundamentals_daily.mrt_netinccmn",
@@ -2665,10 +2924,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Margin (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Net Margin (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netmargin",
         "kind": "concept",
-        "title": "Net margin, trailing 12 months, restated (fraction)"
+        "title": "Net margin, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_netmargin",
       "sql": "screener_fundamentals_daily.mrt_netmargin",
@@ -2687,10 +2947,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "OCF margin TTM",
+        "definition": "Restated; shows values that were not known on this date. OCF margin TTM",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ocf_margin",
         "kind": "concept",
-        "title": "Operating cash flow margin, trailing 12 months, restated (fraction)"
+        "title": "Operating cash flow margin, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_ocf_margin",
       "sql": "screener_fundamentals_daily.mrt_ocf_margin",
@@ -2709,10 +2970,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_revenue",
         "kind": "concept",
-        "title": "Revenue, trailing 12 months, restated (reporting currency)"
+        "title": "Revenue, trailing 12 months, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mrt_revenue",
       "sql": "screener_fundamentals_daily.mrt_revenue",
@@ -2731,10 +2993,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Assets (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Return on Assets (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa",
         "kind": "concept",
-        "title": "Return on assets, trailing 12 months, restated (fraction)"
+        "title": "Return on assets, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_roa",
       "sql": "screener_fundamentals_daily.mrt_roa",
@@ -2753,10 +3016,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank TTM ROA",
+        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROA",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_industry_rank",
         "kind": "concept",
-        "title": "Return on assets, trailing 12 months, restated, rank within industry (percentile 0-100)"
+        "title": "Return on assets, trailing 12 months, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_roa_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_roa_industry_rank",
@@ -2775,10 +3039,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank TTM ROA",
+        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROA",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_sector_rank",
         "kind": "concept",
-        "title": "Return on assets, trailing 12 months, restated, rank within sector (percentile 0-100)"
+        "title": "Return on assets, trailing 12 months, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_roa_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_roa_sector_rank",
@@ -2797,10 +3062,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY ROA growth (TTM)",
+        "definition": "Restated; shows values that were not known on this date. YoY ROA growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_yoy_growth",
         "kind": "concept",
-        "title": "Growth in return on assets from a year earlier, trailing 12 months, restated (fraction)"
+        "title": "Growth in return on assets from a year earlier, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_roa_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roa_yoy_growth",
@@ -2819,10 +3085,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Equity (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Return on Equity (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe",
         "kind": "concept",
-        "title": "Return on equity, trailing 12 months, restated (fraction)"
+        "title": "Return on equity, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_roe",
       "sql": "screener_fundamentals_daily.mrt_roe",
@@ -2841,10 +3108,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank TTM ROE",
+        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROE",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_industry_rank",
         "kind": "concept",
-        "title": "Return on equity, trailing 12 months, restated, rank within industry (percentile 0-100)"
+        "title": "Return on equity, trailing 12 months, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_roe_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_roe_industry_rank",
@@ -2863,10 +3131,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank TTM ROE",
+        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROE",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_sector_rank",
         "kind": "concept",
-        "title": "Return on equity, trailing 12 months, restated, rank within sector (percentile 0-100)"
+        "title": "Return on equity, trailing 12 months, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_roe_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_roe_sector_rank",
@@ -2885,10 +3154,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY ROE growth (TTM)",
+        "definition": "Restated; shows values that were not known on this date. YoY ROE growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_yoy_growth",
         "kind": "concept",
-        "title": "Growth in return on equity from a year earlier, trailing 12 months, restated (fraction)"
+        "title": "Growth in return on equity from a year earlier, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_roe_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roe_yoy_growth",
@@ -2907,10 +3177,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Invested Capital (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Return on Invested Capital (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic",
         "kind": "concept",
-        "title": "Return on invested capital, trailing 12 months, restated (fraction)"
+        "title": "Return on invested capital, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_roic",
       "sql": "screener_fundamentals_daily.mrt_roic",
@@ -2929,10 +3200,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank TTM ROIC",
+        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROIC",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_industry_rank",
         "kind": "concept",
-        "title": "Return on invested capital, trailing 12 months, restated, rank within industry (percentile 0-100)"
+        "title": "Return on invested capital, trailing 12 months, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_roic_industry_rank",
       "sql": "screener_fundamentals_daily.mrt_roic_industry_rank",
@@ -2951,10 +3223,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank TTM ROIC",
+        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROIC",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_sector_rank",
         "kind": "concept",
-        "title": "Return on invested capital, trailing 12 months, restated, rank within sector (percentile 0-100)"
+        "title": "Return on invested capital, trailing 12 months, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mrt_roic_sector_rank",
       "sql": "screener_fundamentals_daily.mrt_roic_sector_rank",
@@ -2973,10 +3246,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY ROIC growth (TTM)",
+        "definition": "Restated; shows values that were not known on this date. YoY ROIC growth (TTM)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_yoy_growth",
         "kind": "concept",
-        "title": "Growth in return on invested capital from a year earlier, trailing 12 months, restated (fraction)"
+        "title": "Growth in return on invested capital from a year earlier, trailing 12 months, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mrt_roic_yoy_growth",
       "sql": "screener_fundamentals_daily.mrt_roic_yoy_growth",
@@ -2995,10 +3269,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividends Per Share (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Dividends Per Share (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_dps",
         "kind": "concept",
-        "title": "Dividends per share, fiscal year, restated (reporting currency per share)"
+        "title": "Dividends per share, fiscal year, restated (reporting currency per share)",
+        "unit": "reporting_currency"
       },
       "name": "mry_dps",
       "sql": "screener_fundamentals_daily.mry_dps",
@@ -3017,10 +3292,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (MRY)",
+        "definition": "Restated; shows values that were not known on this date. EBIT (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebit",
         "kind": "concept",
-        "title": "EBIT, earnings before interest and taxes, fiscal year, restated (reporting currency)"
+        "title": "EBIT, earnings before interest and taxes, fiscal year, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mry_ebit",
       "sql": "screener_fundamentals_daily.mry_ebit",
@@ -3039,10 +3315,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (MRY)",
+        "definition": "Restated; shows values that were not known on this date. EBITDA (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitda",
         "kind": "concept",
-        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year, restated (reporting currency)"
+        "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mry_ebitda",
       "sql": "screener_fundamentals_daily.mry_ebitda",
@@ -3061,10 +3338,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA Margin (MRY)",
+        "definition": "Restated; shows values that were not known on this date. EBITDA Margin (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin",
         "kind": "concept",
-        "title": "EBITDA margin, fiscal year, restated (fraction)"
+        "title": "EBITDA margin, fiscal year, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mry_ebitdamargin",
       "sql": "screener_fundamentals_daily.mry_ebitdamargin",
@@ -3083,10 +3361,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank MRY EBITDA margin",
+        "definition": "Restated; shows values that were not known on this date. Industry rank MRY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin_industry_rank",
         "kind": "concept",
-        "title": "EBITDA margin, fiscal year, restated, rank within industry (percentile 0-100)"
+        "title": "EBITDA margin, fiscal year, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mry_ebitdamargin_industry_rank",
       "sql": "screener_fundamentals_daily.mry_ebitdamargin_industry_rank",
@@ -3105,10 +3384,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank MRY EBITDA margin",
+        "definition": "Restated; shows values that were not known on this date. Sector rank MRY EBITDA margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_ebitdamargin_sector_rank",
         "kind": "concept",
-        "title": "EBITDA margin, fiscal year, restated, rank within sector (percentile 0-100)"
+        "title": "EBITDA margin, fiscal year, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mry_ebitdamargin_sector_rank",
       "sql": "screener_fundamentals_daily.mry_ebitdamargin_sector_rank",
@@ -3127,10 +3407,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_epsdil",
         "kind": "concept",
-        "title": "Diluted earnings per share, fiscal year, restated (reporting currency per share)"
+        "title": "Diluted earnings per share, fiscal year, restated (reporting currency per share)",
+        "unit": "reporting_currency"
       },
       "name": "mry_epsdil",
       "sql": "screener_fundamentals_daily.mry_epsdil",
@@ -3149,10 +3430,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_fcf",
         "kind": "concept",
-        "title": "Free cash flow, fiscal year, restated (reporting currency)"
+        "title": "Free cash flow, fiscal year, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mry_fcf",
       "sql": "screener_fundamentals_daily.mry_fcf",
@@ -3171,10 +3453,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_gp",
         "kind": "concept",
-        "title": "Gross profit, fiscal year, restated (reporting currency)"
+        "title": "Gross profit, fiscal year, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mry_gp",
       "sql": "screener_fundamentals_daily.mry_gp",
@@ -3193,10 +3476,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Gross Margin (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_grossmargin",
         "kind": "concept",
-        "title": "Gross margin, fiscal year, restated (fraction)"
+        "title": "Gross margin, fiscal year, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mry_grossmargin",
       "sql": "screener_fundamentals_daily.mry_grossmargin",
@@ -3215,10 +3499,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Net Income Common (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netinccmn",
         "kind": "concept",
-        "title": "Net income to common shareholders, fiscal year, restated (reporting currency)"
+        "title": "Net income to common shareholders, fiscal year, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mry_netinccmn",
       "sql": "screener_fundamentals_daily.mry_netinccmn",
@@ -3237,10 +3522,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Margin (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Net Margin (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netmargin",
         "kind": "concept",
-        "title": "Net margin, fiscal year, restated (fraction)"
+        "title": "Net margin, fiscal year, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mry_netmargin",
       "sql": "screener_fundamentals_daily.mry_netmargin",
@@ -3259,10 +3545,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank MRY net margin",
+        "definition": "Restated; shows values that were not known on this date. Industry rank MRY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netmargin_industry_rank",
         "kind": "concept",
-        "title": "Net margin, fiscal year, restated, rank within industry (percentile 0-100)"
+        "title": "Net margin, fiscal year, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mry_netmargin_industry_rank",
       "sql": "screener_fundamentals_daily.mry_netmargin_industry_rank",
@@ -3281,10 +3568,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank MRY net margin",
+        "definition": "Restated; shows values that were not known on this date. Sector rank MRY net margin",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_netmargin_sector_rank",
         "kind": "concept",
-        "title": "Net margin, fiscal year, restated, rank within sector (percentile 0-100)"
+        "title": "Net margin, fiscal year, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mry_netmargin_sector_rank",
       "sql": "screener_fundamentals_daily.mry_netmargin_sector_rank",
@@ -3303,10 +3591,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (MRY)",
+        "definition": "Restated; shows values that were not known on this date. Revenue (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or multiply by art_fxusd, the rate to US dollars of the trailing 12 months' filing; for a quarterly or annual amount that is close, not exact.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue",
         "kind": "concept",
-        "title": "Revenue, fiscal year, restated (reporting currency)"
+        "title": "Revenue, fiscal year, restated (reporting currency)",
+        "unit": "reporting_currency"
       },
       "name": "mry_revenue",
       "sql": "screener_fundamentals_daily.mry_revenue",
@@ -3325,10 +3614,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "YoY revenue growth (MRY)",
+        "definition": "Restated; shows values that were not known on this date. YoY revenue growth (MRY)",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth",
         "kind": "concept",
-        "title": "Revenue growth from a year earlier, fiscal year, restated (fraction)"
+        "title": "Revenue growth from a year earlier, fiscal year, restated (fraction)",
+        "unit": "fraction"
       },
       "name": "mry_revenue_yoy_growth",
       "sql": "screener_fundamentals_daily.mry_revenue_yoy_growth",
@@ -3347,10 +3637,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry rank MRY revenue YoY",
+        "definition": "Restated; shows values that were not known on this date. Industry rank MRY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth_industry_rank",
         "kind": "concept",
-        "title": "Revenue growth from a year earlier, fiscal year, restated, rank within industry (percentile 0-100)"
+        "title": "Revenue growth from a year earlier, fiscal year, restated, rank within industry (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mry_revenue_yoy_growth_industry_rank",
       "sql": "screener_fundamentals_daily.mry_revenue_yoy_growth_industry_rank",
@@ -3369,10 +3660,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector rank MRY revenue YoY",
+        "definition": "Restated; shows values that were not known on this date. Sector rank MRY revenue YoY",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_revenue_yoy_growth_sector_rank",
         "kind": "concept",
-        "title": "Revenue growth from a year earlier, fiscal year, restated, rank within sector (percentile 0-100)"
+        "title": "Revenue growth from a year earlier, fiscal year, restated, rank within sector (percentile 0-100)",
+        "unit": "percentile"
       },
       "name": "mry_revenue_yoy_growth_sector_rank",
       "sql": "screener_fundamentals_daily.mry_revenue_yoy_growth_sector_rank",
@@ -3391,10 +3683,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector",
+        "definition": "Today's label from the vendor, shown on every date. It may not be the label the company had on this date.",
         "id": "sigmarail.mart.screener_fundamentals_daily.sector",
         "kind": "concept",
-        "title": "Sector (text)"
+        "title": "Sector (text)",
+        "unit": "text"
       },
       "name": "sector",
       "sql": "screener_fundamentals_daily.sector",
@@ -3416,7 +3709,8 @@
         "definition": "Stock ticker symbol",
         "id": "sigmarail.mart.screener_fundamentals_daily.ticker",
         "kind": "concept",
-        "title": "Ticker (text)"
+        "title": "Ticker (text)",
+        "unit": "text"
       },
       "name": "ticker",
       "sql": "screener_fundamentals_daily.ticker",

@@ -72,7 +72,9 @@ What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-
 
 Not listed, so kept out:
 
-- SF1, until [#983](https://github.com/SigmaRail/sigmarail/issues/983) keys it on the filing date. The `screener_ratings` and `screener_fundamentals_daily` columns stay out.
+- SF1's restated dimensions (MRQ, MRY, MRT), the as-reported ranks and `art_cash_posture_disagree`, and today's labels, all in `daily_fundamentals_restated` ([ADR 0105](../adr/0105-fundamentals-on-their-filing-date.md) rule 5). The `screener_fundamentals_daily` columns that read them stay out of the catalog; Screens still shows them.
+- `screener_ratings_daily.is_bull_market`. Its market lineage counts broad-market membership by today's labels ([#1012](https://github.com/SigmaRail/sigmarail/issues/1012)).
+- DAILY's other columns, and its `pe`, `pb` and `ps` read by anything but `screener_ratings`.
 - `ownership_signals_daily.insider_cluster_buy_flag`. Its 7-day cluster counts filings up to 6 days after the anchor filing, so it can be 1 on a session because of filings made later.
 
 | Entry | Known by the session's close because |
@@ -85,6 +87,13 @@ Not listed, so kept out:
 | `ownership_signals_daily.insider_days_since_open_buy` | The latest insider open-market buy filed on or before the session. |
 | `ownership_signals_daily.insider_last_filingdate` | The latest insider filing date on or before the session. |
 | `stage_analysis` | Weekly bars (`weekly_metrics`, which declares `lookahead_sessions` 5, and `weekly_metrics_derived`) are keyed by the week's Monday but hold the completed week; `stage_analysis` reads them only from that week's Friday. Its other inputs are daily rows on or before the session, with point-in-time sector labels (#168). |
+| `arq` | SF1's quarters as reported (ARQ), one row per filing, keyed on the filing date and counted from the session after it (ADR 0105 rules 1 and 2). A later filing of the same quarter is another row. |
+| `ary` | SF1's years as reported (ARY), as ARQ's. |
+| `art` | SF1's trailing 12 months as reported (ART), as ARQ's. |
+| `ticker_classification_daily` | Each ticker's labels as of the session (ADR 0047). Before labels were recorded daily (December 2026), its rows carry today's labels; `classification_pit` is false on them. |
+| `daily.pe for screener_ratings` | DAILY's P/E from the ticker's latest row before the session, at most seven days back. DAILY moves its ratios on the filing date itself, so the session before is read (ADR 0106 rule 2). |
+| `daily.pb for screener_ratings` | DAILY's P/B, read as its P/E. |
+| `daily.ps for screener_ratings` | DAILY's P/S, read as its P/E. |
 
 ## Five-minute bars
 

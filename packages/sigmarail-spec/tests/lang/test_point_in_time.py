@@ -147,15 +147,19 @@ def test_todays_expected_ratings_columns_pass(name):
     assert screener_field_tables()[name] == "screener_ratings_daily"
 
 
-def test_todays_expected_failures_are_the_sf1_columns():
+def test_todays_expected_failures_are_the_restated_columns_and_the_market_flag():
+    """ADR 0105 rule 5 and ADR 0106 rule 4 (#983): SF1's as-reported columns join; the restated
+    ones and ``is_bull_market`` stay out."""
     held = dict(screener_held_out())
     cluster = held.pop("insider_cluster_buy_flag")
     assert (cluster.table, cluster.failed_on) == (
         "screener_ownership_daily", "ownership_signals_daily.insider_cluster_buy_flag")
-    assert {v.table for v in held.values()} == {"screener_ratings_daily", "screener_fundamentals_daily"}
-    assert held["high_growth_momentum_rating"].through == ("screener_ratings",)
-    assert all(v.failed_source == "sf1" for v in held.values())
-    assert all(v.failed_on.split(" ")[0] in {"arq", "ary", "art", "mrq", "mry", "mrt"} for v in held.values())
+    flag = held.pop("is_bull_market")
+    assert (flag.table, flag.failed_on) == ("screener_ratings_daily", "tickers.category")
+    assert {v.table for v in held.values()} == {"screener_fundamentals_daily"}
+    assert all(v.through == ("daily_fundamentals_restated",) for v in held.values())
+    assert all(c.startswith(("mrq_", "mry_", "mrt_")) or c.endswith(("_industry_rank", "_sector_rank"))
+               or c == "art_cash_posture_disagree" for c in held), sorted(held)
     assert len(SCREENER_SIBLING_TABLES) == 4
 
 

@@ -1,6 +1,7 @@
 {
   "additional_sharadar_outputs": [
     "asset_returns_daily",
+    "daily_valuation",
     "factor_residuals",
     "group_strength_daily",
     "sata_score",
@@ -204,6 +205,7 @@
     "13-schema-mrt.sql",
     "14-schema-mry.sql",
     "15-schema-daily_fundamentals.sql",
+    "15-schema-daily_fundamentals_restated.sql",
     "16-technical-ratings.sql",
     "17-screener-ratings.sql",
     "18-accumulation-distribution-rating.sql",
@@ -236,6 +238,8 @@
     "169-schema-mrq_derived.sql",
     "170-schema-mrt_derived.sql",
     "171-schema-mry_derived.sql",
+    "172-schema-ary_derived_restated.sql",
+    "173-schema-art_derived_restated.sql",
     "174-schema-art.sql",
     "175-schema-art_derived.sql",
     "176-schema-screener_price_tech_daily.sql",
@@ -514,13 +518,35 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Calendar date of the quarter end for which ARQ data is reported.",
+          "comment": "Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).",
           "id": "sigmarail.field.arq.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sf1"
           ],
           "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Report Period: the end date of the fiscal period this filing reports.",
+          "id": "sigmarail.field.arq.reportperiod.reportperiod",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "reportperiod",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.",
+          "id": "sigmarail.field.arq.calendardate.calendardate",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "calendardate",
           "type": "Date"
         },
         {
@@ -789,7 +815,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Calendar date of the quarter end (aligned with arq.date).",
+          "comment": "A filing date of the ticker. The row is the state once the filings of that date are known; a session reads the latest row dated before it (ADR 0105 rules 2 and 3).",
           "id": "sigmarail.field.arq_derived.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -797,6 +823,50 @@
           ],
           "name": "date",
           "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Filing date of the values in use: the latest known filing of the current period.",
+          "id": "sigmarail.field.arq_derived.datekey.datekey",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "datekey",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The current period: the latest report period among the known filings.",
+          "id": "sigmarail.field.arq_derived.reportperiod.reportperiod",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "reportperiod",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar quarter of the current period. Periods are compared by it.",
+          "id": "sigmarail.field.arq_derived.calendardate.calendardate",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "calendardate",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many filings of the current period were known.",
+          "id": "sigmarail.field.arq_derived.filings.filings",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "filings",
+          "type": "UInt32"
         },
         {
           "classification": "sharadar_derived",
@@ -998,13 +1068,35 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Calendar Date (e.g., end of quarter) for which ART data is reported.",
+          "comment": "Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).",
           "id": "sigmarail.field.art.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sf1"
           ],
           "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Report Period: the end date of the fiscal period this filing reports.",
+          "id": "sigmarail.field.art.reportperiod.reportperiod",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "reportperiod",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.",
+          "id": "sigmarail.field.art.calendardate.calendardate",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "calendardate",
           "type": "Date"
         },
         {
@@ -1288,23 +1380,65 @@
           "id": "sigmarail.field.art_derived.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "ticker",
           "type": "String"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "ART calendar date (aligned with art.date).",
+          "comment": "A filing date of the ticker. The row is the state once the filings of that date are known; a session reads the latest row dated before it (ADR 0105 rules 2 and 3).",
           "id": "sigmarail.field.art_derived.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "date",
           "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Filing date of the values in use: the latest known filing of the current period.",
+          "id": "sigmarail.field.art_derived.datekey.datekey",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "datekey",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The current period: the latest report period among the known filings.",
+          "id": "sigmarail.field.art_derived.reportperiod.reportperiod",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "reportperiod",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar quarter of the current period. Periods are compared by it.",
+          "id": "sigmarail.field.art_derived.calendardate.calendardate",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "calendardate",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many filings of the current period were known.",
+          "id": "sigmarail.field.art_derived.filings.filings",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "filings",
+          "type": "UInt32"
         },
         {
           "classification": "sharadar_derived",
@@ -1312,8 +1446,7 @@
           "id": "sigmarail.field.art_derived.ocf_margin.ocf_margin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "ocf_margin",
           "type": "Nullable(Float64)"
@@ -1324,8 +1457,7 @@
           "id": "sigmarail.field.art_derived.fcf_margin.fcf_margin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "fcf_margin",
           "type": "Nullable(Float64)"
@@ -1336,8 +1468,7 @@
           "id": "sigmarail.field.art_derived.capex_to_ocf.capex_to_ocf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "capex_to_ocf",
           "type": "Nullable(Float64)"
@@ -1348,8 +1479,7 @@
           "id": "sigmarail.field.art_derived.fcf_to_ocf.fcf_to_ocf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "fcf_to_ocf",
           "type": "Nullable(Float64)"
@@ -1360,8 +1490,7 @@
           "id": "sigmarail.field.art_derived.capex_to_da.capex_to_da",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "capex_to_da",
           "type": "Nullable(Float64)"
@@ -1372,58 +1501,31 @@
           "id": "sigmarail.field.art_derived.fcf_recon_gap.fcf_recon_gap",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "fcf_recon_gap",
           "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. (capex_abs - lag4(capex_abs)) / nullIf(abs(lag4(capex_abs)), 0) when >=5 TTM points.",
+          "comment": "kind=sigmarail_derived. (capex_abs - capex_abs four calendar quarters earlier) / its absolute value; unknown when that quarter has no known filing.",
           "id": "sigmarail.field.art_derived.capex_yoy_growth.capex_yoy_growth",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "capex_yoy_growth",
           "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. capex_abs / nullIf(avg(capex_abs) over prior 20 TTM rows, 0) when >=20 points.",
+          "comment": "kind=sigmarail_derived. capex_abs / nullIf(avg(capex_abs) over the 20 calendar quarters to this one, 0); unknown unless all 20 are known.",
           "id": "sigmarail.field.art_derived.capex_vs_5y.capex_vs_5y",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "capex_vs_5y",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100).",
-          "id": "sigmarail.field.art_derived.capex_to_ocf_industry_rank.capex_to_ocf_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "capex_to_ocf_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).",
-          "id": "sigmarail.field.art_derived.capex_to_ocf_sector_rank.capex_to_ocf_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "capex_to_ocf_sector_rank",
           "type": "Nullable(Float64)"
         },
         {
@@ -1432,22 +1534,9 @@
           "id": "sigmarail.field.art_derived.cash_posture.cash_posture",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "cash_posture",
-          "type": "Nullable(Int8)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. 1 when ART cash_posture != MRT cash_posture (both non-null on same date); else 0; NULL if either missing.",
-          "id": "sigmarail.field.art_derived.cash_posture_disagree.cash_posture_disagree",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "cash_posture_disagree",
           "type": "Nullable(Int8)"
         },
         {
@@ -1470,18 +1559,111 @@
         }
       ],
       "direct_inputs": [
-        "art",
-        "mrt_derived",
-        "tickers"
+        "art"
       ],
       "kind": "derived",
       "name": "art_derived",
       "schema_file": "src/sigmarail/sql/schema/175-schema-art_derived.sql",
       "sharadar_roots": [
+        "sf1"
+      ],
+      "transform_id": "sigmarail.transform.art_derived"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
+          "comment": "Ticker Symbol. Unique identifier for a security.",
+          "id": "sigmarail.field.art_derived_restated.ticker.ticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "ticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar quarter end (sf1 calendardate) of the ranked period.",
+          "id": "sigmarail.field.art_derived_restated.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today's industry labels.",
+          "id": "sigmarail.field.art_derived_restated.capex_to_ocf_industry_rank.capex_to_ocf_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "capex_to_ocf_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today's sector labels.",
+          "id": "sigmarail.field.art_derived_restated.capex_to_ocf_sector_rank.capex_to_ocf_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "capex_to_ocf_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: 1 when the ART cash_posture of the quarter differs from the MRT cash_posture on the same calendar date (both known); 0 when equal; NULL if either is missing.",
+          "id": "sigmarail.field.art_derived_restated.cash_posture_disagree.cash_posture_disagree",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "cash_posture_disagree",
+          "type": "Nullable(Int8)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Timestamp of the last update to this record.",
+          "id": "sigmarail.field.art_derived_restated.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.art_derived_restated.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        }
+      ],
+      "direct_inputs": [
+        "art",
+        "mrt_derived",
+        "tickers"
+      ],
+      "kind": "derived",
+      "name": "art_derived_restated",
+      "schema_file": "src/sigmarail/sql/schema/173-schema-art_derived_restated.sql",
+      "sharadar_roots": [
         "sf1",
         "tickers"
       ],
-      "transform_id": "sigmarail.transform.art_derived"
+      "transform_id": "sigmarail.transform.art_derived_restated"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -1499,13 +1681,35 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Calendar date of the fiscal year end for which ARY data is reported.",
+          "comment": "Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).",
           "id": "sigmarail.field.ary.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sf1"
           ],
           "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Report Period: the end date of the fiscal period this filing reports.",
+          "id": "sigmarail.field.ary.reportperiod.reportperiod",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "reportperiod",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.",
+          "id": "sigmarail.field.ary.calendardate.calendardate",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "calendardate",
           "type": "Date"
         },
         {
@@ -1822,164 +2026,128 @@
           "id": "sigmarail.field.ary_derived.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "ticker",
           "type": "String"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Fiscal year end date (aligned with ary.date).",
+          "comment": "A filing date of the ticker. The row is the state once the filings of that date are known; a session reads the latest row dated before it (ADR 0105 rules 2 and 3).",
           "id": "sigmarail.field.ary_derived.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "date",
           "type": "Date"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. YoY Revenue growth (ARY).",
+          "comment": "Filing date of the values in use: the latest known filing of the current period.",
+          "id": "sigmarail.field.ary_derived.datekey.datekey",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "datekey",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The current period: the latest report period among the known filings.",
+          "id": "sigmarail.field.ary_derived.reportperiod.reportperiod",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "reportperiod",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar year of the current period. Periods are compared by it.",
+          "id": "sigmarail.field.ary_derived.calendardate.calendardate",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "calendardate",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many filings of the current period were known.",
+          "id": "sigmarail.field.ary_derived.filings.filings",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1"
+          ],
+          "name": "filings",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. YoY Revenue growth (ARY), against the calendar year before; unknown when that year has no known filing.",
           "id": "sigmarail.field.ary_derived.revenue_yoy_growth.revenue_yoy_growth",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "revenue_yoy_growth",
           "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. YoY EPS growth (ARY).",
+          "comment": "kind=sigmarail_derived. YoY EPS growth (ARY), against the calendar year before; unknown when that year has no known filing.",
           "id": "sigmarail.field.ary_derived.eps_growth_yoy.eps_growth_yoy",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "eps_growth_yoy",
           "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for ARY Revenue YoY Growth (0-100).",
-          "id": "sigmarail.field.ary_derived.revenue_yoy_growth_industry_rank.revenue_yoy_growth_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "revenue_yoy_growth_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for ARY Revenue YoY Growth (0-100).",
-          "id": "sigmarail.field.ary_derived.revenue_yoy_growth_sector_rank.revenue_yoy_growth_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "revenue_yoy_growth_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for ARY Net Margin (0-100).",
-          "id": "sigmarail.field.ary_derived.netmargin_industry_rank.netmargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "netmargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for ARY Net Margin (0-100).",
-          "id": "sigmarail.field.ary_derived.netmargin_sector_rank.netmargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "netmargin_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for ARY EBITDA Margin (0-100).",
-          "id": "sigmarail.field.ary_derived.ebitdamargin_industry_rank.ebitdamargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "ebitdamargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for ARY EBITDA Margin (0-100).",
-          "id": "sigmarail.field.ary_derived.ebitdamargin_sector_rank.ebitdamargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sf1",
-            "tickers"
-          ],
-          "name": "ebitdamargin_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. 3-Year EPS CAGR (ARY).",
+          "comment": "kind=sigmarail_derived. 3-Year EPS CAGR (ARY), against the calendar year three years before.",
           "id": "sigmarail.field.ary_derived.eps_growth_3y_cagr.eps_growth_3y_cagr",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "eps_growth_3y_cagr",
           "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. 1 if current ARY YoY EPS growth > prior year.",
+          "comment": "kind=sigmarail_derived. 1 if current ARY YoY EPS growth > the year before's, 0 if not; unknown when either is.",
           "id": "sigmarail.field.ary_derived.eps_acceleration_fy.eps_acceleration_fy",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "eps_acceleration_fy",
           "type": "Nullable(Int8)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. 3-Year Revenue CAGR (ARY).",
+          "comment": "kind=sigmarail_derived. 3-Year Revenue CAGR (ARY), against the calendar year three years before.",
           "id": "sigmarail.field.ary_derived.revenue_growth_3y_cagr.revenue_growth_3y_cagr",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "revenue_growth_3y_cagr",
           "type": "Nullable(Float64)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. 1 if current ARY YoY Revenue growth > prior year.",
+          "comment": "kind=sigmarail_derived. 1 if current ARY YoY Revenue growth > the year before's, 0 if not; unknown when either is.",
           "id": "sigmarail.field.ary_derived.revenue_acceleration_fy.revenue_acceleration_fy",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sf1",
-            "tickers"
+            "sf1"
           ],
           "name": "revenue_acceleration_fy",
           "type": "Nullable(Int8)"
@@ -2004,17 +2172,146 @@
         }
       ],
       "direct_inputs": [
-        "ary",
-        "tickers"
+        "ary"
       ],
       "kind": "derived",
       "name": "ary_derived",
       "schema_file": "src/sigmarail/sql/schema/168-schema-ary_derived.sql",
       "sharadar_roots": [
+        "sf1"
+      ],
+      "transform_id": "sigmarail.transform.ary_derived"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
+          "comment": "Ticker Symbol. Unique identifier for a security.",
+          "id": "sigmarail.field.ary_derived_restated.ticker.ticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "ticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Calendar year end (sf1 calendardate) of the ranked period.",
+          "id": "sigmarail.field.ary_derived_restated.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: industry percentile rank for ARY Revenue YoY Growth (0-100), by today's industry labels.",
+          "id": "sigmarail.field.ary_derived_restated.revenue_yoy_growth_industry_rank.revenue_yoy_growth_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "revenue_yoy_growth_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: sector percentile rank for ARY Revenue YoY Growth (0-100), by today's sector labels.",
+          "id": "sigmarail.field.ary_derived_restated.revenue_yoy_growth_sector_rank.revenue_yoy_growth_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "revenue_yoy_growth_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: industry percentile rank for ARY Net Margin (0-100), by today's industry labels.",
+          "id": "sigmarail.field.ary_derived_restated.netmargin_industry_rank.netmargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "netmargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: sector percentile rank for ARY Net Margin (0-100), by today's sector labels.",
+          "id": "sigmarail.field.ary_derived_restated.netmargin_sector_rank.netmargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "netmargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: industry percentile rank for ARY EBITDA Margin (0-100), by today's industry labels.",
+          "id": "sigmarail.field.ary_derived_restated.ebitdamargin_industry_rank.ebitdamargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "ebitdamargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=sigmarail_derived. Restated: sector percentile rank for ARY EBITDA Margin (0-100), by today's sector labels.",
+          "id": "sigmarail.field.ary_derived_restated.ebitdamargin_sector_rank.ebitdamargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sf1",
+            "tickers"
+          ],
+          "name": "ebitdamargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Timestamp of the last update to this record.",
+          "id": "sigmarail.field.ary_derived_restated.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.ary_derived_restated.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        }
+      ],
+      "direct_inputs": [
+        "ary",
+        "tickers"
+      ],
+      "kind": "derived",
+      "name": "ary_derived_restated",
+      "schema_file": "src/sigmarail/sql/schema/172-schema-ary_derived_restated.sql",
+      "sharadar_roots": [
         "sf1",
         "tickers"
       ],
-      "transform_id": "sigmarail.transform.ary_derived"
+      "transform_id": "sigmarail.transform.ary_derived_restated"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -2577,8 +2874,8 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Company name (from tickers)",
-          "id": "sigmarail.field.daily_fundamentals.company_name.company_name",
+          "comment": "Filing date of the ARQ values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.daily_fundamentals.arq_datekey.arq_datekey",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sep",
@@ -2586,13 +2883,13 @@
             "sfp",
             "tickers"
           ],
-          "name": "company_name",
-          "type": "String"
+          "name": "arq_datekey",
+          "type": "Nullable(Date)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Company sector (from tickers)",
-          "id": "sigmarail.field.daily_fundamentals.sector.sector",
+          "comment": "How many filings of the current ARQ period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.daily_fundamentals.arq_filings.arq_filings",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sep",
@@ -2600,862 +2897,8 @@
             "sfp",
             "tickers"
           ],
-          "name": "sector",
-          "type": "String"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Company industry (from tickers)",
-          "id": "sigmarail.field.daily_fundamentals.industry.industry",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "industry",
-          "type": "String"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Return on Assets (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roa.mrt_roa",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roa",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Return on Equity (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roe.mrt_roe",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roe",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Return on Invested Capital (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roic.mrt_roic",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roic",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Revenue (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_revenue.mrt_revenue",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_revenue",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Gross Profit (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_gp.mrt_gp",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_gp",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBIT (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_ebit.mrt_ebit",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_ebit",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBITDA (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_ebitda.mrt_ebitda",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_ebitda",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Net Income Common (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_netinccmn.mrt_netinccmn",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_netinccmn",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Diluted EPS (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_epsdil.mrt_epsdil",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_epsdil",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Free Cash Flow (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_fcf.mrt_fcf",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_fcf",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Average Assets (TTM context)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_assetsavg.mrt_assetsavg",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_assetsavg",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Average Equity (TTM context)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_equityavg.mrt_equityavg",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_equityavg",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Average Invested Capital (TTM context)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_invcapavg.mrt_invcapavg",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_invcapavg",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Current Ratio (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_currentratio.mrt_currentratio",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_currentratio",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Debt to Equity Ratio (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_de.mrt_de",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_de",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Gross Margin (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_grossmargin.mrt_grossmargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_grossmargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Net Margin (TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_netmargin.mrt_netmargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_netmargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Year over year ROA growth (TTM vs TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roa_yoy_growth.mrt_roa_yoy_growth",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roa_yoy_growth",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Year over year ROE growth (TTM vs TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roe_yoy_growth.mrt_roe_yoy_growth",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roe_yoy_growth",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Year over year ROIC growth (TTM vs TTM)",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roic_yoy_growth.mrt_roic_yoy_growth",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roic_yoy_growth",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for TTM ROA",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roa_industry_rank.mrt_roa_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roa_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for TTM ROE",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roe_industry_rank.mrt_roe_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roe_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for TTM ROIC",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roic_industry_rank.mrt_roic_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roic_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for TTM ROA",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roa_sector_rank.mrt_roa_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roa_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for TTM ROE",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roe_sector_rank.mrt_roe_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roe_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for TTM ROIC",
-          "id": "sigmarail.field.daily_fundamentals.mrt_roic_sector_rank.mrt_roic_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_roic_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_ncfo.mrt_ncfo",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_ncfo",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex.mrt_capex",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_depamor.mrt_depamor",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_depamor",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. FXUSD from mrt.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_fxusd.mrt_fxusd",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_fxusd",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. abs(capex) from mrt.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex_abs.mrt_capex_abs",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex_abs",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived: ncfo/revenue.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_ocf_margin.mrt_ocf_margin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_ocf_margin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived: fcf/revenue.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_fcf_margin.mrt_fcf_margin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_fcf_margin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived: capex_abs/ncfo.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex_to_ocf.mrt_capex_to_ocf",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex_to_ocf",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived: fcf/ncfo.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_fcf_to_ocf.mrt_fcf_to_ocf",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_fcf_to_ocf",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived: capex_abs/abs(depamor).",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex_to_da.mrt_capex_to_da",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex_to_da",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived: fcf-(ncfo+capex).",
-          "id": "sigmarail.field.daily_fundamentals.mrt_fcf_recon_gap.mrt_fcf_recon_gap",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_fcf_recon_gap",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived CapEx YoY.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex_yoy_growth.mrt_capex_yoy_growth",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex_yoy_growth",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived CapEx vs 5y avg.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex_vs_5y.mrt_capex_vs_5y",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex_vs_5y",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Industry rank of capex_to_ocf.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex_to_ocf_industry_rank.mrt_capex_to_ocf_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex_to_ocf_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Sector rank of capex_to_ocf.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_capex_to_ocf_sector_rank.mrt_capex_to_ocf_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_capex_to_ocf_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From mrt_derived cash_posture.",
-          "id": "sigmarail.field.daily_fundamentals.mrt_cash_posture.mrt_cash_posture",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrt_cash_posture",
-          "type": "Nullable(Int8)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Revenue (Most Recent Quarter)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_revenue.mrq_revenue",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_revenue",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Gross Profit (Most Recent Quarter)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_gp.mrq_gp",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_gp",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBIT (Most Recent Quarter)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_ebit.mrq_ebit",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_ebit",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBITDA (Most Recent Quarter)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_ebitda.mrq_ebitda",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_ebitda",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Net Income Common (Most Recent Quarter)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_netinccmn.mrq_netinccmn",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_netinccmn",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Diluted EPS (Most Recent Quarter)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_epsdil.mrq_epsdil",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_epsdil",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Gross Margin (MRQ context)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_grossmargin.mrq_grossmargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_grossmargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Net Margin (MRQ context)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_netmargin.mrq_netmargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_netmargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBITDA Margin (MRQ context)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_ebitdamargin.mrq_ebitdamargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_ebitdamargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Current Ratio (MRQ context)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_currentratio.mrq_currentratio",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_currentratio",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Debt to Equity Ratio (MRQ context)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_de.mrq_de",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_de",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Free Cash Flow (MRQ context)",
-          "id": "sigmarail.field.daily_fundamentals.mrq_fcf.mrq_fcf",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_fcf",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for MRQ Gross Margin",
-          "id": "sigmarail.field.daily_fundamentals.mrq_grossmargin_industry_rank.mrq_grossmargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_grossmargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for MRQ Gross Margin",
-          "id": "sigmarail.field.daily_fundamentals.mrq_grossmargin_sector_rank.mrq_grossmargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_grossmargin_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for MRQ Net Margin",
-          "id": "sigmarail.field.daily_fundamentals.mrq_netmargin_industry_rank.mrq_netmargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_netmargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for MRQ Net Margin",
-          "id": "sigmarail.field.daily_fundamentals.mrq_netmargin_sector_rank.mrq_netmargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_netmargin_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for MRQ EBITDA Margin",
-          "id": "sigmarail.field.daily_fundamentals.mrq_ebitdamargin_industry_rank.mrq_ebitdamargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_ebitdamargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for MRQ EBITDA Margin",
-          "id": "sigmarail.field.daily_fundamentals.mrq_ebitdamargin_sector_rank.mrq_ebitdamargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mrq_ebitdamargin_sector_rank",
-          "type": "Nullable(Float64)"
+          "name": "arq_filings",
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -3823,8 +3266,8 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Revenue (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_revenue.mry_revenue",
+          "comment": "Filing date of the ARY values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.daily_fundamentals.ary_datekey.ary_datekey",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sep",
@@ -3832,13 +3275,13 @@
             "sfp",
             "tickers"
           ],
-          "name": "mry_revenue",
-          "type": "Nullable(Float64)"
+          "name": "ary_datekey",
+          "type": "Nullable(Date)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Profit (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_gp.mry_gp",
+          "comment": "How many filings of the current ARY period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.daily_fundamentals.ary_filings.ary_filings",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sep",
@@ -3846,232 +3289,8 @@
             "sfp",
             "tickers"
           ],
-          "name": "mry_gp",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBIT (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_ebit.mry_ebit",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_ebit",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBITDA (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_ebitda.mry_ebitda",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_ebitda",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Net Income Common (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_netinccmn.mry_netinccmn",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_netinccmn",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Diluted EPS (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_epsdil.mry_epsdil",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_epsdil",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Free Cash Flow (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_fcf.mry_fcf",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_fcf",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Dividends Per Share (Most Recent Year)",
-          "id": "sigmarail.field.daily_fundamentals.mry_dps.mry_dps",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_dps",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Gross Margin (MRY context)",
-          "id": "sigmarail.field.daily_fundamentals.mry_grossmargin.mry_grossmargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_grossmargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Net Margin (MRY context)",
-          "id": "sigmarail.field.daily_fundamentals.mry_netmargin.mry_netmargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_netmargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "EBITDA Margin (MRY context)",
-          "id": "sigmarail.field.daily_fundamentals.mry_ebitdamargin.mry_ebitdamargin",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_ebitdamargin",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Year over year Revenue growth (MRY vs MRY)",
-          "id": "sigmarail.field.daily_fundamentals.mry_revenue_yoy_growth.mry_revenue_yoy_growth",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_revenue_yoy_growth",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for MRY Revenue YoY Growth",
-          "id": "sigmarail.field.daily_fundamentals.mry_revenue_yoy_growth_industry_rank.mry_revenue_yoy_growth_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_revenue_yoy_growth_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for MRY Revenue YoY Growth",
-          "id": "sigmarail.field.daily_fundamentals.mry_revenue_yoy_growth_sector_rank.mry_revenue_yoy_growth_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_revenue_yoy_growth_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for MRY Net Margin",
-          "id": "sigmarail.field.daily_fundamentals.mry_netmargin_industry_rank.mry_netmargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_netmargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for MRY Net Margin",
-          "id": "sigmarail.field.daily_fundamentals.mry_netmargin_sector_rank.mry_netmargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_netmargin_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for MRY EBITDA Margin",
-          "id": "sigmarail.field.daily_fundamentals.mry_ebitdamargin_industry_rank.mry_ebitdamargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_ebitdamargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for MRY EBITDA Margin",
-          "id": "sigmarail.field.daily_fundamentals.mry_ebitdamargin_sector_rank.mry_ebitdamargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "mry_ebitdamargin_sector_rank",
-          "type": "Nullable(Float64)"
+          "name": "ary_filings",
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -4271,90 +3490,6 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for ARY Revenue YoY Growth",
-          "id": "sigmarail.field.daily_fundamentals.ary_revenue_yoy_growth_industry_rank.ary_revenue_yoy_growth_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "ary_revenue_yoy_growth_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for ARY Revenue YoY Growth",
-          "id": "sigmarail.field.daily_fundamentals.ary_revenue_yoy_growth_sector_rank.ary_revenue_yoy_growth_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "ary_revenue_yoy_growth_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for ARY Net Margin",
-          "id": "sigmarail.field.daily_fundamentals.ary_netmargin_industry_rank.ary_netmargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "ary_netmargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for ARY Net Margin",
-          "id": "sigmarail.field.daily_fundamentals.ary_netmargin_sector_rank.ary_netmargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "ary_netmargin_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for ARY EBITDA Margin",
-          "id": "sigmarail.field.daily_fundamentals.ary_ebitdamargin_industry_rank.ary_ebitdamargin_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "ary_ebitdamargin_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for ARY EBITDA Margin",
-          "id": "sigmarail.field.daily_fundamentals.ary_ebitdamargin_sector_rank.ary_ebitdamargin_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "ary_ebitdamargin_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
           "comment": "Year over year EPS growth (ARY vs ARY)",
           "id": "sigmarail.field.daily_fundamentals.ary_eps_growth_yoy.ary_eps_growth_yoy",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
@@ -4422,6 +3557,34 @@
           ],
           "name": "ary_revenue_acceleration_fy",
           "type": "Nullable(Int8)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Filing date of the ART values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.daily_fundamentals.art_datekey.art_datekey",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_datekey",
+          "type": "Nullable(Date)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many filings of the current ART period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.daily_fundamentals.art_filings.art_filings",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_filings",
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -4649,34 +3812,6 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Industry rank of ART capex_to_ocf.",
-          "id": "sigmarail.field.daily_fundamentals.art_capex_to_ocf_industry_rank.art_capex_to_ocf_industry_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "art_capex_to_ocf_industry_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Sector rank of ART capex_to_ocf.",
-          "id": "sigmarail.field.daily_fundamentals.art_capex_to_ocf_sector_rank.art_capex_to_ocf_sector_rank",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "sep",
-            "sf1",
-            "sfp",
-            "tickers"
-          ],
-          "name": "art_capex_to_ocf_sector_rank",
-          "type": "Nullable(Float64)"
-        },
-        {
-          "classification": "sharadar_derived",
           "comment": "kind=delivery_projection. From art_derived cash_posture.",
           "id": "sigmarail.field.daily_fundamentals.art_cash_posture.art_cash_posture",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
@@ -4691,8 +3826,8 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. From art_derived: ART vs MRT cash_posture disagree.",
-          "id": "sigmarail.field.daily_fundamentals.art_cash_posture_disagree.art_cash_posture_disagree",
+          "comment": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1).",
+          "id": "sigmarail.field.daily_fundamentals.art_roe.art_roe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sep",
@@ -4700,8 +3835,50 @@
             "sfp",
             "tickers"
           ],
-          "name": "art_cash_posture_disagree",
-          "type": "Nullable(Int8)"
+          "name": "art_roe",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Current Ratio (ART), from the filing in use (ADR 0106 rule 1).",
+          "id": "sigmarail.field.daily_fundamentals.art_currentratio.art_currentratio",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_currentratio",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1).",
+          "id": "sigmarail.field.daily_fundamentals.art_grossmargin.art_grossmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_grossmargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1).",
+          "id": "sigmarail.field.daily_fundamentals.art_netmargin.art_netmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_netmargin",
+          "type": "Nullable(Float64)"
         },
         {
           "classification": "operational_metadata",
@@ -4715,19 +3892,12 @@
       ],
       "direct_inputs": [
         "daily_metrics",
-        "mrt",
-        "mrt_derived",
-        "art",
-        "art_derived",
-        "mrq",
-        "mrq_derived",
         "arq",
         "arq_derived",
-        "mry",
-        "mry_derived",
         "ary",
         "ary_derived",
-        "tickers"
+        "art",
+        "art_derived"
       ],
       "kind": "derived",
       "name": "daily_fundamentals",
@@ -4739,6 +3909,1339 @@
         "tickers"
       ],
       "transform_id": "sigmarail.transform.daily_fundamentals"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
+          "comment": "Stock ticker symbol",
+          "id": "sigmarail.field.daily_fundamentals_restated.ticker.ticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Trading date for technicals / Calendar date for fundamentals",
+          "id": "sigmarail.field.daily_fundamentals_restated.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Timestamp of the latest underlying data used for this record",
+          "id": "sigmarail.field.daily_fundamentals_restated.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Company name (from tickers)",
+          "id": "sigmarail.field.daily_fundamentals_restated.company_name.company_name",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "company_name",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Company sector (from tickers)",
+          "id": "sigmarail.field.daily_fundamentals_restated.sector.sector",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "sector",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Company industry (from tickers)",
+          "id": "sigmarail.field.daily_fundamentals_restated.industry.industry",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "industry",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Return on Assets (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa.mrt_roa",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roa",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Return on Equity (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe.mrt_roe",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roe",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Return on Invested Capital (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic.mrt_roic",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roic",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Revenue (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_revenue.mrt_revenue",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_revenue",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Gross Profit (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_gp.mrt_gp",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_gp",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBIT (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_ebit.mrt_ebit",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_ebit",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBITDA (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_ebitda.mrt_ebitda",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_ebitda",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Net Income Common (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_netinccmn.mrt_netinccmn",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_netinccmn",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Diluted EPS (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_epsdil.mrt_epsdil",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_epsdil",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Free Cash Flow (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf.mrt_fcf",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_fcf",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Average Assets (TTM context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_assetsavg.mrt_assetsavg",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_assetsavg",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Average Equity (TTM context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_equityavg.mrt_equityavg",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_equityavg",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Average Invested Capital (TTM context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_invcapavg.mrt_invcapavg",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_invcapavg",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Current Ratio (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_currentratio.mrt_currentratio",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_currentratio",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Debt to Equity Ratio (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_de.mrt_de",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_de",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Gross Margin (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_grossmargin.mrt_grossmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_grossmargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Net Margin (TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_netmargin.mrt_netmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_netmargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Year over year ROA growth (TTM vs TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa_yoy_growth.mrt_roa_yoy_growth",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roa_yoy_growth",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Year over year ROE growth (TTM vs TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe_yoy_growth.mrt_roe_yoy_growth",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roe_yoy_growth",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Year over year ROIC growth (TTM vs TTM)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic_yoy_growth.mrt_roic_yoy_growth",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roic_yoy_growth",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for TTM ROA",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa_industry_rank.mrt_roa_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roa_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for TTM ROE",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe_industry_rank.mrt_roe_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roe_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for TTM ROIC",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic_industry_rank.mrt_roic_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roic_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for TTM ROA",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa_sector_rank.mrt_roa_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roa_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for TTM ROE",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe_sector_rank.mrt_roe_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roe_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for TTM ROIC",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic_sector_rank.mrt_roic_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_roic_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_ncfo.mrt_ncfo",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_ncfo",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex.mrt_capex",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_depamor.mrt_depamor",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_depamor",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. FXUSD from mrt.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_fxusd.mrt_fxusd",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_fxusd",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. abs(capex) from mrt.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_abs.mrt_capex_abs",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex_abs",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived: ncfo/revenue.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_ocf_margin.mrt_ocf_margin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_ocf_margin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived: fcf/revenue.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf_margin.mrt_fcf_margin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_fcf_margin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived: capex_abs/ncfo.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_ocf.mrt_capex_to_ocf",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex_to_ocf",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived: fcf/ncfo.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf_to_ocf.mrt_fcf_to_ocf",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_fcf_to_ocf",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived: capex_abs/abs(depamor).",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_da.mrt_capex_to_da",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex_to_da",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived: fcf-(ncfo+capex).",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf_recon_gap.mrt_fcf_recon_gap",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_fcf_recon_gap",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived CapEx YoY.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_yoy_growth.mrt_capex_yoy_growth",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex_yoy_growth",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived CapEx vs 5y avg.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_vs_5y.mrt_capex_vs_5y",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex_vs_5y",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Industry rank of capex_to_ocf.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_ocf_industry_rank.mrt_capex_to_ocf_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex_to_ocf_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Sector rank of capex_to_ocf.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_ocf_sector_rank.mrt_capex_to_ocf_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_capex_to_ocf_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From mrt_derived cash_posture.",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrt_cash_posture.mrt_cash_posture",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrt_cash_posture",
+          "type": "Nullable(Int8)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Revenue (Most Recent Quarter)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_revenue.mrq_revenue",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_revenue",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Gross Profit (Most Recent Quarter)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_gp.mrq_gp",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_gp",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBIT (Most Recent Quarter)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_ebit.mrq_ebit",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_ebit",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBITDA (Most Recent Quarter)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_ebitda.mrq_ebitda",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_ebitda",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Net Income Common (Most Recent Quarter)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_netinccmn.mrq_netinccmn",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_netinccmn",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Diluted EPS (Most Recent Quarter)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_epsdil.mrq_epsdil",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_epsdil",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Gross Margin (MRQ context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_grossmargin.mrq_grossmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_grossmargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Net Margin (MRQ context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_netmargin.mrq_netmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_netmargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBITDA Margin (MRQ context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_ebitdamargin.mrq_ebitdamargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_ebitdamargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Current Ratio (MRQ context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_currentratio.mrq_currentratio",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_currentratio",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Debt to Equity Ratio (MRQ context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_de.mrq_de",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_de",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Free Cash Flow (MRQ context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_fcf.mrq_fcf",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_fcf",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for MRQ Gross Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_grossmargin_industry_rank.mrq_grossmargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_grossmargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for MRQ Gross Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_grossmargin_sector_rank.mrq_grossmargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_grossmargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for MRQ Net Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_netmargin_industry_rank.mrq_netmargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_netmargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for MRQ Net Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_netmargin_sector_rank.mrq_netmargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_netmargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for MRQ EBITDA Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_ebitdamargin_industry_rank.mrq_ebitdamargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_ebitdamargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for MRQ EBITDA Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mrq_ebitdamargin_sector_rank.mrq_ebitdamargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mrq_ebitdamargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Revenue (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_revenue.mry_revenue",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_revenue",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Gross Profit (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_gp.mry_gp",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_gp",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBIT (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_ebit.mry_ebit",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_ebit",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBITDA (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_ebitda.mry_ebitda",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_ebitda",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Net Income Common (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_netinccmn.mry_netinccmn",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_netinccmn",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Diluted EPS (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_epsdil.mry_epsdil",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_epsdil",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Free Cash Flow (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_fcf.mry_fcf",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_fcf",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Dividends Per Share (Most Recent Year)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_dps.mry_dps",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_dps",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Gross Margin (MRY context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_grossmargin.mry_grossmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_grossmargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Net Margin (MRY context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_netmargin.mry_netmargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_netmargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "EBITDA Margin (MRY context)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_ebitdamargin.mry_ebitdamargin",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_ebitdamargin",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Year over year Revenue growth (MRY vs MRY)",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_revenue_yoy_growth.mry_revenue_yoy_growth",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_revenue_yoy_growth",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for MRY Revenue YoY Growth",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_revenue_yoy_growth_industry_rank.mry_revenue_yoy_growth_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_revenue_yoy_growth_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for MRY Revenue YoY Growth",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_revenue_yoy_growth_sector_rank.mry_revenue_yoy_growth_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_revenue_yoy_growth_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for MRY Net Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_netmargin_industry_rank.mry_netmargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_netmargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for MRY Net Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_netmargin_sector_rank.mry_netmargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_netmargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for MRY EBITDA Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_ebitdamargin_industry_rank.mry_ebitdamargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_ebitdamargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for MRY EBITDA Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.mry_ebitdamargin_sector_rank.mry_ebitdamargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "mry_ebitdamargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for ARY Revenue YoY Growth",
+          "id": "sigmarail.field.daily_fundamentals_restated.ary_revenue_yoy_growth_industry_rank.ary_revenue_yoy_growth_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_revenue_yoy_growth_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for ARY Revenue YoY Growth",
+          "id": "sigmarail.field.daily_fundamentals_restated.ary_revenue_yoy_growth_sector_rank.ary_revenue_yoy_growth_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_revenue_yoy_growth_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for ARY Net Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.ary_netmargin_industry_rank.ary_netmargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_netmargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for ARY Net Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.ary_netmargin_sector_rank.ary_netmargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_netmargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Industry percentile rank for ARY EBITDA Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.ary_ebitdamargin_industry_rank.ary_ebitdamargin_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_ebitdamargin_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Sector percentile rank for ARY EBITDA Margin",
+          "id": "sigmarail.field.daily_fundamentals_restated.ary_ebitdamargin_sector_rank.ary_ebitdamargin_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_ebitdamargin_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Industry rank of ART capex_to_ocf.",
+          "id": "sigmarail.field.daily_fundamentals_restated.art_capex_to_ocf_industry_rank.art_capex_to_ocf_industry_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_capex_to_ocf_industry_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Sector rank of ART capex_to_ocf.",
+          "id": "sigmarail.field.daily_fundamentals_restated.art_capex_to_ocf_sector_rank.art_capex_to_ocf_sector_rank",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_capex_to_ocf_sector_rank",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. From art_derived: ART vs MRT cash_posture disagree.",
+          "id": "sigmarail.field.daily_fundamentals_restated.art_cash_posture_disagree.art_cash_posture_disagree",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_cash_posture_disagree",
+          "type": "Nullable(Int8)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_fundamentals_restated.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        }
+      ],
+      "direct_inputs": [
+        "daily_metrics",
+        "mrt",
+        "mrt_derived",
+        "mrq",
+        "mrq_derived",
+        "mry",
+        "mry_derived",
+        "ary_derived_restated",
+        "art_derived_restated",
+        "tickers"
+      ],
+      "kind": "derived",
+      "name": "daily_fundamentals_restated",
+      "schema_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals_restated.sql",
+      "sharadar_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "transform_id": "sigmarail.transform.daily_fundamentals_restated"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -14547,6 +15050,34 @@
         },
         {
           "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Filing date of the ARQ values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.screener_fundamentals_daily.arq_datekey.arq_datekey",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "arq_datekey",
+          "type": "Nullable(Date)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. How many filings of the current ARQ period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.screener_fundamentals_daily.arq_filings.arq_filings",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "arq_filings",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
           "comment": "Revenue (ARQ)",
           "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue.arq_revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
@@ -15163,6 +15694,34 @@
         },
         {
           "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Filing date of the ARY values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.screener_fundamentals_daily.ary_datekey.ary_datekey",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_datekey",
+          "type": "Nullable(Date)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. How many filings of the current ARY period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.screener_fundamentals_daily.ary_filings.ary_filings",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ary_filings",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
           "comment": "Revenue (ARY)",
           "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue.ary_revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
@@ -15513,6 +16072,34 @@
         },
         {
           "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. Filing date of the ART values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.screener_fundamentals_daily.art_datekey.art_datekey",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_datekey",
+          "type": "Nullable(Date)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "kind=delivery_projection. How many filings of the current ART period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+          "id": "sigmarail.field.screener_fundamentals_daily.art_filings.art_filings",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sf1",
+            "sfp",
+            "tickers"
+          ],
+          "name": "art_filings",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
           "comment": "Net Cash Flow from Operations (ART)",
           "id": "sigmarail.field.screener_fundamentals_daily.art_ncfo.art_ncfo",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
@@ -15802,7 +16389,8 @@
         }
       ],
       "direct_inputs": [
-        "daily_fundamentals"
+        "daily_fundamentals",
+        "daily_fundamentals_restated"
       ],
       "kind": "derived",
       "name": "screener_fundamentals_daily",
@@ -17622,7 +18210,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "From industry_group_strength",
+          "comment": "From industry_group_strength, for the ticker\\",
           "id": "sigmarail.field.screener_price_tech_daily.industry_group_rank.industry_group_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17875,7 +18463,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "ticker",
@@ -17891,7 +18478,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "date",
@@ -17907,7 +18493,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "growth_rating",
@@ -17915,7 +18500,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Valuation rating (0-100) - P/E, PEG, Price/Book ratios vs industry",
+          "comment": "Valuation rating (0-100): the average of absolute buckets of DAILY pe, pb and ps from the previous session within seven days (ADR 0106 rule 2); a ratio that is unknown, zero, negative or not finite is left out; unknown when none is usable",
           "id": "sigmarail.field.screener_ratings.valuation_rating.valuation_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17923,7 +18508,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "valuation_rating",
@@ -17931,7 +18515,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Financial health rating (0-100) - Balance sheet, debt/equity, liquidity",
+          "comment": "Financial health rating (0-100): current ratio of the as-reported trailing year (art_currentratio) times 20, clamped to 0-100; unknown when the ratio is unknown",
           "id": "sigmarail.field.screener_ratings.health_rating.health_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17939,7 +18523,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "health_rating",
@@ -17947,7 +18530,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Profitability rating (0-100) - ROE, ROA, ROIC, margins",
+          "comment": "Profitability rating (0-100): return on equity of the as-reported trailing year (art_roe) times 200, clamped to 0-100; unknown when ROE is unknown",
           "id": "sigmarail.field.screener_ratings.profitability_rating.profitability_rating",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17955,7 +18538,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "profitability_rating",
@@ -17971,7 +18553,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "dividend_rating",
@@ -17987,7 +18568,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "high_growth_momentum_rating",
@@ -18003,7 +18583,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "fundamental_composite",
@@ -18019,7 +18598,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "weinstein_score",
@@ -18035,7 +18613,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "oneil_score",
@@ -18051,7 +18628,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "minervini_score",
@@ -18067,7 +18643,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "overall_score",
@@ -18083,7 +18658,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "classification",
@@ -18099,7 +18673,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "screen_eps_yearly",
@@ -18115,7 +18688,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "screen_eps_quarterly",
@@ -18131,7 +18703,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "screen_revenue_yearly",
@@ -18147,7 +18718,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "screen_revenue_quarterly",
@@ -18163,7 +18733,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "screen_combo_yearly",
@@ -18179,7 +18748,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "screen_combo_quarterly",
@@ -18195,7 +18763,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "screens_passed",
@@ -18211,7 +18778,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "has_vcp_setup",
@@ -18227,7 +18793,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "has_vcp_breakout",
@@ -18235,23 +18800,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Market in bull regime (from market_regime_signals)",
-          "id": "sigmarail.field.screener_ratings.is_bull_market.is_bull_market",
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
-          "lineage_roots": [
-            "daily",
-            "sep",
-            "sf1",
-            "sfp",
-            "sp500",
-            "tickers"
-          ],
-          "name": "is_bull_market",
-          "type": "Nullable(Bool)"
-        },
-        {
-          "classification": "sharadar_derived",
-          "comment": "Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger)",
+          "comment": "Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger). The industry is the ticker\\",
           "id": "sigmarail.field.screener_ratings.is_leading_industry.is_leading_industry",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -18259,7 +18808,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "is_leading_industry",
@@ -18275,7 +18823,6 @@
             "sep",
             "sf1",
             "sfp",
-            "sp500",
             "tickers"
           ],
           "name": "is_stage_2_advancing",
@@ -18304,10 +18851,9 @@
         "daily_fundamentals",
         "stage_analysis",
         "daily_metrics_derived",
-        "market_regime_signals_daily",
         "technical_ratings",
-        "daily_valuation",
-        "tickers",
+        "daily",
+        "ticker_classification_daily",
         "industry_group_strength"
       ],
       "kind": "derived",
@@ -18318,7 +18864,6 @@
         "sep",
         "sf1",
         "sfp",
-        "sp500",
         "tickers"
       ],
       "transform_id": "sigmarail.transform.screener_ratings"
@@ -18753,7 +19298,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "From screener_ratings",
+          "comment": "Market in bull regime: weekly_allocation_fraction >= 0.50 in market_regime_signals_daily for the session; unknown without a row (ADR 0106 rule 4)",
           "id": "sigmarail.field.screener_ratings_daily.is_bull_market.is_bull_market",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -18769,7 +19314,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "From screener_ratings",
+          "comment": "From screener_ratings: industry_group_rank >= 75 for the ticker\\",
           "id": "sigmarail.field.screener_ratings_daily.is_leading_industry.is_leading_industry",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -18892,7 +19437,8 @@
       "direct_inputs": [
         "screener_ratings",
         "technical_ratings",
-        "accumulation_distribution_rating"
+        "accumulation_distribution_rating",
+        "market_regime_signals_daily"
       ],
       "kind": "derived",
       "name": "screener_ratings_daily",

@@ -22,7 +22,7 @@ rule 4), shipped in ``data/transforms.json``:
   fails as an unlisted column does (ADR 0106 rule 2).
 
 :data:`POINT_IN_TIME` is the list ``docs/architecture/data-sources.md`` shows; a test keeps the two
-equal. SF1 is not on it until #983 keys it on the filing date.
+equal.
 """
 
 from __future__ import annotations
@@ -56,6 +56,27 @@ POINT_IN_TIME: dict[str, str] = {
         "are keyed by the week's Monday but hold the completed week; `stage_analysis` reads them only from "
         "that week's Friday. Its other inputs are daily rows on or before the session, with point-in-time "
         "sector labels (#168)."
+    ),
+    "arq": (
+        "SF1's quarters as reported (ARQ), one row per filing, keyed on the filing date and counted from the session after it (ADR 0105 rules 1 and 2). A later filing of the same quarter is another row."
+    ),
+    "ary": (
+        "SF1's years as reported (ARY), as ARQ's."
+    ),
+    "art": (
+        "SF1's trailing 12 months as reported (ART), as ARQ's."
+    ),
+    "ticker_classification_daily": (
+        "Each ticker's labels as of the session (ADR 0047). Before labels were recorded daily (December 2026), its rows carry today's labels; `classification_pit` is false on them."
+    ),
+    "daily.pe for screener_ratings": (
+        "DAILY's P/E from the ticker's latest row before the session, at most seven days back. DAILY moves its ratios on the filing date itself, so the session before is read (ADR 0106 rule 2)."
+    ),
+    "daily.pb for screener_ratings": (
+        "DAILY's P/B, read as its P/E."
+    ),
+    "daily.ps for screener_ratings": (
+        "DAILY's P/S, read as its P/E."
     ),
 }
 """What is known by a session's close, and under what rule. Keys are ``table.column``,

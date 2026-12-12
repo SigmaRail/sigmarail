@@ -92,10 +92,23 @@
       "frequency": "unspecified",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
+        "sf1"
+      ],
+      "table": "art_derived",
+      "time_key": "date"
+    },
+    {
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "dataset_id": "sigmarail.core.art_derived_restated",
+      "entity_grain": [],
+      "frequency": "unspecified",
+      "schema_ref": "sigmarail-spec://v1/data/schema",
+      "source_ids": [
         "sf1",
         "tickers"
       ],
-      "table": "art_derived",
+      "table": "art_derived_restated",
       "time_key": "date"
     },
     {
@@ -119,10 +132,23 @@
       "frequency": "unspecified",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
+        "sf1"
+      ],
+      "table": "ary_derived",
+      "time_key": "date"
+    },
+    {
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "dataset_id": "sigmarail.core.ary_derived_restated",
+      "entity_grain": [],
+      "frequency": "unspecified",
+      "schema_ref": "sigmarail-spec://v1/data/schema",
+      "source_ids": [
         "sf1",
         "tickers"
       ],
-      "table": "ary_derived",
+      "table": "ary_derived_restated",
       "time_key": "date"
     },
     {
@@ -212,6 +238,22 @@
         "tickers"
       ],
       "table": "daily_fundamentals",
+      "time_key": "date"
+    },
+    {
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "dataset_id": "sigmarail.core.daily_fundamentals_restated",
+      "entity_grain": [],
+      "frequency": "unspecified",
+      "schema_ref": "sigmarail-spec://v1/data/schema",
+      "source_ids": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "table": "daily_fundamentals_restated",
       "time_key": "date"
     },
     {
@@ -744,7 +786,6 @@
         "sep",
         "sf1",
         "sfp",
-        "sp500",
         "tickers"
       ],
       "table": "screener_ratings",

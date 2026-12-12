@@ -316,10 +316,10 @@ def _unavailable(name: str, place: str | None) -> tuple[str, str] | None:
     its = f"Its {_part(place)} “{_title(name)}”"
     verdict = screener_held_out().get(name)
     if verdict is not None:
-        if verdict.failed_source == "sf1":
-            # SF1 rows are keyed on the quarter's end, weeks before the filing (#983).
-            return "not_point_in_time", (f"{its} comes from data that shows company financial figures before they "
-                                         "were published, so a backtest could see the future.")
+        if "daily_fundamentals_restated" in verdict.through:
+            # Restated figures and today's labels, shown on every date (ADR 0105 rule 5, #983).
+            return "not_point_in_time", (f"{its} comes from restated company figures, which show values that were "
+                                         "not known on that date, so a backtest could see the future.")
         return "not_point_in_time", (f"{its} isn't known to use only what was public by that day's close, so a "
                                      "backtest could see the future.")
     if name in screener_not_joined():

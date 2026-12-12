@@ -96,9 +96,9 @@ def test_an_unknown_field_names_the_field_and_its_place():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("legacy_score"), "right": lit(1)}})
     assert (out["code"], out["field"], out["place"]) == ("unknown_field", "legacy_score", "filter 1")
     assert out["reason"] == "Its filter uses “legacy_score”, a field a strategy can't read."
-    order = [{"field": "rs_rating", "direction": "desc"}, {"field": "overall_score", "direction": "desc"}]
+    order = [{"field": "rs_rating", "direction": "desc"}, {"field": "mrt_roe", "direction": "desc"}]
     out = screen_to_v3_query({**HIGH_RS, "order_by": order})
-    assert (out["field"], out["place"]) == ("overall_score", "second sort key")
+    assert (out["field"], out["place"]) == ("mrt_roe", "second sort key")
 
 
 def test_a_check_failure_after_conversion_names_its_place():
@@ -201,10 +201,18 @@ def test_every_packaged_template_converts_or_names_a_field_and_place(path):
 
 
 def test_a_held_out_column_says_why_not_that_it_is_missing():
-    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col("high_growth_momentum_rating"), "right": lit(80)}})
-    assert (out["code"], out["field"], out["place"]) == ("not_point_in_time", "high_growth_momentum_rating", "filter 1")
-    assert out["reason"] == ("Its filter “High-growth momentum rating” comes from data that shows company "
-                             "financial figures before they were published, so a backtest could see the future.")
+    out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col("mrt_roe"), "right": lit(0.2)}})
+    assert (out["code"], out["field"], out["place"]) == ("not_point_in_time", "mrt_roe", "filter 1")
+    assert out["reason"] == ("Its filter “Return on equity, trailing 12 months, restated” comes from restated "
+                             "company figures, which show values that were not known on that date, so a backtest "
+                             "could see the future.")
+
+
+def test_the_as_reported_figures_and_the_ratings_convert():
+    """ADR 0105 and 0106 (#983): filed figures and the ratings built on them are point in time."""
+    for name in ("arq_revenue_growth_yoy", "high_growth_momentum_rating", "overall_score"):
+        out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col(name), "right": lit(0.25)}})
+        assert out["usable"], (name, out)
 
 
 def test_a_forecast_column_says_rule_6():
@@ -240,10 +248,10 @@ def test_refuses_a_version_that_is_not_1_or_2():
 
 def test_a_refused_field_reads_for_a_person_with_the_name_and_place_beside_it():
     """#624 design check: the sentence has no column name, issue number or position."""
-    out = screen_to_v3_query({**HIGH_RS, "order_by": [{"field": "rs_rating"}, {"field": "overall_score"}]})
-    assert out["reason"].startswith("Its sort “Overall quality score” comes from data that shows company financial")
-    assert (out["field"], out["place"]) == ("overall_score", "second sort key")
-    for text in ("overall_score", "#", "SF1", "(", "version 3"):
+    out = screen_to_v3_query({**HIGH_RS, "order_by": [{"field": "rs_rating"}, {"field": "mrq_revenue"}]})
+    assert out["reason"].startswith("Its sort “Revenue, quarter, restated” comes from restated company figures")
+    assert (out["field"], out["place"]) == ("mrq_revenue", "second sort key")
+    for text in ("mrq_revenue", "#", "SF1", "(", "version 3"):
         assert text not in out["reason"]
 
 
@@ -257,7 +265,8 @@ def test_every_refusal_is_a_sentence_for_a_person():
         {"where": {"type": "gt", "left": col("sector"), "right": lit(1)}},
         {"where": {"type": "any", "items": []}},
         {"where": {"type": "not", "item": {"type": "all", "items": []}}},
-        {"where": {"type": "gt", "left": col("overall_score"), "right": lit(1)}},
+        {"where": {"type": "gt", "left": col("mrt_roe"), "right": lit(1)}},
+        {"where": {"type": "eq", "left": col("is_bull_market"), "right": lit(True)}},
         {"where": {"type": "gt", "left": col("growth_rate_pct"), "right": lit(1)}},
         {"order_by": [{"field": "rs_rating", "direction": "sideways"}]},
         {"order_by": [{"direction": "asc"}]},

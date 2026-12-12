@@ -21,11 +21,12 @@ ALL_BACKENDS: frozenset[Backend] = frozenset({"python", "sql"})
 
 Unit = Literal[
     "fraction", "dollars", "price", "shares", "sessions", "calendar_days", "count", "ratio", "bool", "text", "date",
-    "percent", "percentile", "dollars_millions",
+    "percent", "percentile", "dollars_millions", "reporting_currency",
 ]
 """What a field's value counts or measures (ADR 0082 rule 1). ``price`` is a price per share,
 whose adjustment ``basis`` states; ``percent`` reads 105 for 105%; ``percentile`` is a 0–100
-rank; ``dollars_millions`` is millions of US dollars."""
+rank; ``dollars_millions`` is millions of US dollars; ``reporting_currency`` is an amount in the
+company's reporting currency, not converted to US dollars (per share when its title says so)."""
 
 UNITS: frozenset[str] = frozenset(get_args(Unit))
 
