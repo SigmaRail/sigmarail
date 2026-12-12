@@ -102,8 +102,7 @@ tools while those remain outside the cleaned SigmaRail core.
 - `modules/studio.json`: Studio's real module activation catalog, defaults, and compatibility requirements.
 - `modules/module-manifest-v1.schema.json`: descriptor schema for core and optional modules.
 - `data/expressions.json` and `data/expressions/`: canonical expression JSON Schema and domain slices.
-- `data/strategy/`: Studio authoring, universe query, and executable trading-strategy version 1 schemas.
-- `data/runtime-capabilities.json`: generated LEAN model/action parameters and action behavior flags.
+- `data/strategy/`: Studio authoring and universe query schemas, and the decision timeline.
 - `data/index.json`: compact retrieval catalog for agents and MCP Resources.
 
 See [the module ownership and integration proposal](docs/MODULE_ARCHITECTURE.md) for the boundary
