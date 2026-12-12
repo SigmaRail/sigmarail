@@ -32,9 +32,10 @@
 --
 -- Restore (only if step 4 fails and the rebuild is to be undone), run by the Lead:
 --
---   R1. Load the views of the commit before #983 merged: from a checkout of that commit,
---       sigmarail-populate --register-views
---       (until then the nightly would rebuild the restored tables with the new views).
+--   R0. Stop the scheduler: scripts/data-updater.sh stop. Every populate registers the views
+--       from its own image's files, so no populate may run until R1 is done.
+--   R1. Revert #983 on main, then rebuild the data-updater image from origin/main
+--       (scripts/data-updater.sh build) so its view files are the ones before #983.
 --   R2. Put each snapshot back, for each of the ten tables:
 --       EXCHANGE TABLES <table>_before_983 AND <table>;
 --       The rebuilt table now holds the name <table>_before_983, for comparison.
@@ -44,7 +45,8 @@
 --       INSERT INTO build_state SELECT * FROM build_state_before_983;
 --   R4. Drop the three new tables: DROP TABLE ary_derived_restated, art_derived_restated,
 --       daily_fundamentals_restated.
---   R5. Log each step on the Operator issue.
+--   R5. Restart the scheduler (scripts/data-updater.sh up) and log each step on the
+--       Operator issue (#121).
 
 CREATE TABLE IF NOT EXISTS build_state_before_983 AS build_state;
 INSERT INTO build_state_before_983 SELECT * FROM build_state FINAL
