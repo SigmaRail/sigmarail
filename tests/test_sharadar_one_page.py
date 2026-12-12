@@ -9,6 +9,7 @@ tests run against a synthetic in-memory vendor that shuffles every answer and re
 from __future__ import annotations
 
 import random
+import re
 from datetime import date, timedelta
 
 import pandas as pd
@@ -34,9 +35,19 @@ class _Response:
         return {"data": self._rows}
 
 
+def _vendor_key(value) -> str:
+    """How the table API compares text (probed 2026-12-11): letters and digits only, any case.
+
+    ``ticker.lt=F-PB`` keeps FCX and FAST, and ``ticker.gte=fcx`` keeps FCX: the API sorts
+    ``F-PB`` as ``FPB``. ISO dates keep their order under it.
+    """
+    return re.sub(r"[^0-9A-Za-z]", "", str(value)).upper()
+
+
 class FakeVendor:
-    """Serves synthetic rows filtered like the table API: ``<field>.gte``/``.lte``, ``ticker``
-    (comma-separated); answers at most ``limit`` rows, in a shuffled order."""
+    """Serves synthetic rows filtered like the table API: ``<field>.gte``/``.lte``/``.lt``,
+    compared as the API does (``_vendor_key``), and ``ticker`` (comma-separated); answers at
+    most ``limit`` rows, in a shuffled order."""
 
     def __init__(self, rows):
         self.rows = rows
@@ -54,11 +65,11 @@ class FakeVendor:
             keep = True
             for key, value in params.items():
                 if key.endswith(".gte"):
-                    keep &= str(row[key[:-4]]) >= str(value)
+                    keep &= _vendor_key(row[key[:-4]]) >= _vendor_key(value)
                 elif key.endswith(".lte"):
-                    keep &= str(row[key[:-4]]) <= str(value)
+                    keep &= _vendor_key(row[key[:-4]]) <= _vendor_key(value)
                 elif key.endswith(".lt"):
-                    keep &= str(row[key[:-3]]) < str(value)
+                    keep &= _vendor_key(row[key[:-3]]) < _vendor_key(value)
                 elif key == "ticker":
                     keep &= row["ticker"] in str(value).split(",")
             if keep:
@@ -310,6 +321,44 @@ def test_a_full_quarter_of_sf3_is_split_into_ticker_ranges_with_no_skip(monkeypa
         (r["ticker"], r["investorid"]) for r in rows)
     assert all("skip" not in p for p in vendor.requests)
     assert any("ticker.lt" in p or "ticker.gte" in p for p in vendor.requests)
+
+
+def test_ticker_ranges_split_where_the_api_sorts_a_punctuated_ticker(monkeypatch, tmp_path):
+    # 2026-12-11: the range [F, F-PB) came back full. Sorted by character code no stored ticker
+    # lies inside it, but the API sorts F-PB as FPB, so FA... to FP... fall inside: the range
+    # must split there, not fail.
+    quarter = date(2026, 9, 30).isoformat()
+    tickers = ["F", "FANG", "FAST", "FBND", "FCX", "FDX", "FIX", "F-PB", "F-PC", "G"]
+    rows = [{"ticker": t, "investorid": f"INV{i}", "date": quarter, "value": 1.0}
+            for t in tickers for i in range(3)]
+    vendor = FakeVendor(rows)
+    n, out = _download(vendor, monkeypatch, tmp_path, table="SF3",
+                       params={"date.gte": quarter, "date.lte": quarter, "ticker.gte": "F", "ticker.lt": "F-PB"},
+                       page_limit=4, split_tickers=lambda: tickers)
+
+    inside = ["F", "FANG", "FAST", "FBND", "FCX", "FDX", "FIX"]
+    assert n == 3 * len(inside)
+    frame = pd.read_csv(out)
+    assert sorted(zip(frame["ticker"], frame["investorid"])) == sorted(
+        (r["ticker"], r["investorid"]) for r in rows if r["ticker"] in inside)
+
+
+def test_one_ticker_whose_holders_fill_a_page_is_split_by_investor(monkeypatch, tmp_path):
+    # One ticker with more holders in a quarter than a page holds: the ticker can't narrow, so
+    # its holders split by investorid range, which the API filters (probed 2026-12-11).
+    quarter = date(2026, 9, 30).isoformat()
+    investors = [f"{c}{i}" for c in "0AMZ" for i in range(4)] + ["10ELMS", "VANGUARD", "Z-ETA"]
+    rows = [{"ticker": "F", "investorid": inv, "securitytype": "SHR", "date": quarter, "value": 1.0}
+            for inv in investors]
+    vendor = FakeVendor(rows)
+    n, out = _download(vendor, monkeypatch, tmp_path, table="SF3",
+                       params={"date.gte": quarter, "date.lte": quarter, "ticker": "F"},
+                       page_limit=4, split_tickers=lambda: ["F", "G"])
+
+    assert n == len(investors)
+    frame = pd.read_csv(out)
+    assert sorted(frame["investorid"]) == sorted(investors)
+    assert any("investorid.lt" in p for p in vendor.requests)
 
 
 def test_a_full_quarter_of_a_table_without_tickers_fails_at_once(monkeypatch, tmp_path):

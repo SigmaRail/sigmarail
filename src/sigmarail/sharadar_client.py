@@ -59,6 +59,15 @@ RECENT_TRADE_DAYS = 7
 #: (probed 2026-12-11: ``ticker.lt`` on SF3B returns every row), so a ticker-range split of
 #: one of these would only repeat the same full page; a full piece of one fails at once.
 NO_TICKER_COLUMN = frozenset({"SF3B"})
+#: Tables whose rows are one per investor and ticker. A piece the ticker split can't narrow,
+#: such as one ticker whose holders fill a page, splits by ``investorid`` range: the API
+#: filters ``investorid.gte``/``.lt`` (probed 2026-12-11; ``investorname`` it ignores).
+INVESTOR_FIELD = {"SF3": "investorid"}
+#: The characters the API compares text by, in its order: it skips any other character and
+#: ignores case (probed 2026-12-11: ``ticker.lt=F-PB`` keeps FCX, ``ticker.gte=fcx`` keeps FCX).
+VENDOR_SORT_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+#: The longest investorid split point: a range that still fills a page at this length fails.
+MAX_TEXT_SPLIT_LENGTH = 12
 
 #: Where the stored ticker list comes from, for ticker-range split points (#921).
 TickerSource = Callable[[], Sequence[str]]
@@ -283,18 +292,67 @@ def _stamped_cut(params: Dict[str, Any], first_date: Optional[date]) -> Optional
     return cut if cut > (first_date or SPLIT_DATE_FLOOR) else None
 
 
+def _vendor_key(value: Any) -> str:
+    """``value`` as the table API compares text: its letters and digits, upper-cased."""
+    return "".join(c for c in str(value).upper() if c in VENDOR_SORT_CHARS)
+
+
 def _split_ticker_range(params: Dict[str, Any], tickers: Sequence[str]) -> Optional[List[Dict[str, Any]]]:
     """Two ticker ranges, ``[lo, s)`` and ``[s, hi)``, split at a stored ticker ``s``.
 
     The ranges cover every ticker between their bounds, listed or not, so a symbol the stored
     list does not know yet (a new listing) is still fetched; the list only picks split points.
+    Points are chosen in the API's order (``_vendor_key``), where ``F-PB`` sorts as ``FPB``:
+    by character code no ticker lies inside ``[F, F-PB)``, but FA... to FP... do.
     """
     lo, hi = params.get("ticker.gte"), params.get("ticker.lt")
-    inside = sorted({t for t in tickers if t and (lo is None or t > lo) and (hi is None or t < hi)})
+    lo_key = _vendor_key(lo) if lo is not None else None
+    hi_key = _vendor_key(hi) if hi is not None else None
+    inside = sorted({_vendor_key(t): t for t in tickers
+                     if _vendor_key(t) and (lo_key is None or _vendor_key(t) > lo_key)
+                     and (hi_key is None or _vendor_key(t) < hi_key)}.items())
     if not inside:
         return None
-    point = inside[len(inside) // 2]
+    point = inside[len(inside) // 2][1]
     return [{**params, "ticker.lt": point}, {**params, "ticker.gte": point}]
+
+
+def _text_between(lo: str, hi: Optional[str]) -> Optional[str]:
+    """A string the API sorts strictly between ``lo`` and ``hi`` (None: above every string).
+
+    Both are read as base-36 fractions over ``VENDOR_SORT_CHARS`` and the midpoint taken, one
+    character longer than either; None when none fits in ``MAX_TEXT_SPLIT_LENGTH`` characters.
+    """
+    base = len(VENDOR_SORT_CHARS)
+    lo, hi = _vendor_key(lo), (_vendor_key(hi) if hi is not None else None)
+    for width in range(max(len(lo), len(hi or "")) + 1, MAX_TEXT_SPLIT_LENGTH + 1):
+        def number(text: str) -> int:
+            digits = [VENDOR_SORT_CHARS.index(c) for c in text] + [0] * (width - len(text))
+            n = 0
+            for d in digits:
+                n = n * base + d
+            return n
+        low = number(lo)
+        high = number(hi) if hi is not None else base ** width
+        if high - low < 2:
+            continue
+        mid, chars = (low + high) // 2, []
+        for _ in range(width):
+            mid, d = divmod(mid, base)
+            chars.append(VENDOR_SORT_CHARS[d])
+        point = "".join(reversed(chars)).rstrip(VENDOR_SORT_CHARS[0])
+        if point > lo and (hi is None or point < hi):
+            return point
+    return None
+
+
+def _split_text_range(params: Dict[str, Any], field: str) -> Optional[List[Dict[str, Any]]]:
+    """``[lo, m)`` and ``[m, hi)`` of a text ``field``, split at a point the API sorts between."""
+    lo, hi = str(params.get(f"{field}.gte", "")), params.get(f"{field}.lt")
+    point = _text_between(lo, None if hi is None else str(hi))
+    if point is None:
+        return None
+    return [{**params, f"{field}.lt": point}, {**params, f"{field}.gte": point}]
 
 
 def _split(table: str, params: Dict[str, Any],
@@ -305,7 +363,7 @@ def _split(table: str, params: Dict[str, Any],
     ``date``); halve a comma-separated ticker list; split the table's trade date, which the
     request did not filter yet, first at a few days before its stamp and then from the table's
     first date (#926); then, given the stored ticker list, split into ticker ranges, unless the
-    table has no ticker column.
+    table has no ticker column; then, for SF3, split by investorid range.
     """
     trade_date = TRADE_DATE_FIELD.get(table)
     first_date = TABLE_FIRST_DATE.get(table)
@@ -327,7 +385,11 @@ def _split(table: str, params: Dict[str, Any],
         if halves is not None:
             return list(halves)
     if tickers is not None and "ticker" not in params and table not in NO_TICKER_COLUMN:
-        return _split_ticker_range(params, tickers())
+        parts = _split_ticker_range(params, tickers())
+        if parts is not None:
+            return parts
+    if table in INVESTOR_FIELD:
+        return _split_text_range(params, INVESTOR_FIELD[table])
     return None
 
 
