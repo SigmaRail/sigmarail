@@ -313,3 +313,63 @@ def test_ary_derived_a_missing_year_is_unknown_and_a_refiled_year_replaces_its_v
     refiling = sf1_row("AAA", "ARY", "2024-06-01", "2023-12-31", "2023-12-31", revenue=257.4, epsdil=2.574)
     again = _ary_derived(extra=[refiling])
     assert again[-1] == ("2024-06-01", "2024-06-01", "2023-12-31", "2", "0.5")
+
+
+ART_DERIVED = "175-schema-art_derived.sql"
+
+
+def _art_quarters(n, start_year=2019, skip=()):
+    """n consecutive calendar quarters of trailing figures, each filed 40 days after it ended."""
+    from datetime import date, timedelta
+
+    out = []
+    for i in range(n):
+        year, quarter = start_year + i // 4, i % 4 + 1
+        end = date(year + (quarter == 4), 1 if quarter == 4 else quarter * 3 + 1, 1) - timedelta(days=1)
+        if end.isoformat() in skip:
+            continue
+        capex = -(10 + i)  # capex_abs 10, 11, 12, ...
+        out.append(sf1_row(
+            "AAA", "ART", (end + timedelta(days=40)).isoformat(), end.isoformat(), end.isoformat(),
+            revenue=1000, ncfo=100, fcf=100 + capex, capex=capex, depamor=-20,
+        ))
+    return out
+
+
+def _art_derived(quarters, columns):
+    setup = [SF1_DDL, *quarters, fill(AS_REPORTED["art"]), fill(ART_DERIVED)]
+    return rows(setup, f"SELECT {columns} FROM art_derived FINAL ORDER BY date")
+
+
+def test_art_derived_reads_only_its_own_dimension():
+    config = _config(ART_DERIVED)
+    assert config["sources"] == ["art"] and set(config["reads"]) == {"art"}
+    text = (SCHEMA / ART_DERIVED).read_text(encoding="utf-8")
+    view = text[text.index("CREATE VIEW"):]
+    assert "_rank" not in view and "cash_posture_disagree" not in view and "mrt_derived" not in view
+
+
+@needs_local
+def test_art_derived_ratios_and_capex_history_step_by_calendar_quarter():
+    got = _art_derived(
+        _art_quarters(21),
+        "calendardate, round(capex_to_ocf, 4), round(capex_to_da, 4), fcf_recon_gap, "
+        "round(capex_yoy_growth, 4), round(capex_vs_5y, 4), cash_posture",
+    )
+    assert len(got) == 21
+    assert got[0] == ("2019-03-31", "0.1", "0.5", "0", "\\N", "\\N", "0")
+    assert got[4][4] == "0.4", "capex 14 against 10 four quarters earlier"
+    # Twenty known quarters first on the 20th: 29 / avg(10..29) = 29 / 19.5.
+    assert got[18][5] == "\\N" and got[19][5] == "1.4872"
+    assert got[20][1] == "0.3" and got[20][6] == "1"
+
+
+@needs_local
+def test_art_derived_a_missing_quarter_leaves_its_comparisons_unknown():
+    got = {r[0]: r[1:] for r in _art_derived(
+        _art_quarters(26, skip={"2020-06-30"}), "calendardate, round(capex_yoy_growth, 4), round(capex_vs_5y, 4)"
+    )}
+    assert got["2021-06-30"][0] == "\\N", "no known quarter four earlier"
+    assert got["2021-03-31"][0] == "0.2857", "capex 18 against 14"
+    # The 20-quarter average needs every quarter: unknown while the gap is inside the window.
+    assert got["2025-03-31"][1] == "\\N" and got["2025-06-30"][1] != "\\N"

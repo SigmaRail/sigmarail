@@ -105,11 +105,3 @@ entities:
     column: lastupdated
     table: ary_derived
   computability: sigmarail_native
-- id: sigmarail.mart.ary_derived.build_id
-  kind: concept
-  title: build_id
-  definition: Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate
-  binds:
-    column: build_id
-    table: ary_derived
-  computability: sigmarail_native
