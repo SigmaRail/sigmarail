@@ -49,7 +49,7 @@ Every file that is generated from another, or copied from it, has a CI check tha
 | `packages/backend/apps/sigmarail_bridge/migrations/**` | the bridge's Django models | `test_migrations_match_models.py` (`makemigrations --check`) |
 | `pnpm-lock.yaml`, `packages/backend/uv.lock` | package manifests | `pnpm install --frozen-lockfile`, `uv sync --frozen` |
 | `packages/mcp-server/mutation-allowlist.txt` | written by hand, checked against the operations | `test_mcp_tool_list.py`, `test_evidence.py` |
-| LEAN image pin in `deploy/compose.primary.yml` | a deliberate choice of `SigmaRail/Lean` image | None needed: the pin is chosen, not derived (`AGENTS.md`, "Production and LEAN"). |
+| LEAN image pin in `deploy/compose.primary.yml` | a deliberate choice of `SigmaRail/Lean` image | None needed: the pin is chosen, not derived ([working-rules.md](working-rules.md), "Production and LEAN"). |
 | Storybook mockup pages | `packages/webapp` stories | None needed: built by `mockups-pages.yml` and not committed. |
 
 ## Known gaps between records and code

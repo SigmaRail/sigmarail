@@ -1,13 +1,15 @@
 # Code health
 
-Status: Accepted (owner, 2026-12-11). Owner: the Architect (`AGENTS.md`, "Development cycle").
+Status: Accepted (owner, 2026-12-11). Owner: the Architect ([working-rules.md](working-rules.md), "Development cycle").
 
 Code health means the code says each rule once, follows the records, does no needless work, carries no dead code, and has tests for what it changes. It is checked at three points.
 
 ## 1. At the end of every developer task (owner, 2026-12-11)
 
-- **The developer** reports a task done to the Lead with the status block, and sends the Architect the task's commit SHAs at the same time.
-- **The Architect** reviews those commits within the hour, for:
+A developer task is one step. Its review happens once per step, not per commit (owner, 2026-12-12; the `cycle` skill, "Pace and sessions").
+
+- **The developer** reports a task done to the Lead with the status block, and sends the Architect the task's commits as one commit range at the same time.
+- **The Architect** reviews that range once, within the hour, and sends every blocking finding in one message. It checks for:
   - **drift from the records:** behaviour or text that differs from an accepted record or a ruling on the issue;
   - **duplication:** a rule, a list of names or a sentence that another layer already holds, such as status sets kept in the runner, backend and Studio, or refusal words copied from the backend;
   - **efficiency:** needless queries, loads, loops or polling, and oversized files or functions;
@@ -16,15 +18,15 @@ Code health means the code says each rule once, follows the records, does no nee
 - **The verdict goes on the goal's pull request:** "clean", or a list of findings, each marked blocking or not. The Architect tells the developer and the Lead in one line.
   - **Blocking:** a defect, drift from a record, or a duplicate that has already diverged. It is fixed in the goal before the task is done.
   - **Not blocking:** filed as its own issue for the Lead to queue.
-- **A task isn't done** until the Architect says "clean" or its blocking findings are fixed and re-checked.
+- **A task isn't done** until the Architect says "clean" or its blocking findings are fixed and re-checked. The re-check covers only what was sent back.
 
 ## 2. At review, per pull request
 
-The cycle skill's `reviewer` subagents: correctness or contract; `efficiency` for the runtime, data loads and the backtest worker (#930); and `tests` for every pull request that changes runtime or data code (Test quality, rule 7).
+The cycle skill's `reviewer` subagents: correctness or contract; `efficiency` for the runtime, data loads and the backtest worker (#930); and `tests` for every pull request that changes runtime or data code (Test quality, rule 7). They report to one standard, in `.claude/agents/reviewer.md`, "What not to report": no generated files, nothing CI enforces, no style; at most five minor findings; and a finding repeated from an earlier pull request names the `AGENTS.md` line or hook to add.
 
 ## 3. Weekly, as the catch-all
 
-A sweep of the whole repository finds what per-task reviews miss: slow growth, cross-goal duplication, `studio/` leftovers. The Architect triages its issue into one issue per real problem for the Lead (#932, #954).
+A sweep of the whole repository finds what per-task reviews miss: slow growth, cross-goal duplication, `studio/` leftovers. The Architect triages its issue into one issue per real problem for the Lead (#932, #954). The sweep quotes that week's output of `scripts/sdlc-measures.py` (#1063): per merged goal, the post-build correction commits and the CI runs to the first green `ci-ok`, so the effect of a process change shows.
 
 ## Test quality (owner, 2026-12-11)
 

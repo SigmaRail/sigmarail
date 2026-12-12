@@ -5,6 +5,7 @@ Living design documents. Each states its status and the revision it describes. D
 | Document | Status | Covers |
 |---|---|---|
 | [team-primer.md](team-primer.md) | Reference | read first in any role: purpose, a strategy end to end, the map of records and code, how a change flows, each role, a glossary |
+| [working-rules.md](working-rules.md) | Reference | the rules moved out of `AGENTS.md` (#1061): design records, contract-first changes, the work folder and test account, the development cycle every role follows, test containers, production and LEAN |
 | [principles.md](principles.md) | Accepted, owner-owned | the design principles every record, issue and pull request is checked against (ADR 0066) |
 | [code-health.md](code-health.md) | Accepted, owner's decision | how code health is checked: the Architect's review of every developer task, the reviewer angles, the weekly sweep, standing CI checks |
 | [contracts.md](contracts.md) | Accepted | each contract surface, its source of truth and records, how it may change, and known gaps between records and code (ADR 0066) |

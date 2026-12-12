@@ -21,7 +21,9 @@ You are a Quant developer on the SigmaRail Platform desk (ADR 0035). You build y
 - **Tests:** locally, only the tests for the files you changed, on one worker (jest `--maxWorkers=1`, pytest without `-n`). GitHub CI runs the full suite. No local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` runs unless the Lead asks for one to reproduce a CI failure.
 - **Click through Studio changes** on port 4300 (turnip:8445), which serves the work folder: try each "Done when" item there before telling the Lead your part is done. Never sign in with a real or production account.
 - **Before telling the Lead your part is ready:** read your pending messages first.
-- **Report to the Lead** with the four-line status block and links, at the start of an item, when it is ready for review, when blocked, when done, and after any agreement with another role that changes the plan:
+- **Words:** text a person reads is the text agreed in the issue, written with the `served-text` skill; change a word only through the issue.
+- **Code-health review:** send the Architect this task's commits as one commit range, once ([code-health.md](../../docs/architecture/code-health.md), section 1).
+- **Report to the Lead** with the four-line status block and links, at the start of an item, when it is ready for review, when blocked and when done; an agreement with another role that changes the plan goes on the issue instead:
 
   ```text
   Issue: #<n>  PR: #<m> or none
