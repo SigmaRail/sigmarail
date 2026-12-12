@@ -1,29 +1,38 @@
-import {
-  Table as WorkspaceTable,
-  TableBody as WorkspaceTableBody,
-  TableCell as WorkspaceTableCell,
-  TableHead as WorkspaceTableHead,
-  TableHeader as WorkspaceTableHeader,
-  TableRow as WorkspaceTableRow,
-} from "@sb/webapp-core/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { fetchRunAttribution } from "../api/backtests";
 import { Input } from "@sb/webapp-core/components/ui/input";
+import { expectancyWords } from "../lib/expectancyWords";
+import { formatMoney, formatNumber, formatPercent, MISSING, plural } from "../lib/format";
+import type { IndustryAttribution, SectorAttribution } from "../types";
+import { DataTable, type GridColumn } from "./DataTable";
 
-function formatCurrency(val: number | null | undefined): string {
-  if (val == null || Number.isNaN(val)) return "—";
-  const prefix = val < 0 ? "-$" : "$";
-  return `${prefix}${Math.abs(val).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
+/** A total of closed trades' results: whole dollars, signed (#1003). */
+const pnl = (v: number | null | undefined) => formatMoney(v, { sign: "always" });
+/** The share of closed trades that made money: a whole percent. Never "win rate" alone (ADR 0089 rule 4). */
+const won = (v: number | null | undefined) => formatPercent(v, { digits: 0 });
+const ratio = (v: number | null | undefined) => formatNumber(v, { digits: 2 });
+const avgReturn = (v: number | null | undefined) => formatPercent(v, { sign: "always" });
+const tone = (v: number) => (v >= 0 ? "text-accent" : "text-danger");
 
-function formatPct(val: number | null | undefined): string {
-  if (val == null || Number.isNaN(val)) return "—";
-  return `${(val * 100).toFixed(1)}%`;
-}
+const SECTOR_COLUMNS: GridColumn<SectorAttribution>[] = [
+  { id: "sector", label: "Sector", accessor: (r) => r.sector, always: true, cellClass: "font-medium text-ink" },
+  { id: "total_pnl", label: "Net P/L", accessor: (r) => r.total_pnl, align: "right", cell: (r) => <span className={`font-semibold ${tone(r.total_pnl)}`}>{pnl(r.total_pnl)}</span> },
+  { id: "total_trades", label: "Trades", accessor: (r) => r.total_trades, align: "right", cell: (r) => formatNumber(r.total_trades) },
+  { id: "win_rate", label: "Trades won", accessor: (r) => r.win_rate, align: "right", cell: (r) => won(r.win_rate) },
+  { id: "profit_factor", label: "Profit factor", accessor: (r) => r.profit_factor, align: "right", cell: (r) => ratio(r.profit_factor) },
+  { id: "avg_return_pct", label: "Average return", accessor: (r) => r.avg_return_pct, align: "right", cell: (r) => avgReturn(r.avg_return_pct) },
+  { id: "symbols", label: "Top tickers", accessor: (r) => r.symbols.join(", "), sortable: false, cellClass: "max-w-xs truncate text-ink-faint" },
+];
+
+const INDUSTRY_COLUMNS: GridColumn<IndustryAttribution>[] = [
+  { id: "industry", label: "Industry", accessor: (r) => r.industry, always: true, cellClass: "font-medium text-ink" },
+  { id: "sector", label: "Sector", accessor: (r) => r.sector, cellClass: "text-ink-muted" },
+  { id: "total_pnl", label: "Net P/L", accessor: (r) => r.total_pnl, align: "right", cell: (r) => <span className={`font-semibold ${tone(r.total_pnl)}`}>{pnl(r.total_pnl)}</span> },
+  { id: "total_trades", label: "Trades", accessor: (r) => r.total_trades, align: "right", cell: (r) => formatNumber(r.total_trades) },
+  { id: "win_rate", label: "Trades won", accessor: (r) => r.win_rate, align: "right", cell: (r) => won(r.win_rate) },
+  { id: "profit_factor", label: "Profit factor", accessor: (r) => r.profit_factor, align: "right", cell: (r) => ratio(r.profit_factor) },
+];
 
 export function RegimeSectorAttribution({ runId }: { runId: string }) {
   const [industrySearch, setIndustrySearch] = useState("");
@@ -70,75 +79,42 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
   return (
     <div className="space-y-6 p-4">
       {/* Attribution Summary KPIs */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
-          <span className="text-[10.5px] font-medium uppercase tracking-wider text-ink-faint">
-            Total Closed PnL
-          </span>
-          <p
-            className={`mt-1 font-mono text-lg font-bold ${
-              data.summary.total_pnl >= 0 ? "text-accent" : "text-danger"
-            }`}
-          >
-            {formatCurrency(data.summary.total_pnl)}
-          </p>
-          <span className="text-[10px] text-ink-muted">
-            Across {data.summary.total_trades} closed trades
-          </span>
+          <span className="text-[10.5px] font-medium text-ink-faint">Total closed-trade P/L</span>
+          <p className={`mt-1 font-mono text-lg font-bold ${tone(data.summary.total_pnl)}`}>{pnl(data.summary.total_pnl)}</p>
+          <span className="text-[10px] text-ink-muted">Across {plural(data.summary.total_trades, "closed trade")}</span>
         </div>
 
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
-          <span className="text-[10.5px] font-medium uppercase tracking-wider text-ink-faint">
-            Top Sector
-          </span>
-          <p className="mt-1 font-mono text-base font-bold text-ink truncate">
-            {data.summary.top_sector}
-          </p>
-          <span className="font-mono text-[10.5px] font-semibold text-accent">
-            +{formatCurrency(data.summary.top_sector_pnl)}
-          </span>
+          <span className="text-[10.5px] font-medium text-ink-faint">Top sector</span>
+          <p className="mt-1 truncate text-base font-bold text-ink">{data.summary.top_sector}</p>
+          <span className="font-mono text-[10.5px] font-semibold text-accent">{pnl(data.summary.top_sector_pnl)}</span>
         </div>
 
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
-          <span className="text-[10.5px] font-medium uppercase tracking-wider text-ink-faint">
-            Best Market Regime
-          </span>
-          <p className="mt-1 font-mono text-xs font-bold text-ink truncate">
-            {data.summary.best_regime}
-          </p>
-          <span className="text-[10px] text-ink-muted">
-            Highest cumulative alpha
-          </span>
+          <span className="text-[10.5px] font-medium text-ink-faint">Best market regime</span>
+          <p className="mt-1 truncate text-xs font-bold text-ink">{data.summary.best_regime}</p>
+          <span className="text-[10px] text-ink-muted">Highest total P/L of its closed trades</span>
         </div>
 
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
-          <span className="text-[10.5px] font-medium uppercase tracking-wider text-ink-faint">
-            Active Sectors
-          </span>
-          <p className="mt-1 font-mono text-lg font-bold text-ink">
-            {data.sectors.length}
-          </p>
-          <span className="text-[10px] text-ink-muted">
-            {data.industries.length} unique industries
-          </span>
+          <span className="text-[10.5px] font-medium text-ink-faint">Sectors traded</span>
+          <p className="mt-1 font-mono text-lg font-bold text-ink">{formatNumber(data.sectors.length)}</p>
+          <span className="text-[10px] text-ink-muted">{plural(data.industries.length, "industry", "industries")}</span>
         </div>
       </div>
 
-      {/* Market Regime Alpha Breakdown */}
+      {/* Market Regime Breakdown */}
       <div className="rounded border border-line bg-surface p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">
-              Market Regime & Breadth Alpha Attribution
-            </h3>
-            <p className="text-[11px] text-ink-muted">
-              Performance segmented by S&P 500 breadth (% above 200-day SMA) from{" "}
-              <code className="font-mono text-[10px]">market_regime_signals</code>
-            </p>
-          </div>
+        <div className="border-b border-line pb-3">
+          <h3 className="text-sm font-semibold text-ink">Results by market regime</h3>
+          <p className="text-[11px] text-ink-muted">
+            Closed trades grouped by market breadth: the share of S&P 500 stocks above their 200-day average.
+          </p>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div data-testid="regime-cards" className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
           {data.regimes.map((reg) => {
             const isBull = reg.regime.includes("Bull");
             const isBear = reg.regime.includes("Bear");
@@ -157,65 +133,46 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
             return (
               <div
                 key={reg.regime}
+                data-testid="regime-card"
                 className={`flex flex-col justify-between rounded border p-3.5 transition-all ${borderCol}`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h4 className="text-[12.5px] font-bold text-ink">
-                        {reg.regime}
-                      </h4>
-                      <p className="text-[10.5px] text-ink-muted">
-                        {reg.description}
-                      </p>
+                      <h4 className="text-[12.5px] font-bold text-ink">{reg.regime}</h4>
+                      <p className="text-[10.5px] text-ink-muted">{reg.description}</p>
                     </div>
-                    <span
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badgeCol}`}
-                    >
-                      {reg.total_trades} trades
+                    <span className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badgeCol}`}>
+                      {plural(reg.total_trades, "trade")}
                     </span>
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-2 text-[11px]">
                     <div>
-                      <span className="text-[10px] text-ink-faint">Net PnL</span>
-                      <p
-                        className={`font-mono text-sm font-bold ${
-                          reg.total_pnl >= 0 ? "text-accent" : "text-danger"
-                        }`}
-                      >
-                        {formatCurrency(reg.total_pnl)}
-                      </p>
+                      <span className="text-[10px] text-ink-faint">Net P/L</span>
+                      <p className={`font-mono text-sm font-bold ${tone(reg.total_pnl)}`}>{pnl(reg.total_pnl)}</p>
                     </div>
 
                     <div>
-                      <span className="text-[10px] text-ink-faint">Win Rate</span>
-                      <p className="font-mono text-sm font-bold text-ink">
-                        {formatPct(reg.win_rate)}
-                      </p>
+                      <span className="text-[10px] text-ink-faint">Trades won</span>
+                      <p className="font-mono text-sm font-bold text-ink">{won(reg.win_rate)}</p>
                     </div>
 
                     <div>
-                      <span className="text-[10px] text-ink-faint">Profit Factor</span>
-                      <p className="font-mono font-semibold text-ink">
-                        {reg.profit_factor != null ? reg.profit_factor.toFixed(2) : "—"}
-                      </p>
+                      <span className="text-[10px] text-ink-faint">Profit factor</span>
+                      <p className="font-mono font-semibold text-ink">{ratio(reg.profit_factor)}</p>
                     </div>
 
                     <div>
                       <span className="text-[10px] text-ink-faint">Expectancy</span>
-                      <p className="font-mono font-semibold text-ink">
-                        {reg.expectancy != null ? reg.expectancy.toFixed(3) : "—"}
-                      </p>
+                      <p className="font-mono font-semibold text-ink">{reg.expectancy != null ? expectancyWords(reg.expectancy) : MISSING}</p>
                     </div>
                   </div>
                 </div>
 
                 <div className="mt-3 border-t border-line/50 pt-2 text-[10px] text-ink-faint">
-                  Avg Return / Trade:{" "}
-                  <span className="font-mono font-semibold text-ink-muted">
-                    {formatPct(reg.avg_return_pct)}
-                  </span>
+                  Average return per trade{" "}
+                  <span className="font-mono font-semibold text-ink-muted">{avgReturn(reg.avg_return_pct)}</span>
                 </div>
               </div>
             );
@@ -223,21 +180,16 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
         </div>
       </div>
 
-      {/* Sector Attribution Breakdown */}
+      {/* Sector Breakdown */}
       <div className="rounded border border-line bg-surface p-4 shadow-sm">
         <div className="border-b border-line pb-3">
-          <h3 className="text-sm font-semibold text-ink">
-            GICS Sector Performance & Alpha Decomposition
-          </h3>
-          <p className="text-[11px] text-ink-muted">
-            Net dollar profit and win rate distribution across sectors
-          </p>
+          <h3 className="text-sm font-semibold text-ink">Results by sector</h3>
+          <p className="text-[11px] text-ink-muted">Net profit of closed trades, and the share that made money, by sector</p>
         </div>
 
         {/* Sector Visual Bars */}
         <div className="mt-4 space-y-2.5">
           {data.sectors.map((sec) => {
-            const isPos = sec.total_pnl >= 0;
             const barWidthPct = Math.min(
               100,
               Math.max(4, Math.round((Math.abs(sec.total_pnl) / maxSectorPnl) * 100)),
@@ -245,28 +197,20 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
 
             return (
               <div key={sec.sector} className="space-y-1">
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 text-[11px]">
                   <span className="font-medium text-ink">{sec.sector}</span>
                   <div className="flex items-center gap-3 font-mono text-[10.5px]">
-                    <span className="text-ink-muted">
-                      {sec.total_trades} trades ({formatPct(sec.win_rate)} win)
+                    <span className="whitespace-nowrap text-ink-muted">
+                      {plural(sec.total_trades, "trade")}, {won(sec.win_rate)} won
                     </span>
-                    <span
-                      className={`font-bold ${
-                        isPos ? "text-accent" : "text-danger"
-                      }`}
-                    >
-                      {formatCurrency(sec.total_pnl)}
-                    </span>
+                    <span className={`whitespace-nowrap font-bold ${tone(sec.total_pnl)}`}>{pnl(sec.total_pnl)}</span>
                   </div>
                 </div>
 
                 {/* Bar */}
                 <div className="h-2 w-full overflow-hidden rounded-full bg-surface-sunk border border-line/40">
                   <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      isPos ? "bg-accent" : "bg-danger"
-                    }`}
+                    className={`h-full rounded-full transition-all duration-500 ${sec.total_pnl >= 0 ? "bg-accent" : "bg-danger"}`}
                     style={{ width: `${barWidthPct}%` }}
                   />
                 </div>
@@ -275,52 +219,17 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
           })}
         </div>
 
-        {/* Sector Table */}
-        <div className="mt-5 overflow-x-auto border-t border-line pt-4">
-          <WorkspaceTable className="w-full text-left text-[11px]">
-            <WorkspaceTableHeader>
-              <WorkspaceTableRow className="border-b border-line text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-                <WorkspaceTableHead className="py-2 pl-2">Sector</WorkspaceTableHead>
-                <WorkspaceTableHead className="py-2 text-right">Net PnL</WorkspaceTableHead>
-                <WorkspaceTableHead className="py-2 text-right">Trades</WorkspaceTableHead>
-                <WorkspaceTableHead className="py-2 text-right">Win Rate</WorkspaceTableHead>
-                <WorkspaceTableHead className="py-2 text-right">Profit Factor</WorkspaceTableHead>
-                <WorkspaceTableHead className="py-2 text-right">Avg Return</WorkspaceTableHead>
-                <WorkspaceTableHead className="py-2 pl-4">Top Symbols</WorkspaceTableHead>
-              </WorkspaceTableRow>
-            </WorkspaceTableHeader>
-            <WorkspaceTableBody className="divide-y divide-line/60 font-mono">
-              {data.sectors.map((sec) => (
-                <WorkspaceTableRow key={sec.sector} className="hover:bg-surface-sunk/40 transition-colors">
-                  <WorkspaceTableCell className="py-2 pl-2 font-sans font-medium text-ink">
-                    {sec.sector}
-                  </WorkspaceTableCell>
-                  <WorkspaceTableCell
-                    className={`py-2 text-right font-bold ${
-                      sec.total_pnl >= 0 ? "text-accent" : "text-danger"
-                    }`}
-                  >
-                    {formatCurrency(sec.total_pnl)}
-                  </WorkspaceTableCell>
-                  <WorkspaceTableCell className="py-2 text-right text-ink-muted">
-                    {sec.total_trades}
-                  </WorkspaceTableCell>
-                  <WorkspaceTableCell className="py-2 text-right text-ink">
-                    {formatPct(sec.win_rate)}
-                  </WorkspaceTableCell>
-                  <WorkspaceTableCell className="py-2 text-right text-ink-muted">
-                    {sec.profit_factor != null ? sec.profit_factor.toFixed(2) : "—"}
-                  </WorkspaceTableCell>
-                  <WorkspaceTableCell className="py-2 text-right text-ink-muted">
-                    {formatPct(sec.avg_return_pct)}
-                  </WorkspaceTableCell>
-                  <WorkspaceTableCell className="py-2 pl-4 text-[10px] text-ink-faint truncate max-w-xs">
-                    {sec.symbols.join(", ")}
-                  </WorkspaceTableCell>
-                </WorkspaceTableRow>
-              ))}
-            </WorkspaceTableBody>
-          </WorkspaceTable>
+        <div data-testid="sector-table" className="mt-5 border-t border-line pt-4">
+          <DataTable<SectorAttribution>
+            rows={data.sectors}
+            columns={SECTOR_COLUMNS}
+            viewId="run-attribution.sectors"
+            getRowId={(r) => r.sector}
+            persistColumns={false}
+            showColumnToggle={false}
+            showDensityToggle={false}
+            emptyLabel="No closed trades with a sector"
+          />
         </div>
       </div>
 
@@ -329,12 +238,8 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
         <div className="rounded border border-line bg-surface p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
             <div>
-              <h3 className="text-sm font-semibold text-ink">
-                Industry-Level Drilldown
-              </h3>
-              <p className="text-[11px] text-ink-muted">
-                Granular industry performance and win rates
-              </p>
+              <h3 className="text-sm font-semibold text-ink">Results by industry</h3>
+              <p className="text-[11px] text-ink-muted">Each industry's closed trades and the share that made money</p>
             </div>
             <Input
               type="text"
@@ -346,47 +251,17 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
             />
           </div>
 
-          <div className="mt-3 overflow-x-auto">
-            <WorkspaceTable className="w-full text-left text-[11px]">
-              <WorkspaceTableHeader>
-                <WorkspaceTableRow className="border-b border-line text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-                  <WorkspaceTableHead className="py-2 pl-2">Industry</WorkspaceTableHead>
-                  <WorkspaceTableHead className="py-2">Sector</WorkspaceTableHead>
-                  <WorkspaceTableHead className="py-2 text-right">Net PnL</WorkspaceTableHead>
-                  <WorkspaceTableHead className="py-2 text-right">Trades</WorkspaceTableHead>
-                  <WorkspaceTableHead className="py-2 text-right">Win Rate</WorkspaceTableHead>
-                  <WorkspaceTableHead className="py-2 text-right">Profit Factor</WorkspaceTableHead>
-                </WorkspaceTableRow>
-              </WorkspaceTableHeader>
-              <WorkspaceTableBody className="divide-y divide-line/60 font-mono">
-                {filteredIndustries.map((ind, idx) => (
-                  <WorkspaceTableRow key={idx} className="hover:bg-surface-sunk/40 transition-colors">
-                    <WorkspaceTableCell className="py-2 pl-2 font-sans font-medium text-ink">
-                      {ind.industry}
-                    </WorkspaceTableCell>
-                    <WorkspaceTableCell className="py-2 font-sans text-ink-muted text-[10.5px]">
-                      {ind.sector}
-                    </WorkspaceTableCell>
-                    <WorkspaceTableCell
-                      className={`py-2 text-right font-bold ${
-                        ind.total_pnl >= 0 ? "text-accent" : "text-danger"
-                      }`}
-                    >
-                      {formatCurrency(ind.total_pnl)}
-                    </WorkspaceTableCell>
-                    <WorkspaceTableCell className="py-2 text-right text-ink-muted">
-                      {ind.total_trades}
-                    </WorkspaceTableCell>
-                    <WorkspaceTableCell className="py-2 text-right text-ink">
-                      {formatPct(ind.win_rate)}
-                    </WorkspaceTableCell>
-                    <WorkspaceTableCell className="py-2 text-right text-ink-muted">
-                      {ind.profit_factor != null ? ind.profit_factor.toFixed(2) : "—"}
-                    </WorkspaceTableCell>
-                  </WorkspaceTableRow>
-                ))}
-              </WorkspaceTableBody>
-            </WorkspaceTable>
+          <div data-testid="industry-table" className="mt-3">
+            <DataTable<IndustryAttribution>
+              rows={filteredIndustries}
+              columns={INDUSTRY_COLUMNS}
+              viewId="run-attribution.industries"
+              getRowId={(r) => `${r.sector}/${r.industry}`}
+              persistColumns={false}
+              showColumnToggle={false}
+              showDensityToggle={false}
+              emptyLabel="No industry matches the search"
+            />
           </div>
         </div>
       ) : null}
