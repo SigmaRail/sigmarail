@@ -224,8 +224,19 @@ def _today() -> date:
     return date.today()
 
 
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def _day(value: Any) -> date:
-    return date.fromisoformat(str(value)[:10])
+    """A ``YYYY-MM-DD`` (or ISO timestamp) bound as a date; ValueError for any other text.
+
+    Python reads eight bare digits as a date too, so an investorid bound such as 20260615
+    would be halved as one, leaving out the ids between the two halves' days (#1037).
+    """
+    text = str(value)
+    if not _ISO_DAY.match(text):
+        raise ValueError(f"not a date: {text!r}")
+    return date.fromisoformat(text[:10])
 
 
 def _range_fields(params: Dict[str, Any]) -> List[str]:
@@ -236,7 +247,8 @@ def _range_fields(params: Dict[str, Any]) -> List[str]:
         if op in ("gte", "lte") and field and field not in fields:
             fields.append(field)
     other_ops = {key.rpartition(".")[0] for key in params if key.rpartition(".")[2] in ("gt", "lt")}
-    return [f for f in fields if f not in other_ops and f not in params and f != "ticker"]
+    text_fields = {"ticker", *INVESTOR_FIELD.values()}
+    return [f for f in fields if f not in other_ops and f not in params and f not in text_fields]
 
 
 def _with_range(params: Dict[str, Any], field: str, lo: Optional[date], hi: Optional[date]) -> Dict[str, Any]:
@@ -320,20 +332,22 @@ def _split_ticker_range(params: Dict[str, Any], tickers: Sequence[str]) -> Optio
 def _text_between(lo: str, hi: Optional[str]) -> Optional[str]:
     """A string the API sorts strictly between ``lo`` and ``hi`` (None: above every string).
 
-    Both are read as base-36 fractions over ``VENDOR_SORT_CHARS`` and the midpoint taken, one
-    character longer than either; None when none fits in ``MAX_TEXT_SPLIT_LENGTH`` characters.
+    Both are read as base-36 fractions over ``VENDOR_SORT_CHARS`` and the midpoint taken at the
+    longer one's width, or a character longer when they are adjacent at it; None when none fits
+    in ``MAX_TEXT_SPLIT_LENGTH`` characters.
     """
     base = len(VENDOR_SORT_CHARS)
     lo, hi = _vendor_key(lo), (_vendor_key(hi) if hi is not None else None)
-    for width in range(max(len(lo), len(hi or "")) + 1, MAX_TEXT_SPLIT_LENGTH + 1):
-        def number(text: str) -> int:
-            digits = [VENDOR_SORT_CHARS.index(c) for c in text] + [0] * (width - len(text))
-            n = 0
-            for d in digits:
-                n = n * base + d
-            return n
-        low = number(lo)
-        high = number(hi) if hi is not None else base ** width
+
+    def number(text: str, width: int) -> int:
+        n = 0
+        for c in text.ljust(width, VENDOR_SORT_CHARS[0]):
+            n = n * base + VENDOR_SORT_CHARS.index(c)
+        return n
+
+    for width in range(max(len(lo), len(hi or ""), 1), MAX_TEXT_SPLIT_LENGTH + 1):
+        low = number(lo, width)
+        high = number(hi, width) if hi is not None else base ** width
         if high - low < 2:
             continue
         mid, chars = (low + high) // 2, []
@@ -430,6 +444,15 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
                 rows_total += len(rows)
             continue
         parts = _split(table, piece, stored_tickers if split_tickers else None)
+        field = INVESTOR_FIELD.get(table)
+        if parts is not None and field and f"{field}.lt" in parts[0] and f"{field}.lt" not in piece:
+            if any(isinstance(row, dict) and row.get(field) in (None, "") for row in rows):
+                # A range filter keeps no null, so these rows would be in neither piece.
+                logger.error("Sharadar request %s has rows with no %s; an %s split would drop them",
+                             what, field, field)
+                raise SharadarDownloadError(
+                    f"Sharadar request {what} fills a page of {limit} rows, and some have no {field}, "
+                    f"so a split by {field} would drop them; it is not paged with skip (#915)")
         if parts is None:
             logger.error("Sharadar request %s fills a page of %s rows and cannot be split further", what, limit)
             raise SharadarDownloadError(

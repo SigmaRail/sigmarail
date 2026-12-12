@@ -64,7 +64,10 @@ class FakeVendor:
         for row in self.rows:
             keep = True
             for key, value in params.items():
-                if key.endswith(".gte"):
+                field = key.rpartition(".")[0]
+                if key.rpartition(".")[2] in ("gte", "lte", "lt") and row.get(field) is None:
+                    keep = False  # a null is in no range
+                elif key.endswith(".gte"):
                     keep &= _vendor_key(row[key[:-4]]) >= _vendor_key(value)
                 elif key.endswith(".lte"):
                     keep &= _vendor_key(row[key[:-4]]) <= _vendor_key(value)
@@ -359,6 +362,67 @@ def test_one_ticker_whose_holders_fill_a_page_is_split_by_investor(monkeypatch, 
     frame = pd.read_csv(out)
     assert sorted(frame["investorid"]) == sorted(investors)
     assert any("investorid.lt" in p for p in vendor.requests)
+
+
+def test_an_open_investorid_piece_is_never_halved_as_a_date(monkeypatch, tmp_path):
+    # An upper investorid piece has only investorid.gte. Python reads eight digits as a date,
+    # so halving it as a date range left out ids between two days, such as 202609125.
+    quarter = date(2026, 9, 30).isoformat()
+    investors = ["20260700", "20260800", "20260912", "202609125", "20260913", "20261000"]
+    rows = [{"ticker": "F", "investorid": inv, "date": quarter, "value": 1.0} for inv in investors]
+    vendor = FakeVendor(rows)
+    n, out = _download(vendor, monkeypatch, tmp_path, table="SF3",
+                       params={"date.gte": quarter, "date.lte": quarter, "ticker": "F",
+                               "investorid.gte": "20260615"},
+                       page_limit=4, split_tickers=lambda: ["F"])
+
+    assert n == len(investors)
+    assert sorted(pd.read_csv(out, dtype={"investorid": str})["investorid"]) == sorted(investors)
+    assert not any(k.startswith("investorid.l") and "-" in str(v) for p in vendor.requests for k, v in p.items())
+
+
+def test_holders_with_no_investorid_stop_the_split_instead_of_falling_out(monkeypatch, tmp_path):
+    # A range filter keeps no null, so an investorid split would drop a row with none: the
+    # download fails loudly instead of loading without it.
+    quarter = date(2026, 9, 30).isoformat()
+    rows = [{"ticker": "F", "investorid": inv, "date": quarter, "value": 1.0}
+            for inv in ["A1", "M1", "Z1", None]]
+    vendor = FakeVendor(rows)
+    with pytest.raises(SharadarDownloadError, match="no investorid"):
+        _download(vendor, monkeypatch, tmp_path, table="SF3",
+                  params={"date.gte": quarter, "date.lte": quarter, "ticker": "F"},
+                  page_limit=4, split_tickers=lambda: ["F"])
+
+
+def test_tickers_that_sort_alike_or_differ_only_in_case_each_come_back_once(monkeypatch, tmp_path):
+    # BRK.A and BRKA sort alike to the API, and it ignores case: every ticker's rows come back
+    # exactly once, whichever piece holds them.
+    quarter = date(2026, 9, 30).isoformat()
+    tickers = ["BRK.A", "BRKA", "brk.b", "BRK-C", "Brkd", "BRL", "bz"]
+    rows = [{"ticker": t, "investorid": f"INV{i}", "date": quarter, "value": 1.0}
+            for t in tickers for i in range(2)]
+    vendor = FakeVendor(rows)
+    n, out = _download(vendor, monkeypatch, tmp_path, table="SF3",
+                       params={"date.gte": quarter, "date.lte": quarter},
+                       page_limit=3, split_tickers=lambda: tickers)
+
+    assert n == len(rows)
+    frame = pd.read_csv(out)
+    assert sorted(zip(frame["ticker"], frame["investorid"])) == sorted(
+        (r["ticker"], r["investorid"]) for r in rows)
+
+
+def test_holders_sharing_a_prefix_longer_than_a_split_point_fail_loudly(monkeypatch, tmp_path):
+    # No split point of at most MAX_TEXT_SPLIT_LENGTH characters separates these ids, so the
+    # piece cannot split: it fails, never loads a truncated page.
+    quarter = date(2026, 9, 30).isoformat()
+    prefix = "A" * (sharadar_client.MAX_TEXT_SPLIT_LENGTH + 1)
+    rows = [{"ticker": "F", "investorid": f"{prefix}{i}", "date": quarter, "value": 1.0} for i in range(5)]
+    vendor = FakeVendor(rows)
+    with pytest.raises(SharadarDownloadError, match="cannot be split further"):
+        _download(vendor, monkeypatch, tmp_path, table="SF3",
+                  params={"date.gte": quarter, "date.lte": quarter, "ticker": "F"},
+                  page_limit=4, split_tickers=lambda: ["F"])
 
 
 def test_a_full_quarter_of_a_table_without_tickers_fails_at_once(monkeypatch, tmp_path):
