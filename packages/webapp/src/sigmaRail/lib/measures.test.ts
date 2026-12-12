@@ -12,8 +12,8 @@ const served: { entries: Array<{ id: string; term: string; definition: string }>
 const terms = glossaryTerms(served.entries);
 
 /**
- * The measures with no glossary entry yet, named by Studio until the Spec adds one. This list
- * can only shrink: each entry the glossary gains comes off it.
+ * The measures with no glossary entry yet, named by Studio until the Spec adds one (#1005).
+ * This list can only shrink: each entry the glossary gains comes off it.
  */
 const WITHOUT_GLOSSARY_ENTRY = [
   "alpha",
