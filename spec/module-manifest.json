@@ -84,6 +84,19 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "sf1"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.art_derived_restated",
+      "table": "art_derived_restated",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
         "sf1",
         "tickers"
       ],
@@ -105,6 +118,19 @@
     {
       "dataset_id": "sigmarail.core.ary_derived",
       "table": "ary_derived",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "sf1"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.ary_derived_restated",
+      "table": "ary_derived_restated",
       "frequency": "unspecified",
       "entity_grain": [],
       "time_key": "date",
@@ -192,6 +218,22 @@
     {
       "dataset_id": "sigmarail.core.daily_fundamentals",
       "table": "daily_fundamentals",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.daily_fundamentals_restated",
+      "table": "daily_fundamentals_restated",
       "frequency": "unspecified",
       "entity_grain": [],
       "time_key": "date",
@@ -736,7 +778,6 @@
         "sep",
         "sf1",
         "sfp",
-        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
