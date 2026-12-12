@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
+from sigmarail import fingerprints as fpm
 from sigmarail import lineage
 from sigmarail.lineage import Chunk, Node, Staleness, plan_chunks, split_range, staleness_sql, summarise
 from sigmarail.refresh_scope import Lookback, SourceRead, TransformLineage
@@ -145,6 +148,45 @@ def test_a_chunk_or_key_query_reports_no_orphans():
     keyed = staleness_sql(node, _inputs()[:1], keys=[("A", date(2024, 1, 1), date(2024, 1, 31))], all_rows=True)
     assert "'orphan'" not in keyed and "('A', toDate('2024-01-01'), toDate('2024-01-31'))" in keyed
     assert "WHERE cause != ''" not in keyed
+
+
+def test_the_driver_reads_a_key_condition_as_prewhere_only_on_key_columns():
+    assert lineage.where_on_key(_node())  # ticker and date in the key
+    assert lineage.where_on_key(replace(_node("market_breadth", "date"), keys=["date"]))
+    # A ticker batch filters on ticker: not in this key, so the condition stays a WHERE.
+    assert not lineage.where_on_key(replace(_node(), keys=["date", "sector"]))
+    assert not lineage.where_on_key(replace(_node(), date_column="filed"))
+
+
+def _stamp_sql(node):
+    """The SQL ``Driver._fingerprint`` sends for a chunk's rows, captured at the client."""
+    sent = []
+
+    class Client:
+        def query(self, sql, settings=None):
+            sent.append(sql)
+            return SimpleNamespace(result_rows=[])
+
+    driver = object.__new__(lineage.Driver)
+    driver.client, driver.settings, driver.effective = Client(), {}, TODAY
+    where = lineage.chunk_rows(node, Chunk(date(1998, 1, 1), date(2005, 12, 31), ("BRCM", "GAI")))
+    assert driver._fingerprint(node, where) == {}
+    assert len(sent) == 1
+    return sent[0], where
+
+
+def test_the_stamp_sends_its_chunk_condition_as_prewhere_on_a_key():
+    # The stamp of a 12-ticker chunk read 8 years of every ticker as a WHERE under FINAL (#1055).
+    columns = [fpm.Column("ticker", "String"), fpm.Column("date", "Date"), fpm.Column("close", "Float64")]
+    sql, where = _stamp_sql(replace(_node(), columns=columns))
+    assert where == (
+        "`date` BETWEEN toDate('1998-01-01') AND toDate('2005-12-31') AND toString(`ticker`) IN ('BRCM', 'GAI')"
+    )
+    assert f"FROM `daily_metrics` FINAL PREWHERE {where}) GROUP BY" in sql
+    # ticker is not in this key: the condition stays a WHERE, applied after the merge.
+    off_key = replace(_node(), columns=columns + [fpm.Column("sector", "String")], keys=["date", "sector"])
+    sql, where = _stamp_sql(off_key)
+    assert f"FROM `daily_metrics` FINAL WHERE {where}) GROUP BY" in sql
 
 
 def test_the_code_fingerprint_ignores_layout_and_comments():

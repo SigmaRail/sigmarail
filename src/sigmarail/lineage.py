@@ -562,6 +562,18 @@ def chunk_restrict(chunk: Chunk) -> str:
     return where
 
 
+def where_on_key(node: Node) -> bool:
+    """Whether the driver's row conditions on ``node`` name only its key columns.
+
+    The driver narrows a target's rows by its date column and, for a ticker batch, ``ticker``
+    (``chunk_rows``, the date-piece refresh, the year merge). Both in the key: ``FINAL`` can
+    take them as ``PREWHERE`` (``fingerprint_query``).
+    """
+    return bool(node.date_column) and node.date_column in node.keys and (
+        node.kind != "ticker_period" or "ticker" in node.keys
+    )
+
+
 def chunk_rows(node: Node, chunk: Chunk) -> str:
     """The chunk's rows in the node's target."""
     if node.kind == "table" or not node.date_column:
@@ -676,6 +688,7 @@ class Driver:
             node.target, kind or node.kind, node.columns, node.keys,
             today=self.effective, column_sets=node.column_sets,
             date_column=node.date_column or "date", final=node.final, where=where,
+            where_on_key=where_on_key(node),
         )
         return {key[2:]: value for key, value in fpm.piece_fingerprints(self.client, sql, self.settings).items()}
 

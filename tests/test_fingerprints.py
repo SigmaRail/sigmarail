@@ -78,6 +78,18 @@ def test_query_never_reads_lastupdated_or_build_id():
     assert " FINAL" in sql
 
 
+def test_a_key_condition_under_final_is_read_as_prewhere():
+    where = "`date` BETWEEN toDate('2024-01-01') AND toDate('2024-12-31')"
+    args = ("prices", "ticker_period", COLUMNS, ["ticker", "date"])
+    on_key = fpm.fingerprint_query(*args, today=TODAY, where=where, where_on_key=True)
+    assert f"FROM `prices` FINAL PREWHERE {where})" in on_key
+    # Not said to be on the key: a WHERE, which FINAL applies after the merge.
+    assert f"FROM `prices` FINAL WHERE {where})" in fpm.fingerprint_query(*args, today=TODAY, where=where)
+    # Without FINAL there is no merge to narrow: the server moves a WHERE itself.
+    plain = fpm.fingerprint_query(*args, today=TODAY, where=where, where_on_key=True, final=False)
+    assert f"FROM `prices` WHERE {where})" in plain
+
+
 def test_query_rejects_bad_arguments():
     with pytest.raises(ValueError, match="today"):
         fpm.fingerprint_query("prices", "ticker_period", COLUMNS, ["ticker", "date"])
@@ -267,6 +279,33 @@ def test_a_change_in_the_ninth_significant_digit_changes_the_fingerprint(ch, bas
 def _changed_pieces(after, before):
     assert set(after) == set(before)
     return {key for key in before if after[key][0] != before[key][0]}
+
+
+def test_a_key_prewhere_under_final_keeps_the_newest_version(ch, baseline):
+    # An unmerged later version of one BBB row in March 2026: FINAL must take it whether the key
+    # condition is a WHERE (after the merge) or a PREWHERE (before it).
+    rows = _rows()
+    _make(ch, "prekey", [rows])
+    ch.command("SYSTEM STOP MERGES prekey")
+    target = next(r for r in rows if r[0] == "BBB" and r[1].year == 2026 and r[1].month == 3)
+    _make_more(ch, "prekey", [[*target[:2], target[2] + 0.01, *target[3:]]], "2026-12-07 23:59:59")
+    assert _parts(ch, "prekey") == 2
+    piece = ("BBB", date(2026, 3, 1), date(2026, 3, 31))
+    where = "toString(`ticker`) IN ('BBB') AND `date` BETWEEN toDate('2026-03-01') AND toDate('2026-03-31')"
+    keys, final = fpm.table_shape(ch, "prekey")
+    found = {}
+    for on_key in (False, True):
+        sql = fpm.fingerprint_query(
+            "prekey", "ticker_period", fpm.table_columns(ch, "prekey"), keys, today=TODAY,
+            column_sets=[SET], final=final, where=where, where_on_key=on_key,
+        )
+        assert ("PREWHERE" in sql) is on_key
+        found[on_key] = {key[2:]: value for key, value in fpm.piece_fingerprints(ch, sql).items()}
+    rows[rows.index(target)][2] += 0.01
+    _make(ch, "prekey_merged", [rows])
+    assert found[True] == found[False] == {piece: _fps(ch, "prekey_merged")[piece]}
+    assert found[True][piece] != baseline[piece]
+    ch.command("SYSTEM START MERGES prekey")
 
 
 def test_one_changed_value_changes_only_its_piece(ch, baseline):
