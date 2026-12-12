@@ -3589,7 +3589,7 @@
       "description": "ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete",
       "title": "Year-over-year EPS growth rose 2 quarters in a row, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Yes when year-over-year EPS growth rose in each of the last 2 quarters, comparing the latest 3 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3599,7 +3599,7 @@
       "description": "ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete",
       "title": "Year-over-year EPS growth rose 3 quarters in a row, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Yes when year-over-year EPS growth rose in each of the last 3 quarters, comparing the latest 4 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3609,7 +3609,7 @@
       "description": "EPS acceleration QoQ (ARQ)",
       "title": "EPS growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "EPS acceleration QoQ (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "EPS acceleration QoQ (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3619,7 +3619,7 @@
       "description": "QoQ EPS growth (ARQ)",
       "title": "Diluted EPS growth from the prior quarter, quarter as reported (fraction)",
       "unit": "fraction",
-      "meaning": "QoQ EPS growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "QoQ EPS growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3629,7 +3629,7 @@
       "description": "YoY EPS growth (ARQ)",
       "title": "Diluted EPS growth from a year earlier, quarter as reported (fraction)",
       "unit": "fraction",
-      "meaning": "YoY EPS growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "YoY EPS growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3659,7 +3659,7 @@
       "description": "YoY FCF growth (ARQ)",
       "title": "Free cash flow growth from a year earlier, quarter as reported (fraction)",
       "unit": "fraction",
-      "meaning": "YoY FCF growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "YoY FCF growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3709,7 +3709,7 @@
       "description": "YoY net income growth (ARQ)",
       "title": "Net income growth from a year earlier, quarter as reported (fraction)",
       "unit": "fraction",
-      "meaning": "YoY net income growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "YoY net income growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3729,7 +3729,7 @@
       "description": "ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete",
       "title": "Net margin rose 2 quarters in a row, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Yes when the quarter's net margin rose in each of the last 2 quarters, comparing the latest 3 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3739,7 +3739,7 @@
       "description": "ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete",
       "title": "Net margin rose 3 quarters in a row, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Yes when the quarter's net margin rose in each of the last 3 quarters, comparing the latest 4 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3759,7 +3759,7 @@
       "description": "ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete",
       "title": "Year-over-year revenue growth rose 2 quarters in a row, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Yes when year-over-year revenue growth rose in each of the last 2 quarters, comparing the latest 3 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3769,7 +3769,7 @@
       "description": "ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete",
       "title": "Year-over-year revenue growth rose 3 quarters in a row, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Yes when year-over-year revenue growth rose in each of the last 3 quarters, comparing the latest 4 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3779,7 +3779,7 @@
       "description": "Revenue acceleration QoQ (ARQ)",
       "title": "Revenue growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)",
       "unit": "bool",
-      "meaning": "Revenue acceleration QoQ (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Revenue acceleration QoQ (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3789,7 +3789,7 @@
       "description": "QoQ revenue growth (ARQ)",
       "title": "Revenue growth from the prior quarter, quarter as reported (fraction)",
       "unit": "fraction",
-      "meaning": "QoQ revenue growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "QoQ revenue growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3799,7 +3799,7 @@
       "description": "YoY revenue growth (ARQ)",
       "title": "Revenue growth from a year earlier, quarter as reported (fraction)",
       "unit": "fraction",
-      "meaning": "YoY revenue growth (ARQ) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "YoY revenue growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3849,7 +3849,7 @@
       "description": "CapEx vs 5y ART",
       "title": "Capital spending to its 5-year average, trailing 12 months as reported (ratio)",
       "unit": "ratio",
-      "meaning": "CapEx vs 5y ART Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "CapEx vs 5y ART. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -3859,7 +3859,7 @@
       "description": "CapEx YoY ART",
       "title": "Capital spending growth from a year earlier, trailing 12 months as reported (fraction)",
       "unit": "fraction",
-      "meaning": "CapEx YoY ART Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "CapEx YoY ART. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -4069,7 +4069,7 @@
       "description": "EPS acceleration FY (ARY)",
       "title": "EPS growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)",
       "unit": "bool",
-      "meaning": "EPS acceleration FY (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "EPS acceleration FY (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -4079,7 +4079,7 @@
       "description": "3y EPS CAGR (ARY)",
       "title": "Diluted EPS growth, 3-year annual rate, fiscal year as reported (fraction)",
       "unit": "fraction",
-      "meaning": "3y EPS CAGR (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "3y EPS CAGR (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -4089,7 +4089,7 @@
       "description": "YoY EPS growth (ARY)",
       "title": "Diluted EPS growth from a year earlier, fiscal year as reported (fraction)",
       "unit": "fraction",
-      "meaning": "YoY EPS growth (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "YoY EPS growth (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -4179,7 +4179,7 @@
       "description": "Revenue acceleration FY (ARY)",
       "title": "Revenue growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)",
       "unit": "bool",
-      "meaning": "Revenue acceleration FY (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "Revenue acceleration FY (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -4189,7 +4189,7 @@
       "description": "3y revenue CAGR (ARY)",
       "title": "Revenue growth, 3-year annual rate, fiscal year as reported (fraction)",
       "unit": "fraction",
-      "meaning": "3y revenue CAGR (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "3y revenue CAGR (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",
@@ -4199,7 +4199,7 @@
       "description": "YoY revenue growth (ARY)",
       "title": "Revenue growth from a year earlier, fiscal year as reported (fraction)",
       "unit": "fraction",
-      "meaning": "YoY revenue growth (ARY) Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+      "meaning": "YoY revenue growth (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",

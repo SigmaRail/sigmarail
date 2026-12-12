@@ -87,7 +87,7 @@ Not listed, so kept out:
 | `ownership_signals_daily.insider_days_since_open_buy` | The latest insider open-market buy filed on or before the session. |
 | `ownership_signals_daily.insider_last_filingdate` | The latest insider filing date on or before the session. |
 | `stage_analysis` | Weekly bars (`weekly_metrics`, which declares `lookahead_sessions` 5, and `weekly_metrics_derived`) are keyed by the week's Monday but hold the completed week; `stage_analysis` reads them only from that week's Friday. Its other inputs are daily rows on or before the session, with point-in-time sector labels (#168). |
-| `arq` | SF1's quarters as reported (ARQ), one row per filing, keyed on the filing date and counted from the session after it (ADR 0105 rules 1 and 2). A later filing of the same quarter is another row. |
+| `arq` | SF1's quarters as reported (ARQ), one row per filing, keyed on the filing date and counted from the session after it (ADR 0105 rules 1 and 2). A later filing of the same quarter is another row. One limit: the vendor can correct an as-reported row in place, and the earlier value can't be recovered. |
 | `ary` | SF1's years as reported (ARY), as ARQ's. |
 | `art` | SF1's trailing 12 months as reported (ART), as ARQ's. |
 | `ticker_classification_daily` | Each ticker's labels as of the session (ADR 0047). Before labels were recorded daily (December 2026), its rows carry today's labels; `classification_pit` is false on them. |

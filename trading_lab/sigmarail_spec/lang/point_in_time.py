@@ -58,7 +58,9 @@ POINT_IN_TIME: dict[str, str] = {
         "sector labels (#168)."
     ),
     "arq": (
-        "SF1's quarters as reported (ARQ), one row per filing, keyed on the filing date and counted from the session after it (ADR 0105 rules 1 and 2). A later filing of the same quarter is another row."
+        "SF1's quarters as reported (ARQ), one row per filing, keyed on the filing date and counted from the "
+        "session after it (ADR 0105 rules 1 and 2). A later filing of the same quarter is another row. One "
+        "limit: the vendor can correct an as-reported row in place, and the earlier value can't be recovered."
     ),
     "ary": (
         "SF1's years as reported (ARY), as ARQ's."
