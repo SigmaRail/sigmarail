@@ -1,3 +1,4 @@
+import { formatNumber, formatPercent } from "../lib/format";
 import { useMemo } from "react";
 import type { OptimizerRunPoint } from "../types";
 
@@ -151,9 +152,7 @@ export function OptimizerParetoChart({
                         : "fill-ink-faint hover:fill-ink"
                   }`}
                 />
-                <title>{`Return: ${(pt.total_return * 100).toFixed(1)}%\nMax DD: ${(
-                  pt.max_drawdown * 100
-                ).toFixed(1)}%\nSharpe: ${pt.sharpe_ratio.toFixed(2)}\nRun: ${pt.run_id}`}</title>
+                <title>{`Return: ${formatPercent(pt.total_return, { sign: "always" })}\nMax drawdown: ${formatPercent(Math.abs(pt.max_drawdown))}\nSharpe: ${formatNumber(pt.sharpe_ratio, { digits: 2 })}`}</title>
               </g>
             );
           })}
@@ -184,7 +183,7 @@ export function OptimizerParetoChart({
             textAnchor="middle"
             className="fill-ink-faint text-[9px] font-mono"
           >
-            {(minDD * 100).toFixed(0)}%
+            {formatPercent(Math.abs(minDD), { digits: 0 })}
           </text>
           <text
             x={width - padding.right}
@@ -192,7 +191,7 @@ export function OptimizerParetoChart({
             textAnchor="middle"
             className="fill-ink-faint text-[9px] font-mono"
           >
-            {(maxDD * 100).toFixed(1)}%
+            {formatPercent(Math.abs(maxDD))}
           </text>
           <text
             x={padding.left - 6}
@@ -200,7 +199,7 @@ export function OptimizerParetoChart({
             textAnchor="end"
             className="fill-ink-faint text-[9px] font-mono"
           >
-            {(maxReturn * 100).toFixed(1)}%
+            {formatPercent(maxReturn, { sign: "always" })}
           </text>
         </svg>
       </div>

@@ -1,3 +1,5 @@
+import { formatNumber, formatPercent } from "../lib/format";
+import { shortId } from "./IdBadge";
 import { useState } from "react";
 import type { OptimizerRunPoint } from "../types";
 import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
@@ -148,7 +150,7 @@ export function OptimizerRunsTable({
                       label=""
                       checked={isChecked}
                       onCheckedChange={() => toggleSelectOne(pt.run_id)}
-                      aria-label={`Select ${pt.run_id}`}
+                      aria-label={`Select backtest ${shortId(pt.run_id)}`}
                       className="justify-center"
                     />
                   </WorkspaceTableCell>
@@ -161,19 +163,19 @@ export function OptimizerRunsTable({
                       .join(", ")}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1.5 font-bold text-emerald-400">
-                    {pt.sharpe_ratio != null ? pt.sharpe_ratio.toFixed(2) : "—"}
+                    {formatNumber(pt.sharpe_ratio, { digits: 2 })}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className={`px-2 py-1.5 ${pt.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                    {(pt.total_return * 100).toFixed(1)}%
+                    {formatPercent(pt.total_return, { sign: "always" })}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1.5 text-rose-400">
-                    {(pt.max_drawdown * 100).toFixed(1)}%
+                    {formatPercent(Math.abs(pt.max_drawdown))}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1.5">
                     <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
                       (pt.stability_score ?? 1.0) >= 0.7 ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-400"
                     }`}>
-                      {((pt.stability_score ?? 1.0) * 100).toFixed(0)}%
+                      {formatPercent(pt.stability_score ?? 1.0, { digits: 0 })}
                     </span>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1.5">

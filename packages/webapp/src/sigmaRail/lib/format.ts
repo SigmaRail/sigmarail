@@ -95,14 +95,15 @@ export function formatDate(value: Date | string | number | null | undefined): st
 
 /**
  * A chart axis tick: a short form, chosen by how long the axis runs so ticks don't repeat. Up to
- * about four months a tick is a day ("2 Sep"); longer, a month and two-digit year ("Dec 26").
+ * about four months a tick is a day ("2 Sep"); longer, a month and year ("Dec 2026"), never a
+ * two-digit year that reads as a day.
  * Only axis ticks use these short forms; labels, rows and sentences use formatDate.
  */
 export function formatAxisDate(value: Date | string | number | null | undefined, spanDays: number): string {
   const date = toDate(value);
   if (!date) return "";
   if (spanDays <= AXIS_DAY_SPAN) return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
-  return `${MONTHS[date.getMonth()]} ${two(date.getFullYear() % 100)}`;
+  return `${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
 /** Axes up to this many days long tick by day. */
