@@ -145,7 +145,8 @@ export function ActiveBacktestBanner({
                     {pct != null ? (
                       <div className="h-full bg-accent transition-all duration-500 ease-out" style={{ width: `${Math.max(pct, 2)}%` }} />
                     ) : (
-                      <div className="h-full w-1/4 animate-pulse rounded-full bg-accent/40" />
+                      // No percent yet: the bar pulses to show the run is live, not a loading placeholder.
+                      <div data-pulse="status" className="h-full w-1/4 animate-pulse rounded-full bg-accent/40" />
                     )}
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-ink-faint">
