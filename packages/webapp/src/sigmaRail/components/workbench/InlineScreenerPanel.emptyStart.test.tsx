@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import { previewIr } from "../../api/screens";
-import type { ScreenPreset, UniverseQueryV1 } from "../../types";
+import type { ScreenField, ScreenPreset, UniverseQueryV1 } from "../../types";
 import { InlineScreenerPanel } from "./InlineScreenerPanel";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
@@ -30,7 +30,7 @@ const FILTERED = {
 function renderPanel(
   spec: UniverseQueryV1,
   templateSpec: UniverseQueryV1 | null = null,
-  extra: { presets?: ScreenPreset[]; onSelectPreset?: (id: string) => void } = {},
+  extra: { presets?: ScreenPreset[]; onSelectPreset?: (id: string) => void; fields?: ScreenField[] } = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -42,7 +42,7 @@ function renderPanel(
           asOf="2026-12-07"
           presets={extra.presets ?? []}
           savedScreens={[]}
-          fields={[]}
+          fields={extra.fields ?? []}
           onSpecChange={jest.fn()}
           onSelectPreset={extra.onSelectPreset ?? jest.fn()}
           onSelectSaved={jest.fn()}
@@ -144,5 +144,25 @@ describe("Screens from empty (#554)", () => {
     for (const [args] of (previewIr as jest.Mock).mock.calls) {
       expect(JSON.stringify(args.spec.where)).toContain("rs_rating");
     }
+  });
+});
+
+describe("Sort by names the field by its served title (#1004)", () => {
+  const sorted = (field: string) => ({ ...FILTERED, order_by: [{ field, direction: "desc" }] }) as unknown as UniverseQueryV1;
+  const FIELDS: ScreenField[] = [
+    { name: "oneil_score", label: "O'Neil CAN SLIM score (score 0-100)", category: "growth" },
+    { name: "build_id", label: "build_id", category: "other" },
+  ];
+
+  it("reads a loaded screen's sort by the field's title, with the exact name on hover", () => {
+    renderPanel(sorted("oneil_score"), null, { fields: FIELDS });
+    const label = screen.getByText("O'Neil CAN SLIM score (score 0-100)");
+    expect(label).toHaveAttribute("title", "Exact name: oneil_score");
+    expect(screen.queryByText("oneil_score")).toBeNull();
+  });
+
+  it("marks a sort field the list sends without a title", () => {
+    renderPanel(sorted("build_id"), null, { fields: FIELDS });
+    expect(screen.getByText("build_id (no plain name yet)")).toBeInTheDocument();
   });
 });

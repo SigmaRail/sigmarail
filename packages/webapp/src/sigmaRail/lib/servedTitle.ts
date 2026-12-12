@@ -58,6 +58,19 @@ export function fieldName(authoring: Pick<V3Authoring, "fields"> | null | undefi
   return named("field", exact, field?.title, field?.description);
 }
 
+/**
+ * A Screener field from the screen field list: its served title. The list sends a field's name as
+ * its label when it has no title, so a label equal to the name counts as no title.
+ */
+export function screenFieldName(
+  fields: { name: string; prefixed_name?: string; label?: string; description?: string }[] | null | undefined,
+  name: string,
+): ServedName {
+  const field = fields?.find((f) => f.name === name || f.prefixed_name === name);
+  const title = field?.label && field.label !== field.name ? field.label : undefined;
+  return named("field", name, title, field?.description);
+}
+
 /** An action: "Set a stop" for set_stop. */
 export function actionName(authoring: Pick<V3Authoring, "actions"> | null | undefined, type: string): ServedName {
   const action = authoring?.actions.find((a) => a.type === type);

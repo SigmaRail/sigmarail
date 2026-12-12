@@ -3,6 +3,7 @@ import type { ChartOrigin } from "../../routes";
 import { TickerLink } from "../TickerLink";
 import { V3TickerQuickLook } from "../strategyV3/V3TickerQuickLook";
 import { PanelState, panelStatus, UpdatingBadge, type PanelStatus } from "../PanelState";
+import { screenFieldName, servedLabel } from "../../lib/servedTitle";
 import { SCREEN_CONTROL_HINTS, screenCanRun } from "../../lib/screenStart";
 import { useQuery } from "@tanstack/react-query";
 import { UniverseTreeEditor, asGroup } from "./UniverseTreeEditor";
@@ -474,14 +475,15 @@ export function InlineScreenerPanel({
             ...prev,
             {
               id: f.name,
-              label: f.label || f.name,
+              // The served title, or the marked exact name; never the name alone (#1004).
+              label: servedLabel(screenFieldName(fields, f.name)),
               sortable: true,
               sortField: f.name,
               removable: true,
               format: fmt,
               accessor: (r) => (r as Record<string, unknown>)[f.name] ?? null,
               cell: undefined,
-              info: { name: f.name, label: f.label || f.name, description: f.description, category: f.category },
+              info: { name: f.name, label: servedLabel(screenFieldName(fields, f.name)), description: f.description, category: f.category },
             },
           ];
         });
@@ -845,7 +847,10 @@ export function InlineScreenerPanel({
               {sortBy.length === 0 ? (
                 <span className="text-ink-muted italic">Pick how to rank</span>
               ) : (
-                <span className="truncate">{sortBy[0].label ?? sortBy[0].field ?? "expression"}</span>
+                <span className="truncate" title={sortBy[0].field ? `Exact name: ${sortBy[0].field}` : undefined}>
+                  {/* A loaded screen's sort has no label: read the field's served title (#1004). */}
+                  {sortBy[0].label ?? (sortBy[0].field ? servedLabel(screenFieldName(fields, sortBy[0].field)) : "expression")}
+                </span>
               )}
               <span className="shrink-0 text-[9px]">⚙</span>
             </Button>
