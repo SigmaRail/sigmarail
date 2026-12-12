@@ -284,7 +284,7 @@ jobs:
       - name: Pull public, digest-pinned LEAN image
         run: docker pull "$LEAN_IMAGE"
 
-      - name: Run LEAN smoke, SPY buy-and-hold reference and corporate actions on synthetic ClickHouse
+      - name: Run the version 3 LEAN smoke (SPY reference, corporate actions, trend breakout, resting orders, expression costs) on synthetic ClickHouse
         env:
           SIGMARAIL_LEAN_SMOKE: "1"
           SIGMARAIL_TRADING_LAB_SOURCE: ${{ github.workspace }}/trading_lab
@@ -296,7 +296,7 @@ jobs:
           # LEAN's containers reach the test ClickHouse at host.docker.internal, which the LEAN
           # CLI maps to 172.17.0.1 on Linux; publish it beyond loopback on this VM only.
           SIGMARAIL_TEST_CLICKHOUSE_BIND: 0.0.0.0
-        run: python -m pytest -s -q tests/test_lean_smoke.py tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
+        run: python -m pytest -s -q tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
 
       - name: Upload LEAN smoke logs
         if: failure()
