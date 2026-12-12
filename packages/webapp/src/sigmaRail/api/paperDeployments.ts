@@ -10,7 +10,7 @@
 import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
-import { failedResponse } from "./httpErrors";
+import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
 import type { LiveAccountProfile } from "../types";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
@@ -349,8 +349,6 @@ export function hasPaperAccount(deployment: PaperDeployment): boolean {
   return Boolean(deployment.configuration?.account_profile_id);
 }
 
-/** Said for a refusal that came without the server's sentence (ADR 0103 rule 5). */
-export const REFUSAL_FALLBACK = "The server refused this request. Nothing was changed.";
 
 export type RunnerState = { tone: "ok" | "wait" | "warn" | "off"; text: string };
 

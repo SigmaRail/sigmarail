@@ -1,6 +1,5 @@
-import { ApiError } from "../api/httpErrors";
+import { ApiError, REFUSAL_FALLBACK } from "../api/httpErrors";
 import type { BacktestRunSummary } from "../types";
-import { REFUSAL_FALLBACK } from "../api/paperDeployments";
 import { deployVerdict } from "./deployVerdict";
 
 const open: BacktestRunSummary = { run_id: "r1", ir_id: "s1", status: "done", schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } };

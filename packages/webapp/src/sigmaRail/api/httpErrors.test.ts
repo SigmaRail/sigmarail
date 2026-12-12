@@ -4,7 +4,10 @@ import {
   failedResponse,
   isServerUnavailable,
   plainText,
+  READ_REFUSAL_FALLBACK,
   readResponse,
+  REFUSAL_FALLBACK,
+  refusalOf,
   retryOnceUnlessUnavailable,
   SERVER_TIMEOUT,
   SERVER_UNREADABLE,
@@ -70,5 +73,43 @@ describe("plain API errors (issue #470)", () => {
     expect(retryOnceUnlessUnavailable(0, new ApiError("x", 0, null))).toBe(false);
     expect(retryOnceUnlessUnavailable(0, new Error("glitch"))).toBe(true);
     expect(retryOnceUnlessUnavailable(1, new Error("glitch"))).toBe(false);
+  });
+});
+
+describe("refusalOf: a refusal is an answer with a served code (#1000, ADR 0103 rule 5)", () => {
+  it("returns the served sentence, next step and code of a coded 4xx", () => {
+    const error = new ApiError("ignored", 409, { code: "stale_hash", message: "Someone saved a newer version.", next: "Reopen the strategy." });
+    expect(refusalOf(error)).toEqual({ message: "Someone saved a newer version.", next: "Reopen the strategy.", code: "stale_hash" });
+  });
+
+  it("reads detail when the answer has no message", () => {
+    expect(refusalOf(new ApiError("x", 400, { code: "invalid_universe_query", detail: "The screen has no filter." }))).toEqual({
+      message: "The screen has no filter.", code: "invalid_universe_query",
+    });
+  });
+
+  it("shows the served sentence as served, without the developer-text filter", () => {
+    const said = "The data at http://example.org isn't loaded yet.";
+    expect(refusalOf(new ApiError("x", 422, { code: "not_loaded", message: said }))?.message).toBe(said);
+  });
+
+  it("treats an unknown code as a refusal too", () => {
+    expect(refusalOf(new ApiError("x", 403, { code: "some_new_code", message: "No." }))).toEqual({ message: "No.", code: "some_new_code" });
+  });
+
+  it("gives the fallback for a coded refusal with no sentence: the read one by default, or the caller's", () => {
+    const error = new ApiError("x", 409, { code: "job_not_done" });
+    expect(refusalOf(error)).toEqual({ message: READ_REFUSAL_FALLBACK, code: "job_not_done" });
+    expect(refusalOf(error, REFUSAL_FALLBACK)).toEqual({ message: REFUSAL_FALLBACK, code: "job_not_done" });
+    expect(READ_REFUSAL_FALLBACK).toBe("The server refused this request.");
+    expect(REFUSAL_FALLBACK).toBe("The server refused this request. Nothing was changed.");
+  });
+
+  it("is a failure, not a refusal, with no code, a 5xx, no answer, or a plain error", () => {
+    expect(refusalOf(new ApiError("Your session has ended. Sign in again.", 401, { detail: "Your session has ended." }))).toBeNull();
+    expect(refusalOf(new ApiError("x", 500, { code: "internal", message: "Boom." }))).toBeNull();
+    expect(refusalOf(new ApiError("x", 0, null))).toBeNull();
+    expect(refusalOf(new Error("Failed to fetch"))).toBeNull();
+    expect(refusalOf(null)).toBeNull();
   });
 });

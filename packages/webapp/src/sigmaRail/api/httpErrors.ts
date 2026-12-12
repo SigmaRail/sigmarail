@@ -45,6 +45,30 @@ export function statusSentence(status: number): string {
   return "The request was refused.";
 }
 
+/** Said for a refused action that came without the server's sentence (ADR 0103 rule 5). */
+export const REFUSAL_FALLBACK = "The server refused this request. Nothing was changed.";
+/** Said for a refused read that came without the server's sentence: a read changes nothing. */
+export const READ_REFUSAL_FALLBACK = "The server refused this request.";
+
+/** A refusal: the server's own sentence, its next step and its code (ADR 0103). */
+export type Refusal = { message: string; next?: string; code?: string };
+
+/**
+ * The refusal in an error, or null when the error is a failure (#1000). A refusal is a 4xx
+ * answer that carries a served `code`, whatever the code is; its sentence and next step are
+ * shown as served, without `plainText` (ADR 0103 rule 5). No answer, a 5xx, or a 4xx with no
+ * code is a failure, which Studio words itself.
+ */
+export function refusalOf(error: unknown, fallback: string = READ_REFUSAL_FALLBACK): Refusal | null {
+  if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return null;
+  const code = error.code;
+  if (!code) return null;
+  const body = error.body ?? {};
+  const said = [body.message, body.detail].find((v): v is string => typeof v === "string" && v.trim() !== "");
+  const next = typeof body.next === "string" && body.next.trim() ? body.next.trim() : undefined;
+  return { message: said?.trim() ?? fallback, ...(next ? { next } : {}), code };
+}
+
 /** True for the server being slow or down: worth a Retry, not a silent automatic one. */
 export function isServerUnavailable(error: unknown): boolean {
   return error instanceof ApiError && [0, 408, 502, 503, 504].includes(error.status);

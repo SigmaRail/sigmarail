@@ -1,6 +1,7 @@
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { ApiError } from "../api/httpErrors";
+import { useSecondsSince } from "./PanelState";
 
 /** How often a finished run's report is asked for again while its results are still written. */
 export const REPORT_PREPARE_RETRY_MS = 3_000;
@@ -20,16 +21,6 @@ export function reportNotReady(error: unknown): boolean {
 /** The report query's retry rule: keep asking while the report is being prepared. */
 export function retryReport(failureCount: number, error: unknown): boolean {
   return reportNotReady(error) && failureCount < REPORT_PREPARE_TRIES;
-}
-
-function useSecondsSince(): number {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(start);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return Math.floor((now - start) / 1_000);
 }
 
 /**
