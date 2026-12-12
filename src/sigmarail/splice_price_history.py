@@ -217,23 +217,20 @@ def build_splice_insert_sql(
         return None
     target = target or table
 
-    selects: List[str] = []
-    for f in factors:
-        if not f.needs_splice:
-            continue
-        selects.append(
-            "SELECT "
-            f"'{_escape_str(f.ticker)}' AS ticker, "
-            f"toDate('{_escape_str(f.splice_date)}') AS splice_date, "
-            f"{float(f.px_factor)} AS px_factor, "
-            f"{float(f.tr_factor)} AS tr_factor"
-        )
-    if not selects:
+    rows = [
+        f"('{_escape_str(f.ticker)}', '{_escape_str(f.splice_date)}', {float(f.px_factor)!r}, {float(f.tr_factor)!r})"
+        for f in factors
+        if f.needs_splice
+    ]
+    if not rows:
         return None
 
-    factors_sql = "\n    UNION ALL\n    ".join(selects)
-    tickers_sql = ", ".join(
-        f"'{_escape_str(f.ticker)}'" for f in factors if f.needs_splice
+    # One values() table, not a SELECT per ticker: a UNION ALL of thousands of SELECTs
+    # passes the server's query plan limits as well as max_query_size (#1020).
+    factors_sql = (
+        "SELECT * FROM values('ticker String, splice_date Date, px_factor Float64, tr_factor Float64',\n        "
+        + ",\n        ".join(rows)
+        + ")"
     )
     window_sql = ""
     if window is not None:
@@ -262,9 +259,32 @@ SELECT
 FROM {target} AS p FINAL
 INNER JOIN factors AS f ON f.ticker = p.ticker
 WHERE p.date < f.splice_date
-  AND p.ticker IN ({tickers_sql}){window_sql}
+  AND p.ticker IN (SELECT ticker FROM factors){window_sql}
 SETTINGS max_threads = 4
 """.strip()
+
+
+#: ClickHouse's default max_query_size: the bytes of a statement the parser reads.
+DEFAULT_MAX_QUERY_SIZE = 262144
+
+
+def query_size_settings(sql: str) -> Dict[str, int]:
+    """Settings that let the server read all of ``sql``: none while it fits the default.
+
+    A splice inlines every ticker factor, and a large restatement passes the default
+    (#1020). max_query_size can't be raised from inside the statement, so it goes with
+    the request.
+    """
+    size = len(sql.encode("utf-8"))
+    if size < DEFAULT_MAX_QUERY_SIZE:
+        return {}
+    return {"max_query_size": size + 65536}
+
+
+def _run(client: Any, method: str, sql: str) -> Any:
+    settings = query_size_settings(sql)
+    call = getattr(client, method)
+    return call(sql, settings=settings) if settings else call(sql)
 
 
 def _as_date(value: Any) -> date:
@@ -297,7 +317,7 @@ def apply_splice_factors(
     target = target or table
     if windows is None:
         tickers_sql = ", ".join(f"'{_escape_str(f.ticker)}'" for f in active)
-        result = client.query(f"SELECT min(date) FROM {target} WHERE ticker IN ({tickers_sql})")
+        result = _run(client, "query", f"SELECT min(date) FROM {target} WHERE ticker IN ({tickers_sql})")
         rows = list(result.result_rows or [])
         if not rows or rows[0][0] is None:
             return 0
@@ -315,7 +335,7 @@ def apply_splice_factors(
         if not sql:
             continue
         try:
-            client.command(sql)
+            _run(client, "command", sql)
         except Exception as exc:
             done = (
                 f"{written[0][0]}..{written[-1][1]} ({len(written)} window(s))" if written else "none"
