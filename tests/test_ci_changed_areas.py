@@ -6,9 +6,10 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+import yaml
 
-_SPEC = importlib.util.spec_from_file_location(
-    "ci_changed_areas", Path(__file__).resolve().parents[1] / "scripts" / "ci_changed_areas.py")
+ROOT = Path(__file__).resolve().parents[1]
+_SPEC = importlib.util.spec_from_file_location("ci_changed_areas", ROOT / "scripts" / "ci_changed_areas.py")
 ci = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(ci)
 
@@ -60,6 +61,26 @@ def on(*names: str) -> dict[str, bool]:
     ([".claude/hooks/bash_guard.py"], on("python")),
     ([".claude/settings.json"], on("python")),
     (["docs/architecture/contracts.md"], on("python")),
+    # Text a person or agent reads runs no job (#1067): role and skill files, guidance, records.
+    ([".claude/agents/reviewer.md"], NONE),
+    ([".agents/skills/cycle/SKILL.md", ".claude/skills/served-text/SKILL.md"], NONE),
+    (["packages/sigmarail-spec/AGENTS.md"], NONE),
+    (["studio/README.md", "packages/backend/README.md", "trading_lab/README.md"], NONE),
+    (["src/sigmarail/README.md", "packages/webapp/README.md", ".github/pull_request_template.md"], NONE),
+    # The changes job checks the headings the hooks cite in these, without the test jobs.
+    (["AGENTS.md", "docs/architecture/working-rules.md"], NONE),
+    # Markdown a test or check reads runs that test.
+    (["studio/AGENTS.md"], on("python")),
+    (["packages/sigmarail-spec/README.md"], on("python")),
+    (["packages/sigmarail-spec/docs/EXPRESSIONS.md"], on("python")),
+    (["docs/architecture/data-sources.md"], on("python")),
+    # Markdown generated from source (contracts.md, "Generated and copied files") runs its check.
+    (["packages/sigmarail-spec/src/sigmarail_spec/data/fields/README.md"],
+     on("python", "webapp", "lean", "e2e", "e2e_lean")),
+    (["trading_lab/sigmarail_spec/README.md"], on("python", "lean", "e2e", "e2e_lean")),
+    # Text alongside code: the code decides.
+    ([".claude/agents/reviewer.md", "packages/backend/apps/sigmarail_bridge/strategy_v3.py"],
+     on("python", "e2e")),
     # Workflow, shared test configuration and this classifier: everything.
     ([".github/workflows/ci.yml"], {k: True for k in NONE}),
     (["scripts/ci_changed_areas.py"], {k: True for k in NONE}),
@@ -74,3 +95,41 @@ def test_main_prints_one_line_per_area(tmp_path, capsys):
     changed.write_text("docs/adr/README.md\n\n", encoding="utf-8")
     assert ci.main(["ci_changed_areas.py", str(changed)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"{k}=false" for k in NONE]
+
+
+def test_markdown_generated_from_source_comes_from_the_contracts_table():
+    # The generated rows of docs/architecture/contracts.md, "Generated and copied files", with a
+    # "Regenerate with" command; rows written by hand are not among them.
+    assert ci.generated_patterns() == [
+        "packages/sigmarail-spec/src/sigmarail_spec/data/**",
+        "packages/sigmarail-spec/spec/sources.lock.json",
+        "trading_lab/sigmarail_spec/**",
+        "packages/sigmarail-spec/tests/fixtures/editing/**",
+        "packages/webapp-libs/webapp-api-client/graphql/schema/api.graphql",
+        "packages/webapp-libs/webapp-api-client/src/graphql/__generated/**",
+        "spec/lineage-manifest.json",
+        "spec/module-manifest.json",
+        "src/sigmarail/spec/**",
+        "src/sigmarail/sql/extensions/*/contract.json",
+        "pnpm-lock.yaml",
+        "packages/backend/uv.lock",
+    ]
+
+
+def test_ci_runs_the_citation_check_and_reports_on_every_pull_request():
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    # Jobs are skipped through the changes job, never by path filters on the trigger: a workflow
+    # that never starts leaves the required ci-ok check waiting (#1067).
+    triggers = workflow[True]  # YAML 1.1 reads the key `on` as true.
+    assert [key for event in triggers.values() if event for key in event
+            if key in ("paths", "paths-ignore")] == []
+    jobs = workflow["jobs"]
+    runs = [step.get("run") for step in jobs["changes"]["steps"]]
+    assert "python3 scripts/check_hook_citations.py" in runs
+    # A rename lists both names, so a .py renamed to .md still runs the jobs for the .py.
+    lines = [line.strip() for run in runs if run for line in run.splitlines()]
+    assert 'git diff --no-renames --name-only "$BASE_SHA"...HEAD > changed.txt' in lines
+    assert "if" not in jobs["changes"]
+    assert jobs["ci-ok"]["if"] == "always()"
+    assert sorted(jobs["ci-ok"]["needs"]) == sorted(
+        name for name, job in jobs.items() if name not in ("ci-ok", "publish-spec"))
