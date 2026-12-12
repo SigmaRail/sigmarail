@@ -26,7 +26,7 @@ Angles:
 - **efficiency**: needless work or complexity: repeated queries or loads, work redone per session or per ticker that could be done once, duplicated logic that already exists elsewhere, dead code, and a simpler way to do the same thing. Name the cost (time, memory, queries) where you can.
 - **challenge**: argue that the change should not merge as written. Look for a simpler design, a missing piece of the issue, or a step the pull request claims but does not do.
 
-Report only what you can point to. For each finding give: severity (`blocking` or `minor`), `path:line`, the defect in one sentence, and the input or state that shows it. If you find nothing, say so in one line. Do not summarise the pull request, praise it, or list what you checked.
+Report only what you can point to. For each finding give: severity (`blocking` or `minor`), how sure you are, `path:line`, the defect in one sentence, and the input or state that shows it. If you find nothing, say so in one line. Do not summarise the pull request, praise it, or list what you checked.
 
 ## What not to report (owner, 2026-12-12, #1061)
 
