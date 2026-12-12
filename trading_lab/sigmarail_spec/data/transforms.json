@@ -1350,7 +1350,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/172-schema-ary_derived_restated.sql",
-      "sql_sha256": "e25f140f29aa33dde2789d8290e2b315a83b0d66b6f3641df3f70361b7b85646",
+      "sql_sha256": "2ab4990d2d6c319be2a9d9e6f92d84cb4bbc256fee729af4f42e96eb2230e755",
       "target": "ary_derived_restated",
       "view": "xform_ary_derived_restated"
     },
@@ -1394,7 +1394,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/173-schema-art_derived_restated.sql",
-      "sql_sha256": "85d595fd0ad021bf081e2917a761736f0cd8c0d4838db4e737d6050fc776f762",
+      "sql_sha256": "580e442b3f8e4c27806658c516341dadb42fc53fcfe1892387730a1d5b736a6b",
       "target": "art_derived_restated",
       "view": "xform_art_derived_restated"
     },
@@ -2772,7 +2772,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/17-screener-ratings.sql",
-      "sql_sha256": "2cdabb51973f3cb4050dbc21b9d78e37e2695fc06e2308018eea6b0b11051f03",
+      "sql_sha256": "15a46a7e2d0d0d331264c00951be1eb3a278838b2fe0a2d725d99e007497b963",
       "target": "screener_ratings",
       "view": "xform_screener_ratings"
     },
