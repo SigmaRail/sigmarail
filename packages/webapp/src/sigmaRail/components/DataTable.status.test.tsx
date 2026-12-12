@@ -39,6 +39,12 @@ describe("DataTable status (#1000)", () => {
     expect(screen.queryByText("No rows to display")).toBeNull();
   });
 
+  it("draws its state under the table, centred on the visible width, not across a wide table", () => {
+    table([], { kind: "empty", text: "No stocks matched this screen." });
+    expect(screen.getByTestId("data-table-state").closest("table")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: /Symbol/ })).toBeInTheDocument();
+  });
+
   it("says the empty sentence and its next step", () => {
     table([], { kind: "empty", text: "No backtests match these filters.", next: { label: "Clear filters", onClick: () => {} } });
     expect(screen.getByTestId("data-table-state")).toHaveTextContent(/^No backtests match these filters\.Clear filters$/);

@@ -234,6 +234,8 @@ export function DataTable<T>({
   const serverSort = sortMode === "server";
   const selectionEnabled = selectionMode !== "none";
   const tablePreferences = useTableViewPreferences(viewId);
+  // The first load's state, drawn while there are no rows to show.
+  const showState = rows.length === 0 && status !== undefined && status.kind !== "ready";
   const columnsSignature = columns.map((column) => `${column.id}:${column.always ? 1 : 0}`).join("|");
   const [hydratedViewId, setHydratedViewId] = useState<string | null>(null);
   const userChangedColumns = useRef(false);
@@ -603,13 +605,7 @@ export function DataTable<T>({
             ))}
           </WorkspaceTableHeader>
           <WorkspaceTableBody className="divide-y divide-border/60">
-            {table.getRowModel().rows.length === 0 && status && status.kind !== "ready" ? (
-              <WorkspaceTableRow>
-                <WorkspaceTableCell colSpan={table.getVisibleLeafColumns().length} className="p-0">
-                  <PanelState status={status} size="row" testId="data-table-state" />
-                </WorkspaceTableCell>
-              </WorkspaceTableRow>
-            ) : table.getRowModel().rows.length === 0 && !loading ? (
+            {table.getRowModel().rows.length === 0 && !loading && !showState ? (
               <WorkspaceTableRow>
                 <WorkspaceTableCell
                   colSpan={table.getVisibleLeafColumns().length}
@@ -695,6 +691,8 @@ export function DataTable<T>({
           </WorkspaceTableBody>
         </WorkspaceTable>
       </div>
+      {/* Under the table, not in a row: a wide table would centre it off the visible width (#1000). */}
+      {showState ? <PanelState status={status} size="row" testId="data-table-state" /> : null}
     </div>
   );
 }

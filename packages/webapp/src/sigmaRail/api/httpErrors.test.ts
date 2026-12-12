@@ -113,3 +113,16 @@ describe("refusalOf: a refusal is an answer with a served code (#1000, ADR 0103 
     expect(refusalOf(null)).toBeNull();
   });
 });
+
+describe("errorText says the status sentence for a server failure (#1000, Architect on 94cbbc56)", () => {
+  it("uses the plain sentence for a 5xx or no answer, never the response's reason phrase", () => {
+    expect(errorText(new ApiError("Gateway Timeout", 504, null), "")).toBe(SERVER_TIMEOUT);
+    expect(errorText(new ApiError("Bad Gateway", 502, null), "")).toBe("The server isn't available right now.");
+    expect(errorText(new ApiError("Internal Server Error", 500, null), "")).toBe("The server ran into a problem.");
+    expect(errorText(new ApiError("Failed to fetch", 0, null), "")).toBe("Couldn't reach the server. Check your connection.");
+  });
+
+  it("keeps a 4xx answer's own sentence, which the server wrote for the person", () => {
+    expect(errorText(new ApiError("This strategy has no Universe query yet.", 400, null), "")).toBe("This strategy has no Universe query yet.");
+  });
+});

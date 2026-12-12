@@ -21,9 +21,12 @@ export function useSlowPending(active: boolean, ms: number = SLOW_REQUEST_MS): b
 
 /**
  * Short, plain text for an error of unknown shape. Text written for developers (markup, URLs,
- * ports, server names) is replaced by a plain sentence (issue #470).
+ * ports, server names) is replaced by a plain sentence (issue #470), and a server failure always
+ * reads as its status sentence (#1000).
  */
 export function errorText(error: unknown, fallback: string): string {
+  // A server failure or no answer: the plain status sentence, never the response's reason phrase.
+  if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) return statusSentence(error.status);
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   if (!raw) return fallback;
   return plainText(raw) ?? (error instanceof ApiError ? statusSentence(error.status) : SERVER_UNREADABLE);

@@ -58,8 +58,8 @@ describe("Screens request states (#418)", () => {
     (fetchSavedScreens as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
     const fields = await screen.findByTestId("screens-error-fields");
-    expect(fields).toHaveTextContent(/^Couldn't load the fields for filters and columns\. Gateway TimeoutRetry$/);
-    expect(await screen.findByTestId("screens-error-saved")).toHaveTextContent(/^Couldn't load your saved screens\. Gateway TimeoutRetry$/);
+    expect(fields).toHaveTextContent(/^Couldn't load the fields for filters and columns\. The server took too long to answer\.Retry$/);
+    expect(await screen.findByTestId("screens-error-saved")).toHaveTextContent(/^Couldn't load your saved screens\. The server took too long to answer\.Retry$/);
     expect(screen.queryByTestId("screens-error-templates")).toBeNull();
     fireEvent.click(within(fields).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("screens-error-fields")).toBeNull());
@@ -93,7 +93,7 @@ describe("Screens request states (#418)", () => {
     (fetchTemplates as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
     const error = await screen.findByTestId("screens-error-templates");
-    expect(error).toHaveTextContent(/^Couldn't load the built-in screens\. Gateway TimeoutRetry$/);
+    expect(error).toHaveTextContent(/^Couldn't load the built-in screens\. The server took too long to answer\.Retry$/);
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("screens-error-templates")).toBeNull());
     expect(fetchTemplates).toHaveBeenCalledTimes(2);
@@ -103,7 +103,7 @@ describe("Screens request states (#418)", () => {
     (fetchAsOfRange as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
     const error = await screen.findByTestId("screen-dates-error");
-    expect(error).toHaveTextContent(/^Couldn't load the dates with data, so the screen has no date to run on\. Gateway TimeoutRetry$/);
+    expect(error).toHaveTextContent(/^Couldn't load the dates with data, so the screen has no date to run on\. The server took too long to answer\.Retry$/);
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(screen.queryByTestId("screen-dates-error")).toBeNull());
   });
@@ -112,7 +112,7 @@ describe("Screens request states (#418)", () => {
     (previewIr as jest.Mock).mockRejectedValueOnce(gatewayTimeout());
     renderScreens();
     const error = await screen.findByRole("alert");
-    expect(error).toHaveTextContent(/^Couldn't load this screen's results\. Gateway TimeoutRetry$/);
+    expect(error).toHaveTextContent(/^Couldn't load this screen's results\. The server took too long to answer\.Retry$/);
     expect(screen.getByText("Not run")).toBeInTheDocument();
     expect(screen.queryByText("0 matches")).toBeNull();
     expect(screen.queryByText(/No candidates matched|No universe candidates matched/)).toBeNull();

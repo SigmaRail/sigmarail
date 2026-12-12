@@ -21,6 +21,7 @@ import { MembershipPriceChart, PRICE_CHART_HEIGHT_KEY } from "./MembershipPriceC
 import { SectorMembershipAreaChart } from "./SectorMembershipAreaChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
+import { PanelState, UpdatingBadge } from "../PanelState";
 
 interface MembershipOverTimeProps {
   /** The screen being charted — only its `where` matters (the summary leans the spec itself). */
@@ -166,13 +167,23 @@ export function MembershipOverTime({
             className="h-7 w-auto min-w-0 px-1 py-0.5 text-[10px]"
           />
         </label>
-        {rangeQuery.isFetching ? <span className="text-ink-faint">loading…</span> : null}
+        <UpdatingBadge active={rangeQuery.isFetching && Boolean(rangeQuery.data)} />
       </div>
 
-      {!asOf && <p className="font-mono text-[10px] text-ink-faint">Set an as-of date to load membership.</p>}
-      {rangeQuery.error && (
-        <p className="font-mono text-[10px] text-danger">{(rangeQuery.error as Error).message}</p>
-      )}
+      {!asOf && <PanelState size="inline" status={{ kind: "empty", text: "Pick a date to see the membership history." }} />}
+      {rangeQuery.error && !rangeQuery.data ? (
+        <PanelState
+          size="inline"
+          testId="membership-error"
+          status={{
+            kind: "failed",
+            what: "the membership history",
+            error: rangeQuery.error,
+            retrying: rangeQuery.isFetching,
+            onRetry: () => void rangeQuery.refetch(),
+          }}
+        />
+      ) : null}
       {asOf && !rangeQuery.data && !rangeQuery.error ? (
         // Holds the chart's space while the history loads, so the results below don't move (#548).
         <div
@@ -185,7 +196,7 @@ export function MembershipOverTime({
               : height + (showSectorComposition ? 40 : 20),
           }}
         >
-          <p className="font-mono text-[10px] text-ink-faint">Loading membership history…</p>
+          <PanelState size="inline" testId="membership-loading" status={{ kind: "loading", what: "the membership history" }} />
         </div>
       ) : null}
       {rangeQuery.data && (
