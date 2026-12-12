@@ -433,10 +433,10 @@ describe("while the gate is checked or can't be (#923 review)", () => {
     jest.mocked(live.fetchPromotionGate).mockImplementation(() => new Promise(() => undefined));
     expect(await screen.findByTestId("paper-checking")).toHaveTextContent("Checking whether any run can go to paper…");
     // The empty list holds its sentence until the check answers, so it reads once (designer on 7e58d8fc).
-    await waitFor(() => expect(paper.fetchPaperDeployments).toHaveBeenCalled());
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    // Wait until the deployments list has loaded and drawn: its loading state is gone.
+    expect(await screen.findByTestId("deployments-state")).toHaveTextContent(/^Loading your paper deployments…$/);
+    await waitFor(() => expect(screen.queryByTestId("deployments-state")).toBeNull());
     expect(screen.queryByTestId("no-deployments")).toBeNull();
-    expect(screen.queryByTestId("deployments-state")).toBeNull();
   });
 
   it("a failed check says Studio couldn't check, not that the run failed the check", async () => {
