@@ -67,6 +67,7 @@ import { RunIdDetails } from "./RunIdDetails";
 import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel, WIN_RATE_BASIS } from "./RunVerdict";
 import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
+import { PanelState, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -1258,6 +1259,20 @@ function RunsTab({
     (Object.keys(INITIAL_RUN_FILTERS) as (keyof RunFilters)[]).some(
       (key) => key !== "search" && filters[key] !== INITIAL_RUN_FILTERS[key] && !(key === "irId" && filters.irId === "all"),
     );
+  // The runs list's state (#1000): loading, failed, or empty with its next step.
+  const runsListStatus: WholePanelStatus = runsQuery.isError && !runsQuery.data
+    ? { kind: "failed", what: "your backtest runs", error: runsQuery.error, retrying: runsQuery.isFetching, onRetry: () => void runsQuery.refetch() }
+    : runsQuery.isPending
+      ? { kind: "loading", what: "your backtest runs", onRetry: () => void runsQuery.refetch() }
+      : runs.length === 0 && !narrowed
+        ? {
+            kind: "empty",
+            text: "No backtests yet. Run one from a strategy.",
+            next: { label: "Open Strategies", onClick: () => navigate(localePath(generateLocalePath, "/strategies")) },
+          }
+        : filteredRuns.length === 0
+          ? { kind: "empty", text: "No runs match these filters.", next: { label: "Reset the filters", onClick: () => setFilters(INITIAL_RUN_FILTERS) } }
+          : { kind: "ready" };
   const openRunHidden = Boolean(
     selectedRunId && narrowed && runsQuery.isSuccess && !runsUpdating && !filteredRuns.some((r) => r.run_id === selectedRunId),
   );
@@ -1402,33 +1417,9 @@ function RunsTab({
             className={`${narrowShowsRun ? "hidden lg:flex" : "flex"} min-h-0 w-full flex-1 flex-col border-b bg-background lg:w-80 lg:flex-none lg:border-b-0 lg:border-r`}
           >
             <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-line/60">
-              {runsQuery.isLoading ? (
-                <div className="px-3 py-6 text-[12px] text-ink-muted">Loading runs…</div>
-              ) : runsQuery.isError ? (
-                <div className="p-2">
-                  <Alert variant="destructive" className="p-2">
-                    <AlertTitle className="text-[11px]">Backtest runs are unavailable</AlertTitle>
-                    <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                      <span>{(runsQuery.error as Error).message}</span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7"
-                        onClick={() => void runsQuery.refetch()}
-                        disabled={runsQuery.isFetching}
-                      >
-                        Retry
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : filteredRuns.length === 0 ? (
-                <div className="px-3 py-8 text-center">
-                  <p className="text-[13px] font-medium text-ink">No matching runs</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
-                    Adjust or reset filters in the top toolbar to reveal backtest runs.
-                  </p>
+              {runsListStatus.kind !== "ready" ? (
+                <div className="flex min-h-40 p-2">
+                  <PanelState testId="runs-list-state" status={runsListStatus} />
                 </div>
               ) : (
                 filteredRuns.map((run) => (
@@ -1481,17 +1472,12 @@ function RunsTab({
                   setIsCompareMode(false);
                 }}
               />
-            ) : runsQuery.isError ? (
-              <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-destructive" role="alert">
-                Run details are unavailable until the run list loads successfully.
-              </div>
+            ) : runsListStatus.kind === "loading" || runsListStatus.kind === "failed" || (!selectedRunId && runsListStatus.kind === "empty") ? (
+              // The list beside it says what is happening; this pane adds no second sign (#1000).
+              <div className="flex-1" />
             ) : !selectedRunId ? (
               <div className="flex flex-1 items-center justify-center p-8 text-[13px] text-ink-muted">
-                {runsQuery.isLoading
-                  ? "Loading…"
-                  : filteredRuns.length === 0
-                    ? "No runs match filters. Adjust filters above to inspect runs."
-                    : "Select a run from the list."}
+                Select a run from the list.
               </div>
             ) : openRunHidden ? (
               <div data-testid="run-hidden" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-[13px] text-ink-muted">

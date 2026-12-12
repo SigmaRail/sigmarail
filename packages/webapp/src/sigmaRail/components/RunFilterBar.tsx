@@ -209,9 +209,8 @@ export function RunFilterBar({
         {/* Filter Count & Reset */}
         <div className="flex items-center gap-2">
             <span className="whitespace-nowrap text-xs text-muted-foreground">
-            {loading ? (
-              <span data-testid="run-count-loading">Loading runs…</span>
-            ) : (
+            {/* While the list loads it says so itself; the count shows nothing (#1000). */}
+            {loading ? null : (
               <>
                 {updating ? "Searching… " : ""}
                 {filteredCount} / {runs.length} runs
