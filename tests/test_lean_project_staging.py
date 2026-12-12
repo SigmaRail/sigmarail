@@ -76,6 +76,64 @@ def test_a_paper_project_stages_the_same_source(tmp_path: Path) -> None:
     assert not any(p.name in {"ir", "runtime", "lean"} for p in folder.project.rglob("*") if p.is_dir())
 
 
+_OWN_PACKAGES = ("sigmarail_lab", "sigmarail_spec")
+
+
+def _unresolved_own_imports(root: Path) -> list[str]:
+    """Every ``sigmarail_lab``/``sigmarail_spec`` import in the staged project, lazy ones included,
+    that names no module inside it. A LEAN container runs ``main.py`` with only the project on
+    ``PYTHONPATH`` (``live.engine``, the LEAN CLI), so these must all resolve here."""
+    import ast
+
+    def exists(dotted: str) -> bool:
+        path = root.joinpath(*dotted.split("."))
+        return path.with_suffix(".py").is_file() or (path / "__init__.py").is_file()
+
+    missing = []
+    for file in sorted(root.rglob("*.py")):
+        rel = file.relative_to(root)
+        package = list(rel.parent.parts)
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    base = ".".join(package[: len(package) - node.level + 1] + ([base] if base else []))
+                # ``from pkg import name``: name is a submodule or an attribute of pkg.
+                names = [f"{base}.{alias.name}" if exists(f"{base}.{alias.name}") else base
+                         for alias in node.names]
+            else:
+                continue
+            for name in names:
+                if name.split(".")[0] in _OWN_PACKAGES and not exists(name):
+                    missing.append(f"{rel}:{node.lineno} {name}")
+    return missing
+
+
+def test_a_staged_backtest_project_imports_only_what_it_holds(tmp_path: Path) -> None:
+    staged = stage_lean_project(tmp_path, job_id="job-imports", strategy_id="strategy-abc")
+    assert _unresolved_own_imports(staged.root) == []
+
+
+def test_a_staged_paper_project_imports_only_what_it_holds(tmp_path: Path) -> None:
+    from sigmarail_lab.live import project
+
+    folder = project.deployment_folder(tmp_path, "dep-imports")
+    project.stage(folder, repo_root=REPO_ROOT, package={"hashes": {"package": "p" * 64}},
+                  deployment_id="dep-imports")
+    assert (folder.project / "main.py").read_bytes() == (
+        REPO_ROOT / "src/sigmarail_lab/v3/lean_main.py").read_bytes()
+    assert _unresolved_own_imports(folder.project) == []
+
+
+def test_the_import_check_sees_a_missing_module(tmp_path: Path) -> None:
+    (tmp_path / "sigmarail_lab").mkdir()
+    (tmp_path / "sigmarail_lab" / "__init__.py").write_text("")
+    (tmp_path / "main.py").write_text("def f():\n    from sigmarail_lab.runtime import ch_http\n")
+    assert _unresolved_own_imports(tmp_path) == ["main.py:2 sigmarail_lab.runtime"]
+
+
 def test_rejects_path_traversal_in_job_id(tmp_path: Path) -> None:
     import pytest
 
