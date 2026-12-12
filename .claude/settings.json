@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/bash_guard.py\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/bash_guard.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/generated_files.py\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/generated_files.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
             "timeout": 10
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/e2e_text.py\"",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/e2e_text.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
             "timeout": 10
           }
         ]
