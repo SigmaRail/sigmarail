@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { DescribedText, V3ExprViewProvider, fallbackDescription } from "./V3ExprView";
+import { DescribedText, V3ExprViewProvider, fallbackDescription, nodeWordsOf } from "./V3ExprView";
 
 describe("rules read as sentences (#671)", () => {
   it("shows each parameter's value beside its name, which stays as written", () => {
@@ -27,5 +27,16 @@ describe("rules read as sentences (#671)", () => {
     expect(fallbackDescription({ type: "ref", ns: "row", field: "closeunadj" }, titles)).toBe("Close, unadjusted as traded (price)");
     expect(fallbackDescription({ type: "ref", ns: "row", field: "volume" }, titles)).toBe("volume");
     expect(fallbackDescription({ type: "ref", ns: "param", field: "risk_pct" }, titles)).toBe("parameter risk_pct");
+  });
+
+  it("before the description arrives, a node reads by its served word and never by its type (#1004)", () => {
+    const titles = { "row.rs_rating": "Relative strength rating" };
+    const words = nodeWordsOf([{ type: "gte", label: "is at least" }, { type: "lag" }, { type: "not", title: "Not" }]);
+    expect(words).toEqual({ gte: "is at least", not: "Not" });
+    const gte = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 80 } } as never;
+    expect(fallbackDescription(gte, titles, words)).toBe("Relative strength rating is at least 80");
+    expect(fallbackDescription({ type: "not", item: gte } as never, titles, words)).toBe("Not …");
+    expect(fallbackDescription({ type: "lag", of: gte, sessions: { type: "lit", value: 1 } } as never, titles, words)).toBe("…");
+    expect(fallbackDescription({ type: "all", items: [gte] } as never, titles, words)).toBe("…");
   });
 });

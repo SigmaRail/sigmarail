@@ -4,6 +4,7 @@ import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 import { DescribedText, fallbackDescription, useExprView } from "./V3ExprView";
+import { fieldName, namespaceName, nodeName, servedLabel } from "../../lib/servedTitle";
 
 export type ExprExpect = "bool" | "number" | "any";
 
@@ -97,7 +98,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
         data-learn-pass
         data-path={`${path}:open`}
         aria-expanded={false}
-        aria-label={`Edit ${name}: ${view.descriptions[path] ?? fallbackDescription(value, view.fieldTitles)}`}
+        aria-label={`Edit ${name}: ${view.descriptions[path] ?? fallbackDescription(value, view.fieldTitles, view.nodeWords)}`}
         title="Edit"
         className="min-w-0 max-w-full flex-1 rounded border border-transparent px-1.5 py-1 text-left text-[12px] leading-snug text-ink [overflow-wrap:anywhere] hover:border-line hover:bg-surface-raised/60 focus:outline-none focus:ring-1 focus:ring-accent"
         onClick={() => view.setOpen(path, true)}
@@ -105,7 +106,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
         {view.descriptions[path] ? (
           <DescribedText text={view.descriptions[path]!} />
         ) : (
-          <span className="italic text-ink-muted">{fallbackDescription(value, view.fieldTitles)}</span>
+          <span className="italic text-ink-muted">{fallbackDescription(value, view.fieldTitles, view.nodeWords)}</span>
         )}
       </button>
     );
@@ -179,8 +180,9 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
     >
       <option value="">{!value && expect === "number" ? "or an expression…" : "Choose…"}</option>
       {nodes.map((n) => (
-        <option key={n.type} value={n.type}>
-          {n.type === "ref" ? "field" : n.type === "lit" ? "value" : n.label ? `${n.type} (${n.label})` : n.type}
+        <option key={n.type} value={n.type} title={`Exact name: ${n.type}`}>
+          {/* The node's served title or word, never its type alone (#1004). */}
+          {n.type === "ref" ? "field" : n.type === "lit" ? "value" : servedLabel(nodeName(authoring, n.type))}
         </option>
       ))}
     </select>
@@ -306,7 +308,7 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                     key={i}
                     topic="glossary:test"
                     id={itemPath}
-                    value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item, view?.fieldTitles)}
+                    value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item, view?.fieldTitles, view?.nodeWords)}
                   >
                     {row}
                   </Learnable>
@@ -381,6 +383,24 @@ function FieldCaption({ field }: { field: FieldChoice }) {
 }
 
 /** The fields a reference in `ns` may name here: only those of the expected type. */
+/** The price basis in words; Studio's own, as no text is served for it yet (#1004 gap list). */
+const BASIS_WORDS: Record<string, string> = {
+  raw: "as traded",
+  split_adjusted: "split-adjusted",
+  total_return: "total return",
+};
+
+/**
+ * A field as the picker lists it: its served title (#1004). Parameters and definitions are the
+ * author's own names and read as written. Where two fields share a title, the exact name follows
+ * it so they read apart.
+ */
+function choiceLabel(authoring: V3Authoring, ns: string, name: string, repeated = false): string {
+  if (ns === "param" || ns === "def") return name;
+  const label = servedLabel(fieldName(authoring, ns, name));
+  return repeated ? `${label} (${name})` : label;
+}
+
 export function fieldChoices(
   ns: string,
   expect: ExprExpect,
@@ -428,6 +448,16 @@ function RefEditor({
   const choices = useMemo(() => fieldChoices(ns, expect, authoring, doc), [ns, expect, authoring, doc]);
   const field = typeof value.field === "string" ? value.field : "";
   const selected = choices.find((c) => c.name === field);
+  const repeatedTitles = useMemo(() => {
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    for (const c of choices) {
+      if (!c.title) continue;
+      if (seen.has(c.title)) repeated.add(c.title);
+      seen.add(c.title);
+    }
+    return repeated;
+  }, [choices]);
 
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-1">
@@ -442,8 +472,8 @@ function RefEditor({
       >
         <option value="">ns…</option>
         {namespaces.map((n) => (
-          <option key={n} value={n}>
-            {n}
+          <option key={n} value={n} title={`Exact name: ${n}`}>
+            {servedLabel(namespaceName(authoring, n))}
           </option>
         ))}
       </select>
@@ -458,11 +488,11 @@ function RefEditor({
         disabled={!ns}
       >
         <option value="">field…</option>
-        {field && !selected ? <option value={field}>{field} (not offered here)</option> : null}
+        {field && !selected ? <option value={field}>{choiceLabel(authoring, ns, field)} (not offered here)</option> : null}
         {choices.map((c) => (
-          <option key={c.name} value={c.name} title={c.meaning ?? c.description}>
-            {c.name}
-            {c.basis && c.basis !== "none" ? ` · ${c.basis.replace(/_/g, "-")}` : ""}
+          <option key={c.name} value={c.name} title={`${c.meaning ?? c.description ?? ""}${c.meaning || c.description ? " " : ""}Exact name: ${c.name}`}>
+            {choiceLabel(authoring, ns, c.name, repeatedTitles.has(c.title ?? ""))}
+            {c.basis && BASIS_WORDS[c.basis] ? ` · ${BASIS_WORDS[c.basis]}` : ""}
           </option>
         ))}
       </select>

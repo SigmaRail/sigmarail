@@ -424,7 +424,7 @@ export function V3StrategyPanel({
       const kept = earlier?.conflicts.filter((c) => !result.conflicts.some((n) => n.key === c.key)) ?? [];
       const conflicts = [...kept, ...result.conflicts];
       setPending(conflicts.length ? { conflicts, mine: earlier?.mine ?? result.mine } : null);
-      const what = [...result.changed].map(describeItemKey).join(", ");
+      const what = [...result.changed].map((key) => describeItemKey(key, authoringQuery.data?.allocation.fields)).join(", ");
       setRemoteNotice(
         `Updated by ${describeSaver(detail.last_saved)} at ${formatTime(detail.last_saved?.at ?? detail.updated_at)}` +
           (what ? `. Changed: ${what}.` : "."),
@@ -434,7 +434,7 @@ export function V3StrategyPanel({
     } finally {
       pulling.current = false;
     }
-  }, [loaded?.ir_id, applyDetail]);
+  }, [loaded?.ir_id, applyDetail, authoringQuery.data]);
 
   const headQuery = useQuery({
     queryKey: ["strategy-head", loaded?.ir_id],
@@ -673,8 +673,8 @@ export function V3StrategyPanel({
     if (otherTab && base && savedDoc && !otherTabPending) setOtherTab(null);
   }, [otherTab, base, savedDoc, otherTabPending]);
   const otherTabChanges = useMemo(
-    () => (otherTab && base && savedDoc ? describeTabChanges(otherTab.base ?? base.doc, otherTab.doc, savedDoc) : ""),
-    [otherTab, base, savedDoc],
+    () => (otherTab && base && savedDoc ? describeTabChanges(otherTab.base ?? base.doc, otherTab.doc, savedDoc, 3, authoringQuery.data?.allocation.fields) : ""),
+    [otherTab, base, savedDoc, authoringQuery.data],
   );
 
   /** Keep this tab's edits: they are written now, and the other tab is told in turn. */
@@ -1174,7 +1174,7 @@ export function V3StrategyPanel({
             {remoteNotice}
           </div>
         ) : null}
-        {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} /> : null}
+        {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} allocationFields={authoringQuery.data?.allocation.fields} /> : null}
         {error ? (
           <div role="alert" className="rounded border border-danger/30 bg-danger-soft px-3 py-2 text-[12px] text-danger">
             {error}

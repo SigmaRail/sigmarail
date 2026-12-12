@@ -33,6 +33,14 @@ function named(kind: ServedKind, exact: string, title: string | null | undefined
   return { text: exact, exact, source: "none" };
 }
 
+/**
+ * A served name as plain text, for a place that can't style it (a select's option, an aria-label):
+ * its title or comment, or the exact name followed by "(no plain name yet)".
+ */
+export function servedLabel(name: ServedName): string {
+  return name.source === "none" ? `${name.exact} (${NO_PLAIN_NAME})` : name.text;
+}
+
 /** The names looked up this session that had no served title or comment, for the #1004 gap list. */
 export function missingTitles(): Gap[] {
   return [...gaps.values()].sort((a, b) => `${a.kind}:${a.name}`.localeCompare(`${b.kind}:${b.name}`));

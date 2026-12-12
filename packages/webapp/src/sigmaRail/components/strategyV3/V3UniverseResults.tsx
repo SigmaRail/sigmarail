@@ -249,7 +249,7 @@ export function V3UniverseResults({
     for (const [name, expr] of Object.entries(doc.universe.query?.fields ?? {})) {
       const plain = expr.type === "ref" && expr.ns === "row" ? authoring?.fields.find((f) => f.ns === "row" && f.name === expr.field) : undefined;
       if (plain?.title && name !== "ticker") labels[name] = plain.title;
-      titles[name] = `${name} = ${view?.descriptions[`universe.query.fields.${name}`] ?? fallbackDescription(expr, view?.fieldTitles)}`;
+      titles[name] = `${name} = ${view?.descriptions[`universe.query.fields.${name}`] ?? fallbackDescription(expr, view?.fieldTitles, view?.nodeWords)}`;
     }
     return { columnLabels: labels, columnTitles: titles };
   }, [doc.universe.query?.fields, authoring, view?.descriptions]);

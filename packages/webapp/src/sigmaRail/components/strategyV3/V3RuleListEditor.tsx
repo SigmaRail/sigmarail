@@ -5,6 +5,8 @@ import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { DescribedText, useExprView } from "./V3ExprView";
+import { actionName, servedLabel } from "../../lib/servedTitle";
+import { ServedNameText } from "../ServedNameText";
 import { actionValue, exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
@@ -212,8 +214,8 @@ export function V3RuleListEditor({
                 >
                   <option value="">+ add action…</option>
                   {actionMetas.map((m) => (
-                    <option key={m.type} value={m.type}>
-                      {m.type}
+                    <option key={m.type} value={m.type} title={`Exact name: ${m.type}`}>
+                      {servedLabel(actionName(authoring, m.type))}
                     </option>
                   ))}
                 </select>
@@ -275,7 +277,8 @@ function ActionCard({
   return (
     <Learnable topic={`action:${action.type}`} id={learnId} value={actionValue(action, doc, describe)}>
     <div className="flex flex-wrap items-center gap-2 rounded border border-line/70 bg-surface-raised/40 px-2 py-1.5">
-      <span className="font-mono text-[11px] font-semibold text-ink">{action.type}</span>
+      {/* The action's served title; its exact name is in the hover (#1004). */}
+      <ServedNameText name={actionName(authoring, action.type)} className="text-[11px] font-semibold text-ink" />
       {!meta ? <span className="text-[11px] text-danger">not allowed in this slot</span> : null}
       {meta?.fields.map((field) => {
         const current = action[field.name];
@@ -370,7 +373,7 @@ function ActionCard({
         }
         return null;
       })}
-      <button type="button" aria-label={`Remove ${action.type}`} className="ml-auto px-1 text-[11px] text-ink-muted hover:text-danger" onClick={onRemove}>
+      <button type="button" aria-label={`Remove ${servedLabel(actionName(authoring, action.type))}`} className="ml-auto px-1 text-[11px] text-ink-muted hover:text-danger" onClick={onRemove}>
         ×
       </button>
     </div>

@@ -4,6 +4,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { cn } from "../../lib/utils";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { useExprView } from "./V3ExprView";
+import { servedLabel } from "../../lib/servedTitle";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 
 /**
@@ -307,14 +308,14 @@ function AddColumn({
                 <button
                   type="button"
                   className={itemClass}
-                  title={f.meaning ?? f.description}
+                  title={`${f.meaning ?? f.description ?? ""}${f.meaning || f.description ? " " : ""}Exact name: ${f.name}`}
                   onClick={() => {
                     close();
                     onPick(f.name);
                   }}
                 >
-                  <span className="block">{f.title ?? f.name}</span>
-                  <span className="block font-mono text-[10px] text-ink-muted">{f.name}</span>
+                  {/* The served title; the exact name is in the hover, not printed beside it (#1004). */}
+                  <span className="block">{servedLabel({ text: f.title || f.description || f.name, exact: f.name, source: f.title || f.description ? "title" : "none" })}</span>
                 </button>
               </li>
             ))}

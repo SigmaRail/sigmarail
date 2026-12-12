@@ -1,5 +1,6 @@
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { describeItemKey, type V3MergeConflict, type V3Resolution } from "./v3Merge";
+import type { V3FieldMeta } from "./v3Document";
 
 /** One side of a conflict in a line: a rule's label, or the value itself. */
 export function summarizeValue(value: unknown): string {
@@ -15,10 +16,12 @@ export function summarizeValue(value: unknown): string {
 export type V3ConflictPanelProps = {
   conflicts: V3MergeConflict[];
   onResolve: (conflict: V3MergeConflict, choice: V3Resolution) => void;
+  /** The served allocation fields, so an allocation conflict reads by its title (#1004). */
+  allocationFields?: V3FieldMeta[];
 };
 
 /** Items both authors changed differently; saving waits until each is resolved (section 6.3). */
-export function V3ConflictPanel({ conflicts, onResolve }: V3ConflictPanelProps) {
+export function V3ConflictPanel({ conflicts, onResolve, allocationFields }: V3ConflictPanelProps) {
   if (conflicts.length === 0) return null;
   return (
     <section
@@ -36,7 +39,7 @@ export function V3ConflictPanel({ conflicts, onResolve }: V3ConflictPanelProps) 
             data-conflict={conflict.key}
             className="flex flex-wrap items-center gap-2 rounded border border-line bg-surface px-2 py-1.5"
           >
-            <span className="font-semibold">{describeItemKey(conflict.key)}</span>
+            <span className="font-semibold">{describeItemKey(conflict.key, allocationFields)}</span>
             <span className="text-[11px] text-ink-muted">
               mine: {summarizeValue(conflict.mine)} · theirs: {summarizeValue(conflict.theirs)}
             </span>

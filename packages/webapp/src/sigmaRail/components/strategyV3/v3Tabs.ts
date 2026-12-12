@@ -16,7 +16,8 @@ import {
   mergeDocuments,
   type V3MergeResult,
 } from "./v3Merge";
-import type { V3Document } from "./v3Document";
+import type { V3Document, V3FieldMeta } from "./v3Document";
+import { modelFieldName, servedLabel } from "../../lib/servedTitle";
 
 /** Items the other tab edited (from `theirBase` to `theirs`) that differ from this tab's `mine`. */
 export function otherTabEdits(theirBase: V3Document, theirs: V3Document, mine: V3Document): string[] {
@@ -56,7 +57,8 @@ function describeQueryChange(before: unknown, after: unknown): string[] {
     if (field === "limit") {
       parts.push(`limit ${from ?? (b[field] == null ? "none" : "expression")} → ${to ?? (a[field] == null ? "none" : "expression")}`);
     } else {
-      parts.push(QUERY_PARTS[field] ?? `Universe query ${field.replace(/_/g, " ")}`);
+      // A part with no words here reads by its exact name, marked, never with spaces for underscores (#1004).
+      parts.push(QUERY_PARTS[field] ?? `Universe query ${servedLabel({ text: field, exact: field, source: "none" })}`);
     }
   }
   return parts.length ? parts : ["Universe query"];
@@ -66,7 +68,13 @@ function describeQueryChange(before: unknown, after: unknown): string[] {
  * "min_rs 80 → 85, limit 50 → 40, Alpha rule a2": what the other tab changed that this tab does
  * not have. Each change reads from the value this tab holds now, saved or not, to theirs (#548).
  */
-export function describeTabChanges(theirBase: V3Document, theirs: V3Document, mine: V3Document, limit = 3): string {
+export function describeTabChanges(
+  theirBase: V3Document,
+  theirs: V3Document,
+  mine: V3Document,
+  limit = 3,
+  allocationFields?: V3FieldMeta[],
+): string {
   const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !k.endsWith(".order"));
   const before = items(mine);
   const after = items(theirs);
@@ -80,11 +88,12 @@ export function describeTabChanges(theirBase: V3Document, theirs: V3Document, mi
     if (key.startsWith("portfolio.allocation.")) {
       const from = literalValue(before[key]);
       const to = literalValue(after[key]);
-      if (from !== null && to !== null) return [`${key.slice(21)} ${from} → ${to}`];
+      const name = servedLabel(modelFieldName(allocationFields, "allocation", key.slice(21)));
+      if (from !== null && to !== null) return [`${name} ${from} → ${to}`];
     }
     if (key === "universe.query") return describeQueryChange(before[key], after[key]);
     if (key === "name") return [`name “${String(after[key] ?? "")}”`];
-    return [describeItemKey(key)];
+    return [describeItemKey(key, allocationFields)];
   });
   const parts = all.slice(0, limit);
   if (all.length > limit) parts.push(`${all.length - limit} more`);
