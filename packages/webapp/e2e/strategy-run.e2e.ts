@@ -91,13 +91,16 @@ test(
     await expect(row).toHaveCount(1, { timeout: PAGE_TIMEOUT_MS });
     await expect(row).toContainText('Done', { timeout: PAGE_TIMEOUT_MS });
     await expect(row).toContainText('E2E trend breakout');
-    // A gain reads "Return +5.2%", a loss "Return -3.1%".
-    await expect(row).toContainText(/Return [+-]?\d/);
+    // A gain reads "Total return +5.2%", a loss "Total return −3.1%" with a true minus, a flat run
+    // "Total return 0.0%" (#1003).
+    await expect(row).toContainText(/Total return [+−]?\d+\.\d%/);
 
     // Selecting the run opens its report with the same order count.
     await row.click();
     const metrics = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Metrics', exact: true }) });
     const orders = metrics.getByText('Orders', { exact: true }).locator('xpath=..');
-    await expect(orders).toHaveText(new RegExp(`^Orders\\s*${Number(report.metrics.total_orders)}$`), { timeout: PAGE_TIMEOUT_MS });
+    // The count is written with grouped digits, "1,234" (#1003).
+    const orderCount = Number(report.metrics.total_orders).toLocaleString("en-US");
+    await expect(orders).toHaveText(new RegExp(`^Orders\\s*${orderCount}$`), { timeout: PAGE_TIMEOUT_MS });
   }
 );
