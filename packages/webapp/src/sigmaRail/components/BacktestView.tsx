@@ -246,8 +246,8 @@ function RunListItem({
               onViewLog(run.run_id, run.ir_id, run.status);
             }}
             className="h-6 px-1.5 text-[10px]"
-            title="View error log"
-            aria-label="View error log"
+            title="View log"
+            aria-label="View log"
           >
             Log
           </Button>

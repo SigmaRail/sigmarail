@@ -67,3 +67,16 @@ describe("run pages show the run's timing (#842)", () => {
     expect(timing).toHaveTextContent("Timing: Trade at the close");
   });
 });
+
+describe("a stopped run's log button (#1004 step 6, designer)", () => {
+  it("is named for the log, not an error, on a cancelled run", async () => {
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([
+      ...RUNS,
+      { run_id: "run-stopped-3", ir_id: "ir-3", spec_title: "Stopped run", status: "cancelled" },
+    ]);
+    renderRun("/en/backtests/run-close-1/overview");
+    const row = await rowFor("Stopped run");
+    expect(within(row).getByRole("button", { name: "View log" })).toHaveTextContent("Log");
+    expect(within(row).queryByRole("button", { name: /error/i })).toBeNull();
+  });
+});

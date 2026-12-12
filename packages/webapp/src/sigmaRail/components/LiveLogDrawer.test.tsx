@@ -27,3 +27,23 @@ describe("the execution log names its backtest and strategy, never a cut id (#10
     expect(screen.getByText("Strategy: name not recorded")).toBeInTheDocument();
   });
 });
+
+describe("a finished run's log window says what happened (#1004 step 6, designer)", () => {
+  const { fetchBacktestJobLog } = jest.requireMock("../api/backtests") as { fetchBacktestJobLog: jest.Mock };
+
+  it("says no log was recorded, names the status as a word, and shows no server path", async () => {
+    fetchBacktestJobLog.mockResolvedValueOnce({ lines: [], log_path: "results/35a1f59d-2855-4000-8000-000000000000/lean-backtest.log" });
+    renderDrawer({ status: "cancelled" });
+    expect(await screen.findByText("No log was recorded for this run.")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting/)).toBeNull();
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
+    expect(screen.queryByText(/lean-backtest\.log|results\//)).toBeNull();
+  });
+
+  it("still waits for lines while the run is live", async () => {
+    fetchBacktestJobLog.mockResolvedValueOnce({ lines: [], log_path: null });
+    renderDrawer({ status: "running" });
+    expect(await screen.findByText("Waiting for the first log lines…")).toBeInTheDocument();
+    expect(screen.getByText("Running")).toBeInTheDocument();
+  });
+});

@@ -1,5 +1,5 @@
 import { IdBadge } from "./IdBadge";
-import { plainCode } from "../lib/servedTitle";
+import { runStatusWord } from "../lib/runListWords";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchBacktestJobLog } from "../api/backtests";
@@ -70,7 +70,7 @@ export function LiveLogDrawer({
               <DialogTitle className="text-sm font-semibold">Execution log</DialogTitle>
               <IdBadge kind="backtest" id={jobId} />
               <Badge variant={isLive ? "success" : "muted"} className="text-[10px]">
-                {plainCode(status || "running")}
+                {runStatusWord(status || "running")}
               </Badge>
             </div>
             {irId ? (
@@ -116,7 +116,11 @@ export function LiveLogDrawer({
             <div className="text-slate-400">Connecting to execution output…</div>
           ) : lines.length === 0 ? (
             <div className="text-slate-400">
-              {filterText ? "No log lines match this filter." : "Waiting for initial engine logs…"}
+              {filterText
+                ? "No log lines match this filter."
+                : isLive
+                  ? "Waiting for the first log lines…"
+                  : "No log was recorded for this run."}
             </div>
           ) : (
             lines.map((line, index) => {
@@ -141,10 +145,7 @@ export function LiveLogDrawer({
         </div>
 
         <div className="flex flex-col gap-1 border-t px-4 py-2 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <span className="min-w-0 break-all font-mono">
-            Output: {logQuery.data?.log_path || `results/${jobId}/lean-backtest.log`}
-          </span>
-          <span className="shrink-0">{isLive ? "Streaming live output" : "Run finished"}</span>
+          <span className="shrink-0 sm:ml-auto">{isLive ? "Streaming live output" : "Run finished"}</span>
         </div>
       </DialogContent>
     </Dialog>
