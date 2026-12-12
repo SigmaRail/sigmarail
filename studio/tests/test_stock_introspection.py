@@ -314,7 +314,7 @@ def seeded(global_client):
         for table in _SEEDED_TABLES:
             global_client.command(f"DELETE FROM {table} WHERE ticker LIKE 'ZZQ%'")
 
-    def summary(candles, *, forecast_row=None, peers=(), as_of_index=-1):
+    def summary(candles, *, forecast_row=None, peers=(), peer_forecasts=None, as_of_index=-1):
         as_of = _day(candles[as_of_index][0])
         _insert(global_client, "screener_price_tech_daily", [
             {"ticker": "ZZQ", "date": _day(d), "open": close, "high": close, "low": close,
@@ -338,6 +338,9 @@ def seeded(global_client):
                  "category": "Domestic Common Stock"}
                 for t in peers
             ])
+        if peer_forecasts:
+            _insert(global_client, "screener_forecast_models_daily",
+                    [{"ticker": t, "date": as_of, **row} for t, row in peer_forecasts.items()])
         return stock_introspection.get_stock_introspection(
             global_client, "ZZQ", as_of.isoformat(), history_days=30, include_dossier=bool(peers)
         )
@@ -392,6 +395,8 @@ def test_a_loss_is_served_as_reported_and_nothing_is_projected_from_it(seeded):
     # Both profitable days traded at 20x, so their lines are EPS x 20.
     assert [c["eps_line_val"] for c in series] == [None, 20.0, 40.0, None]
     assert [c.get("fair_value_price") for c in series] == [None, 20.0, 40.0, None]
+    assert [[c.get(k) for k in ("fv_band_p30", "fv_band_p10", "fv_band_m10", "fv_band_m30")]
+            for c in series] == [[None] * 4, [26.0, 22.0, 18.0, 14.0], [52.0, 44.0, 36.0, 28.0], [None] * 4]
     assert out["valuation_forecast"] == {
         **_UNKNOWN_FORECAST,
         "historical_median_pe": 20.0,
@@ -400,6 +405,46 @@ def test_a_loss_is_served_as_reported_and_nothing_is_projected_from_it(seeded):
         "valuation_spread_pct": None,
         "valuation_status": None,
     }
+
+
+def test_a_loss_between_two_profitable_reports_is_not_interpolated_over(seeded):
+    # Both profits are quarterly reports, so the days between them are interpolated.
+    out = seeded([(1, 20.0, 1.0, 0.25), (2, 10.0, -0.5, -1.0), (3, 40.0, 2.0, 0.5)])
+
+    series = out["chart_series"]
+    assert [c["eps_trailing_12m"] for c in series] == [1.0, -0.5, 2.0]
+    for key in ("eps_line_val", "normal_pe_val", "fair_value_price"):
+        assert [c.get(key) for c in series] == [20.0, None, 40.0], key
+    assert [c.get("fair_value_15pe") for c in series] == [15.0, None, 30.0]
+    assert [c.get("fv_band_p30") for c in series] == [26.0, None, 52.0]
+
+
+def test_an_unreported_day_between_or_after_profits_stays_unknown(seeded):
+    # The quarter figure changes every day, so each day is a report.
+    out = seeded([(1, 20.0, 1.0, 0.25), (2, 20.0, None, 0.3), (3, 40.0, 2.0, 0.5), (4, 40.0, None, 0.6)])
+
+    series = out["chart_series"]
+    assert [c["eps_trailing_12m"] for c in series] == [1.0, None, 2.0, None]
+    for key in ("eps_line_val", "normal_pe_val", "fair_value_price"):
+        assert [c.get(key) for c in series] == [20.0, None, 40.0, None], key
+    assert [c.get("fair_value_15pe") for c in series] == [15.0, None, 30.0, None]
+    assert [c.get("fv_band_p30") for c in series] == [26.0, None, 52.0, None]
+
+
+def test_break_even_trailing_earnings_project_nothing(seeded):
+    out = seeded([(3, 40.0, 2.0, 0.5), (4, 40.0, 0.0, -0.5)], forecast_row=_FORECAST_ROW)
+
+    assert out["valuation_forecast"] == {
+        **_UNKNOWN_FORECAST,
+        "historical_median_pe": 20.0,
+        "ttm_eps": 0.0,
+        "fair_value_price": None,
+        "valuation_spread_pct": None,
+        "valuation_status": None,
+    }
+    series = out["chart_series"]
+    assert [c["time"] for c in series] == ["2031-12-03", "2031-12-04"]
+    assert [c["eps_line_val"] for c in series] == [40.0, None]
 
 
 def test_earnings_without_a_forecast_row_assume_no_growth_rate(seeded):
@@ -434,8 +479,9 @@ def test_earnings_with_a_forecast_row_still_project_it(seeded):
         "valuation_spread_pct": 0.0,
         "valuation_status": "Fairly Valued",
     }
-    ahead = [c for c in out["chart_series"] if c["is_forecast"]]
-    assert ahead and ahead[0]["eps_trailing_12m"] > 2.0
+    # The first session after Thursday 2031-12-04: EPS 2.0 grown 1/252 of a year at 10%, at 20x.
+    ahead = next(c for c in out["chart_series"] if c["is_forecast"])
+    assert (ahead["time"], ahead["eps_trailing_12m"], ahead["normal_pe_val"]) == ("2031-12-05", 2.001, 40.02)
 
 
 def test_no_usable_price_to_earnings_history_leaves_the_median_multiple_unknown(seeded):
@@ -452,21 +498,29 @@ def test_no_usable_price_to_earnings_history_leaves_the_median_multiple_unknown(
     assert (today["eps_line_val"], today["normal_pe_val"], today["fair_value_15pe"]) == (None, None, 1.5)
     ahead = next(c for c in out["chart_series"] if c["is_forecast"])
     assert (ahead["normal_pe_val"], ahead["fv_band_p30"]) == (None, None)
-    assert ahead["fair_value_15pe"] is not None
+    assert ahead["fair_value_15pe"] == 1.5  # EPS 0.1, one session on, at 15x
 
 
-def test_a_peer_without_a_forecast_row_reads_unknown(seeded):
+def test_each_peer_reads_its_own_forecast_row_or_unknown(seeded):
     """An unmatched join answers ClickHouse's type defaults (zeros and an empty string)."""
-    out = seeded([(4, 40.0, 2.0, 0.5)], peers=("ZZQA", "ZZQB", "ZZQC"))
+    out = seeded([(4, 40.0, 2.0, 0.5)], peers=("ZZQA", "ZZQB", "ZZQC"), peer_forecasts={"ZZQB": {
+        "growth_rate_pct": 12.5, "historical_median_pe": 25.0, "target_price_15x": 30.0,
+        "target_price_normal_pe": 62.5, "fwd_cagr_2y_normal_pe": 8.5, "valuation_spread_pct": -10.0,
+        "valuation_status": "Modestly Undervalued",
+    }})
 
-    assert sorted(p["ticker"] for p in out["industry_peers"]) == ["ZZQA", "ZZQB", "ZZQC"]
-    assert {**out["industry_peers"][0], "ticker": "ZZQA"} == {
-        "ticker": "ZZQA", "company_name": "Peer Co", "peer_group": "ZZQ Industry",
-        "close": 50.0, "rs_rating": 80.0,
-        "growth_rate_pct": None, "historical_median_pe": None, "target_price_15x": None,
-        "target_price_normal_pe": None, "fwd_cagr_2y_normal_pe": None,
-        "valuation_spread_pct": None, "valuation_status": None,
-    }
+    priced = {"company_name": "Peer Co", "peer_group": "ZZQ Industry", "close": 50.0, "rs_rating": 80.0}
+    unknown = dict.fromkeys(
+        ("growth_rate_pct", "historical_median_pe", "target_price_15x", "target_price_normal_pe",
+         "fwd_cagr_2y_normal_pe", "valuation_spread_pct", "valuation_status")
+    )
+    assert sorted(out["industry_peers"], key=lambda p: p["ticker"]) == [
+        {"ticker": "ZZQA", **priced, **unknown},
+        {"ticker": "ZZQB", **priced, "growth_rate_pct": 12.5, "historical_median_pe": 25.0,
+         "target_price_15x": 30.0, "target_price_normal_pe": 62.5, "fwd_cagr_2y_normal_pe": 8.5,
+         "valuation_spread_pct": -10.0, "valuation_status": "Modestly Undervalued"},
+        {"ticker": "ZZQC", **priced, **unknown},
+    ]
 
 
 def test_a_historical_date_without_earnings_compares_later_reports_with_no_forecast(seeded):
