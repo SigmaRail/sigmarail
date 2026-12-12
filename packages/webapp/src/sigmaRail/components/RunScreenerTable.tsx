@@ -1,3 +1,4 @@
+import { formatDateTime, MISSING } from "../lib/format";
 import { IdBadge } from "./IdBadge";
 import { ScrollText } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -187,7 +188,7 @@ export function RunScreenerTable({
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
                     {renderStatus(run)}
                     {run.is_shared ? <Badge variant="muted" className="px-2 py-0.5 text-[10px]">Shared</Badge> : null}
-                    <span>{run.run_timestamp?.slice(0, 16) || "—"}</span>
+                    <span>{run.run_timestamp ? formatDateTime(run.run_timestamp) : MISSING}</span>
                     {runTiming(run.schedule) ? <span data-testid="run-timing">{runTiming(run.schedule)}</span> : null}
                   </div>
                 </div>
@@ -328,7 +329,7 @@ export function RunScreenerTable({
                               onViewLog(r.run_id, r.ir_id, r.status);
                             }}
                             className="h-7 w-7"
-                            aria-label={`View log for ${r.run_id}`}
+                            aria-label={`View log for ${r.spec_title || "a strategy with no name recorded"}, ${r.run_timestamp ? formatDateTime(r.run_timestamp) : "time not recorded"}`}
                             title="View log"
                           >
                             <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
@@ -349,7 +350,7 @@ export function RunScreenerTable({
                       </div>
                       <div className="flex items-center gap-2 text-[10px] text-ink-muted font-mono">
                         <IdBadge kind="backtest" id={r.run_id} />
-                        <span>{r.run_timestamp?.slice(0, 16) || "—"}</span>
+                        <span>{r.run_timestamp ? formatDateTime(r.run_timestamp) : MISSING}</span>
                         {runTiming(r.schedule) ? (
                           <span data-testid="run-timing" className="font-sans">{runTiming(r.schedule)}</span>
                         ) : null}

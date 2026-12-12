@@ -47,3 +47,14 @@ describe("a finished run's log window says what happened (#1004 step 6, designer
     expect(screen.getByText("Running")).toBeInTheDocument();
   });
 });
+
+describe("a log that couldn't be read is not called empty (#1040, Architect)", () => {
+  const { fetchBacktestJobLog } = jest.requireMock("../api/backtests") as { fetchBacktestJobLog: jest.Mock };
+
+  it("says the log couldn't be loaded, not that none was recorded", async () => {
+    fetchBacktestJobLog.mockRejectedValueOnce(new Error("Log file is locked"));
+    renderDrawer({ status: "done" });
+    expect(await screen.findByText(/^The log couldn't be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText("No log was recorded for this run.")).toBeNull();
+  });
+});

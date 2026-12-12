@@ -1,3 +1,5 @@
+// Keep this module import-free: a test loads it alone in a child Node with another time zone
+// (format.test.ts, "never moves a market session date"), where no other module resolves.
 /**
  * The one place Studio turns a value into text (#1003): dates, percents, money, counts and
  * durations, by the Product designer's rules on #1003. The backend serves values (rates as

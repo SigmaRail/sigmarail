@@ -1,3 +1,4 @@
+import { errorText } from "./RequestState";
 import { IdBadge } from "./IdBadge";
 import { runStatusWord } from "../lib/runListWords";
 import { useQuery } from "@tanstack/react-query";
@@ -114,6 +115,11 @@ export function LiveLogDrawer({
         >
           {logQuery.isLoading && lines.length === 0 ? (
             <div className="text-slate-400">Connecting to execution output…</div>
+          ) : logQuery.isError && lines.length === 0 ? (
+            // A failed read says nothing about the run: never "No log was recorded" (#1040, Architect).
+            <div className="text-slate-400">
+              {`The log couldn't be loaded. ${errorText(logQuery.error, "Try again in a moment.")}`}
+            </div>
           ) : lines.length === 0 ? (
             <div className="text-slate-400">
               {filterText
