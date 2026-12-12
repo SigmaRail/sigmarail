@@ -61,9 +61,10 @@ def fill(file_name: str, start: str = "1990-01-01", end: str = "2030-12-31", par
 def run(statements: Iterable[str], query: str) -> list[list[str]]:
     """Run the statements, then the query; rows come back as lists of text (``\\N`` is NULL)."""
     sql = "".join(statements) + query.rstrip().rstrip(";") + " FORMAT TSV;"
+    # On stdin: a long setup exceeds Linux's 128 KiB limit on one argument (#1032).
     done = subprocess.run(
-        ["clickhouse", "local", "--multiquery", "--query", sql],
-        capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL,
+        ["clickhouse", "local", "--multiquery"], input=sql,
+        capture_output=True, text=True, timeout=180,
     )
     assert done.returncode == 0, done.stderr[:1500] + " ... " + done.stderr[-500:]
     return [line.split("\t") for line in done.stdout.splitlines()]
