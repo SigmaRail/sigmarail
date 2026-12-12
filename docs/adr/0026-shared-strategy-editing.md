@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-11-30, #85)
 - **Date:** 2026-11-30
+- **Amended:** 2026-12-11 (#1004), rule 7, Proposed: a served version hash carries the time that version was first saved. Need: the product designer's Done-when line 3 on #1004: "A version is named by when it was saved, not only by its hash." It is on the M3 path. On Deploy a person picks the version to promote and paper trade from a list that reads "version #24258416" (`PromotePanel.tsx`), and can't tell one version from another. Cost: five `*_saved_at` keys on four answers where a person chooses or names a version, and their MCP operations; one grouped lookup per answer, `api.graphql` descriptions, and the webapp's hand-written types (`types.ts`); no new store.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.12; refines its `strategy.patch` row. Builds on 0009, 0014 and 0025.
 
 ## Decision
@@ -12,6 +13,21 @@
 4. **Studio merges by rule when someone else saved.** When the stored document changes during an edit, Studio compares three documents: the one the edit started from, the local edits and the stored one. Changes to different rules (matched by `id`), params, defs, allocation fields and other parts combine automatically. Only changes to the same item ask the person to choose.
 5. **Agents edit with small operations, applied in one step.** An MCP edit tool takes operations addressed by ID, never by position: add a rule after `a1`, move `p2`, remove `r1`, set `alpha.rules[id=a2].when`, set `portfolio.allocation.max_positions`, set `params.target`. The server reads the document, applies the operations, validates and saves in one transaction against the given hash. It returns the new hash, the diagnostics and each touched rule's readable description. `sigmarail-spec` defines the operations and a pure function that applies them.
 6. **Each save is kept in a history.** The history records the document, its hash, who saved it (person or agent) and when. It provides attribution and undo.
+7. **A served version hash carries when that version was first saved** (amended 2026-12-11, #1004).
+   - Where a person chooses or names a version, the backend serves beside its content hash the time that version was first saved. That is in GraphQL and the SigmaRail MCP alike; all of these are inside `GenericScalar` answers, so `api.graphql` changes only in descriptions. The keys:
+
+     | Answer | Hash served today | Added beside it |
+     |---|---|---|
+     | `sigmarailBacktestRuns`, a completed run | `ir_content_hash` | `ir_content_saved_at` |
+     | `sigmarailBacktestJob` | `strategy_content_hash` | `strategy_content_saved_at` |
+     | a deployment (0103 rule 2) | `strategy_content_hash` | `strategy_content_saved_at` |
+     | `sigmarailStrategyEvidence` | `versions[].content_hash`, `current_content_hash` | `versions[].saved_at`, `current_saved_at` |
+
+     Deploy names the version to promote from the deployment's hash, so the gate needs no key of its own. A run list's unfinished job rows serve no hash today and stay as they are. The other hashes (optimizations, `spec_ir_content_hash`, `base_strategy_content_hash`, the report's provenance) are technical detail and stay bare until a page names a version by them.
+   - **The value:** the `created_at` of the earliest rule 6 history entry of that strategy with that content hash, in UTC. The first save, because a version's name should never change. A later save of the same content, as after an undo, doesn't rename it.
+   - **Scope.** The lookup goes through the strategy the answer already resolved for the caller, by its record, never by `ir_id` or hash alone, so it can't read another workspace's history. A shared strategy has one history, so everyone who can see it sees the same time.
+   - **No entry, no time.** A hash with no history entry serves null: a version saved before the history existed. That is 53 of the 118 backtest records in staging's database on 2026-12-11. The backend doesn't substitute another time, such as when the run started. Studio says the version's save time isn't on record and shows the hash.
+   - Clients show the time as served, in the person's time zone. The hash stays the version's identity: clients match versions by hash, never by time, and show the hash behind the version's id control.
 
 ## Why
 
