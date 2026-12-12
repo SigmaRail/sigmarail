@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { fetchV3Authoring } from "../api/strategyV3";
+import { useAuthoring } from "../lib/useAuthoring";
 import {
   isUnavailable,
   orderRowTitle,
@@ -23,10 +22,6 @@ import { RECORDS_INDEX, recordLabel } from "./RecordLink";
 const STAGE_TITLE: Record<TimelineStage, string> = { backtest: "Backtest", paper: "Paper", live: "Live" };
 const STAGES: TimelineStage[] = ["backtest", "paper", "live"];
 
-/** The served timeline for a decide value, from the authoring read every editor already loads. */
-function useAuthoring(): V3Authoring | undefined {
-  return useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity }).data;
-}
 
 function Cites({ cites }: { cites?: TimelineCite[] }) {
   if (!cites?.length) return null;

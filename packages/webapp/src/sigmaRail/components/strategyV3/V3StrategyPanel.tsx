@@ -26,7 +26,8 @@ import {
 } from "../../api/backtests";
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
-import { fetchV3Authoring, validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
+import { validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
+import { useAuthoringQuery } from "../../lib/useAuthoring";
 import type { BacktestSpecSummary, ScreenHandoff, StrategyLastSaved } from "../../types";
 import { errorText, useSlowPending } from "../RequestState";
 import { PanelState } from "../PanelState";
@@ -219,7 +220,7 @@ export function V3StrategyPanel({
   docRef.current = doc;
   pendingRef.current = pending;
 
-  const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
+  const authoringQuery = useAuthoringQuery();
 
   const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);

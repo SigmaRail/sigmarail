@@ -15,10 +15,9 @@ import {
 import { useRuleName, useRuleNameFrom, type RuleName, type RuleSlot } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 import { formatMoney, formatPercent, plural } from "../../lib/format";
-import { useQuery } from "@tanstack/react-query";
-import { fetchV3Authoring } from "../../api/strategyV3";
 import type { V3Authoring } from "../strategyV3/v3Document";
 import { actionName } from "../../lib/servedTitle";
+import { useAuthoring } from "../../lib/useAuthoring";
 
 /** A stop is set by a Risk rule or attached by an Execution rule's order. */
 const STOP_RULE_SLOTS: readonly RuleSlot[] = ["risk", "execution"];
@@ -26,27 +25,20 @@ const STOP_RULE_SLOTS: readonly RuleSlot[] = ["risk", "execution"];
 const price = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
 
 /**
- * One Risk effect in words. With the served authoring document each reads by its action's served
- * title, as the rule editor heads it ("Set the stop ($38.50), by Initial stop"); only the sentence
- * around it is Studio's (#1004). Until the document loads, Studio's own phrasing stands in.
+ * One Risk effect in words, by its action's served title as the rule editor heads it
+ * ("Set the stop ($38.50), by Initial stop"); only the sentence around it is Studio's (#1004).
  */
-function describeAction(a: RiskAction, ruleName: RuleName, authoring?: Pick<V3Authoring, "actions"> | null): string {
+function describeAction(a: RiskAction, ruleName: RuleName, authoring: Pick<V3Authoring, "actions">): string {
   const by = `by ${ruleName(a.rule)}`;
-  if (authoring) {
-    const title = (type: string) => actionName(authoring, type).text;
-    if (a.kind === "exit") {
-      return a.fraction == null || a.fraction === 1
-        ? `${title("exit")}, ${by}`
-        : `${title("exit_fraction")} (${formatPercent(a.fraction, { digits: 0 })}), ${by}`;
-    }
-    if (a.kind === "set_stop") return `${title("set_stop")} (${price(a.price)}), ${by}`;
-    if (a.kind === "cooldown") return `${title("cooldown")} (${a.sessions != null ? plural(a.sessions, "session") : "sessions not recorded"}), ${by}`;
-    return `${title("pause_entries")} (${a.days != null ? plural(a.days, "day") : "days not recorded"}), ${by}`;
+  const title = (type: string) => actionName(authoring, type).text;
+  if (a.kind === "exit") {
+    return a.fraction == null || a.fraction === 1
+      ? `${title("exit")}, ${by}`
+      : `${title("exit_fraction")} (${formatPercent(a.fraction, { digits: 0 })}), ${by}`;
   }
-  if (a.kind === "exit") return a.fraction == null || a.fraction === 1 ? `exit ${by}` : `sell ${formatPercent(a.fraction, { digits: 0 })} ${by}`;
-  if (a.kind === "set_stop") return `stop set to ${price(a.price)} ${by}`;
-  if (a.kind === "cooldown") return `cooldown of ${a.sessions ?? "?"} sessions ${by}`;
-  return a.days != null ? `entries paused for ${plural(a.days, "day")} ${by}` : `entries paused (days not recorded) ${by}`;
+  if (a.kind === "set_stop") return `${title("set_stop")} (${price(a.price)}), ${by}`;
+  if (a.kind === "cooldown") return `${title("cooldown")} (${a.sessions != null ? plural(a.sessions, "session") : "sessions not recorded"}), ${by}`;
+  return `${title("pause_entries")} (${a.days != null ? plural(a.days, "day") : "days not recorded"}), ${by}`;
 }
 
 type Position = { quantity?: number; close?: number | null; close_session?: string | null };
@@ -57,8 +49,8 @@ function RiskSession({ row }: { row: SlotRow }) {
   const positions = (row.positions ?? {}) as Record<string, Position>;
   const symbols = [...new Set([...Object.keys(positions), ...stops.keys(), ...traces.keys()])].sort();
   const ruleName = useRuleName("risk");
-  // The served authoring document, loaded once with the app (#1004): action titles.
-  const authoring = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity }).data;
+  // The served authoring document (#1004): action titles. Effects show once it is there.
+  const authoring = useAuthoring();
   const stopRuleName = useRuleNameFrom(STOP_RULE_SLOTS);
   return (
     <SessionDetail testId="risk-session" slot="Risk" row={row}>
@@ -96,7 +88,7 @@ function RiskSession({ row }: { row: SlotRow }) {
                     )}
                   </td>
                   <td className="px-2 py-1">
-                    {actions.length ? actions.map((a) => describeAction(a, ruleName, authoring)).join("; ") : trace ? <span className="text-ink-muted">no rule matched</span> : "—"}
+                    {actions.length ? (authoring ? actions.map((a) => describeAction(a, ruleName, authoring)).join("; ") : null) : trace ? <span className="text-ink-muted">no rule matched</span> : "—"}
                   </td>
                 </tr>
               );

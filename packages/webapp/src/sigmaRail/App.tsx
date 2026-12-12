@@ -27,7 +27,7 @@ import { AS_OF_RANGE_QUERY } from "./lib/asOfRangeQuery";
 import { NameDialog } from "./components/NameDialog";
 import { HistoryNavigation } from "./components/HistoryNavigation";
 import { FieldPickerProvider } from "./components/workbench/FieldPickerProvider";
-import { fetchV3Authoring } from "./api/strategyV3";
+import { useAuthoringQuery } from "./lib/useAuthoring";
 import { fetchGlossary } from "./api/glossary";
 import { exampleRunThatLoads } from "./learn/exampleRun";
 import { LearnProvider, useLearn } from "./learn/LearnProvider";
@@ -165,7 +165,7 @@ function LearnHost({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const generateLocalePath = useGenerateLocalePath();
-  const authoringQuery = useQuery({ queryKey: ["strategy-v3-authoring"], queryFn: fetchV3Authoring, staleTime: Infinity });
+  const authoringQuery = useAuthoringQuery();
   const glossaryQuery = useQuery({ queryKey: ["sigmarail-glossary"], queryFn: fetchGlossary, staleTime: Infinity });
   // Looked up only while Learn is on: it reads a run's report.
   const [learnOn, setLearnOn] = useState(false);

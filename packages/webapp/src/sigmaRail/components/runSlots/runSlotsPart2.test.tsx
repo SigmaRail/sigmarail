@@ -13,12 +13,12 @@ import { noRiskRules, orderOrigin, orderPurpose, riskRuleTotals, universeExclude
 
 jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
 const facts = jest.mocked(fetchRunFacts);
-// The served authoring document: unanswered unless a test serves the Spec's own (#1004).
-jest.mock("../../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(() => new Promise(() => undefined)) }));
-const authoringFetch = jest.mocked(fetchV3Authoring);
+// The served authoring document is the Spec's own (#1004).
+jest.mock("../../api/strategyV3", () => ({ fetchV3Authoring: jest.fn() }));
 const SPEC_AUTHORING = JSON.parse(
   readFileSync(join(__dirname, "../../../../../sigmarail-spec/tests/fixtures/editing/authoring.json"), "utf-8"),
 ) as V3Authoring;
+beforeEach(() => jest.mocked(fetchV3Authoring).mockResolvedValue(SPEC_AUTHORING));
 
 const page = (view: RunFacts["view"], rows: RunFacts["rows"]): RunFacts => ({
   run_id: "run-1",
@@ -149,19 +149,8 @@ describe("Risk (#330)", () => {
     expect(cells(within(table).getByRole("button", { name: "2 Nov 2026" }).closest("tr")!)).toEqual(["2", "1", "1", "1"]);
     fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
     const session = screen.getByTestId("risk-session");
-    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("AAA100$41.20$38.50 (rule r1)stop set to $38.50 by rule r1");
-    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("BBB50$12.00noneexit by rule r2");
-  });
-
-  it("names what Risk did by each action's served title, as the rule editor heads it (#1004)", async () => {
-    authoringFetch.mockResolvedValueOnce(SPEC_AUTHORING);
-    facts.mockResolvedValue(page("risk", RISK_ROWS));
-    wrap(<RunRiskTab runId="run-1" />);
-    const table = await screen.findByTestId("run-risk-sessions");
-    fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
-    const session = screen.getByTestId("risk-session");
-    await waitFor(() => expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("Set the stop ($38.50), by rule r1"));
-    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("Exit the position, by rule r2");
+    await waitFor(() => expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("AAA100$41.20$38.50 (rule r1)Set the stop ($38.50), by rule r1"));
+    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("BBB50$12.00noneExit the position, by rule r2");
   });
 
   it("says how long entries were paused, or that the length was not recorded (#1003)", async () => {
@@ -177,8 +166,8 @@ describe("Risk (#330)", () => {
     const table = await screen.findByTestId("run-risk-sessions");
     fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
     const session = screen.getByTestId("risk-session");
-    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("entries paused for 1 day by rule r1");
-    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("entries paused (days not recorded) by rule r2");
+    await waitFor(() => expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("Pause new entries (1 day), by rule r1"));
+    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("Pause new entries (days not recorded), by rule r2");
   });
 
   it("says when the strategy has no Risk rules", async () => {
