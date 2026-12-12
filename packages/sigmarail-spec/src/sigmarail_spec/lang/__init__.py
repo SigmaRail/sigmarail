@@ -2,7 +2,9 @@
 
 The version 3 query object (``Query``, section 4.4 of
 ``docs/architecture/strategy-expression-architecture.md``) and the ``screener`` field catalog
-are built on it. Strategies and the LEAN runtime do not consume it yet.
+are built on it, and version 3 strategy documents (``sigmarail_spec.document``) use it for every
+Universe query and rule condition. :mod:`.text` holds the one text form of an expression: its
+parser, exact printer and checker (ADR 0107).
 """
 
 from __future__ import annotations
@@ -77,12 +79,14 @@ from .point_in_time import POINT_IN_TIME, ColumnVerdict, column_verdict
 from .screener import (
     SCREENER_BASIS,
     SCREENER_TABLE,
+    SCREENER_TABLE_PREFIXES,
     screener_catalog,
     screener_field_tables,
     screener_held_out,
     screener_not_joined,
     screener_text_columns,
 )
+from .text import Checked, Printed, TextError, check_text, field_prefix, parse_text, print_text
 from .values import UNKNOWN, Backend, Basis, ResultType, Value, is_unknown
 
 _ADAPTER: TypeAdapter[Expr] = TypeAdapter(Expr)
@@ -132,6 +136,7 @@ __all__ = [
     "QUERY_SOURCES",
     "SCREENER_BASIS",
     "SCREENER_TABLE",
+    "SCREENER_TABLE_PREFIXES",
     "SQL_NAMESPACES",
     "UNKNOWN",
     "WINDOW_FUNCTIONS",
@@ -144,6 +149,7 @@ __all__ = [
     "Backend",
     "Basis",
     "CheckContext",
+    "Checked",
     "Coalesce",
     "Count",
     "Diagnostic",
@@ -169,6 +175,8 @@ __all__ = [
     "Neq",
     "Node",
     "Not",
+    "Printed",
+    "TextError",
     "OrderKey",
     "Query",
     "Rank",
@@ -182,15 +190,19 @@ __all__ = [
     "Window",
     "check_expr",
     "check_query",
+    "check_text",
     "dump_expr",
     "dump_query",
     "evaluate",
+    "field_prefix",
     "history_lookback",
     "is_unknown",
     "literal_sessions",
     "param_specs",
     "parse_expr",
     "parse_query",
+    "parse_text",
+    "print_text",
     "screener_catalog",
     "screener_field_tables",
     "screener_held_out",

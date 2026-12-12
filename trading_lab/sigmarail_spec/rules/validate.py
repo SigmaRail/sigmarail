@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 
 from ..lang import Diagnostic, FieldCatalog, Node, check_expr
 from ..lang.schema import CheckContext
@@ -15,11 +16,8 @@ SHORT_INSIGHT_MESSAGE = "SigmaRail is long only: an insight's direction must be 
 
 
 def _rebase(diagnostics: Iterable[Diagnostic], prefix: str) -> list[Diagnostic]:
-    out = []
-    for d in diagnostics:
-        path = prefix if d.path == "$" else f"{prefix}.{d.path}"
-        out.append(Diagnostic(d.code, path, d.message))
-    return out
+    # Keep every other field, the text span included (ADR 0107 rule 5).
+    return [replace(d, path=prefix if d.path == "$" else f"{prefix}.{d.path}") for d in diagnostics]
 
 
 def _check(expr: Node, catalog: FieldCatalog, namespaces: frozenset[str], prefix: str, expected) -> list[Diagnostic]:

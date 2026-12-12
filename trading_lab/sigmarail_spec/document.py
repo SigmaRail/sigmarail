@@ -15,6 +15,7 @@ import copy
 import hashlib
 import json
 import math
+from dataclasses import replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -889,15 +890,25 @@ def _walk(node: Node):
         stack.extend(child for _, child in current.children())
 
 
+def prefixed(prefix: str, diags: list[Diagnostic]) -> list[Diagnostic]:
+    """``diags`` with each path under ``prefix``; every other field, the rule id and the text span
+    included, is kept (ADR 0107 rule 5)."""
+    return [replace(d, path=prefix if d.path in ("", "$") else f"{prefix}.{d.path}") for d in diags]
+
+
+def rules_catalog(doc: StrategyDocument, screener: FieldCatalog | None = None) -> FieldCatalog:
+    """Every field a rule of ``doc`` may read; each slot's namespaces narrow it (``validate_rules``)."""
+    screener = screener or screener_catalog()
+    regime = list(REGIME_FIELDS) if doc.regime is not None else []
+    return FieldCatalog(row_catalog(doc, screener) + list(STATE_FIELDS) + list(MARKET_FIELDS)
+                        + regime + group_fields(doc, screener) + _param_specs(doc))
+
+
 def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = None) -> list[Diagnostic]:
     """Every problem with a parsed document; an empty list means it can run."""
     screener = screener or screener_catalog()
     params = _param_specs(doc)
     out: list[Diagnostic] = []
-
-    def prefixed(prefix: str, diags: list[Diagnostic]) -> list[Diagnostic]:
-        return [Diagnostic(d.code, prefix if d.path in ("", "$") else f"{prefix}.{d.path}", d.message, d.rule_id)
-                for d in diags]
 
     query = doc.universe.query
     out += prefixed("universe.query", check_query(query, FieldCatalog(list(screener) + params)))
@@ -908,15 +919,13 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
         out.append(Diagnostic("missing_ticker", "universe.query.fields",
                               "the query must return ticker as {type: ref, ns: row, field: ticker}"))
 
-    regime = list(REGIME_FIELDS) if doc.regime is not None else []
-    rules_catalog = FieldCatalog(row_catalog(doc, screener) + list(STATE_FIELDS) + list(MARKET_FIELDS)
-                                 + regime + group_fields(doc, screener) + params)
+    catalog = rules_catalog(doc, screener)
     slots = {"universe": doc.universe.rules, "alpha": doc.alpha.rules, "portfolio": doc.portfolio.rules,
              "execution": doc.execution.rules}
     if isinstance(doc.risk, RuleSlot):
         slots["risk"] = doc.risk.rules
     for slot, rules in slots.items():
-        out += prefixed(slot, validate_rules(rules, slot, rules_catalog))
+        out += prefixed(slot, validate_rules(rules, slot, catalog))
     for slot in ("universe", "alpha", "portfolio", "execution"):
         if not slots[slot]:
             out.append(Diagnostic("empty_slot", f"{slot}.rules", EMPTY_SLOT_TEXT[slot]))
