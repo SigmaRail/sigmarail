@@ -53,7 +53,9 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
     expect(screen.getByTitle("Share of closing fills above zero.")).toBeTruthy();
     // The Trades hover says what a trade is without naming the engine (#1003).
     expect(
-      screen.getByTitle("Closed trades: each sale that reduces a position closes one, so a position sold in two parts counts twice."),
+      screen.getByTitle(
+        "Closed trades: each sale is matched to the purchases it closes, oldest first, and each matched pair counts as one, so a position bought or sold in parts counts more than once.",
+      ),
     ).toBeTruthy();
   });
 
@@ -77,6 +79,8 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
     for (const label of ["Max drawdown", "Trades", "Costs"]) {
       const value = within(screen.getByText(label).closest("[data-testid=verdict-metric]") as HTMLElement).getByText("—");
       expect(value).toHaveAttribute("title", "Not recorded for this run");
+      // A screen reader hears a sentence, not "dash" (#1003, designer).
+      expect(value.closest("[data-testid=verdict-metric]")).toHaveAttribute("aria-label", `${label}: not recorded for this run`);
     }
     expect(screen.getByTestId("run-settings")).toHaveTextContent("starting equity not recorded · no cost model recorded: fees and slippage unknown");
   });

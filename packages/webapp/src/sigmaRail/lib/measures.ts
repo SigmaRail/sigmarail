@@ -70,6 +70,11 @@ export type MeasureKey = keyof typeof MEASURES;
  */
 export const NOT_RECORDED_HOVER = "Not recorded for this run";
 
+/** What a screen reader says for a measure shown as the missing mark: a sentence, not "dash" (#1003). */
+export function notRecordedLabel(label: string): string {
+  return `${label}: not recorded for this run`;
+}
+
 /** Glossary terms by entry id. */
 export type GlossaryTerms = Record<string, string>;
 

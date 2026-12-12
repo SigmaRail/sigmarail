@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { NOT_RECORDED_HOVER, useMeasureTerms } from "../lib/measures";
+import { NOT_RECORDED_HOVER, notRecordedLabel, useMeasureTerms } from "../lib/measures";
 import type { BacktestReport } from "../types";
 import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
 import { PanelState } from "./PanelState";
@@ -25,22 +25,28 @@ export function MetricsGrid({ report }: { report: BacktestReport }) {
         <PanelState size="inline" testId="metrics-state" status={{ kind: "loading", what: "the metrics" }} />
       ) : (
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-          {entries.map(([key, value]) => (
-            <div key={key} className="rounded border border-line bg-surface px-2.5 py-2" title={metricDefinition(report, key)}>
-              <div className="text-[10px] text-ink-muted">
-                {key === "annual_return"
-                  ? annualReturnLabel(report)
-                  : (sessionAnnualisedLabel(report, key) ?? metricLabel(key, terms, benchmarkTicker))}
-              </div>
+          {entries.map(([key, value]) => {
+            const label =
+              key === "annual_return" ? annualReturnLabel(report) : (sessionAnnualisedLabel(report, key) ?? metricLabel(key, terms, benchmarkTicker));
+            return (
               <div
-                className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink"
-                title={value == null ? NOT_RECORDED_HOVER : undefined}
+                key={key}
+                className="rounded border border-line bg-surface px-2.5 py-2"
+                title={metricDefinition(report, key)}
+                aria-label={value == null ? notRecordedLabel(label) : undefined}
               >
-                {formatMetricValue(key, value)}
+                <div className="text-[10px] text-ink-muted">{label}</div>
+                <div
+                  className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink"
+                  title={value == null ? NOT_RECORDED_HOVER : undefined}
+                >
+                  {formatMetricValue(key, value)}
+                </div>
+                {WIN_RATE_BASIS[key] ? <div className="text-[10px] text-ink-muted">{WIN_RATE_BASIS[key]}</div> : null}
               </div>
-              {WIN_RATE_BASIS[key] ? <div className="text-[10px] text-ink-muted">{WIN_RATE_BASIS[key]}</div> : null}
-            </div>
-          ))}
+            );
+          })}
+
         </div>
       )}
     </section>

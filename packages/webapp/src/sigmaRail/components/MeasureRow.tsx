@@ -1,4 +1,4 @@
-import { formatMeasure, measureLabel, NOT_RECORDED_HOVER, useMeasureTerms } from "../lib/measures";
+import { formatMeasure, measureLabel, NOT_RECORDED_HOVER, notRecordedLabel, useMeasureTerms } from "../lib/measures";
 import type { RunMeasure } from "../lib/runListWords";
 import { cn } from "../lib/utils";
 
@@ -33,6 +33,7 @@ export function MeasureRow({
           data-testid={`${testIdPrefix}-measure`}
           className="whitespace-nowrap"
           title={value == null ? NOT_RECORDED_HOVER : undefined}
+          aria-label={value == null ? notRecordedLabel(measureLabel(key, terms)) : undefined}
         >
           <span className="text-ink-muted">{measureLabel(key, terms)}</span>{" "}
           <span className="font-semibold tabular-nums text-ink">{formatMeasure(key, value)}</span>

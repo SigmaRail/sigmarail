@@ -66,6 +66,8 @@ describe("MeasureRow (#1003)", () => {
     const item = await screen.findByTestId("row-measure");
     expect(item).toHaveTextContent(/^Sharpe —$/);
     expect(item).toHaveAttribute("title", "Not recorded for this run");
+    // A screen reader hears a sentence, not "dash" (#1003, designer).
+    expect(item).toHaveAttribute("aria-label", "Sharpe: not recorded for this run");
   });
 
   it("shows no name before the glossary has loaded", () => {

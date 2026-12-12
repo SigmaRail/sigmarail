@@ -1,6 +1,6 @@
 import { tradingCostsLine } from "../lib/costWords";
 import { formatDateRange, formatMoney, formatNumber, MISSING, plural } from "../lib/format";
-import { formatMeasure, measureLabel, NOT_RECORDED_HOVER, useMeasureTerms } from "../lib/measures";
+import { formatMeasure, measureLabel, NOT_RECORDED_HOVER, notRecordedLabel, useMeasureTerms } from "../lib/measures";
 import type { BacktestReport } from "../types";
 import { Learnable } from "../learn/Learnable";
 
@@ -153,7 +153,12 @@ export function totalCosts(report: BacktestReport): { value: number; title: stri
 function Metric({ label, value, definition, note, topic }: { label: string; value: string; definition?: string; note?: string; topic: string }) {
   return (
     <Learnable topic={topic} value={value}>
-    <div data-testid="verdict-metric" className="min-w-0" title={definition}>
+    <div
+      data-testid="verdict-metric"
+      className="min-w-0"
+      title={definition}
+      aria-label={value === MISSING ? notRecordedLabel(label) : undefined}
+    >
       <div className="text-[10px] text-ink-muted">
         {label}
         {definition ? <span className="ml-1 cursor-help text-ink-faint" aria-label={`${label}: ${definition}`}>ⓘ</span> : null}
@@ -211,7 +216,7 @@ export function RunVerdict({ report, trades }: { report: BacktestReport; trades:
       </Learnable>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric topic="glossary:max_drawdown" label={measureLabel("max_drawdown", terms)} value={formatMeasure("max_drawdown", drawdown)} definition={metricDefinition(report, "max_drawdown")} />
-        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : formatNumber(trades)} definition="Closed trades: each sale that reduces a position closes one, so a position sold in two parts counts twice." />
+        <Metric topic="glossary:trade" label="Trades" value={trades === "loading" ? "loading…" : formatNumber(trades)} definition="Closed trades: each sale is matched to the purchases it closes, oldest first, and each matched pair counts as one, so a position bought or sold in parts counts more than once." />
         <Metric
           topic="glossary:win_rate"
           label={measureLabel("win_rate", terms)}

@@ -55,6 +55,7 @@ describe("MetricsGrid (#1003)", () => {
     );
     const value = within(await screen.findByText("Sortino").then((el) => el.parentElement!)).getByText("—");
     expect(value).toHaveAttribute("title", "Not recorded for this run");
+    expect(screen.getByLabelText("Sortino: not recorded for this run")).toHaveTextContent("Sortino—");
   });
 });
 
