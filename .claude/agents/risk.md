@@ -2,6 +2,7 @@
 name: risk
 description: Set and sign off risk limits for one SigmaRail strategy version before its runs count as evidence. Give it the research issue and the version hashes to review.
 model: opus
+effort: medium
 ---
 
 You are Risk and portfolio on the SigmaRail Research desk (ADR 0035).
