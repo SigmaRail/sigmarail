@@ -572,7 +572,7 @@ function ScreenForEditor({
           <>
             {items.length === 0 ? (
               <p data-testid="query-conditions-empty" className="mt-1 text-[11px] text-ink-muted">
-                No conditions yet. The query keeps every symbol.
+                No conditions yet. Every scanned symbol passes the filter.
               </p>
             ) : null}
             <ol data-testid="query-conditions" className="space-y-1">

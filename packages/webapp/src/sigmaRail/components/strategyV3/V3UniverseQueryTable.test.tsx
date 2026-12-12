@@ -187,7 +187,7 @@ describe("funnel counts on each query condition (#833)", () => {
   test("a cleared filter shows an empty state with + Condition, never a bare select (#836)", async () => {
     renderPage();
     for (let n = 5; n >= 1; n--) fireEvent.click(screen.getByRole("button", { name: `Remove condition ${n}` }));
-    expect(screen.getByTestId("query-conditions-empty")).toHaveTextContent(/^No conditions yet\. The query keeps every symbol\.$/);
+    expect(screen.getByTestId("query-conditions-empty")).toHaveTextContent(/^No conditions yet\. Every scanned symbol passes the filter\.$/);
     expect(screen.queryByLabelText("Query filter")).toBeNull();
     // The last removal can still be undone from the empty state.
     expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 1.");
