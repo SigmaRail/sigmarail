@@ -143,5 +143,5 @@ export function useMeasureTerms(): GlossaryTerms | null {
 }
 
 /** Worst and best while open, as the engine measures them (LEAN TradeBuilder; Architect, #1003). */
-export const WORST_WHILE_OPEN = "The trade's lowest value below its cost while open, measured at the price the engine sees each step: on daily data, at each day's close.";
-export const BEST_WHILE_OPEN = "The trade's highest value above its cost while open, measured at the price the engine sees each step: on daily data, at each day's close.";
+export const WORST_WHILE_OPEN = "The trade's lowest value below its cost since the position opened, measured at the price the engine sees each step: on daily data, at each day's close.";
+export const BEST_WHILE_OPEN = "The trade's highest value above its cost since the position opened, measured at the price the engine sees each step: on daily data, at each day's close.";
