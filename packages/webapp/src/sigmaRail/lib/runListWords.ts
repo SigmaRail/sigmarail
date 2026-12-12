@@ -1,4 +1,6 @@
 import type { BacktestRunSummary, RunPhase, RunSchedule, RunSessions } from "../types";
+import { formatDateTime } from "./format";
+import { formatMeasure } from "./measures";
 import { failureWords } from "./runFailureWords";
 
 /** A run's status as a word (#553): readable without colour and by a screen reader. */
@@ -24,11 +26,6 @@ export function isLiveRun(run: Pick<BacktestRunSummary, "status">): boolean {
   return run.status === "pending" || run.status === "running";
 }
 
-function pct(value: number, signed = false): string {
-  const text = `${(value * 100).toFixed(1)}%`;
-  return signed && value > 0 ? `+${text}` : text;
-}
-
 /**
  * The headline of a run's row, in words. A finished run gives its return, Sharpe and worst
  * drawdown, each "not recorded" when the run did not record it (never 0). A queued run says it is
@@ -37,9 +34,9 @@ function pct(value: number, signed = false): string {
 export function runHeadline(run: BacktestRunSummary): string {
   switch (run.status) {
     case "done": {
-      const ret = run.total_return != null ? pct(run.total_return, true) : "not recorded";
-      const sharpe = run.sharpe_ratio != null ? run.sharpe_ratio.toFixed(2) : "not recorded";
-      const dd = run.max_drawdown != null ? pct(Math.abs(run.max_drawdown)) : "not recorded";
+      const ret = run.total_return != null ? formatMeasure("total_return", run.total_return) : "not recorded";
+      const sharpe = run.sharpe_ratio != null ? formatMeasure("sharpe_ratio", run.sharpe_ratio) : "not recorded";
+      const dd = run.max_drawdown != null ? formatMeasure("max_drawdown", run.max_drawdown) : "not recorded";
       return `Return ${ret} · Sharpe ${sharpe} · worst drawdown ${dd}`;
     }
     case "running":
@@ -79,13 +76,10 @@ export function runTime(timestamp: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-const two = (n: number) => String(n).padStart(2, "0");
-
-/** A run's time in one form for every row, in the viewer's time zone: "2026-12-07 13:19". */
+/** A run's time in Studio's one form, in the viewer's time zone: "7 Dec 2026, 13:19" (#1003). */
 export function runTimeLabel(timestamp: string | null | undefined): string | null {
   const date = runTime(timestamp);
-  if (!date) return null;
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  return date ? formatDateTime(date) : null;
 }
 
 /** Live runs first, then newest first by when each was made; a run with no time goes last. */

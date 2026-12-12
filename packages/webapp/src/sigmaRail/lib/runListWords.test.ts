@@ -29,7 +29,7 @@ describe("Backtests list rows in words (#553)", () => {
       "Return +12.3% · Sharpe 1.20 · worst drawdown 8.0%",
     );
     expect(runHeadline(run({ status: "done", total_return: -0.05 }))).toBe(
-      "Return -5.0% · Sharpe not recorded · worst drawdown not recorded",
+      "Return −5.0% · Sharpe not recorded · worst drawdown not recorded",
     );
   });
 
@@ -52,7 +52,8 @@ describe("run times in one form and order (#596)", () => {
     expect(runTime("2026-12-07T21:19:05+00:00")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
     expect(runTime("2026-12-07 21:19:05")?.toISOString()).toBe("2026-12-07T21:19:05.000Z");
     expect(runTimeLabel("2026-12-07T21:19:05+00:00")).toBe(runTimeLabel("2026-12-07 21:19:05"));
-    expect(runTimeLabel("2026-12-07 21:19:05")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    // One form for a date with a time everywhere (#1003): "7 Dec 2026, 21:19".
+    expect(runTimeLabel("2026-12-07 21:19:05")).toMatch(/^\d{1,2} Dec 2026, \d{2}:\d{2}$/);
     expect(runTime(null)).toBeNull();
     expect(runTimeLabel("not a time")).toBeNull();
   });

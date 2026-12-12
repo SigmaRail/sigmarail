@@ -64,8 +64,8 @@ import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
 import { RollingStatsMatrix } from "./workbench/RollingStatsMatrix";
 import { RunIdDetails } from "./RunIdDetails";
-import { annualReturnLabel, metricDefinition, RunVerdict, sessionAnnualisedLabel, WIN_RATE_BASIS } from "./RunVerdict";
-import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
+import { RunVerdict } from "./RunVerdict";
+import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
@@ -322,11 +322,6 @@ function ReportPanel({
   onPromote?: () => void;
   onEditInComposer?: () => void;
 }) {
-  const metricEntries = useMemo(
-    () => shownMetricEntries(report.metrics as Record<string, number | null | undefined> | undefined),
-    [report.metrics],
-  );
-  const benchmarkTicker = (report.metric_metadata?.benchmark as { ticker?: string | null } | undefined)?.ticker ?? null;
 
   const [expandedArtifact, setExpandedArtifact] = useState<string | null>(null);
   const isV3 = Boolean(report.v3_sessions);
@@ -648,33 +643,7 @@ function ReportPanel({
             status={panelStatus(monthlyReturnsQuery, { what: "the monthly returns" })}
           />
 
-          {/* Core Metrics Grid */}
-          {metricEntries.length > 0 ? (
-            <section className="mb-4">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-                Metrics
-              </h3>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {metricEntries.map(([key, value]) => (
-                  <div
-                    key={key}
-                    className="rounded border border-line bg-surface px-2.5 py-2"
-                    title={metricDefinition(report, key)}
-                  >
-                    <div className="text-[10px] text-ink-muted">
-                      {key === "annual_return" ? annualReturnLabel(report) : (sessionAnnualisedLabel(report, key) ?? metricLabel(key, benchmarkTicker))}
-                    </div>
-                    <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-                      {formatMetricValue(key, value)}
-                    </div>
-                    {WIN_RATE_BASIS[key] ? (
-                      <div className="text-[10px] text-ink-muted">{WIN_RATE_BASIS[key]}</div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
+          <MetricsGrid report={report} />
         </>
       ) : null}
 

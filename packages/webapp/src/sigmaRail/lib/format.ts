@@ -1,0 +1,143 @@
+/**
+ * The one place Studio turns a value into text (#1003): dates, percents, money, counts and
+ * durations, by the Product designer's rules on #1003. The backend serves values (rates as
+ * fractions, ISO dates); how a value is written is Studio's, and only here.
+ *
+ * - One minus sign (U+2212) and one missing mark ("—"). A value that rounds to zero has no sign.
+ * - Thousands separators always; `tabular-nums` is the table's job, not the text's.
+ * - Dates read "10 Dec 2026", and "10 Dec 2026, 14:49" with a time, on a 24-hour clock.
+ */
+
+export const MISSING = "—";
+const MINUS = "−";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** How a number shows its sign: "auto" marks negatives only, "always" marks both, "none" neither. */
+export type Sign = "auto" | "always" | "none";
+export type NumberOptions = { digits?: number; sign?: Sign };
+
+function finite(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** The digits of |value| with thousands separators, and the sign it carries once rounded. */
+function parts(value: number, digits: number): { body: string; sign: -1 | 0 | 1 } {
+  const body = Math.abs(value).toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  const rounded = Number(Math.abs(value).toFixed(digits));
+  return { body, sign: rounded === 0 ? 0 : value < 0 ? -1 : 1 };
+}
+
+function signText(sign: -1 | 0 | 1, rule: Sign): string {
+  if (rule === "none" || sign === 0) return "";
+  if (sign < 0) return MINUS;
+  return rule === "always" ? "+" : "";
+}
+
+/** A number: "12,380", "1.42", "−2.81". Default: whole, negatives marked. */
+export function formatNumber(value: number | null | undefined, { digits = 0, sign = "auto" }: NumberOptions = {}): string {
+  if (!finite(value)) return MISSING;
+  const p = parts(value, digits);
+  return `${signText(p.sign, sign)}${p.body}`;
+}
+
+/** A fraction as a percent: 0.157 → "15.7%". Default: 1 decimal, negatives marked. */
+export function formatPercent(fraction: number | null | undefined, { digits = 1, sign = "auto" }: NumberOptions = {}): string {
+  if (!finite(fraction)) return MISSING;
+  return `${formatNumber(fraction * 100, { digits, sign })}%`;
+}
+
+/** A difference of two rates in percentage points, always signed: −0.0512 → "−5.1 pts". */
+export function formatPoints(fraction: number | null | undefined, { digits = 1 }: { digits?: number } = {}): string {
+  if (!finite(fraction)) return MISSING;
+  return `${formatNumber(fraction * 100, { digits, sign: "always" })} pts`;
+}
+
+/** Dollars, the sign before the $: "$6,842", "+$1,378", "−$52". Default: no cents. */
+export function formatMoney(value: number | null | undefined, { digits = 0, sign = "auto" }: NumberOptions = {}): string {
+  if (!finite(value)) return MISSING;
+  const p = parts(value, digits);
+  return `${signText(p.sign, sign)}$${p.body}`;
+}
+
+/** A count and its noun, singular only for exactly one: "1 day", "2 days", "3 matches". */
+export function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
+  const count = formatNumber(n, { digits: Number.isInteger(n) ? 0 : 1 });
+  return `${count} ${n === 1 ? singular : pluralForm}`;
+}
+
+const SESSION_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A value as a Date: a bare "YYYY-MM-DD" is that calendar day, never shifted by time zone. */
+function toDate(value: Date | string | number | null | undefined): Date | null {
+  if (value == null || value === "") return null;
+  if (typeof value === "string") {
+    const day = SESSION_DATE.exec(value.trim());
+    if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * A date: "10 Dec 2026". A market session date ("2026-12-10") is a calendar day and reads the
+ * same in every time zone; an instant reads as its day in the viewer's zone.
+ */
+export function formatDate(value: Date | string | number | null | undefined): string {
+  const date = toDate(value);
+  if (!date) return MISSING;
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+/**
+ * A date with a time, in the viewer's time zone on a 24-hour clock: "10 Dec 2026, 14:49".
+ * A string with no zone is read as local time; a caller holding a UTC time with no zone
+ * makes it a Date first.
+ */
+export function formatDateTime(value: Date | string | number | null | undefined): string {
+  const date = toDate(value);
+  if (!date) return MISSING;
+  return `${formatDate(date)}, ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** A span of dates: "4 Dec 2025 → 4 Dec 2026". */
+export function formatDateRange(
+  start: Date | string | number | null | undefined,
+  end: Date | string | number | null | undefined,
+): string {
+  return `${formatDate(start)} → ${formatDate(end)}`;
+}
+
+/** A count to one decimal at most, with its noun: 3.84 → "3.8 days", 1.04 → "1 day". */
+function oneDecimal(n: number, noun: string): string {
+  return plural(Math.round(n * 10) / 10, noun);
+}
+
+/**
+ * A duration, one decimal at most and singular when 1: days as a number ("3.8 days"), or
+ * seconds for a short span ("45 s", "12 min", "5.5 hours").
+ */
+export function formatDuration(value: number | { seconds: number } | null | undefined): string {
+  if (value == null) return MISSING;
+  if (typeof value === "number") return finite(value) ? oneDecimal(value, "day") : MISSING;
+  const seconds = value.seconds;
+  if (!finite(seconds)) return MISSING;
+  if (seconds < 60) return `${formatNumber(seconds)} s`;
+  if (seconds < 3600) return `${formatNumber(seconds / 60)} min`;
+  if (seconds < 86400) return oneDecimal(seconds / 3600, "hour");
+  return oneDecimal(seconds / 86400, "day");
+}
+
+const LEAN_SPAN = /^(?:(\d+)\.)?(\d{1,2}):(\d{2}):(\d{2}(?:\.\d+)?)$/;
+
+/** LEAN's duration string, "days.hours:minutes:seconds" ("3.19:46:36"), as seconds; else null. */
+export function parseLeanDuration(text: string | null | undefined): number | null {
+  const match = LEAN_SPAN.exec(String(text ?? "").trim());
+  if (!match) return null;
+  const [, days, hours, minutes, seconds] = match;
+  return Number(days ?? 0) * 86400 + Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+}

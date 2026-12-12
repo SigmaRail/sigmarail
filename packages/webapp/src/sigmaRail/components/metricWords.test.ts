@@ -1,5 +1,8 @@
 import { closedWinRateWords } from "./ClosedTradesTable";
 import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
+
+/** Served glossary terms for the three run measures it names (ADR 0083). */
+const TERMS = { total_return: "Total return", max_drawdown: "Max drawdown", win_rate: "Win rate" };
 import { WIN_RATE_BASIS } from "./RunVerdict";
 
 // #577: run 4fdebd57's Metrics showed field names and values without units.
@@ -12,14 +15,16 @@ describe("Metrics in plain words with units (#577)", () => {
       "information_ratio",
     ];
     for (const key of served) {
-      const label = metricLabel(key, "SPY");
+      const label = metricLabel(key, TERMS, "SPY");
       expect(label).not.toContain("_");
       expect(label).not.toBe(key.replace(/_/g, " "));
     }
-    expect(metricLabel("average_win_loss_ratio")).toBe("Average win ÷ average loss");
-    expect(metricLabel("relative_return")).toBe("Return vs benchmark");
-    expect(metricLabel("benchmark_return", "SPY")).toBe("Benchmark return (SPY)");
-    expect(metricLabel("benchmark_return", null)).toBe("Benchmark return");
+    expect(metricLabel("average_win_loss_ratio", TERMS)).toBe("Average win ÷ average loss");
+    expect(metricLabel("relative_return", TERMS)).toBe("Return vs benchmark");
+    expect(metricLabel("benchmark_return", TERMS, "SPY")).toBe("Benchmark return (SPY)");
+    expect(metricLabel("benchmark_return", TERMS, null)).toBe("Benchmark return");
+    // A measure with a glossary entry is named by the served term (#1003).
+    expect(metricLabel("max_drawdown", { ...TERMS, max_drawdown: "Worst drawdown" })).toBe("Worst drawdown");
   });
 
   it("says which count each win rate is taken over", () => {
@@ -27,15 +32,16 @@ describe("Metrics in plain words with units (#577)", () => {
     expect(WIN_RATE_BASIS.closed_record_win_rate).toBe("by closed trade, before fees");
   });
 
-  it("shows dollars with $, rates in percent and the relative return in points", () => {
-    expect(formatMetricValue("total_fees", 284.4)).toBe("$284");
+  it("shows dollars with $, rates in percent and the relative return in points (#1003's rules)", () => {
+    expect(formatMetricValue("total_fees", 284.4)).toBe("$284.40");
     expect(formatMetricValue("start_equity", 100000)).toBe("$100,000");
     expect(formatMetricValue("end_equity", 131234.56)).toBe("$131,235");
-    expect(formatMetricValue("closed_record_win_rate", 0.6971)).toBe("69.71%");
+    expect(formatMetricValue("closed_record_win_rate", 0.6971)).toBe("70%");
     expect(formatMetricValue("win_rate", 0.76)).toBe("76%");
-    expect(formatMetricValue("total_return", -0.0512)).toBe("−5.12%");
-    expect(formatMetricValue("relative_return", -0.0512)).toBe("−5.12 pts");
-    expect(formatMetricValue("relative_return", 0.1)).toBe("+10.00 pts");
+    expect(formatMetricValue("total_return", -0.0512)).toBe("−5.1%");
+    expect(formatMetricValue("max_drawdown", -0.1571)).toBe("15.7%");
+    expect(formatMetricValue("relative_return", -0.0512)).toBe("−5.1 pts");
+    expect(formatMetricValue("relative_return", 0.1)).toBe("+10.0 pts");
     expect(formatMetricValue("total_orders", 412)).toBe("412");
     expect(formatMetricValue("average_win_loss_ratio", 1.234)).toBe("1.23");
     expect(formatMetricValue("total_fees", null)).toBe("—");

@@ -2,7 +2,8 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { fetchBacktestReport, fetchMultiRunCompare } from "../api/backtests";
 import type { BacktestRunSummary, MultiRunCompareRunItem } from "../types";
-import { comparability, compareDifferences, compareRunLabel, lossPct, plainPct, signedPct } from "../lib/compareWords";
+import { comparability, compareDifferences, compareRunLabel } from "../lib/compareWords";
+import { formatMeasure } from "../lib/measures";
 import { EXPECTANCY_LABEL, expectancyWords } from "../lib/expectancyWords";
 import { MultiEquityCurveChart } from "./MultiEquityCurveChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -174,12 +175,12 @@ export function MultiRunCompareView({
           {runs.map((run, index) => {
             const color = RUN_COLORS[index % RUN_COLORS.length];
             const metrics = [
-              ["Total return", signedPct(run.metrics.total_return)],
-              ["Annual return", signedPct(run.metrics.annual_return)],
+              ["Total return", formatMeasure("total_return", run.metrics.total_return)],
+              ["Annual return", formatMeasure("annual_return", run.metrics.annual_return)],
               ["Sharpe ratio", formatNum(run.metrics.sharpe_ratio)],
               ["Sortino ratio", formatNum(run.metrics.sortino_ratio)],
-              ["Max drawdown", lossPct(run.metrics.max_drawdown)],
-              ["Win rate", plainPct(run.metrics.win_rate)],
+              ["Max drawdown", formatMeasure("max_drawdown", run.metrics.max_drawdown)],
+              ["Win rate", formatMeasure("win_rate", run.metrics.win_rate)],
               ["Profit factor", formatNum(run.metrics.profit_factor)],
               [EXPECTANCY_LABEL, run.metrics.expectancy == null ? "—" : expectancyWords(run.metrics.expectancy)],
               ["Trades / orders", `${run.metrics.total_trades ?? "—"} / ${run.metrics.total_orders ?? "—"}`],
@@ -271,7 +272,7 @@ export function MultiRunCompareView({
                     <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 font-bold tabular-nums ${
                       isBest ? "text-emerald-400 bg-emerald-500/10" : r.metrics.total_return && r.metrics.total_return >= 0 ? "text-emerald-300" : "text-rose-400"
                     }`}>
-                      {signedPct(r.metrics.total_return)} {isBest ? "★" : ""}
+                      {formatMeasure("total_return", r.metrics.total_return)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
                 })}
@@ -282,7 +283,7 @@ export function MultiRunCompareView({
                 <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Annual Return</WorkspaceTableCell>
                 {runs.map((r) => (
                   <WorkspaceTableCell key={r.run_id} className="px-3 py-1.5 tabular-nums text-ink">
-                    {signedPct(r.metrics.annual_return)}
+                    {formatMeasure("annual_return", r.metrics.annual_return)}
                   </WorkspaceTableCell>
                 ))}
               </WorkspaceTableRow>
@@ -317,7 +318,7 @@ export function MultiRunCompareView({
                   const isBest = r.metrics.max_drawdown != null && Math.abs(r.metrics.max_drawdown) === bests.minDd;
                   return (
                     <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-emerald-400 bg-emerald-500/10" : "text-warn"}`}>
-                      {lossPct(r.metrics.max_drawdown)} {isBest ? "★" : ""}
+                      {formatMeasure("max_drawdown", r.metrics.max_drawdown)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
                 })}
@@ -330,7 +331,7 @@ export function MultiRunCompareView({
                   const isBest = r.metrics.win_rate != null && r.metrics.win_rate === bests.maxWinRate;
                   return (
                     <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-emerald-400 bg-emerald-500/10" : "text-ink"}`}>
-                      {plainPct(r.metrics.win_rate)} {isBest ? "★" : ""}
+                      {formatMeasure("win_rate", r.metrics.win_rate)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
                 })}

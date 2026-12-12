@@ -128,7 +128,7 @@ describe("Deploy says first whether a run can be deployed (#869)", () => {
     renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" }, run_timestamp: "2026-12-09 23:58:00" } });
     const list = await screen.findByTestId("deploy-runs");
     expect(list.className).not.toMatch(/overflow-x-auto/);
-    await waitFor(() => expect(list).toHaveTextContent(/ran 2026-12-(09|10) \d\d:58/));
+    await waitFor(() => expect(list).toHaveTextContent(/ran (9|10) Dec 2026, \d\d:58/));
     await waitFor(() => expect(screen.getByTestId("deploy-verdict").className).toMatch(/border-warn bg-surface-sunk text-ink/));
   });
 });
