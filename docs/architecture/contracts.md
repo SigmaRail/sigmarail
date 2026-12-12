@@ -36,21 +36,21 @@ This is the current contract: each surface other code, documents or agents depen
 
 Every file that is generated from another, or copied from it, has a CI check that fails when it drifts, or a reason it needs none. A new generated or copied file is added here with its check, in the same pull request.
 
-| File | Made from | Check |
-|---|---|---|
-| `packages/sigmarail-spec/src/sigmarail_spec/data/**` (field and expression catalogs, slot and authoring documents, MCP index, capability and glossary copies) | Spec sources, `glossary.json`, SigmaRail SQL and lineage | `build.py --check` (CI `spec` job) |
-| `packages/sigmarail-spec/spec/sources.lock.json` | hashes of the paths in `SOURCES` | `build.py --check` |
-| `trading_lab/sigmarail_spec/**` | the Spec runtime subset | `sync_lean_vendor.py --destination trading_lab/sigmarail_spec` (CI `spec` job) |
-| `packages/sigmarail-spec/tests/fixtures/editing/**` | `tools/editing_fixtures.py` | `test_edits.py` (stale or missing fixture fails) |
-| `packages/webapp-libs/webapp-api-client/graphql/schema/api.graphql` (also bundled into the MCP image) | the backend's GraphQL schema | `test_mcp_schema.py` (backend job, #911) |
-| `packages/webapp-libs/webapp-api-client/src/graphql/__generated/**` | `api.graphql` and the webapp's operations | regenerate and `git status` (CI `webapp` job, ce90428e) |
-| `spec/lineage-manifest.json`, `spec/module-manifest.json` and their `src/sigmarail/spec/` copies | `tools/generate_lineage_manifest.py` over `src/sigmarail/sql/schema` | "Lineage and module manifests match the SQL schema" (CI unit job, 4d08a967): regenerate, then `git diff --exit-code`. `test_core_lineage.py` also checks that the two lineage copies are equal. |
-| `src/sigmarail/sql/extensions/<module>/contract.json` | `tools/generate_extension_contracts.py` over each module's `manifest.json` and SQL | "Extension contracts match their SQL manifests" (CI unit job, 4d08a967): `--check` |
-| `packages/backend/apps/sigmarail_bridge/migrations/**` | the bridge's Django models | `test_migrations_match_models.py` (`makemigrations --check`) |
-| `pnpm-lock.yaml`, `packages/backend/uv.lock` | package manifests | `pnpm install --frozen-lockfile`, `uv sync --frozen` |
-| `packages/mcp-server/mutation-allowlist.txt` | written by hand, checked against the operations | `test_mcp_tool_list.py`, `test_evidence.py` |
-| LEAN image pin in `deploy/compose.primary.yml` | a deliberate choice of `SigmaRail/Lean` image | None needed: the pin is chosen, not derived (`AGENTS.md`, "Production and LEAN"). |
-| Storybook mockup pages | `packages/webapp` stories | None needed: built by `mockups-pages.yml` and not committed. |
+| File | Made from | Check | Regenerate with |
+|---|---|---|---|
+| `packages/sigmarail-spec/src/sigmarail_spec/data/**` (field and expression catalogs, slot and authoring documents, MCP index, capability and glossary copies) | Spec sources, `glossary.json`, SigmaRail SQL and lineage | `build.py --check` (CI `spec` job) | `python packages/sigmarail-spec/tools/build.py` |
+| `packages/sigmarail-spec/spec/sources.lock.json` | hashes of the paths in `SOURCES` | `build.py --check` | `python packages/sigmarail-spec/tools/build.py --write-lock` |
+| `trading_lab/sigmarail_spec/**` | the Spec runtime subset | `sync_lean_vendor.py --destination trading_lab/sigmarail_spec` (CI `spec` job) | `python packages/sigmarail-spec/tools/sync_lean_vendor.py --destination trading_lab/sigmarail_spec --write` |
+| `packages/sigmarail-spec/tests/fixtures/editing/**` | `tools/editing_fixtures.py` | `test_edits.py` (stale or missing fixture fails) | `python packages/sigmarail-spec/tools/editing_fixtures.py` |
+| `packages/webapp-libs/webapp-api-client/graphql/schema/api.graphql` (also bundled into the MCP image) | the backend's GraphQL schema | `test_mcp_schema.py` (backend job, #911) | `pnpm nx run webapp-api-client:graphql:download-schema` |
+| `packages/webapp-libs/webapp-api-client/src/graphql/__generated/**` | `api.graphql` and the webapp's operations | regenerate and `git status` (CI `webapp` job, ce90428e) | `pnpm nx run webapp-api-client:graphql:generate-types` |
+| `spec/lineage-manifest.json`, `spec/module-manifest.json` and their `src/sigmarail/spec/` copies | `tools/generate_lineage_manifest.py` over `src/sigmarail/sql/schema` | "Lineage and module manifests match the SQL schema" (CI unit job, 4d08a967): regenerate, then `git diff --exit-code`. `test_core_lineage.py` also checks that the two lineage copies are equal. | `python tools/generate_lineage_manifest.py` |
+| `src/sigmarail/sql/extensions/<module>/contract.json` | `tools/generate_extension_contracts.py` over each module's `manifest.json` and SQL | "Extension contracts match their SQL manifests" (CI unit job, 4d08a967): `--check` | `python tools/generate_extension_contracts.py` |
+| `packages/backend/apps/sigmarail_bridge/migrations/**` | the bridge's Django models | `test_migrations_match_models.py` (`makemigrations --check`) | — (written by hand or by `makemigrations`) |
+| `pnpm-lock.yaml`, `packages/backend/uv.lock` | package manifests | `pnpm install --frozen-lockfile`, `uv sync --frozen` | `pnpm install` for `pnpm-lock.yaml`; `uv lock` in `packages/backend` for `uv.lock` |
+| `packages/mcp-server/mutation-allowlist.txt` | written by hand, checked against the operations | `test_mcp_tool_list.py`, `test_evidence.py` | — (written by hand) |
+| LEAN image pin in `deploy/compose.primary.yml` | a deliberate choice of `SigmaRail/Lean` image | None needed: the pin is chosen, not derived (`AGENTS.md`, "Production and LEAN"). | — (chosen by hand) |
+| Storybook mockup pages | `packages/webapp` stories | None needed: built by `mockups-pages.yml` and not committed. | — (not committed) |
 
 ## Known gaps between records and code
 
