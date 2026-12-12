@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useMeasureTerms } from "../lib/measures";
+import { NOT_RECORDED_HOVER, useMeasureTerms } from "../lib/measures";
 import type { BacktestReport } from "../types";
 import { formatMetricValue, metricLabel, shownMetricEntries } from "./metricWords";
 import { PanelState } from "./PanelState";
@@ -32,7 +32,12 @@ export function MetricsGrid({ report }: { report: BacktestReport }) {
                   ? annualReturnLabel(report)
                   : (sessionAnnualisedLabel(report, key) ?? metricLabel(key, terms, benchmarkTicker))}
               </div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">{formatMetricValue(key, value)}</div>
+              <div
+                className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink"
+                title={value == null ? NOT_RECORDED_HOVER : undefined}
+              >
+                {formatMetricValue(key, value)}
+              </div>
               {WIN_RATE_BASIS[key] ? <div className="text-[10px] text-ink-muted">{WIN_RATE_BASIS[key]}</div> : null}
             </div>
           ))}

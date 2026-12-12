@@ -1,4 +1,4 @@
-import { formatMeasure, measureLabel, useMeasureTerms } from "../lib/measures";
+import { formatMeasure, measureLabel, NOT_RECORDED_HOVER, useMeasureTerms } from "../lib/measures";
 import type { RunMeasure } from "../lib/runListWords";
 import { cn } from "../lib/utils";
 
@@ -28,11 +28,14 @@ export function MeasureRow({
   return (
     <div data-testid={`${testIdPrefix}-measures`} className={cn("flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5", className)}>
       {measures.map(({ key, value }) => (
-        <span key={key} data-testid={`${testIdPrefix}-measure`} className="whitespace-nowrap">
+        <span
+          key={key}
+          data-testid={`${testIdPrefix}-measure`}
+          className="whitespace-nowrap"
+          title={value == null ? NOT_RECORDED_HOVER : undefined}
+        >
           <span className="text-ink-muted">{measureLabel(key, terms)}</span>{" "}
-          <span className="font-semibold tabular-nums text-ink">
-            {value == null ? "not recorded" : formatMeasure(key, value)}
-          </span>
+          <span className="font-semibold tabular-nums text-ink">{formatMeasure(key, value)}</span>
         </span>
       ))}
       {after ? (

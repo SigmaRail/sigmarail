@@ -44,4 +44,17 @@ describe("MetricsGrid (#1003)", () => {
     expect(screen.queryByText("15.7%")).toBeNull();
     expect(screen.queryByText("Sharpe")).toBeNull();
   });
+
+  it("keeps the card of a measure the run didn't record, showing the missing mark (designer on c2b3f1a7)", async () => {
+    jest.mocked(fetchGlossary).mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MetricsGrid report={{ ...report, metrics: { ...report.metrics, sortino_ratio: null } }} />
+      </QueryClientProvider>,
+    );
+    const value = within(await screen.findByText("Sortino").then((el) => el.parentElement!)).getByText("—");
+    expect(value).toHaveAttribute("title", "Not recorded for this run");
+  });
 });
+

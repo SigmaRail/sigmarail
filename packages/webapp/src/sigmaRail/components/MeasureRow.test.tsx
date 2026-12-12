@@ -56,14 +56,16 @@ describe("MeasureRow (#1003)", () => {
     expect(all.indexOf(after)).toBe(all.length - 1);
   });
 
-  it("says not recorded for a measure the run didn't record, never 0", async () => {
+  it("shows a measure the run didn't record as the missing mark, never 0, saying so on hover (designer on c2b3f1a7)", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
         <MeasureRow testIdPrefix="row" measures={[{ key: "sharpe_ratio", value: null }]} />
       </QueryClientProvider>,
     );
-    expect(await screen.findByTestId("row-measure")).toHaveTextContent(/^Sharpe not recorded$/);
+    const item = await screen.findByTestId("row-measure");
+    expect(item).toHaveTextContent(/^Sharpe —$/);
+    expect(item).toHaveAttribute("title", "Not recorded for this run");
   });
 
   it("shows no name before the glossary has loaded", () => {

@@ -64,6 +64,12 @@ export const MEASURES = {
 
 export type MeasureKey = keyof typeof MEASURES;
 
+/**
+ * The hover text on a measure shown as the missing mark: a row or card is a cell, so it shows
+ * "—"; a sentence says "not recorded" instead (designer on #1003).
+ */
+export const NOT_RECORDED_HOVER = "Not recorded for this run";
+
 /** Glossary terms by entry id. */
 export type GlossaryTerms = Record<string, string>;
 

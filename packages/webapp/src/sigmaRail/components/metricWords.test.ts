@@ -47,9 +47,11 @@ describe("Metrics in plain words with units (#577)", () => {
     expect(formatMetricValue("total_fees", null)).toBe("—");
   });
 
-  it("drops the SPY return when it repeats the benchmark return, and empty values", () => {
+  it("drops the SPY return when it repeats the benchmark return, and keeps a served measure with no value", () => {
+    // A measure the run didn't record keeps its card, so two runs show each measure in the same place
+    // (designer on c2b3f1a7).
     const shown = shownMetricEntries({ total_return: 0.3, benchmark_return: 0.2, spy_return: 0.2, alpha: null });
-    expect(shown.map(([k]) => k)).toEqual(["total_return", "benchmark_return"]);
+    expect(shown).toEqual([["total_return", 0.3], ["benchmark_return", 0.2], ["alpha", null]]);
     // Without a benchmark return the SPY return is the only one, so it stays.
     expect(shownMetricEntries({ spy_return: 0.2 }).map(([k]) => k)).toEqual(["spy_return"]);
   });
