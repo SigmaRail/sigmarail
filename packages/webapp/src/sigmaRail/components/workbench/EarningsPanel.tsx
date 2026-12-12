@@ -1,4 +1,4 @@
-import { formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
+import { formatDate, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
 import type { AnnualGrowthPoint, QuarterlyGrowthPoint } from "../../types";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -35,7 +35,7 @@ function QuarterlyCard({ point }: { point: QuarterlyGrowthPoint }) {
   return (
     <Card className="rounded-md p-2 text-[10px] shadow-none">
       <header className="mb-1.5 flex items-center justify-between gap-2 border-b border-line pb-1">
-        <span className="font-bold text-ink">{point.report_date || "Undated quarter"}</span>
+        <span className="font-bold text-ink">{point.report_date ? formatDate(point.report_date) : "Undated quarter"}</span>
         <span className="flex gap-1 text-[9px]">
           {point.is_estimate && <span className="rounded bg-sky-500/10 px-1 text-sky-500">Estimate</span>}
           {epsStatus && <span className="rounded bg-muted px-1 text-muted-foreground">EPS {epsStatus}</span>}

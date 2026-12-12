@@ -63,6 +63,19 @@ export function formatMoney(value: number | null | undefined, { digits = 0, sign
 }
 
 /** A count and its noun, singular only for exactly one: "1 day", "2 days", "3 matches". */
+/**
+ * Money in a short form for large sizes: "$5.03T", "$428.7B", "$312M"; under a million it is
+ * written whole, "$750,000". Zero is a value ("$0"); only a missing value is "—".
+ */
+export function formatCompactMoney(value: number | null | undefined): string {
+  if (!finite(value)) return MISSING;
+  const size = Math.abs(value);
+  if (size >= 1e12) return `${formatMoney(value / 1e12, { digits: 2 })}T`;
+  if (size >= 1e9) return `${formatMoney(value / 1e9, { digits: 1 })}B`;
+  if (size >= 1e6) return `${formatMoney(value / 1e6)}M`;
+  return formatMoney(value);
+}
+
 export function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
   const count = formatNumber(n, { digits: Number.isInteger(n) ? 0 : 1 });
   return `${count} ${n === 1 ? singular : pluralForm}`;

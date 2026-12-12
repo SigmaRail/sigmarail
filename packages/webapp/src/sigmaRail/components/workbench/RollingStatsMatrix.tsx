@@ -27,7 +27,13 @@ const METRICS: Array<{ key: MetricKey; label: string; suffix: string; color: str
  */
 export function rollingCell(row: Record<string, unknown> | null | undefined, window: string): string {
   const value = row?.[window];
-  return value == null || value === "" || value === "—" ? "not recorded" : String(value);
+  if (value == null || value === "" || value === "—") return "not recorded";
+  // A served ratio ("-3", 0.35) reads with two decimals and a true minus (#1003); a served
+  // percent ("28.6%") keeps its digits and gets the true minus.
+  if (typeof value === "number" || /^-?\d+(\.\d+)?$/.test(String(value))) {
+    return formatNumber(Number(value), { digits: 2 });
+  }
+  return String(value).replace(/^-(?=\d)/, "\u2212");
 }
 
 /**
@@ -147,11 +153,11 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
         <div className="lg:col-span-7 overflow-x-auto">
           <WorkspaceTable className="w-full text-left font-mono text-[11px]">
             <WorkspaceTableHeader>
-              <WorkspaceTableRow className="border-b border-line/60 text-ink-faint text-[10px] uppercase">
+              <WorkspaceTableRow className="border-b border-line/60 text-ink-faint text-[10px]">
                 <WorkspaceTableHead className="pb-1.5 font-medium">Metric</WorkspaceTableHead>
-                <WorkspaceTableHead className="pb-1.5 text-center font-medium">1 Month (21d)</WorkspaceTableHead>
-                <WorkspaceTableHead className="pb-1.5 text-center font-medium">3 Months (63d)</WorkspaceTableHead>
-                <WorkspaceTableHead className="pb-1.5 text-center font-medium">6 Months (126d)</WorkspaceTableHead>
+                <WorkspaceTableHead className="pb-1.5 text-center font-medium">1 month (21 sessions)</WorkspaceTableHead>
+                <WorkspaceTableHead className="pb-1.5 text-center font-medium">3 months (63 sessions)</WorkspaceTableHead>
+                <WorkspaceTableHead className="pb-1.5 text-center font-medium">6 months (126 sessions)</WorkspaceTableHead>
               </WorkspaceTableRow>
             </WorkspaceTableHeader>
             <WorkspaceTableBody className="divide-y divide-line/30">
@@ -192,10 +198,10 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
         {/* Rolling Sparkline Visualizer (5 cols) */}
         <div className="lg:col-span-5 rounded border border-line/70 bg-surface-sunk p-2.5">
           <div className="flex items-center justify-between text-[10px] font-mono text-ink-faint">
-            <span className="font-semibold text-ink">{currentMetric.label} (1M Trend)</span>
+            <span className="font-semibold text-ink">{currentMetric.label}: 1-month trend</span>
             {sparklineData ? (
               <span>
-                Range: {formatNumber(sparklineData.min, { digits: 1 })} → {formatNumber(sparklineData.max, { digits: 1 })}
+                Range {formatNumber(sparklineData.min, { digits: 2 })} → {formatNumber(sparklineData.max, { digits: 2 })}
               </span>
             ) : null}
           </div>

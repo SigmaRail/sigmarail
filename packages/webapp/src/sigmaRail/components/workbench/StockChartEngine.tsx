@@ -1,4 +1,4 @@
-import { formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
+import { formatDate, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
 import { useEffect, useRef, useState, useMemo } from "react";
 import {
   createChart,
@@ -1622,7 +1622,7 @@ export function StockChartEngine({
           {activeCandle && (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] sm:gap-x-2.5 sm:text-[10.5px]">
               <span className={cn("whitespace-nowrap rounded border px-1.5 py-0.5 font-semibold", activeCandleIsForecast ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300" : isAtScreenDate ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-border bg-background text-muted-foreground")}>
-                {activeCandleIsForecast ? "Forecast" : isAtScreenDate ? (compact ? "Screen" : "Screen date") : "Inspected"} · {activeCandle.time}
+                {activeCandleIsForecast ? "Forecast" : isAtScreenDate ? (compact ? "Screen" : "Screen date") : "Inspected"} · {formatDate(activeCandle.time)}
               </span>
               {activeCandleIsForecast ? (
                 <span className="whitespace-nowrap text-muted-foreground">No traded OHLC or volume</span>

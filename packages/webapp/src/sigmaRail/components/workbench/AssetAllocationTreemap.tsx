@@ -184,13 +184,13 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
 
         <div className="flex items-center gap-4 font-mono text-[11px]">
           <div>
-            <span className="text-ink-faint">Total Volume: </span>
+            <span className="text-ink-faint">Total traded: </span>
             <span className="font-semibold text-ink">
               {formatMoney(data.total_volume)}
             </span>
           </div>
           <div>
-            <span className="text-ink-faint">Net PnL: </span>
+            <span className="text-ink-faint">Net profit/loss: </span>
             <span
               className={`font-semibold ${
                 data.total_pnl >= 0 ? "text-emerald-400" : "text-rose-400"

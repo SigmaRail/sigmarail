@@ -1,4 +1,4 @@
-import { formatAxisDate, formatMoney, formatPercent, MISSING } from "../../lib/format";
+import { formatAxisDate, formatDate, formatMoney, formatPercent, MISSING } from "../../lib/format";
 import { useMemo, useState } from "react";
 import type { AnnualGrowthPoint, BeatMissStatus, QuarterlyGrowthPoint } from "../../types";
 import { cn } from "../../lib/utils";
@@ -443,7 +443,7 @@ export function QuarterlyForecastAccuracyChart({
           </span>
           {asOfDate && (
             <span className="rounded bg-surface-raised px-1.5 py-0.5 text-[10px] text-ink-muted">
-              As-of {asOfDate}
+              As of {formatDate(asOfDate)}
             </span>
           )}
         </div>

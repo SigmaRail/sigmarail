@@ -154,10 +154,11 @@ export function FundamentalsRail({
           <section className="space-y-0.5 border-t border-line pt-2">
             <div className="mb-1 text-[9.5px] font-bold uppercase tracking-wider text-ink-muted">Company metrics</div>
             {fundRow("TTM EPS", kpiNum(kpis, "mrt_epsdil") !== null ? `$${formatNum(kpiNum(kpis, "mrt_epsdil"), 2)}` : "—")}
-            {fundRow("ROE", formatSignedPct(roe))}
-            {fundRow("ROIC", formatSignedPct(roic))}
-            {fundRow("Net mgn", formatSignedPct(netMgn))}
-            {fundRow("Gross mgn", formatSignedPct(grossMgn))}
+            {/* Levels, not changes: no "+" (#1003 step 7). */}
+            {fundRow("ROE", formatPercent(roe === null ? null : roe / 100))}
+            {fundRow("ROIC", formatPercent(roic === null ? null : roic / 100))}
+            {fundRow("Net mgn", formatPercent(netMgn === null ? null : netMgn / 100))}
+            {fundRow("Gross mgn", formatPercent(grossMgn === null ? null : grossMgn / 100))}
             {fundRow("D/E", formatNum(kpiNum(kpis, "mrq_de"), 2))}
             {fundRow("P/E", formatNum(kpiNum(kpis, "pe"), 1))}
             {fundRow("P/S", formatNum(kpiNum(kpis, "ps"), 1))}

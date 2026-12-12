@@ -1,4 +1,4 @@
-import { formatMoney, formatNumber, formatPercent } from "../../lib/format";
+import { formatDate, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
 import { useMemo, useRef, useState } from "react";
 import { TickerLink } from "../TickerLink";
 import { useQuery } from "@tanstack/react-query";
@@ -335,7 +335,7 @@ export function WatchlistsView({
         align: "right",
         sortable: true,
         accessor: (r) => r.symbol.added_at,
-        cell: (_r, v) => <span className="text-ink-muted">{v ? String(v) : "—"}</span>,
+        cell: (_r, v) => <span className="text-ink-muted">{v ? formatDate(String(v)) : MISSING}</span>,
       },
       {
         id: "del",
@@ -630,7 +630,7 @@ export function WatchlistsView({
                           <WatchlistMetric label="Stage" value={typeof row.kpis.stage_code === "string" ? row.kpis.stage_code : "—"} />
                           <WatchlistMetric label="Volume vs 50d" value={formatPercent(volumeRatio == null ? null : volumeRatio / 100, { digits: 0 })} />
                           <WatchlistMetric label="ATR" value={formatPercent(atr == null ? null : atr / 100)} />
-                          <WatchlistMetric label="Added" value={row.symbol.added_at} />
+                          <WatchlistMetric label="Added" value={row.symbol.added_at ? formatDate(row.symbol.added_at) : MISSING} />
                           <WatchlistMetric label="Note" value={row.symbol.note || "—"} />
                         </div>
                       </details>

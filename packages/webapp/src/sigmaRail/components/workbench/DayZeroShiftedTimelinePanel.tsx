@@ -235,7 +235,7 @@ export function DayZeroShiftedTimelinePanel({
               size="sm"
               className="h-7 px-2.5 text-[11px]"
             >
-              {h}d
+              {h} days
             </Button>
           ))}
         </div>
@@ -245,28 +245,28 @@ export function DayZeroShiftedTimelinePanel({
       {timelineData ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-b border-line bg-surface-sunk/30 p-3 text-[11px]">
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
-            <div className="text-[10px] text-ink-muted font-medium">Day 0 Inception Date</div>
+            <div className="text-[10px] text-ink-muted font-medium">First buy</div>
             <div className="font-mono text-[13px] font-bold text-ink">
               {formatDate(timelineData.day0DateStr)}
             </div>
           </div>
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
-            <div className="text-[10px] text-ink-muted font-medium">Base Capital Deploy</div>
+            <div className="text-[10px] text-ink-muted font-medium">Equity at first buy</div>
             <div className="font-mono text-[13px] font-bold text-ink">
               {formatMoney(timelineData.baseEquity)}
             </div>
           </div>
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
-            <div className="text-[10px] text-ink-muted font-medium">Peak Return (Since Buy)</div>
+            <div className="text-[10px] text-ink-muted font-medium">Best return since first buy</div>
             <div className="font-mono text-[13px] font-bold text-emerald-400">
               {pct(timelineData.peakDay?.cumulativeReturnPct)}
               <span className="text-[10px] font-normal text-ink-faint ml-1">
-                (Day {timelineData.peakDay?.dayIndex})
+                (day {timelineData.peakDay?.dayIndex})
               </span>
             </div>
           </div>
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
-            <div className="text-[10px] text-ink-muted font-medium">Final Return ({timelineData.finalDay?.dayIndex}d)</div>
+            <div className="text-[10px] text-ink-muted font-medium">Return at day {timelineData.finalDay?.dayIndex}</div>
             <div className={`font-mono text-[13px] font-bold ${
               (timelineData.finalDay?.cumulativeReturnPct ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"
             }`}>
@@ -296,12 +296,12 @@ export function DayZeroShiftedTimelinePanel({
                     Day {hoverDay.dayIndex} ({formatDate(hoverDay.date)})
                   </span>
                   <span className="text-ink">
-                    Daily: <span className={hoverDay.dailyReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                    Day's return: <span className={hoverDay.dailyReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
                       {pct(hoverDay.dailyReturnPct)}
                     </span>
                   </span>
                   <span className="text-ink">
-                    Cumulative: <span className={hoverDay.cumulativeReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                    Return since first buy: <span className={hoverDay.cumulativeReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
                       {pct(hoverDay.cumulativeReturnPct)}
                     </span>
                   </span>
@@ -311,8 +311,8 @@ export function DayZeroShiftedTimelinePanel({
                 </div>
               ) : (
                 <div className="flex items-center gap-2 text-ink-faint">
-                  <span>Cumulative Backtest Return Since First Buy (%)</span>
-                  <span>· Hover any day point to inspect</span>
+                  <span>Return since first buy</span>
+                  <span>· Pick a day to see it</span>
                 </div>
               )}
             </div>
@@ -475,7 +475,7 @@ export function DayZeroShiftedTimelinePanel({
                         fontSize="9"
                         fontFamily="monospace"
                       >
-                        Initial Entry (0.0%)
+                        First buy
                       </text>
                     )}
                     {d.isPeak && (
@@ -488,7 +488,7 @@ export function DayZeroShiftedTimelinePanel({
                         textAnchor="middle"
                         fontWeight="bold"
                       >
-                        Peak ({pct(d.cumulativeReturnPct)})
+                        Best ({pct(d.cumulativeReturnPct)})
                       </text>
                     )}
                   </g>
@@ -501,12 +501,12 @@ export function DayZeroShiftedTimelinePanel({
               <WorkspaceTable className="w-full text-left text-[11px]">
                 <WorkspaceTableHeader className="sticky top-0 bg-surface-raised border-b border-line text-ink-faint font-mono text-[10px]">
                   <WorkspaceTableRow>
-                    <WorkspaceTableHead className="px-3 py-1.5">Timeline</WorkspaceTableHead>
-                    <WorkspaceTableHead className="px-3 py-1.5">Session Date</WorkspaceTableHead>
-                    <WorkspaceTableHead className="px-3 py-1.5">Daily Return (Bar Metric)</WorkspaceTableHead>
-                    <WorkspaceTableHead className="px-3 py-1.5">Cumulative Return (Line Metric)</WorkspaceTableHead>
+                    <WorkspaceTableHead className="px-3 py-1.5">Day</WorkspaceTableHead>
+                    <WorkspaceTableHead className="px-3 py-1.5">Date</WorkspaceTableHead>
+                    <WorkspaceTableHead className="px-3 py-1.5">Day's return</WorkspaceTableHead>
+                    <WorkspaceTableHead className="px-3 py-1.5">Return since first buy</WorkspaceTableHead>
                     <WorkspaceTableHead className="px-3 py-1.5 text-right">Equity</WorkspaceTableHead>
-                    <WorkspaceTableHead className="px-3 py-1.5">Milestone</WorkspaceTableHead>
+                    <WorkspaceTableHead className="px-3 py-1.5">Note</WorkspaceTableHead>
                   </WorkspaceTableRow>
                 </WorkspaceTableHeader>
                 <WorkspaceTableBody className="divide-y divide-line/60 font-mono text-[10.5px]">
@@ -541,11 +541,11 @@ export function DayZeroShiftedTimelinePanel({
                       <WorkspaceTableCell className="px-3 py-1">
                         {d.isInitial ? (
                           <span className="rounded bg-surface px-1.5 py-0.5 text-[9.5px] text-ink-faint border border-line">
-                            First Buy Entry
+                            First buy
                           </span>
                         ) : d.isPeak ? (
                           <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-400 border border-emerald-500/40">
-                            Strategy Peak
+                            Best
                           </span>
                         ) : !isV3 && d.dayIndex === 10 ? (
                           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300 border border-amber-500/40">
@@ -553,7 +553,7 @@ export function DayZeroShiftedTimelinePanel({
                           </span>
                         ) : d.dayIndex === timelineData.finalDay?.dayIndex ? (
                           <span className="rounded bg-surface px-1.5 py-0.5 text-[9.5px] text-ink-muted border border-line">
-                            Current Horizon
+                            End of horizon
                           </span>
                         ) : null}
                       </WorkspaceTableCell>

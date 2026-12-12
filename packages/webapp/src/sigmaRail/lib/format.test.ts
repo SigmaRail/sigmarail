@@ -1,6 +1,7 @@
 import {
   axisSpanDays,
   formatAxisDate,
+  formatCompactMoney,
   formatDate,
   formatDateRange,
   formatDateTime,
@@ -227,5 +228,17 @@ describe("chart axis ticks (#1003 step 7)", () => {
   it("measures an axis's span in days", () => {
     expect(axisSpanDays("2026-09-01", "2026-11-30")).toBe(90);
     expect(axisSpanDays(null, "2026-11-30")).toBe(0);
+  });
+});
+
+describe("formatCompactMoney (#1003 step 7)", () => {
+  it("shortens large sizes, writes small ones whole, and keeps zero as a value", () => {
+    expect(formatCompactMoney(5.0262458e12)).toBe("$5.03T");
+    expect(formatCompactMoney(4.286978e11)).toBe("$428.7B");
+    expect(formatCompactMoney(3.124e8)).toBe("$312M");
+    expect(formatCompactMoney(750000)).toBe("$750,000");
+    expect(formatCompactMoney(-2.5e9)).toBe("−$2.5B");
+    expect(formatCompactMoney(0)).toBe("$0");
+    expect(formatCompactMoney(null)).toBe("—");
   });
 });

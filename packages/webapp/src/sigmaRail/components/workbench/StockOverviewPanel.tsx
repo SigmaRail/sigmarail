@@ -1,4 +1,4 @@
-import { formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
+import { formatCompactMoney, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
 import { useId } from "react";
 import type { AnnualGrowthPoint, StockIntrospectionData } from "../../types";
 import { cn } from "../../lib/utils";
@@ -32,12 +32,7 @@ function formatVolume(value: number | null): string {
 
 /** Market cap as the payload carries it: `as_of_kpis.marketcap` is in USD millions (daily_valuation). */
 export function formatMarketCap(usdMillions: number | null): string {
-  if (usdMillions === null || usdMillions === 0) return "—";
-  const value = usdMillions * 1e6;
-  if (Math.abs(value) >= 1e12) return `$${(value / 1e12).toFixed(2)}T`;
-  if (Math.abs(value) >= 1e9) return `$${(value / 1e9).toFixed(1)}B`;
-  if (Math.abs(value) >= 1e6) return `$${(value / 1e6).toFixed(0)}M`;
-  return `$${value.toFixed(0)}`;
+  return formatCompactMoney(usdMillions === null ? null : usdMillions * 1e6);
 }
 
 function changePct(value: number | null): string {
@@ -93,10 +88,11 @@ export function StockOverviewPanel({
   );
   const fundamentals = [
     ["TTM EPS", formatMoney(valueOf(kpis, "mrt_epsdil"), { digits: 2 })],
-    ["ROE", pct(valueOf(kpis, "mrt_roe"))],
-    ["ROIC", pct(valueOf(kpis, "mrt_roic"))],
-    ["Net margin", pct(valueOf(kpis, "mrt_netmargin"))],
-    ["Gross margin", pct(valueOf(kpis, "mrt_grossmargin"))],
+    // Levels, not changes: no "+" (#1003 step 7).
+    ["ROE", plainPct(valueOf(kpis, "mrt_roe"))],
+    ["ROIC", plainPct(valueOf(kpis, "mrt_roic"))],
+    ["Net margin", plainPct(valueOf(kpis, "mrt_netmargin"))],
+    ["Gross margin", plainPct(valueOf(kpis, "mrt_grossmargin"))],
     ["Debt / equity", formatNumber(valueOf(kpis, "mrq_de"), { digits: 2 })],
     ["P/E", formatNumber(valueOf(kpis, "pe"), { digits: 1 })],
     ["P/S", formatNumber(valueOf(kpis, "ps"), { digits: 1 })],

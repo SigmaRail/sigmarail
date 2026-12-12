@@ -164,7 +164,7 @@ export function FieldEvaluatorDrawer({
                 <span className="text-ink-muted">Cross-Sectional Cohort Distribution</span>
                 {data.cohort_percentile != null && (
                   <span className="text-accent font-semibold font-mono">
-                    {formatNumber(data.cohort_percentile, { digits: 1 })}th percentile
+                    {percentileWords(data.cohort_percentile)}
                   </span>
                 )}
               </div>
@@ -222,3 +222,11 @@ export function FieldEvaluatorDrawer({
 }
 
 export default FieldEvaluatorDrawer;
+
+/** "62nd percentile": a whole ordinal, since a decimal ordinal ("62.0th") reads oddly (#1003). */
+export function percentileWords(value: number): string {
+  const n = Math.round(value);
+  const lastTwo = n % 100;
+  const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${suffix} percentile`;
+}
