@@ -75,6 +75,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0082](0082-field-and-action-text.md) | Every field a rule reads and every action it returns carries a title, a unit and a meaning in the Spec | Accepted (2026-12-08, #676); amended for #680, #681, #733, #864/#863 and #983 (`reporting_currency`) | — | `FieldSpec` text, field titles and units, action and allocation field text, namespace names, `mkt`/`regime` descriptions, field-row `summary`/`unit_text`/`display`, `problem_groups` |
 | [0086](0086-coverage-requirements-served.md) | Coverage requirements are Spec data, returned beside diagnostics and never blocking | Accepted (2026-12-08, #697) | — (#667) | `sigmarail_spec.requirements`, `requirements` on Validate and Save, coverage items, editor notes about stops, cooldowns and holdings sizing |
 | [0088](0088-expression-node-text.md) | Every expression node carries a title, a meaning and an example in the Spec | Accepted (2026-12-08) | no (#728; #729, #730) | node text, `nodes` in authoring, the expression picker, Learn `node:` topics, `EXPRESSIONS.md` |
+| [0107](0107-expression-text-form.md) | Version 3 expressions have one exact text form, parsed and printed in the Spec; the Expression editor edits conditions as that text | Proposed (2026-12-12, #1091) | no | expression text, `lang/text.py`, `sigmarailExpressionParse`/`Print`, the Expression editor dialog, `UniverseTreeEditor` |
 
 ### Expressions and queries
 
