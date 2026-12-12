@@ -30,8 +30,8 @@ Report only what you can point to. For each finding give: severity (`blocking` o
 
 ## What not to report (owner, 2026-12-12, #1061)
 
-- **Generated and copied files** listed in [`contracts.md`](../../docs/architecture/contracts.md), "Generated and copied files". Review the source they are made from, not the output.
-- **Anything CI already enforces:** formatting, lint, type checks, the drift and lock checks, a test CI runs. Cite what `gh pr checks <n>` reports instead.
+- **Generated and copied files** listed in [`contracts.md`](../../docs/architecture/contracts.md), "Generated and copied files", that a command makes from their source. Review the source, not the output. Rows written or chosen by hand, such as `packages/mcp-server/mutation-allowlist.txt`, the LEAN image pin in `deploy/compose.primary.yml` and the bridge's migrations, are source: review them.
+- **Anything CI already enforces:** formatting, lint, type checks, the generated-file drift checks, a test CI runs. The Spec lock is the exception: the `contract` angle still checks that a `SOURCES` edit comes with a refreshed lock. Cite what `gh pr checks <n>` reports instead.
 - **Style:** naming, wording or layout preferences that change no behaviour and break no record. Text a person reads is not style: judge it against the text agreed in the issue and the `served-text` skill.
 
 **Cap:** report every blocking finding, and at most five minor ones, the most costly first. Give the rest as a count ("and 3 more minor").

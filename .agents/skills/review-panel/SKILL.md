@@ -29,6 +29,6 @@ Apply the reviewer's standard (`.claude/agents/reviewer.md`, "What not to report
 
 List the surviving findings, blocking first, each with `path:line`, the defect, and the case that shows it. Give every blocking finding and at most five minor ones, the most costly first; give the rest as a count. State how many were raised and how many were dropped. If none survive, say so.
 
-End with the repeats: each finding already made on an earlier pull request, with its link and the `AGENTS.md` "Things agents get wrong" line or hook to add. Send that line to the Architect, who adds it (`AGENTS.md`).
+End with the repeats: each finding already made on an earlier pull request, with its link and the `AGENTS.md` "Things agents get wrong" line or hook to add. Send that line to the Architect, who adds it.
 
 Post the findings to the pull request as one comment only when the owner or the cycle's lead asked for that. Never approve, request changes through GitHub's review state, or merge.
