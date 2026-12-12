@@ -20,7 +20,11 @@ export const ID_LABEL: Record<IdKind, string> = {
 /** How many characters of an id the badge shows. */
 export const ID_SHOWN = 8;
 
-export function shortId(id: string): string {
+/** A strategy id is a readable slug, shown whole up to this length; past it, cut with "…". */
+export const SLUG_SHOWN = 24;
+
+export function shortId(id: string, kind?: IdKind): string {
+  if (kind === "strategy") return id.length > SLUG_SHOWN ? `${id.slice(0, SLUG_SHOWN - 1)}…` : id;
   return id.length > ID_SHOWN ? id.slice(0, ID_SHOWN) : id;
 }
 
@@ -49,7 +53,7 @@ export function IdBadge({ kind, id, className = "" }: { kind: IdKind; id: string
       title={`${label} id: ${id}`}
     >
       <span className="text-ink-faint">{label}</span>
-      <span className="font-mono font-semibold">{shortId(id)}</span>
+      <span className="font-mono font-semibold">{shortId(id, kind)}</span>
       <Button
         type="button"
         variant="ghost"

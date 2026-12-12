@@ -12,7 +12,7 @@ describe("RunIdDetails (issue #516)", () => {
     // The one id badge (#1004): the page's word for each thing, the first 8 characters, the full id on hover.
     expect(screen.getByTestId("id-badge-backtest")).toHaveAttribute("title", "Backtest id: run-123");
     expect(screen.getByTestId("id-badge-strategy")).toHaveAttribute("title", "Strategy id: strategy-abc");
-    expect(screen.getByTestId("id-badge-strategy")).toHaveTextContent(/^StrategystrategyCopy$/);
+    expect(screen.getByTestId("id-badge-strategy")).toHaveTextContent(/^Strategystrategy-abcCopy$/); // a slug shows whole (designer, #1004)
     expect(details.textContent).not.toMatch(/IR Spec|\bSQL\b/i);
     expect(screen.queryByRole("button", { name: /SQL/ })).toBeNull();
   });

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ID_LABEL, IdBadge, type IdKind } from "./IdBadge";
+import { ID_LABEL, IdBadge, shortId, type IdKind } from "./IdBadge";
 import { ServedNameText } from "./ServedNameText";
 
 const RUN = "3f2a1c9e-77b0-4d3e-9a1b-a1b2c3d4e5f6";
@@ -12,6 +12,12 @@ describe("the one id control (#1004)", () => {
     const badge = screen.getByTestId("id-badge-backtest");
     expect(badge).toHaveTextContent(/^Backtest3f2a1c9eCopy$/);
     expect(badge).toHaveAttribute("title", `Backtest id: ${RUN}`);
+  });
+
+  it("shows a strategy's slug whole, cut with … only past 24 characters (designer, #1004)", () => {
+    expect(shortId("strat-mxihhgzg-t832", "strategy")).toBe("strat-mxihhgzg-t832");
+    expect(shortId("research-964-momentum-breakout-v2", "strategy")).toBe("research-964-momentum-b…");
+    expect(shortId("242584167e4c9a", "version")).toBe("24258416");
   });
 
   it("copies the full id, not the shown part", async () => {

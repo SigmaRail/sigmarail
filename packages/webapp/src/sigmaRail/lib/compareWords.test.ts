@@ -40,7 +40,7 @@ describe("comparing runs (#868)", () => {
   it("lists only what differs", () => {
     const rows = compareDifferences([a, b], { a: sa, b: sb });
     expect(rows.map((r) => r.label)).toEqual(["Strategy", "Version", "Period"]);
-    expect(rows[1]!.values).toEqual(["aaaaaaaa, save time not on record", "bbbbbbbb, save time not on record"]);
+    expect(rows[1]!.values).toEqual(["aaaaaaaa (save time not on record)", "bbbbbbbb (save time not on record)"]);
   });
 
   it("has no stray signs: drawdown is a size, win rate has none (#1003's rules)", () => {

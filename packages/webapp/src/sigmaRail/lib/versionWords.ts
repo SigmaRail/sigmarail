@@ -20,6 +20,6 @@ export function versionName(savedAt: string | null | undefined, hash: string | n
  */
 export function versionCell(savedAt: string | null | undefined, hash: string | null | undefined): string {
   if (savedAt) return `saved ${formatDateTime(savedAt)}`;
-  if (hash) return `${shortId(hash)}, save time not on record`;
+  if (hash) return `${shortId(hash)} (save time not on record)`;
   return "not recorded";
 }
