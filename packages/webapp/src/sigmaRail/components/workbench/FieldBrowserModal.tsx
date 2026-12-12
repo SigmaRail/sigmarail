@@ -15,6 +15,7 @@ import {
   valueCompletionContext,
 } from "../../lib/formulaParser";
 import { FieldDetailCard } from "./FieldDetailCard";
+import { screenFieldName, servedLabel } from "../../lib/servedTitle";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Checkbox } from "@sb/webapp-core/components/forms/checkbox";
@@ -94,6 +95,22 @@ function recipePurposeFlags(r: ExpressionRecipe): Set<BrowserPurpose> {
 /** Logical name of a field as it appears in expressions (drop prefix). */
 function fieldToken(f: ScreenField): string {
   return f.name.includes(".") ? f.name.split(".").slice(1).join(".") : f.name;
+}
+
+/**
+ * A field's row in the browser: its served title alone, with the exact name in the hover (#1004).
+ * Search still matches the exact name; the definition and database names are on the card.
+ */
+export function FieldRowTitle({ field, selected }: { field: ScreenField; selected: boolean }) {
+  return (
+    <span
+      data-testid="field-row-title"
+      title={`Exact name: ${fieldToken(field)}`}
+      className={cn("block truncate text-[12px] font-semibold", selected ? "text-accent" : "text-ink")}
+    >
+      {servedLabel(screenFieldName([field], field.name))}
+    </span>
+  );
 }
 
 /**
@@ -765,13 +782,7 @@ export function FieldBrowserModal({
                           )}
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={cn("truncate text-[12px] font-semibold", isSel ? "text-accent" : "text-ink")}>{f.label}</span>
-                              <span className="shrink-0 rounded bg-surface-sunk px-1.5 py-0.5 font-mono text-[9px] text-ink-muted">{fieldToken(f)}</span>
-                            </div>
-                            <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-ink-muted">
-                              {f.description || "Database screener metric for universe filtering and sorting."}
-                            </p>
+                            <FieldRowTitle field={f} selected={isSel} />
                           </div>
                           {/* Insert into expression button (editor uses) */}
                           {editorActive && (
@@ -779,8 +790,8 @@ export function FieldBrowserModal({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              aria-label={`Insert ${fieldToken(f)} into expression`}
-                              title={`Insert ${fieldToken(f)} into expression`}
+                              aria-label={`Insert ${f.label} into expression`}
+                              title={`Insert ${f.label} into expression`}
                               onClick={(e) => { e.stopPropagation(); insertTerm(fieldToken(f)); }}
                               className="mt-1 h-6 w-6 shrink-0 rounded-full text-[10px] font-bold text-ink-muted opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                             >

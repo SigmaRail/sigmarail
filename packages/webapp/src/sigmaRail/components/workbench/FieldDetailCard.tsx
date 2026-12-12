@@ -9,6 +9,22 @@ import { authenticatedFetch } from "../../api/authenticatedFetch";
 import { screenFieldName, servedLabel } from "../../lib/servedTitle";
 
 /** Shared field-info content card with LaTeX math, caveats, and live evaluator. */
+/** A column type that allows a blank value (#1004): said in words; the type itself is under Details. */
+export function mayBeBlank(type: string | null | undefined): boolean {
+  return !!type && /^Nullable\(/.test(type);
+}
+
+/**
+ * The field's served definition. A comment that only names the table ("From technical_ratings")
+ * is a database name, not a definition, so it reads as none (#1004).
+ */
+export function fieldDefinition(field: Pick<ScreenField, "description">): string | null {
+  const text = (field.description ?? "").trim();
+  if (!text) return null;
+  if (/^From [a-z0-9_]+$/.test(text)) return null;
+  return text;
+}
+
 export function FieldDetailCard({
   field,
   className,
@@ -96,9 +112,9 @@ export function FieldDetailCard({
             {field.category_label || field.category}
           </span>
         ) : null}
-        {field.type ? (
-          <span className="rounded-full bg-surface-sunk border border-line px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
-            {field.type}
+        {mayBeBlank(field.type) ? (
+          <span className="rounded-full bg-surface-sunk border border-line px-1.5 py-0.5 text-[9.5px] text-ink-muted">
+            may be blank
           </span>
         ) : null}
       </div>
@@ -150,7 +166,7 @@ export function FieldDetailCard({
                 Definition
               </label>
               <p className="rounded-lg border border-line bg-surface p-2 text-[10.5px] leading-relaxed text-ink">
-                {field.description || "Database screener metric available for universe filtering and sorting."}
+                {fieldDefinition(field) ?? "No definition is served for this field yet."}
               </p>
             </div>
 
@@ -164,6 +180,12 @@ export function FieldDetailCard({
                   <span className="text-ink-muted/70">Exact name</span>
                   <span className="font-mono font-semibold text-ink">{exactName}</span>
                 </div>
+                {field.type && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-ink-muted/70">Type</span>
+                    <span className="truncate font-mono text-ink">{field.type}</span>
+                  </div>
+                )}
                 {field.table && (
                   <div className="flex justify-between gap-2">
                     <span className="text-ink-muted/70">Table</span>
