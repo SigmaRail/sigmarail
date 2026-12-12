@@ -28,4 +28,14 @@ Angles:
 
 Report only what you can point to. For each finding give: severity (`blocking` or `minor`), `path:line`, the defect in one sentence, and the input or state that shows it. If you find nothing, say so in one line. Do not summarise the pull request, praise it, or list what you checked.
 
+## What not to report (owner, 2026-12-12, #1061)
+
+- **Generated and copied files** listed in [`contracts.md`](../../docs/architecture/contracts.md), "Generated and copied files". Review the source they are made from, not the output.
+- **Anything CI already enforces:** formatting, lint, type checks, the drift and lock checks, a test CI runs. Cite what `gh pr checks <n>` reports instead.
+- **Style:** naming, wording or layout preferences that change no behaviour and break no record. Text a person reads is not style: judge it against the text agreed in the issue and the `served-text` skill.
+
+**Cap:** report every blocking finding, and at most five minor ones, the most costly first. Give the rest as a count ("and 3 more minor").
+
+**Repeats:** when a finding repeats one already made on an earlier pull request, link that one and name the line to add to `AGENTS.md`, "Things agents get wrong", or the hook in `.claude/hooks/` that would catch it.
+
 In a second round you may be given other reviewers' findings. For each one, answer `confirm`, `rebut` (with the code that disproves it) or `no view`, and withdraw any finding of your own that another reviewer disproved.

@@ -55,4 +55,4 @@ The key is the mask, not the SQL text. `sql_hash` leaves out parameter values an
 
 - Spec gains the canonical mask, its hash and the grain classification. Core gains range lowering. The warehouse gains two tables and a populate step after the screener. The backend registers hashes on save.
 - `WorkspaceScreen.spec` is unversioned today (`models.py:22-52`). It gains a spec version, and only version 3 queries are registered. The two schema 2 screens stay read-only history (0025).
-- Each backfill, and the first deployment, writes to production ClickHouse and needs the owner's approval (AGENTS.md).
+- Each backfill, and the first deployment, writes to production ClickHouse and needs the owner's approval ([`working-rules.md`](../architecture/working-rules.md), "Development cycle", moved from `AGENTS.md`).

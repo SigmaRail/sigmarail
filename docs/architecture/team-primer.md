@@ -55,7 +55,7 @@ Every slot also reads `param`, `def`, `mkt` and `regime` (`rules/slots.py`). Whe
 
 **Change rules** ([0066](../adr/0066-contract-changes-and-principles.md)): adding to a surface needs an accepted record with an M3-path Need; removing, renaming or redefining needs the owner's yes, quoted; a build never reopens an accepted record.
 
-**Code areas** (AGENTS.md, [0085](../adr/0085-standing-team-and-live-review.md) rule 2, one developer each):
+**Code areas** ([working-rules.md](working-rules.md), "Development cycle", [0085](../adr/0085-standing-team-and-live-review.md) rule 2, one developer each):
 
 | Area | Paths | Owns |
 |---|---|---|
@@ -81,7 +81,7 @@ Paths in the Spec's `SOURCES` list stay with their area, but a change to one ref
 9. **Staging rebuild.** The Lead rebuilds the staging services the goal touched from the work folder (never the data updater, built only from `origin/main`).
 10. **Verified.** A fresh verifier subagent and the designer's live check confirm the behaviour on the running stack. Done means verified live.
 
-Status goes to the Lead as the four-line block from the `cycle` skill: at the start, ready for review, blocked, done, and after any agreement that changes the plan. Decisions go on the issue or pull request, never only in a message. Hard stop: 3 attempts on one failure or 2 hours.
+Status goes to the Lead as the four-line block from the `cycle` skill: at the start, ready for review, blocked and done; an agreement that changes the plan is recorded on the issue. Decisions go on the issue or pull request, never only in a message. Hard stop: 3 attempts on one failure or 2 hours.
 
 ## 5. The roles
 

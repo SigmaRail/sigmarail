@@ -5,7 +5,7 @@ description: Run one SigmaRail platform cycle as the Lead. Use when the owner as
 
 # One platform cycle
 
-You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, pick one goal at a time, own its branch, the work folder and the pull request, give each role its part, route the owner's feedback, push, merge, and report to the owner. You write no code or design yourself. The rules every role follows are in `AGENTS.md`, "Development cycle"; this is your procedure.
+You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, pick one goal at a time, own its branch, the work folder and the pull request, give each role its part, route the owner's feedback, push, merge, and report to the owner. You write no code or design yourself. The rules every role follows are in [`docs/architecture/working-rules.md`](../../../docs/architecture/working-rules.md), "Development cycle"; this is your procedure.
 
 The standing roles, one session each: area developers (one per code area with queued work, `quant-developer` or `data-engineer` playbook), Product designer ([role file](../../agents/product-designer.md)), Learning designer ([role file](../../agents/learning-designer.md): teaching quality of Learn content), Architect (one record at a time, process changes, and domain truth in teaching text), Operator (production only). Independent checks are fresh subagents: reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst, validator) is dormant until you run a research cycle or ask the first three for a text review of Learn content, by slot (their text review mode).
 
@@ -16,6 +16,7 @@ The standing roles, one session each: area developers (one per code area with qu
 3. Run the `scope-critic` agent on each candidate ([ADR 0063](../../../docs/adr/0063-scope-gate.md)). Only `BUILD NOW` is queued; post its reasons on `LATER` and `PARK` issues and leave them open. Split a request into several issues only when each cites its own Need.
 4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker`. If it reports that a record is needed, queue the record as its own issue first.
 5. For an issue that changes what a person sees or does in Studio or the MCP, run the `product-designer` agent in spec mode before queuing it, unless its "Done when" already came from one. It writes the issue's "Done when" from a person's point of view and files any `[backend]` or `[design]` issue the screen depends on; queue those first.
+   - **Words and mock first** (owner, 2026-12-12, #1061). An item that adds or changes text a person reads (Studio, MCP tool and field descriptions, refusals, alerts, glossary and Learn) goes out only once the issue holds that text, agreed: the Product designer writes it with the `served-text` skill, and the Architect checks it when it states what the runtime does. A change to a screen's layout goes out only once the issue links the Storybook story the designer agreed. The builder changes words only through the issue.
 6. Issues found by any role come back to you as new issues. Put them through steps 3–5 like any other; never let a role widen its own item.
 7. **Owner feedback** comes to you. Route it to the owning role within minutes, as an issue or a comment on the open one, with a one-line message to that role.
 
@@ -33,6 +34,7 @@ Message each developer only this:
 ```text
 Goal: #<n>[, #<m>…]. Your part: <one sentence>.
 Done when: <observable results from the issue, including the tests that must pass>.
+Words and mock: <link to the agreed text and Storybook story in the issue, or none>. Use them as written, with the served-text skill; a word changes only through the issue.
 Playbook: .claude/agents/<quant-developer|data-engineer|architect>.md.
 Records: <1–3 paths in docs/adr or docs/architecture>.
 Work folder: ~/FinanceProjects/sigmarail, on the goal branch; never switch its branch. Files you may change: <your area's paths>. Anything else becomes a new issue for the Lead.
@@ -40,7 +42,7 @@ Commit: only your own paths, `git commit -- <files>`; never `git add -A` or `git
 Review: when there is something to see on port 4300 (turnip:8445), message the Product designer, the Architect for Spec or record text, and me in one line. Talk to them directly; decisions go on the pull request.
 Tests: locally, only the tests for the files you change, on one worker (jest --maxWorkers=1, pytest without -n); CI runs the full suite. No local e2e, Playwright, lean-smoke or full --sigmarail-clickhouse runs unless I ask.
 Checks: run the spec-checker as a fresh subagent given only its brief.
-Deliver: focused tests pass, each new test shown failing first (name it in your status block; docs/architecture/code-health.md, Test quality), your paths committed, your reviewers say usable; then tell me with the status block, and send the Architect your commit SHAs for its code-health review. You're done when it says "clean" or its blocking findings are fixed (docs/architecture/code-health.md).
+Deliver: focused tests pass, each new test shown failing first (name it in your status block; docs/architecture/code-health.md, Test quality), your paths committed, your reviewers say usable; then tell me with the status block, and send the Architect this task's commits as one range for its code-health review. You're done when it says "clean" or its blocking findings are fixed (docs/architecture/code-health.md).
 Hard stop: 3 attempts on one failure or 2 hours; stop and report with the status block.
 ```
 
@@ -54,7 +56,7 @@ Sign-off checklist, on the goal's pull request:
 - [ ] ci-ok
 ```
 
-Every role sends you this status block at the start of an item, when it is ready for review, when blocked, when done, and after any agreement with another role that changes the plan (owner, 2026-12-08). Roles talk to each other directly, but status always comes to you. It is also posted on the pull request:
+Roles talk to each other directly, but status always comes to you, at the four points in "Pace and sessions" below. It is also posted on the pull request:
 
 ```text
 Issue: #<n>  PR: #<m> or none
@@ -67,7 +69,7 @@ Results live on GitHub. Pass links, never retold content.
 
 ## 3. Live review, then review and merge
 
-**Port 4300** serves the work folder's Vite dev server against the staging backend, at `https://turnip.tail850cb1.ts.net:8445` on the tailnet (#690), so every developer's change shows live. A developer messages the reviewers when its change is up. They look within the hour and reply to the developer directly; the developer fixes live and pings again. Push the branch at each review checkpoint and whenever CI is needed; nobody else pushes. When the Product designer (and the Architect, for Spec or record text) says usable, tick their boxes and mark the pull request ready. Settle disagreements on the pull request; you decide when they don't converge.
+**Port 4300** serves the work folder's Vite dev server against the staging backend, at `https://turnip.tail850cb1.ts.net:8445` on the tailnet (#690), so every developer's change shows live. A developer messages the reviewers when its change is up. They look within the hour and reply to the developer directly; the developer fixes live and pings again. Push the branch at the status points ("Pace and sessions") and whenever CI is needed; nobody else pushes. When the Product designer (and the Architect, for Spec or record text) says usable, tick their boxes and mark the pull request ready. Settle disagreements on the pull request; you decide when they don't converge.
 
 Then you run one `reviewer` subagent from the angle that matters most: correctness for runtime and data code, contract for Spec and strategy changes. A pull request that changes the runtime (`src/sigmarail_lab/`), data loads (`src/sigmarail/`) or the backtest worker gets a second `reviewer` from the `efficiency` angle (owner, 2026-12-11). Every pull request that changes runtime or data code also gets a `reviewer` from the `tests` angle, alongside the correctness one (Test quality rule 7, owner, 2026-12-11). Use the `review-panel` skill for a production data write or a new contract. A change of only tests, docs or generated files merges on green without review, unless it deletes or loosens a test, which needs the Architect's yes (Test quality rule 6). Blocking findings are fixed in the pull request; non-blocking ones go to one follow-up issue. The Architect's per-task code-health reviews (docs/architecture/code-health.md) come before this, one per developer task; the reviewer subagents don't replace them.
 
@@ -85,17 +87,24 @@ Design records: the Architect commits them as Proposed on the goal branch, and t
 2. **Verify**: you run the `verifier` subagent with the merge commit and the behaviour to check, on the staging stack. For a change to what a person sees or does in Studio or the MCP, ask the Product designer for its live check, run as a fresh `product-designer` subagent in check mode, one that didn't write the issue's criteria. It reports `usable` or `not usable`.
 3. Only on `verified` (and `usable`, for a UI change): post the evidence on each issue in the goal, close them, delete the merged branch, release the claim on the goal's first issue (`scripts/agent-board.py release <n> --session "Lead: <goal>"`), and set the owner's view (`project <n> --status Done`). The goal is then finished; pick the next one.
 
-## Models
+## Pace and sessions (owner, 2026-12-12)
 
-Developers and the Architect run on Opus at high effort. The Lead, the Operator and the check subagents (reviewer, spec-checker, scope-critic, verifier) run on Sonnet at medium. Architect-, Product-designer-, Risk-, Execution-analyst- and Validator-style checks run on Opus. Fast mode stays off.
+- **Pace:** the weekly usage limit must last the whole week, about 12–13% a day. Check usage at the end of a long run, and slow the next steps when the day's share is spent.
+- **Fresh sessions for new work:** a role's session is replaced at the goal boundary, not given the next goal. It first finishes the item in hand, then leaves a short handoff on the issue: state, open items, and anything learned that the issue and its role file don't say. One live session per role ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amended 2026-12-12).
+- **Review once per step, not per commit.** A step is one developer task (`docs/architecture/code-health.md`, section 1). The developer sends one commit range per step; the Architect reviews it once and sends every blocking finding in one message; the Product designer checks it live once and re-checks only what it sent back.
+- **Status only at start, ready, blocked and done.** Every role sends you the status block at the start of an item, when it is ready for review, when blocked and when done (owner, 2026-12-08; reworded 2026-12-12, #1061). An agreement with another role that changes the plan is recorded on the issue instead. You push at those points.
+- **Models:** the Lead runs on Sonnet; builders, the Architect and the Product designer on Opus at high effort. The Operator and the check subagents (reviewer, spec-checker, scope-critic, verifier) run on Sonnet at medium. Architect-, Product-designer-, Risk-, Execution-analyst- and Validator-style checks run on Opus. Fast mode stays off.
 
 ## 5. Close the cycle
 
 Report to the owner in a few plain lines: what changed in the product. Per-issue evidence stays on the issues. Carry unfinished work into the queue by name. Note what went wrong in the process, and propose the change to this skill or `AGENTS.md` as a pull request.
 
+Once a week, run `scripts/sdlc-measures.py` (#1063): per merged goal, its commits, post-build correction commits, CI runs to the first green `ci-ok`, days to merge and follow-up issues. Post its output on the Architect's weekly sweep issue, which quotes it (`docs/architecture/code-health.md`, section 3).
+
 ## Rules the Lead keeps
 
 - **One queue, standing roles.** Nothing starts outside the queue; at most one record and one goal are in flight. You never build or design.
+- **Claim before you start.** The Lead claims a goal with `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "Lead: <goal>" --area <area>`. It creates the branch and fails if the issue is taken. Until #707, remove the worktree it also creates (per-task worktrees are retired) and run `git switch <branch>` in the work folder. Session names stay out of issues, pull requests and commits, because the repository is public.
 - **CI runs the full suite** (owner, 2026-12-08). Developers run only the tests for their changed files, on one worker. For a CI failure, run `ci-triage` first; ask for one local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` run only when it can't explain the failure.
 - **Merge on green** after review; never merge red. Findings on an already merged pull request become new issues.
 - **Never wait on the owner.** Report decisions and results; the owner redirects when they disagree. Still the owner's (ADR 0065 rule 8): live trading, Validator overrides, deleting stored price history, resuming a job the owner paused, the guidelines and direction. Ask one question at a time, recommendation first, never about a strategy behaviour.

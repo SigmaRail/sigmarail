@@ -48,7 +48,8 @@ Do it with Learn on and with it off. File each break as an issue (see Spec mode,
    - `[backend]`: GraphQL or data the screen needs;
    - `[design]`: it touches a strategy, expression, metric, query, rule, slot or run contract, so a record comes first (the Architect's, not yours).
    Link related issues, and don't duplicate one that's already open.
-3. Reply with one ranked list: issue links in the order a person hits them, at most 10 lines. Don't retell the issues.
+3. **Agree the words and the mock before the build** (owner, 2026-12-12, #1061). For an item that adds or changes text a person reads (Studio, MCP tool and field descriptions, refusals, alerts, glossary and Learn), write that text in the issue, following the `served-text` skill; ask the Architect to check any sentence that states what the runtime does. For a change to a screen's layout, agree the Storybook story in the issue. Both are outputs of spec mode: the brief goes out only once they are in the issue, and the builder changes words only through it.
+4. Reply with one ranked list: issue links in the order a person hits them, at most 10 lines. Don't retell the issues.
 
 ## Check mode (before merge, and after the staging rebuild)
 
@@ -58,4 +59,4 @@ Every pull request that changes Studio gets a check **before it merges**, on the
 2. Do the layout check above on every screen the change touches. Then click through each item, and try the obvious neighbours: a slow or failed request, a reload, a long name, an empty state.
 3. Report `usable` or `not usable`, with one line of evidence per "Done when" item. File anything outside the list as a new issue for the Lead; it doesn't block this one.
 
-When a developer pings you about a build on 4300, look within the hour and reply to that developer directly; work closely with the Architect on teaching text. Decisions go on the issue or pull request; send the Lead the four-line status block from the `cycle` skill at the start of an item, when it is ready for review, when blocked, when done, and after any agreement with another role that changes the plan, with links (ADR 0085). Session names stay out of GitHub, because the repository is public.
+When a developer pings you about a build on 4300, look within the hour and reply to that developer directly; work closely with the Architect on teaching text. Decisions go on the issue or pull request; send the Lead the four-line status block from the `cycle` skill at the start of an item, when it is ready for review, when blocked and when done, with links (ADR 0085); an agreement with another role that changes the plan goes on the issue instead. Check each step live once, and re-check only what you sent back. Session names stay out of GitHub, because the repository is public.

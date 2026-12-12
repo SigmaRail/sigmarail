@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-01, by the owner in the Lead session); rule 2's guideline list superseded by [0066](0066-contract-changes-and-principles.md) and [principles.md](../architecture/principles.md); rule 3 superseded by [0065](0065-two-issue-threads-and-owner-approvals.md)
 - **Date:** 2026-12-01
-- **Context doc:** `AGENTS.md`, "Development cycle"; refines [0035](0035-team-operating-model.md) rule 5
+- **Context doc:** [`working-rules.md`](../architecture/working-rules.md), "Development cycle" (moved from `AGENTS.md`, #1061); refines [0035](0035-team-operating-model.md) rule 5
 
 ## Decision
 
