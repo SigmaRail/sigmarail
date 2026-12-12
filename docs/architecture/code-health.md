@@ -12,7 +12,7 @@ Code health means the code says each rule once, follows the records, does no nee
   - **duplication:** a rule, a list of names or a sentence that another layer already holds, such as status sets kept in the runner, backend and Studio, or refusal words copied from the backend;
   - **efficiency:** needless queries, loads, loops or polling, and oversized files or functions;
   - **dead code:** code no longer called, and leftovers such as new code in `studio/`;
-  - **missing tests:** a changed path, status or refusal code with no focused test.
+  - **test quality:** "Test quality" rules 1–6 below. That covers a test not shown failing first, an assertion weaker than the exact value, a mocked ClickHouse client, a record rule with no test, a skip with no reason or a test CI doesn't run, and a deleted or loosened test with no yes.
 - **The verdict goes on the goal's pull request:** "clean", or a list of findings, each marked blocking or not. The Architect tells the developer and the Lead in one line.
   - **Blocking:** a defect, drift from a record, or a duplicate that has already diverged. It is fixed in the goal before the task is done.
   - **Not blocking:** filed as its own issue for the Lead to queue.
@@ -20,11 +20,23 @@ Code health means the code says each rule once, follows the records, does no nee
 
 ## 2. At review, per pull request
 
-The cycle skill's `reviewer` subagents: correctness or contract, and `efficiency` for the runtime, data loads and the backtest worker (#930).
+The cycle skill's `reviewer` subagents: correctness or contract; `efficiency` for the runtime, data loads and the backtest worker (#930); and `tests` for every pull request that changes runtime or data code (Test quality, rule 7).
 
 ## 3. Weekly, as the catch-all
 
 A sweep of the whole repository finds what per-task reviews miss: slow growth, cross-goal duplication, `studio/` leftovers. The Architect triages its issue into one issue per real problem for the Lead (#932, #954).
+
+## Test quality (owner, 2026-12-11)
+
+The owner adopted this standard on 2026-12-11: "adopt these changes to support better testing in the project."
+
+1. **Fails first.** Every test for a fix or a new behaviour is shown failing on the code before the change. The developer says so in the status block, with the test's name.
+2. **Assert the value.** Expect exact results, worked out by hand from small cases. Never assert only "not empty", "no error" or "returns something".
+3. **Mock only the outside world:** brokers, the network, the clock. SQL runs on a real ClickHouse with synthetic tables, never a mocked client.
+4. **Edge cases come from the record.** Each rule in the governing record gets a test, including unknown or null values, boundaries and empty inputs.
+5. **No silent skips.** A skip states its reason. CI must run every test the change relies on (#1030, #1032).
+6. **Deleting or loosening a test needs the Architect's yes.** The yes names what still covers that behaviour.
+7. **A `tests`-angle reviewer runs on every pull request that changes runtime or data code**, alongside the correctness reviewer.
 
 ## Standing checks
 
