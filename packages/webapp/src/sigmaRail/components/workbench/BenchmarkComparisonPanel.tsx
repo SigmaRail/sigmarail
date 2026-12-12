@@ -14,6 +14,12 @@ import {
 } from "@sb/webapp-core/components/ui/select";
 import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
+import { formatNumber, formatPercent } from "../../lib/format";
+
+/** Returns and alpha: signed, one decimal; ratios: two decimals; captures are served as percents (#1003). */
+const signedReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
+const ratio = (value: number) => formatNumber(value, { digits: 2 });
+const capture = (percent: number) => formatPercent(percent / 100);
 
 const BENCHMARK_NOT_READY_RETRY_MS = 3_000;
 const BENCHMARK_NOT_READY_TRIES = 20;
@@ -284,21 +290,21 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
       </header>
 
       {metrics ? (
-        <div className="grid grid-cols-2 gap-2 border-b border-border bg-muted/20 p-3 sm:grid-cols-4 xl:grid-cols-7">
-          <Metric label="Strategy return" value={`${metrics.strategy_total_return >= 0 ? "+" : ""}${(metrics.strategy_total_return * 100).toFixed(2)}%`} positive={metrics.strategy_total_return >= 0} />
-          <Metric label={`${currentOption.symbol} return`} value={`${metrics.benchmark_total_return >= 0 ? "+" : ""}${(metrics.benchmark_total_return * 100).toFixed(2)}%`} positive={metrics.benchmark_total_return >= 0} />
-          <Metric label="Beta / correlation" value={`${metrics.beta.toFixed(2)} / ${metrics.correlation.toFixed(2)}`} />
-          <Metric label="Up-market capture" value={`${metrics.up_market_capture.toFixed(1)}%`} />
-          <Metric label="Down-market capture" value={`${metrics.down_market_capture.toFixed(1)}%`} positive={metrics.down_market_capture < 100} />
+        <div data-testid="benchmark-figures" className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2 border-b border-border bg-muted/20 p-3">
+          <Metric label="Strategy return" value={signedReturn(metrics.strategy_total_return)} positive={metrics.strategy_total_return >= 0} />
+          <Metric label={`${currentOption.symbol} return`} value={signedReturn(metrics.benchmark_total_return)} positive={metrics.benchmark_total_return >= 0} />
+          <Metric label="Beta / correlation" value={`${ratio(metrics.beta)} / ${ratio(metrics.correlation)}`} />
+          <Metric label="Up-market capture" value={capture(metrics.up_market_capture)} />
+          <Metric label="Down-market capture" value={capture(metrics.down_market_capture)} positive={metrics.down_market_capture < 100} />
           <Metric
             label={annualisedAlphaLabel(series.length)}
-            value={`${metrics.alpha_annualized >= 0 ? "+" : ""}${(metrics.alpha_annualized * 100).toFixed(1)}%`}
+            value={signedReturn(metrics.alpha_annualized)}
             positive={metrics.alpha_annualized >= 0}
             definition={annualisedAlphaDefinition(currentOption.symbol, series.length)}
           />
           <Metric
             label="Information ratio"
-            value={metrics.information_ratio.toFixed(2)}
+            value={ratio(metrics.information_ratio)}
             definition={`Alpha divided by tracking error against ${currentOption.symbol}; both scaled to a year of 252 sessions from daily returns.`}
           />
         </div>
@@ -405,7 +411,7 @@ function Metric({
 }) {
   return (
     <div className="min-w-0 rounded-md border border-border/70 bg-card px-2.5 py-2" title={definition ? `${label}. ${definition}` : label}>
-      <div className="truncate text-[10px] text-muted-foreground">{label}</div>
+      <div className="text-[10px] leading-tight text-muted-foreground">{label}</div>
       <div className={`mt-1 font-mono text-xs font-semibold tabular-nums ${positive === undefined ? "text-foreground" : positive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
         {value}
       </div>

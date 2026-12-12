@@ -9,6 +9,11 @@ import {
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { runDrawdownsQuery } from "../../lib/runDetailQueries";
+import { formatDate, formatDuration, formatMoney, formatPercent } from "../../lib/format";
+import { measureLabel, useMeasureTerms } from "../../lib/measures";
+
+/** A drawdown is a size: one decimal, no sign (#1003). */
+const depth = (fraction: number) => formatPercent(fraction, { sign: "none" });
 
 export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
@@ -22,6 +27,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
   const episodes = query.data?.episodes ?? [];
   const maxDrawdown = query.data?.max_drawdown ?? 0;
   const currentDrawdown = query.data?.current_drawdown ?? 0;
+  const terms = useMeasureTerms();
 
   const chartData = useMemo(() => {
     if (series.length === 0) return null;
@@ -70,13 +76,13 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2.5">
         <div className="flex items-center gap-2">
           <span className="text-[13px] font-bold text-ink">
-            Underwater Drawdown & Recovery Analysis
+            Drawdowns and recoveries
           </span>
           <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-rose-400">
-            Max DD: {(maxDrawdown * 100).toFixed(2)}%
+            {measureLabel("max_drawdown", terms ?? {})} {depth(maxDrawdown)}
           </span>
           <span className="rounded bg-surface-sunk px-2 py-0.5 font-mono text-[10.5px] text-ink-muted">
-            Current: {(currentDrawdown * 100).toFixed(2)}%
+            Now {depth(currentDrawdown)} below the peak
           </span>
         </div>
       </div>
@@ -99,13 +105,13 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
           <div className="relative">
             {/* Hover Legend Line */}
             {activePt ? (
-              <div className="flex flex-wrap items-center gap-4 pb-1.5 text-[11px] font-mono">
-                <span className="font-bold text-ink">{activePt.date}</span>
+              <div data-testid="drawdown-legend" className="flex flex-wrap items-center gap-4 pb-1.5 text-[11px] font-mono">
+                <span className="font-bold text-ink">{formatDate(activePt.date)}</span>
                 <span className="font-bold text-rose-400">
-                  Drawdown: {(activePt.drawdown_pct * 100).toFixed(2)}%
+                  Drawdown {depth(activePt.drawdown_pct)}
                 </span>
                 <span className="text-ink-muted">
-                  Equity: ${activePt.equity.toLocaleString()} (Peak: ${activePt.peak.toLocaleString()})
+                  Equity {formatMoney(activePt.equity)} (peak {formatMoney(activePt.peak)})
                 </span>
               </div>
             ) : null}
@@ -208,7 +214,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
       {/* Worst Drawdowns Table */}
       <div className="p-3 bg-surface-sunk/30">
         <div className="text-[11px] font-bold text-ink pb-2">
-          Worst Drawdown Episodes
+          Worst drawdowns
         </div>
         {episodes.length === 0 ? (
           <div className="text-[11px] text-ink-muted">No significant drawdowns recorded.</div>
@@ -218,11 +224,11 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
               <WorkspaceTableHeader className="border-b border-line bg-surface text-ink-faint">
                 <WorkspaceTableRow>
                   <WorkspaceTableHead className="px-3 py-1.5 font-medium">Rank</WorkspaceTableHead>
-                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Depth (%)</WorkspaceTableHead>
-                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Peak Date</WorkspaceTableHead>
-                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Trough Date</WorkspaceTableHead>
-                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Recovery Date</WorkspaceTableHead>
-                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Duration</WorkspaceTableHead>
+                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Depth</WorkspaceTableHead>
+                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Peak</WorkspaceTableHead>
+                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Trough</WorkspaceTableHead>
+                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Recovered</WorkspaceTableHead>
+                  <WorkspaceTableHead className="px-3 py-1.5 font-medium">Length</WorkspaceTableHead>
                   <WorkspaceTableHead className="px-3 py-1.5 font-medium">Status</WorkspaceTableHead>
                 </WorkspaceTableRow>
               </WorkspaceTableHeader>
@@ -231,15 +237,15 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
                   <WorkspaceTableRow key={`${ep.peak_date}-${idx}`} className="hover:bg-surface-sunk/60">
                     <WorkspaceTableCell className="px-3 py-1.5 font-bold text-ink font-mono">#{idx + 1}</WorkspaceTableCell>
                     <WorkspaceTableCell className="px-3 py-1.5 font-bold font-mono text-rose-400">
-                      {(ep.depth_pct * 100).toFixed(2)}%
+                      {depth(ep.depth_pct)}
                     </WorkspaceTableCell>
-                    <WorkspaceTableCell className="px-3 py-1.5 font-mono text-ink">{ep.peak_date}</WorkspaceTableCell>
-                    <WorkspaceTableCell className="px-3 py-1.5 font-mono text-ink">{ep.trough_date}</WorkspaceTableCell>
-                    <WorkspaceTableCell className="px-3 py-1.5 font-mono text-ink-muted">
-                      {ep.recovery_date || "—"}
+                    <WorkspaceTableCell className="whitespace-nowrap px-3 py-1.5 text-ink">{formatDate(ep.peak_date)}</WorkspaceTableCell>
+                    <WorkspaceTableCell className="whitespace-nowrap px-3 py-1.5 text-ink">{formatDate(ep.trough_date)}</WorkspaceTableCell>
+                    <WorkspaceTableCell className="whitespace-nowrap px-3 py-1.5 text-ink-muted">
+                      {formatDate(ep.recovery_date || null)}
                     </WorkspaceTableCell>
-                    <WorkspaceTableCell className="px-3 py-1.5 font-mono text-ink">
-                      {ep.duration_days} days
+                    <WorkspaceTableCell className="whitespace-nowrap px-3 py-1.5 text-ink">
+                      {formatDuration(ep.duration_days)}
                     </WorkspaceTableCell>
                     <WorkspaceTableCell className="px-3 py-1.5">
                       <span
