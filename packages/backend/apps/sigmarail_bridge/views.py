@@ -994,14 +994,17 @@ class DomainAPIRouteView(APIView):
                 base_ir_id = str(request_payload.get("base_ir_id") or "").strip()
                 base_strategy = _accessible_strategy(workspace, request.user, base_ir_id) if base_ir_id else None
                 if base_strategy is not None:
-                    if is_v3_strategy(base_strategy):
-                        diagnostics = v3_document_diagnostics(base_strategy.spec)
-                        if diagnostics is not None:
-                            return Response(
-                                {"detail": "The saved version 3 strategy document is not runnable.",
-                                 "code": "invalid_strategy_document", "diagnostics": diagnostics},
-                                status=status.HTTP_400_BAD_REQUEST,
-                            )
+                    if not is_v3_strategy(base_strategy):
+                        # ADR 0025: schema 2 is retired; its runs can only fail (#1007).
+                        return Response({"detail": SCHEMA_2_RETIRED, "code": "schema_2_retired"},
+                                        status=status.HTTP_400_BAD_REQUEST)
+                    diagnostics = v3_document_diagnostics(base_strategy.spec)
+                    if diagnostics is not None:
+                        return Response(
+                            {"detail": "The saved version 3 strategy document is not runnable.",
+                             "code": "invalid_strategy_document", "diagnostics": diagnostics},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
                     optimizer_snapshot = (base_strategy.spec, base_strategy.content_hash
                                           or strategy_store.content_hash(base_strategy.spec))
 

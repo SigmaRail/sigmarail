@@ -566,7 +566,8 @@ def test_optimizer_launch_assigns_session_variants_and_jobs_to_workspace(user, t
     tenant_membership_factory(user=user, tenant=tenant)
     WorkspaceStrategyReference.objects.create(
         tenant=tenant, created_by=user, owner_user=user, ir_id="shared-base",
-        title="Base strategy", spec={"SchemaVersion": 2}, content_hash="b" * 64, synced=True,
+        title="Base strategy", spec=example("spy-buy-and-hold"), spec_schema_version=3,
+        content_hash="b" * 64, synced=True,
     )
     client = APIClient()
     client.force_authenticate(user=user)

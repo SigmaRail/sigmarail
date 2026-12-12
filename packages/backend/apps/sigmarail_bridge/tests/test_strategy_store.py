@@ -388,6 +388,25 @@ def test_an_optimization_of_a_non_runnable_strategy_is_refused_before_forwarding
     assert not WorkspaceOptimizerReference.objects.exists()
 
 
+def test_an_optimization_of_a_schema_2_strategy_is_refused_before_forwarding(
+    user, tenant, tenant_membership_factory
+):
+    """ADR 0025, #1007: a schema 2 base strategy can only fail at run time, so it is refused."""
+    client = _client(user, tenant, tenant_membership_factory)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, owner_user=user, created_by=user, ir_id="legacy", title="Legacy",
+        spec={"SchemaVersion": 2}, spec_schema_version=2, content_hash="d" * 64, synced=True,
+    )
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
+        response = _post(client, tenant, "/api/backtests/optimize", {
+            "base_ir_id": "legacy", "param_x_name": "max_names", "param_x_values": [5, 10],
+            "start_date": "2025-01-01", "end_date": "2026-01-01",
+        })
+    assert response.status_code == 400 and response.json()["code"] == "schema_2_retired"
+    upstream.assert_not_called()
+    assert not WorkspaceOptimizerReference.objects.exists()
+
+
 def test_an_optimization_keeps_a_copy_of_its_base_document(user, tenant, tenant_membership_factory):
     client = _client(user, tenant, tenant_membership_factory)
     document = example(LEADERS)
