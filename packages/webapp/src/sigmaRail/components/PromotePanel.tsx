@@ -990,6 +990,10 @@ export function PromotePanel({
                 <div className="p-2">
                   <PanelState size="inline" testId="deployments-state" status={deploymentsStatus} />
                 </div>
+              ) : deployments.length === 0 && readiness.kind === "checking" ? (
+                // The sentence depends on the approval check, which the header says is running: hold
+                // it until the check answers, so it reads once (designer on 7e58d8fc).
+                <div className="px-3 py-8" />
               ) : deployments.length === 0 ? (
                 <div data-testid="no-deployments" className="px-3 py-8 text-center text-[11px] text-ink-muted">{readiness.kind === "closed"
                     ? "No paper deployments yet. None can start until a run is approved for paper."
