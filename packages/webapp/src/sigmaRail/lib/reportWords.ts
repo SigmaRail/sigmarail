@@ -6,7 +6,7 @@ import type { BacktestSection } from "../routes";
  * strategy the run's heading names (the id is under the run header's Details). The report keeps
  * every line as it returns it to every client, MCP included.
  */
-// A stopgap until the data area serves values here, not text (filed by the Architect on #1003);
+// A stopgap until the data area serves values here, not text (#1045): delete it with that fix;
 // "Worst drawdown" covers #1005's rename of the measure.
 const SHOWN_ELSEWHERE = /^(Total return|Sharpe|Max drawdown|Worst drawdown|Orders|Model ir_id):/;
 
