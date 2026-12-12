@@ -1,3 +1,4 @@
+import { formatPercent } from "../../lib/format";
 import type { ChartCandlePoint } from "../../types";
 import { stockPath } from "../../routes";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
@@ -29,7 +30,7 @@ function weeklyCloses(candles: ChartCandlePoint[], asOfDate: string): WeeklyClos
 function percent(current: number, prior: number | undefined): string {
   if (!prior || prior <= 0) return "—";
   const value = ((current / prior) - 1) * 100;
-  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+  return formatPercent(value / 100, { sign: "always" });
 }
 
 function returnClass(value: string): string {

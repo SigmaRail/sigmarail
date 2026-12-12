@@ -1,3 +1,4 @@
+import { formatNumber, formatPercent } from "../../lib/format";
 /**
  * The selected ticker's price with the screen's membership history below it, on one time
  * scale (issue #240): one chart for the Screener and the strategy Universe tab.
@@ -222,13 +223,13 @@ export function MembershipPriceChart({
         <p data-testid="membership-readout" className="break-words font-mono text-[10px] text-ink-muted">
           <span className="text-ink">{readout.date}</span>
           {" · "}
-          <span style={{ color: MEMBERS_COLOR }}>members {readout.members.toLocaleString()}</span>
+          <span style={{ color: MEMBERS_COLOR }}>members {formatNumber(readout.members)}</span>
           {readout.shares.slice(0, READOUT_SECTORS).map(({ sector, share }) => (
             <span key={sector}>
               {" · "}
               <span className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full align-middle"
                 style={{ backgroundColor: sectorColor(sector).hex }} />
-              {sector} {share.toFixed(0)}%
+              {sector} {formatPercent(share / 100, { digits: 0 })}
             </span>
           ))}
           {readout.shares.length > READOUT_SECTORS ? ` · +${readout.shares.length - READOUT_SECTORS} more` : ""}

@@ -1,3 +1,4 @@
+import { formatNumber, MISSING } from "../../lib/format";
 import React, { useState, useEffect, useMemo } from "react";
 import katex from "katex";
 import type { FieldEvaluationResult } from "../../types";
@@ -135,7 +136,7 @@ export function FieldEvaluatorDrawer({
             </div>
             <div className="text-right">
               <span className="font-mono font-bold text-accent text-sm">
-                {typeof data.value === "number" ? data.value.toFixed(1) : String(data.value ?? "N/A")}
+                {typeof data.value === "number" ? formatNumber(data.value, { digits: 1 }) : String(data.value ?? MISSING)}
               </span>
               {data.rank && data.universe_size && (
                 <div className="text-[9px] text-ink-muted">
@@ -163,7 +164,7 @@ export function FieldEvaluatorDrawer({
                 <span className="text-ink-muted">Cross-Sectional Cohort Distribution</span>
                 {data.cohort_percentile != null && (
                   <span className="text-accent font-semibold font-mono">
-                    P{data.cohort_percentile.toFixed(1)} percentile
+                    {formatNumber(data.cohort_percentile, { digits: 1 })}th percentile
                   </span>
                 )}
               </div>
@@ -174,12 +175,12 @@ export function FieldEvaluatorDrawer({
                     left: `${p25Pos}%`,
                     width: `${Math.max(2, p75Pos - p25Pos)}%`,
                   }}
-                  title={`IQR (P25-P75): ${dist.p25.toFixed(1)} to ${dist.p75.toFixed(1)}`}
+                  title={`Middle half: ${formatNumber(dist.p25, { digits: 1 })} to ${formatNumber(dist.p75, { digits: 1 })}`}
                 />
                 <div
                   className="absolute h-4 w-0.5 bg-ink-muted/60"
                   style={{ left: `${medPos}%` }}
-                  title={`Median: ${dist.median.toFixed(1)}`}
+                  title={`Median: ${formatNumber(dist.median, { digits: 1 })}`}
                 />
                 <div
                   className="absolute -top-1 flex flex-col items-center -translate-x-1/2 transition-all duration-300"
@@ -191,11 +192,11 @@ export function FieldEvaluatorDrawer({
                 </div>
               </div>
               <div className="flex justify-between text-[8.5px] font-mono text-ink-muted/80 pt-0.5">
-                <span>Min: {dist.min.toFixed(1)}</span>
-                <span>P25: {dist.p25.toFixed(1)}</span>
-                <span className="font-semibold text-ink">Med: {dist.median.toFixed(1)}</span>
-                <span>P75: {dist.p75.toFixed(1)}</span>
-                <span>Max: {dist.max.toFixed(1)}</span>
+                <span>Min: {formatNumber(dist.min, { digits: 1 })}</span>
+                <span>P25: {formatNumber(dist.p25, { digits: 1 })}</span>
+                <span className="font-semibold text-ink">Med: {formatNumber(dist.median, { digits: 1 })}</span>
+                <span>P75: {formatNumber(dist.p75, { digits: 1 })}</span>
+                <span>Max: {formatNumber(dist.max, { digits: 1 })}</span>
               </div>
             </div>
           )}

@@ -1,3 +1,4 @@
+import { formatNumber, formatPercent } from "../../lib/format";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
 import type { StockIntrospectionData } from "../../types";
 import { cn } from "../../lib/utils";
@@ -27,14 +28,11 @@ function asPct(value: unknown): number | null {
 }
 
 function formatNum(value: number | null, digits = 1): string {
-  if (value === null) return "—";
-  return value.toFixed(digits);
+  return formatNumber(value, { digits });
 }
 
 function formatSignedPct(value: number | null, digits = 1): string {
-  if (value === null) return "—";
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(digits)}%`;
+  return formatPercent(value === null ? null : value / 100, { digits, sign: "always" });
 }
 
 function chgClass(value: number | null): string {

@@ -1,3 +1,4 @@
+import { formatNumber } from "../../lib/format";
 import {
   Table as WorkspaceTable,
   TableBody as WorkspaceTableBody,
@@ -194,7 +195,7 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
             <span className="font-semibold text-ink">{currentMetric.label} (1M Trend)</span>
             {sparklineData ? (
               <span>
-                Range: {sparklineData.min.toFixed(1)} → {sparklineData.max.toFixed(1)}
+                Range: {formatNumber(sparklineData.min, { digits: 1 })} → {formatNumber(sparklineData.max, { digits: 1 })}
               </span>
             ) : null}
           </div>

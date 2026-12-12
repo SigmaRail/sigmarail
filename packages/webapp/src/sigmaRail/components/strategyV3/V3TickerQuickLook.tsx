@@ -1,3 +1,4 @@
+import { formatPercent } from "../../lib/format";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
@@ -293,7 +294,7 @@ export function V3TickerQuickLook({
                                 : "font-mono text-rose-500"
                           }
                         >
-                          {value === null ? "—" : `${value > 0 ? "+" : ""}${value.toFixed(1)}%`}
+                          {formatPercent(value === null ? null : value / 100, { sign: "always" })}
                         </dd>
                       </div>
                     );

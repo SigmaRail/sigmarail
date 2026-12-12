@@ -1,3 +1,4 @@
+import { formatMoney, formatPercent } from "../../lib/format";
 /**
  * MiniSparklineCard — compact screener card with SVG price sparkline.
  *
@@ -170,7 +171,7 @@ export function MiniSparklineCard({
       <div className="flex items-center justify-between px-3 py-1.5 text-xs font-mono">
         {/* Price */}
         <span className="font-bold text-ink">
-          {close !== null ? `$${close.toFixed(2)}` : "—"}
+          {formatMoney(close, { digits: 2 })}
         </span>
 
         {/* Stage badge */}
@@ -190,7 +191,7 @@ export function MiniSparklineCard({
             cagr >= 0 ? "text-ink" :
             "text-rose-400"
           )}>
-            {cagr >= 0 ? "+" : ""}{cagr.toFixed(1)}%
+            {formatPercent(cagr / 100, { sign: "always" })}
           </span>
         ) : (
           <span className="text-[10px] text-ink-muted">—</span>

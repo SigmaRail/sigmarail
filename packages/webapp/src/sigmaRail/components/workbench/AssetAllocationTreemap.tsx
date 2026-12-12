@@ -1,3 +1,4 @@
+import { formatMoney, formatPercent } from "../../lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { AssetAllocationItem } from "../../types";
@@ -185,7 +186,7 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
           <div>
             <span className="text-ink-faint">Total Volume: </span>
             <span className="font-semibold text-ink">
-              ${data.total_volume >= 1e6 ? `${(data.total_volume / 1e6).toFixed(2)}M` : `${data.total_volume.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+              {formatMoney(data.total_volume)}
             </span>
           </div>
           <div>
@@ -195,7 +196,7 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
                 data.total_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
               }`}
             >
-              {data.total_pnl >= 0 ? `+$${data.total_pnl.toFixed(0)}` : `-$${Math.abs(data.total_pnl).toFixed(0)}`}
+              {formatMoney(data.total_pnl, { sign: "always" })}
             </span>
           </div>
         </div>
@@ -268,7 +269,7 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
                     fontSize="9.5"
                     fontFamily="monospace"
                   >
-                    {r.item.volume_pct.toFixed(1)}%
+                    {formatPercent(r.item.volume_pct / 100)}
                   </text>
                 ) : null}
               </g>
@@ -283,19 +284,19 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
               <span className="font-bold text-ink">{hoveredSymbol.symbol}</span>
               <span className="text-ink-faint">·</span>
               <span className="text-ink-muted">
-                Vol: ${hoveredSymbol.traded_volume.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({hoveredSymbol.volume_pct.toFixed(1)}%)
+                Traded: {formatMoney(hoveredSymbol.traded_volume)} ({formatPercent(hoveredSymbol.volume_pct / 100)})
               </span>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-ink-muted">
-                Trades: {hoveredSymbol.total_trades} (Win: {hoveredSymbol.win_rate.toFixed(0)}%)
+                Trades: {hoveredSymbol.total_trades} (won {formatPercent(hoveredSymbol.win_rate / 100, { digits: 0 })})
               </span>
               <span
                 className={`font-semibold ${
                   hoveredSymbol.realized_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
                 }`}
               >
-                PnL: {hoveredSymbol.realized_pnl >= 0 ? `+$${hoveredSymbol.realized_pnl.toFixed(2)}` : `-$${Math.abs(hoveredSymbol.realized_pnl).toFixed(2)}`}
+                Profit: {formatMoney(hoveredSymbol.realized_pnl, { digits: 2, sign: "always" })}
               </span>
             </div>
           </div>

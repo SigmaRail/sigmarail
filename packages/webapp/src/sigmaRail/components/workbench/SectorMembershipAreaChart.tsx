@@ -1,3 +1,4 @@
+import { axisSpanDays, formatAxisDate, formatNumber } from "../../lib/format";
 import { useMemo, useState } from "react";
 import { compareSectorNames, sectorColor } from "./sectorColors";
 
@@ -45,9 +46,6 @@ const VIEW_WIDTH = 1000;
 const VIEW_HEIGHT = 176;
 const PLOT = { left: 42, right: 46, top: 8, bottom: 26 };
 
-function shortDate(date: string): string {
-  return date.length >= 10 ? `${date.slice(5, 7)}-${date.slice(8, 10)}-${date.slice(2, 4)}` : date;
-}
 
 export function SectorMembershipAreaChart({
   dates,
@@ -199,8 +197,8 @@ export function SectorMembershipAreaChart({
               vectorEffect="non-scaling-stroke"
             />
           ) : null}
-          <text x={VIEW_WIDTH - 4} y={PLOT.top + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{maxMembers.toLocaleString()}</text>
-          <text x={VIEW_WIDTH - 4} y={VIEW_HEIGHT - PLOT.bottom + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{minMembers.toLocaleString()}</text>
+          <text x={VIEW_WIDTH - 4} y={PLOT.top + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{formatNumber(maxMembers)}</text>
+          <text x={VIEW_WIDTH - 4} y={VIEW_HEIGHT - PLOT.bottom + 3} textAnchor="end" fill="#e2e8f0" fontSize="9">{formatNumber(minMembers)}</text>
           {markIndex != null ? (
             <line
               data-testid="sector-chart-mark"
@@ -219,7 +217,7 @@ export function SectorMembershipAreaChart({
           ) : null}
           {[0, Math.floor((dates.length - 1) / 2), dates.length - 1].filter((value, i, all) => all.indexOf(value) === i).map((index) => (
             <text key={`${dates[index]}-${index}`} x={xAt(index)} y={VIEW_HEIGHT - 7} textAnchor={index === 0 ? "start" : index === dates.length - 1 ? "end" : "middle"} fill="#94a3b8" fontSize="9">
-              {shortDate(dates[index]!)}
+              {formatAxisDate(dates[index]!, axisSpanDays(dates[0], dates[dates.length - 1]))}
             </text>
           ))}
         </svg>

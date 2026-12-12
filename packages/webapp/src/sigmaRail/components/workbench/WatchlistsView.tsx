@@ -1,3 +1,4 @@
+import { formatMoney, formatNumber, formatPercent } from "../../lib/format";
 import { useMemo, useRef, useState } from "react";
 import { TickerLink } from "../TickerLink";
 import { useQuery } from "@tanstack/react-query";
@@ -218,7 +219,7 @@ export function WatchlistsView({
           if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
           return (
             <span className={cn("font-bold", n >= 0 ? "text-emerald-500" : "text-rose-500")}>
-              {n >= 0 ? "+" : ""}{n.toFixed(2)}%
+              {formatPercent(n / 100, { sign: "always" })}
             </span>
           );
         },
@@ -235,7 +236,7 @@ export function WatchlistsView({
           if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
           return (
             <span className={cn("font-bold", n >= 80 ? "text-emerald-500" : n >= 60 ? "text-sky-500" : "text-rose-400")}>
-              {n.toFixed(0)}
+              {formatNumber(n)}
             </span>
           );
         },
@@ -299,7 +300,7 @@ export function WatchlistsView({
           if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
           return (
             <span className={cn("font-bold", n >= 140 ? "text-emerald-500" : n <= 80 ? "text-amber-500" : "text-ink")}>
-              {n.toFixed(0)}%
+              {formatPercent(n / 100, { digits: 0 })}
             </span>
           );
         },
@@ -313,7 +314,7 @@ export function WatchlistsView({
         cell: (_r, v) => {
           const n = Number(v);
           if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
-          return <span className="font-mono">{n.toFixed(1)}%</span>;
+          return <span className="font-mono">{formatPercent(n / 100)}</span>;
         },
       },
       {
@@ -618,17 +619,17 @@ export function WatchlistsView({
                         <Button type="button" variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-destructive" aria-label={`Remove ${row.symbol.ticker} from watchlist`} onClick={() => removeSymbol(activeWatchlistId, row.symbol.ticker)}>×</Button>
                       </div>
                       <div className="mt-3 grid grid-cols-3 gap-2 border-y py-2">
-                        <WatchlistMetric label="Price" value={price !== null ? `$${price.toFixed(2)}` : "—"} />
-                        <WatchlistMetric label="Change" value={change !== null ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}%` : "—"} valueClass={change !== null ? change >= 0 ? "text-emerald-600" : "text-rose-600" : undefined} />
-                        <WatchlistMetric label="RS" value={rs !== null ? rs.toFixed(0) : "—"} />
+                        <WatchlistMetric label="Price" value={formatMoney(price, { digits: 2 })} />
+                        <WatchlistMetric label="Change" value={formatPercent(change == null ? null : change / 100, { sign: "always" })} valueClass={change !== null ? change >= 0 ? "text-emerald-600" : "text-rose-600" : undefined} />
+                        <WatchlistMetric label="RS" value={formatNumber(rs)} />
                       </div>
                       <details className="group pt-2">
                         <summary className="min-h-9 cursor-pointer list-none py-2 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">More details <span className="float-right group-open:rotate-180">⌄</span></summary>
                         <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-2">
                           <WatchlistMetric label="Trend template" value={row.trend ? `${row.trend.passed_count}/8` : "—"} />
                           <WatchlistMetric label="Stage" value={typeof row.kpis.stage_code === "string" ? row.kpis.stage_code : "—"} />
-                          <WatchlistMetric label="Volume vs 50d" value={volumeRatio === null ? "—" : `${volumeRatio.toFixed(0)}%`} />
-                          <WatchlistMetric label="ATR" value={atr !== null ? `${atr.toFixed(1)}%` : "—"} />
+                          <WatchlistMetric label="Volume vs 50d" value={formatPercent(volumeRatio == null ? null : volumeRatio / 100, { digits: 0 })} />
+                          <WatchlistMetric label="ATR" value={formatPercent(atr == null ? null : atr / 100)} />
                           <WatchlistMetric label="Added" value={row.symbol.added_at} />
                           <WatchlistMetric label="Note" value={row.symbol.note || "—"} />
                         </div>
