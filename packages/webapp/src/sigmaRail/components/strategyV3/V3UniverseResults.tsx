@@ -422,7 +422,8 @@ export function V3UniverseResults({
         <div data-testid="v3-universe-rows" className="min-w-0">
           <MembershipAsOfTable
             columns={tableColumns}
-            rows={verdicts ? shown.map((row) => withVerdict(row, verdictOf(row), ruleLabel)) : shown}
+            // A failure or first load shows its state alone, never rows it can't vouch for.
+            rows={membersStatus.kind !== "ready" ? [] : verdicts ? shown.map((row) => withVerdict(row, verdictOf(row), ruleLabel)) : shown}
             sortField={sortField}
             sortDir={sortDir}
             sortableCols={new Set(members?.fields ?? [])}

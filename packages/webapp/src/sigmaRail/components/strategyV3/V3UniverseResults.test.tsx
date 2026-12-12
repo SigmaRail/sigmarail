@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchBacktestRuns, fetchTickerCandles } from "../../api/backtests";
 import { fetchRunFacts } from "../../api/runFacts";
 import { fetchAsOfRange } from "../../api/screens";
@@ -102,7 +102,7 @@ function renderResults(
     </QueryClientProvider>
   );
   const result = render(tree(document));
-  return { ...result, rerenderDoc: (d: V3Document) => result.rerender(tree(d)) };
+  return { ...result, client, rerenderDoc: (d: V3Document) => result.rerender(tree(d)) };
 }
 
 beforeEach(() => {
@@ -534,6 +534,17 @@ describe("the query's rows and dates in the shared states (#1000)", () => {
     expect(screen.queryByText("No members for this date.")).toBeNull();
     fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("AAA")).toBeTruthy();
+  });
+
+  test("a failed refetch of the same date shows the failure, not that date's rows (Architect on ade12acd)", async () => {
+    const { client } = renderResults();
+    expect(await screen.findByText("AAA")).toBeTruthy();
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["v3-universe-members"] });
+    });
+    expect(await screen.findByText(/^Couldn't load the query's rows\./)).toBeTruthy();
+    expect(within(screen.getByTestId("v3-universe-rows")).queryByText("AAA")).toBeNull();
   });
 
   test("says it is loading the query's rows while they are on their way", async () => {
