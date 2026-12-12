@@ -1,6 +1,7 @@
 # 0103. The backend serves paper deployment states and every promotion check; clients switch on codes, never on sentences
 
 - **Status:** Accepted (2026-12-11), by the Lead (ADR 0065 rule 8), with the `ended` amendment (#972)
+- **Amended:** 2026-12-11 (#999), rule 7, accepted by the Lead 2026-12-11 (ADR 0065 rule 8, #1023): each approval check also serves its title, who acts next and what is on record, and the strategy evidence read serves the same entries. Applies 0036 rule 5 and 0037 rule 5, whose evidence read gains `reviews`. Need: #999, the last step before paper (#33 M3). Cost: three served keys on each check, one `reviews` list on the evidence read, two glossary entries; no stored data or migration; both fields are `GenericScalar`, so `api.graphql` changes only in their descriptions, and the webapp types are regenerated.
 - **Date:** 2026-12-11
 - **Context doc:** [contracts.md](../architecture/contracts.md), "GraphQL operations and SigmaRail MCP tools"; `apps/sigmarail_bridge/deployments.py`, `promotion_gate.py`, `promotion_records.py`; `src/sigmarail_lab/live/paper_runner.py`. Builds on [0028](0028-resting-session-orders.md) rule 6, [0036](0036-risk-sign-off.md), [0037](0037-validator-gate.md), [0065](0065-two-issue-threads-and-owner-approvals.md) rule 8 and [0100](0100-paper-deployment-hosting.md). Design: [#950](https://github.com/SigmaRail/sigmarail/issues/950#issuecomment-7617223750).
 - **Need:** #33 M3, paper trading the all-slots MVP. The person in Studio and an agent through the MCP must see the same answer that the runner and the gate act on. Today the runner, the backend and Studio each keep their own copy of the runner's statuses and the rules built on them, and Studio rebuilds the gate's checklist from the records and matches its English text (#950, #951, #957). The copies have already drifted: `liquidation_failed` reached the runner and Studio but not the backend, so a retried sale never ran (#947, blocking item 1; fixed there by hand). A Studio checklist rebuilt from the records can also show a run as approved that the gate refuses, which is a second copy of 0037 rule 3 on the path to paper.
@@ -45,6 +46,27 @@
 6. **One deliberate client exception: the running deployment's lapse words.**
    - Studio writes its own sentence and next step for each `version_check` code (#942, the Lead's decision). The gate's sentence describes a refused start, and these describe a deployment that keeps running.
    - Studio still keys them by the served code, never by text, and shows the served `message` for a code it has no words for.
+
+7. **Each approval check says who acts and what is on record** (amended 2026-12-11, #999).
+   - Each `checks` entry (rule 3) gains three keys:
+     - `title`: the area's name to show: "Risk review", "Validator review", "Trading costs". It is never "Risk" alone, which is also a slot's name.
+     - `actor`: who takes the step that clears a failing area, as a code, and null when the area passes:
+
+       | Code | `actor` |
+       |---|---|
+       | `risk_sign_off_missing`, `risk_sign_off_withdrawn`, no sign-off stands on the version | `risk_review` |
+       | the same two codes, a sign-off stands on the version (a new backtest clears it) | `you` |
+       | `validator_accept_missing` | `validator_review` |
+       | `validator_rejected` | `you` (change the strategy; `next` also names the owner's override, 0037 rule 4) |
+       | `costs_not_stated`, `not_promoted` | `you` |
+
+     - `recorded`: what is on record **for the version** in this area, `{at, by}`, or null. It doesn't depend on the run or its `code`. For `risk`, the standing sign-off; for `validator`, the standing decision, or the owner's override when one stands; for `costs`, and when the records can't be read (`not_promoted`), null. `by` is the declared label (0036 rule 6, 0037 rule 1); an override has none, so its `by` is "workspace owner".
+   - **The same entries for a version with no run chosen.** `sigmarailStrategyEvidence` and `GetSigmaRailStrategyEvidence` serve `reviews`: the `risk` and `validator` entries, in rule 3's shape with these keys, with the same codes, titles and actors as the gate.
+     - They are built from the version's records alone, so they can carry only `risk_sign_off_missing`, `risk_sign_off_withdrawn` (when every sign-off on the version is withdrawn), `validator_accept_missing` and `validator_rejected`.
+     - Their sentences speak of the version, not a run, and are the backend's, beside the gate's in one place. The run-specific cases (a run made before its sign-off, costs) stay on the gate, which needs a run.
+   - Clients show `title`, `message` and `next` as served, and decide by `code`, `passed` and `actor` (rule 5). Studio's own review sentences in `VersionRecords.tsx` go. `StageBar.tsx`'s one gate line per stage may stay generic, or read `reviews`; that is the UI's choice.
+   - **What each review is** is not a served key on every check. It is two glossary entries, "Risk review" and "Validator review" (0083), linked from the `title`, which Learn reads too.
+   - **No requested state.** Nothing records that a review was asked for. A page says what is on record (`recorded`), or that nothing is yet. A request step would need a stored record and a mutation, and its own record (0066).
 
 ## Why
 
