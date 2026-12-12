@@ -14,6 +14,8 @@ and the counts below are worked out by hand from it:
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -69,3 +71,77 @@ def test_correction_patterns_are_word_bounded():
         "Gate: the Architect’s nit",
         "Gate: the designer nit (#942 design check)",
     )] == [[], [], [], [], [], ["review"], ["Architect's"], ["design check", "designer"]]
+
+
+# --- Reading GitHub: `gh` is the outside world, so a fake `gh` on PATH serves REST pages -------
+
+FAKE_GH = """\
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_GH_LOG"], "a", encoding="utf-8") as log:
+    log.write(" ".join(args) + "\\n")
+answers = json.load(open(os.environ["FAKE_GH_ANSWERS"], encoding="utf-8"))
+if args[:3] != ["api", "--paginate", "--slurp"] or args[3] not in answers:
+    sys.exit("fake gh: no answer for " + " ".join(args))
+print(json.dumps(answers[args[3]]))
+"""
+
+
+def rest_answers(pull: dict) -> dict:
+    """The REST pages GitHub would send for one pull request of the fixture, split over pages."""
+    repo, n = "example/repo", pull["number"]
+    commits = [{"sha": c["sha"], "parents": [{"sha": "p"}] * c["parents"],
+                "commit": {"message": c["title"] + "\n\nBody text.", "author": {"date": c["date"]},
+                           "committer": {"date": "2026-12-05T00:00:00Z"}}} for c in pull["commits"]]
+    runs = [{"id": r["id"], "created_at": r["created_at"], "conclusion": r["conclusion"],
+             "name": "SigmaRail CI"} for r in pull["ci_runs"]]
+    jobs = {r["id"]: [{"name": "unit", "conclusion": "success"},
+                      {"name": "ci-ok", "conclusion": r["ci_ok"]}]
+            for r in pull["ci_runs"] if r["ci_ok"] is not None}
+    timeline = [{"event": "labeled", "label": {"name": "goal"}}]
+    for ref in pull["cross_references"]:
+        issue = {"number": ref["number"], "created_at": ref["created_at"]}
+        if ref["is_pull_request"]:
+            issue["pull_request"] = {"url": "https://example.invalid"}
+        timeline.append({"event": "cross-referenced", "source": {"type": "issue", "issue": issue}})
+    answers = {
+        f"repos/{repo}/pulls/{n}": [{"number": n, "title": pull["title"], "created_at": pull["created_at"],
+                                     "merged_at": pull["merged_at"], "head": {"ref": pull["head_ref"]}}],
+        f"repos/{repo}/pulls/{n}/commits?per_page=100": [commits[:5], commits[5:]],
+        f"repos/{repo}/actions/workflows/ci.yml/runs?per_page=100&branch={pull['head_ref']}":
+            [{"total_count": len(runs), "workflow_runs": runs[:2]}, {"total_count": len(runs), "workflow_runs": runs[2:]}],
+        f"repos/{repo}/issues/{n}/timeline?per_page=100": [timeline],
+    }
+    for run_id, run_jobs in jobs.items():
+        answers[f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"] = [{"total_count": 2, "jobs": run_jobs}]
+    return answers
+
+
+def test_fetch_reads_github_pages(tmp_path):
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    pull = fixture["pulls"][0]
+    (tmp_path / "bin").mkdir()
+    gh = tmp_path / "bin" / "gh"
+    gh.write_text(f"#!{sys.executable}\n" + FAKE_GH, encoding="utf-8")
+    gh.chmod(0o755)
+    answers, log, saved = tmp_path / "answers.json", tmp_path / "gh.log", tmp_path / "saved.json"
+    answers.write_text(json.dumps(rest_answers(pull)), encoding="utf-8")
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+           "FAKE_GH_ANSWERS": str(answers), "FAKE_GH_LOG": str(log)}
+    result = subprocess.run([sys.executable, str(SCRIPT), "--repo", "example/repo", "--save-json", str(saved), "10"],
+                            capture_output=True, text=True, timeout=30, check=False, env=env)
+    assert (result.returncode, result.stderr) == (0, "")
+    # What it read is what the fixture holds, so the report is the fixture's.
+    assert json.loads(saved.read_text(encoding="utf-8")) == {"repo": "example/repo", "pulls": [pull]}
+    assert result.stdout == EXPECTED.split("\n\n#11")[0] + "\n\nTotal: 3 corrections in 7 distinct non-merge commits (42.9%)\n"
+    # Jobs are read in run order up to the first green ci-ok (101, 102, 103), not for 104 or 105.
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        f"api --paginate --slurp {path}" for path in (
+            "repos/example/repo/pulls/10",
+            "repos/example/repo/pulls/10/commits?per_page=100",
+            "repos/example/repo/actions/workflows/ci.yml/runs?per_page=100&branch=feat/10-thing",
+            "repos/example/repo/actions/runs/101/jobs?per_page=100",
+            "repos/example/repo/actions/runs/102/jobs?per_page=100",
+            "repos/example/repo/actions/runs/103/jobs?per_page=100",
+            "repos/example/repo/issues/10/timeline?per_page=100",
+        )]

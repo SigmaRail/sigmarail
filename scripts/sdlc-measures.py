@@ -67,37 +67,43 @@ def runs_before_merge(pull: dict[str, Any]) -> list[dict[str, Any]]:
 
 # --- Reading GitHub ---------------------------------------------------------------------------
 
-def gh_lines(path: str, jq: str, paginate: bool = True) -> list[Any]:
-    command = ["gh", "api", "-H", "Accept: application/vnd.github+json", path, "--jq", jq]
-    if paginate:
-        command.insert(2, "--paginate")
-    out = subprocess.run(command, capture_output=True, text=True, check=True).stdout
-    return [json.loads(line) for line in out.splitlines() if line.strip()]
+def gh_pages(path: str) -> list[Any]:
+    """Every page of a REST answer, as `gh api --paginate --slurp` returns them."""
+    out = subprocess.run(["gh", "api", "--paginate", "--slurp", path],
+                         capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+def gh_items(path: str, key: str | None = None) -> list[Any]:
+    """The items of a list answer, over all pages; `key` names the list in an object answer."""
+    return [item for page in gh_pages(path) for item in (page[key] if key else page)]
 
 
 def fetch(repo: str, number: int) -> dict[str, Any]:
-    pull = gh_lines(f"repos/{repo}/pulls/{number}",
-                    "{number, title, created_at, merged_at, head_ref: .head.ref}", paginate=False)[0]
-    if not pull["merged_at"]:
+    answer = gh_pages(f"repos/{repo}/pulls/{number}")[0]
+    if not answer["merged_at"]:
         raise SystemExit(f"#{number} is not merged")
-    pull["commits"] = gh_lines(
-        f"repos/{repo}/pulls/{number}/commits?per_page=100",
-        '.[] | {sha, parents: (.parents | length), title: (.commit.message | split("\\n")[0]), '
-        "date: .commit.author.date}")
-    branch = pull["head_ref"]
-    pull["ci_runs"] = gh_lines(
-        f"repos/{repo}/actions/workflows/{CI_WORKFLOW}/runs?per_page=100&branch={branch}",
-        ".workflow_runs[] | {id, created_at, conclusion, ci_ok: null}")
+    pull: dict[str, Any] = {key: answer[key] for key in ("number", "title", "created_at", "merged_at")}
+    pull["head_ref"] = answer["head"]["ref"]
+    pull["commits"] = [
+        {"sha": c["sha"], "parents": len(c["parents"]), "title": c["commit"]["message"].split("\n")[0],
+         "date": c["commit"]["author"]["date"]}
+        for c in gh_items(f"repos/{repo}/pulls/{number}/commits?per_page=100")]
+    pull["ci_runs"] = [
+        {"id": r["id"], "created_at": r["created_at"], "conclusion": r["conclusion"], "ci_ok": None}
+        for r in gh_items(f"repos/{repo}/actions/workflows/{CI_WORKFLOW}/runs"
+                          f"?per_page=100&branch={pull['head_ref']}", "workflow_runs")]
     for run in runs_before_merge(pull):  # read each run's jobs only up to the first green ci-ok
-        jobs = gh_lines(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100",
-                        f'.jobs[] | select(.name == "{CI_OK_JOB}") | {{conclusion}}')
+        jobs = [j for j in gh_items(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100", "jobs")
+                if j["name"] == CI_OK_JOB]
         run["ci_ok"] = jobs[-1]["conclusion"] if jobs else None
         if run["ci_ok"] == "success":
             break
-    pull["cross_references"] = gh_lines(
-        f"repos/{repo}/issues/{number}/timeline?per_page=100",
-        '.[] | select(.event == "cross-referenced") | .source.issue | '
-        "{number, created_at, is_pull_request: (.pull_request != null)}")
+    pull["cross_references"] = [
+        {"number": e["source"]["issue"]["number"], "created_at": e["source"]["issue"]["created_at"],
+         "is_pull_request": "pull_request" in e["source"]["issue"]}
+        for e in gh_items(f"repos/{repo}/issues/{number}/timeline?per_page=100")
+        if e.get("event") == "cross-referenced" and "issue" in e.get("source", {})]
     return pull
 
 
