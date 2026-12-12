@@ -57,6 +57,8 @@ describe("run pages show the run's timing (#842)", () => {
     renderRun("/en/backtests/run-close-1/overview");
     expect(within(await rowFor("At the close")).getByTestId("run-timing")).toHaveTextContent("Trade at the close");
     expect(within(await rowFor("Older run")).queryByTestId("run-timing")).toBeNull();
+    // Each row carries its run id for tests to find, since the id is no longer in its text (#1004).
+    expect(await rowFor("At the close")).toHaveAttribute("data-run-id", "run-close-1");
   });
 
   it("shows the timing on the run page, next to its period", async () => {

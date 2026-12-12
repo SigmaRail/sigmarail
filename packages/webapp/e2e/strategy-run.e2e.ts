@@ -86,7 +86,8 @@ test(
     // The Runs list shows the finished run (its row carries the run id) with its status word,
     // its strategy and its result (#553 replaced the jobs block with these rows).
     await page.reload();
-    const row = page.getByTestId('run-list-item').filter({ has: page.getByTitle(`Run ${job!.run_id}`) });
+    // The row carries its run id as data-run-id; the id is no longer in its text (#1004).
+    const row = page.locator(`[data-testid="run-list-item"][data-run-id="${job!.run_id}"]`);
     await expect(row).toHaveCount(1, { timeout: PAGE_TIMEOUT_MS });
     await expect(row).toContainText('Done', { timeout: PAGE_TIMEOUT_MS });
     await expect(row).toContainText('E2E trend breakout');

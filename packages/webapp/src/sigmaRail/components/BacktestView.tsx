@@ -151,6 +151,7 @@ function RunListItem({
     <div
       onClick={onSelect}
       data-testid="run-list-item"
+      data-run-id={run.run_id}
       className={`group relative flex w-full cursor-pointer items-start gap-2.5 border-b border-line px-3 py-2.5 text-left transition-colors ${
         selected
           ? "border-l-2 border-l-accent bg-accent-soft/60"

@@ -202,7 +202,8 @@ test('6. the Universe tab: the query with its counts, the rules, membership over
   const rows = page.getByTestId('v3-universe-rows');
   await page.locator('[data-testid="add-column"]:visible').click();
   await page.getByLabel('Find a field').fill('adv20_dollar');
-  await page.getByTestId('add-column-choices').getByText('adv20_dollar', { exact: true }).click();
+  // A choice shows the field's title; its exact name is the data-field it carries (#1004).
+  await page.getByTestId('add-column-choices').locator('button[data-field="adv20_dollar"]').click();
   await expect(rows.locator('[data-column-menu="adv20_dollar"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expectStatus(page, 'Saved · runnable');
