@@ -29,19 +29,25 @@ import {
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
 import { runOrdersQuery } from "../lib/runDetailQueries";
+import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 
+/** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
 function formatCurrency(val: number | null | undefined): string {
-  if (val == null || Number.isNaN(val)) return "—";
-  const prefix = val < 0 ? "-$" : "$";
-  return `${prefix}${Math.abs(val).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatMoney(val, { digits: 2, sign: "always" });
 }
 
+/** A return, signed, one decimal (#1003). */
 function formatPct(val: number | null | undefined): string {
-  if (val == null || Number.isNaN(val)) return "—";
-  return `${(val * 100).toFixed(2)}%`;
+  return formatPercent(val, { sign: "always" });
+}
+
+const atPrice = (v: number) => formatMoney(v, { digits: 2 });
+const shares = (n: number) => plural(n, "share");
+
+/** LEAN's "days.hours:minutes:seconds" as the page writes durations (#1003). */
+function heldFor(duration: string | null | undefined): string | null {
+  const seconds = parseLeanDuration(duration);
+  return seconds == null ? null : formatDuration({ seconds });
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -90,6 +96,7 @@ export function TradeCandlestickModal({
 
   const isOpen = trade.status === "OPEN" || !trade.exit_time;
   const entryDate = trade.entry_time.slice(0, 10);
+  const cost = Math.abs(trade.quantity) * trade.entry_price;
   const exitDate = trade.exit_time ? trade.exit_time.slice(0, 10) : addDays(entryDate, 20);
   const currentOrExitPrice = trade.current_price ?? trade.exit_price ?? trade.entry_price;
 
@@ -137,7 +144,7 @@ export function TradeCandlestickModal({
   const markPrice = markFromRun
     ? trade.current_price!
     : (lastCandle?.close ?? trade.current_price ?? trade.exit_price ?? null);
-  const markNote = markFromRun ? "the run's last price" : lastCandle ? `close on ${lastCandle.date}` : "last price";
+  const markNote = markFromRun ? "the run's last price" : lastCandle ? `close on ${formatDate(lastCandle.date)}` : "last price";
   const campaign = useMemo(
     () => campaignPerformance(fills, markPrice),
     [fills, markPrice],
@@ -388,13 +395,11 @@ export function TradeCandlestickModal({
                 {formatCurrency(trade.profit_loss)}
               </p>
               <span className={`font-mono text-[11px] font-semibold ${trade.return_pct >= 0 ? "text-accent" : "text-danger"}`}>
-                {trade.return_pct >= 0 ? "+" : ""}
                 {formatPct(trade.return_pct)}
               </span>
               {campaign ? (
                 <p data-testid="campaign-total" className="mt-0.5 font-mono text-[9.5px] text-ink-muted">
-                  Whole campaign {formatCurrency(campaign.totalPnl)} ({campaign.returnPct >= 0 ? "+" : ""}
-                  {formatPct(campaign.returnPct)})
+                  Whole campaign {formatCurrency(campaign.totalPnl)} ({formatPct(campaign.returnPct)})
                 </p>
               ) : null}
             </div>
@@ -428,67 +433,64 @@ export function TradeCandlestickModal({
 
           <div>
             <span className="text-[10px] text-ink-faint">
-              {isLong ? "Entry Level (Buy)" : "Entry Level (Short)"}
+              {isLong ? "Entry (buy)" : "Entry (short)"}
             </span>
             <p className="font-mono font-semibold text-ink">
-              ${trade.entry_price.toFixed(2)}
+              {atPrice(trade.entry_price)}
             </p>
-            <span className="font-mono text-[9.5px] text-ink-muted">
-              {entryDate}
+            <span className="text-[9.5px] text-ink-muted">
+              {formatDate(entryDate)}
             </span>
           </div>
 
           <div>
             <span className="text-[10px] text-ink-faint">
-              {isOpen ? "Mark" : (isLong ? "Exit Level (Sell)" : "Exit Level (Cover)")}
+              {isOpen ? "Mark" : (isLong ? "Exit (sell)" : "Exit (cover)")}
             </span>
             <p className="font-mono font-semibold text-ink">
-              ${(currentOrExitPrice ?? 0).toFixed(2)}
+              {atPrice(currentOrExitPrice ?? 0)}
             </p>
             <span className="font-mono text-[9.5px] text-ink-muted">
-              {isOpen ? (trade.current_price != null ? "the run's last price" : "no price yet; entry shown") : exitDate}
+              {isOpen ? (trade.current_price != null ? "the run's last price" : "no price yet; entry shown") : formatDate(exitDate)}
             </span>
           </div>
 
           <div>
-            <span className="text-[10px] text-ink-faint">Position Size</span>
+            <span className="text-[10px] text-ink-faint">Position size</span>
             <p className="font-mono font-semibold text-ink">
-              {trade.quantity.toLocaleString()} shs
+              {shares(trade.quantity)}
             </p>
             <span className="font-mono text-[9.5px] text-ink-muted">
-              ${(trade.quantity * trade.entry_price).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              {formatMoney(trade.quantity * trade.entry_price)}
             </span>
           </div>
 
           <div>
-            <span className="text-[10px] text-ink-faint">Holding Duration</span>
+            <span className="text-[10px] text-ink-faint">Time held</span>
             <p className="font-mono font-semibold text-ink">
-              {trade.duration ? `${trade.duration.split(".")[0]}d` : (isOpen ? "Open" : "—")}
+              {heldFor(trade.duration) ?? (isOpen ? "Open" : MISSING)}
             </p>
             <span className="text-[9.5px] text-ink-muted">trade window</span>
           </div>
 
           <div>
-            <span className="text-[10px] text-ink-faint">Max Excursion (MAE)</span>
+            <span className="text-[10px] text-ink-faint">Worst while open</span>
             <p className="font-mono font-semibold text-danger">
-              -{trade.mae != null && trade.mae > 0 ? `$${trade.mae.toFixed(2)}` : "$0.00"}
+              {formatCurrency(-Math.abs(trade.mae ?? 0))}
             </p>
             <span className="font-mono text-[9.5px] text-danger/80">
-              {trade.mae != null && trade.entry_price > 0
-                ? `-${((trade.mae / trade.entry_price) * 100).toFixed(1)}%`
-                : "—"}
+              {/* A share of what the position cost: MAE is the whole position's dollars, not a share's. */}
+              {trade.mae != null && cost > 0 ? formatPct(-Math.abs(trade.mae) / cost) : MISSING}
             </span>
           </div>
 
           <div>
-            <span className="text-[10px] text-ink-faint">Max Potential (MFE)</span>
+            <span className="text-[10px] text-ink-faint">Best while open</span>
             <p className="font-mono font-semibold text-accent">
-              +{trade.mfe != null && trade.mfe > 0 ? `$${trade.mfe.toFixed(2)}` : "$0.00"}
+              {formatCurrency(Math.max(0, trade.mfe ?? 0))}
             </p>
             <span className="font-mono text-[9.5px] text-accent/80">
-              {trade.mfe != null && trade.entry_price > 0
-                ? `+${((trade.mfe / trade.entry_price) * 100).toFixed(1)}%`
-                : "—"}
+              {trade.mfe != null && cost > 0 ? formatPct(Math.max(0, trade.mfe) / cost) : MISSING}
             </span>
           </div>
         </div>
@@ -502,10 +504,10 @@ export function TradeCandlestickModal({
               <div>
                 <span className="text-[10px] text-ink-faint">Avg cost</span>
                 <p className="font-mono font-semibold text-ink">
-                  ${campaign.avgEntry.toFixed(2)}
+                  {atPrice(campaign.avgEntry)}
                 </p>
-                <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.firstDate ?? "—"}
+                <span className="text-[9.5px] text-ink-muted">
+                  {formatDate(campaign.firstDate)}
                 </span>
               </div>
               <div>
@@ -513,25 +515,25 @@ export function TradeCandlestickModal({
                   {campaign.remaining > 0 ? "Mark" : "Last sell"}
                 </span>
                 <p className="font-mono font-semibold text-ink">
-                  ${(campaign.markPrice ?? campaign.cashOut / Math.max(campaign.sold, 1)).toFixed(2)}
+                  {atPrice(campaign.markPrice ?? campaign.cashOut / Math.max(campaign.sold, 1))}
                 </p>
                 <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.remaining > 0 ? `${markNote}; still open` : campaign.lastFillDate}
+                  {campaign.remaining > 0 ? `${markNote}; still open` : formatDate(campaign.lastFillDate)}
                 </span>
               </div>
               <div>
                 <span className="text-[10px] text-ink-faint">Shares</span>
                 <p className="font-mono font-semibold text-ink">
-                  {campaign.bought.toLocaleString()} in / {campaign.sold.toLocaleString()} out
+                  {formatNumber(campaign.bought)} in / {formatNumber(campaign.sold)} out
                 </p>
                 <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.remaining.toLocaleString()} left · ${campaign.cashIn.toLocaleString(undefined, { maximumFractionDigits: 0 })} in
+                  {formatNumber(campaign.remaining)} left · {formatMoney(campaign.cashIn)} in
                 </span>
               </div>
               <div>
                 <span className="text-[10px] text-ink-faint">Campaign window</span>
                 <p className="font-mono font-semibold text-ink">
-                  {campaign.firstDate ?? "—"} → {campaign.remaining > 0 ? "open" : campaign.lastFillDate}
+                  {formatDate(campaign.firstDate)} → {campaign.remaining > 0 ? "open" : formatDate(campaign.lastFillDate)}
                 </p>
                 <span className="text-[9.5px] text-ink-muted">every fill of the ticker</span>
               </div>
@@ -558,14 +560,14 @@ export function TradeCandlestickModal({
         {/* Educational Callout for Short Trades */}
         {isShort ? (
           <div className="mx-5 mt-2.5 rounded border border-purple-500/30 bg-purple-500/10 px-3 py-1.5 text-[11px] text-purple-300">
-            <span className="font-semibold">ℹ️ Short Position Mechanics:</span> Opened SHORT at ${trade.entry_price.toFixed(2)} and COVERED at ${(currentOrExitPrice ?? 0).toFixed(2)}. Price {trade.return_pct >= 0 ? "fell" : "rose"} by {(Math.abs(trade.return_pct) * 100).toFixed(2)}% during the holding window, resulting in a {trade.is_win ? "profit" : "loss"}.
+            <span className="font-semibold">ℹ️ Short Position Mechanics:</span> Opened SHORT at {atPrice(trade.entry_price)} and COVERED at {atPrice(currentOrExitPrice ?? 0)}. Price {trade.return_pct >= 0 ? "fell" : "rose"} by {formatPercent(Math.abs(trade.return_pct))} during the holding window, resulting in a {trade.is_win ? "profit" : "loss"}.
           </div>
         ) : null}
 
         {/* Notice for Mock / Synthetic Price Divergence */}
         {candles.length > 0 && (trade.entry_price < Math.min(...candles.map(c => c.low)) * 0.85 || trade.entry_price > Math.max(...candles.map(c => c.high)) * 1.15) ? (
           <div className="mx-5 mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
-            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices (${trade.entry_price.toFixed(2)} → ${(currentOrExitPrice ?? 0).toFixed(2)}) that differ from the market's daily prices (${Math.min(...candles.map(c => c.low)).toFixed(2)}–${Math.max(...candles.map(c => c.high)).toFixed(2)}). Real backtests fill at those daily prices.
+            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices ({atPrice(trade.entry_price)} → {atPrice(currentOrExitPrice ?? 0)}) that differ from the market's daily prices ({atPrice(Math.min(...candles.map(c => c.low)))}–{atPrice(Math.max(...candles.map(c => c.high)))}). Real backtests fill at those daily prices.
           </div>
         ) : null}
 
@@ -589,12 +591,12 @@ export function TradeCandlestickModal({
               {/* Active Candle Hover Info Bar */}
               {activeCandle ? (
                 <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-ink-muted bg-surface-sunk/80 rounded px-3 py-1.5 border border-line/60">
-                  <span className="text-ink font-semibold">{activeCandle.date}</span>
-                  <span>O: <span className="text-ink">${activeCandle.open.toFixed(2)}</span></span>
-                  <span>H: <span className="text-ink">${activeCandle.high.toFixed(2)}</span></span>
-                  <span>L: <span className="text-ink">${activeCandle.low.toFixed(2)}</span></span>
-                  <span>C: <span className="text-ink">${activeCandle.close.toFixed(2)}</span></span>
-                  <span>Vol: <span className="text-ink">{activeCandle.volume.toLocaleString()}</span></span>
+                  <span className="text-ink font-semibold">{formatDate(activeCandle.date)}</span>
+                  <span>O: <span className="text-ink">{atPrice(activeCandle.open)}</span></span>
+                  <span>H: <span className="text-ink">{atPrice(activeCandle.high)}</span></span>
+                  <span>L: <span className="text-ink">{atPrice(activeCandle.low)}</span></span>
+                  <span>C: <span className="text-ink">{atPrice(activeCandle.close)}</span></span>
+                  <span>Vol: <span className="text-ink">{formatNumber(activeCandle.volume)}</span></span>
                   <span
                     className={
                       activeCandle.close >= activeCandle.open
@@ -602,13 +604,7 @@ export function TradeCandlestickModal({
                         : "text-rose-400 font-semibold"
                     }
                   >
-                    {activeCandle.close >= activeCandle.open ? "+" : ""}
-                    {(
-                      ((activeCandle.close - activeCandle.open) /
-                        activeCandle.open) *
-                      100
-                    ).toFixed(2)}
-                    %
+                    {formatPct((activeCandle.close - activeCandle.open) / activeCandle.open)}
                   </span>
                   {hoverGainLoss != null ? (
                     <span
@@ -620,17 +616,14 @@ export function TradeCandlestickModal({
                     >
                       <span>{hoverGainLoss.dollars >= 0 ? "Gain:" : "Loss:"}</span>
                       <span>
-                        {hoverGainLoss.dollars >= 0 ? "+" : ""}
                         {formatCurrency(hoverGainLoss.dollars)}
                       </span>
                       <span>
-                        ({hoverGainLoss.pct >= 0 ? "+" : ""}
-                        {hoverGainLoss.pct.toFixed(2)}%)
+                        ({formatPct(hoverGainLoss.pct / 100)})
                       </span>
                       {hoverGainLoss.shares > 0 ? (
                         <span className="text-[10px] font-normal opacity-85">
-                          · {hoverGainLoss.shares.toLocaleString()} sh @ $
-                          {hoverGainLoss.avgCost.toFixed(2)}
+                          · {shares(hoverGainLoss.shares)} at {atPrice(hoverGainLoss.avgCost)}
                         </span>
                       ) : (
                         <span className="text-[10px] font-normal opacity-85">
@@ -651,7 +644,7 @@ export function TradeCandlestickModal({
                         className="font-semibold"
                         style={{ color: CAMPAIGN_FILL_COLORS[f.kind] }}
                       >
-                        {f.label} ${f.price.toFixed(2)}
+                        {f.label} {atPrice(f.price)}
                       </span>
                     ))}
                 </div>
@@ -699,7 +692,7 @@ export function TradeCandlestickModal({
                           y={y + 3.5}
                           className="font-mono text-[9px] fill-ink-faint"
                         >
-                          ${price.toFixed(2)}
+                          {atPrice(price)}
                         </text>
                       </g>
                     );
@@ -1097,7 +1090,7 @@ export function TradeCandlestickModal({
                     const tooltipY = chartMetrics.padding.top + 6;
                     const isPositive = hoverGainLoss.dollars >= 0;
                     const badgeColor = isPositive ? "#10b981" : "#f43f5e";
-                    const pnlText = `${isPositive ? "+" : ""}${formatCurrency(hoverGainLoss.dollars)} (${isPositive ? "+" : ""}${hoverGainLoss.pct.toFixed(2)}%)`;
+                    const pnlText = `${formatCurrency(hoverGainLoss.dollars)} (${formatPct(hoverGainLoss.pct / 100)})`;
 
                     return (
                       <g pointerEvents="none" transform={`translate(${clampX}, ${tooltipY})`}>
@@ -1120,7 +1113,7 @@ export function TradeCandlestickModal({
                           fontFamily="monospace"
                           fontWeight="bold"
                         >
-                          {c.date} · C ${c.close.toFixed(2)}
+                          {formatDate(c.date)} · close {atPrice(c.close)}
                         </text>
                         <text
                           x={-tooltipW / 2 + 8}
@@ -1139,7 +1132,7 @@ export function TradeCandlestickModal({
               </div>
               {fills.length > 0 ? (
                 <div className="overflow-x-auto rounded border border-line">
-                  <WorkspaceTable className="w-full text-left text-[11px] font-mono">
+                  <WorkspaceTable data-testid="campaign-fills" className="w-full text-left text-[11px] font-mono">
                     <WorkspaceTableHeader className="bg-surface-sunk text-[10px] uppercase tracking-wider text-ink-faint">
                       <WorkspaceTableRow>
                         <WorkspaceTableHead className="px-2 py-1.5">Date</WorkspaceTableHead>
@@ -1153,7 +1146,7 @@ export function TradeCandlestickModal({
                     <WorkspaceTableBody>
                       {fills.map((f, i) => (
                         <WorkspaceTableRow key={`${f.date}-${f.kind}-${i}`} className="border-t border-line/70">
-                          <WorkspaceTableCell className="px-2 py-1 text-ink">{f.date}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-ink">{formatDate(f.date)}</WorkspaceTableCell>
                           <WorkspaceTableCell
                             className={`px-2 py-1 font-semibold ${
                               f.side === "buy" ? "text-emerald-400" : "text-rose-400"
@@ -1165,14 +1158,13 @@ export function TradeCandlestickModal({
                             {f.label}
                           </WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 text-right tabular-nums text-ink">
-                            {f.side === "buy" ? "+" : "-"}
-                            {f.qty.toLocaleString()}
+                            {formatNumber(f.side === "buy" ? Math.abs(f.qty) : -Math.abs(f.qty), { sign: "always" })}
                           </WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 text-right tabular-nums text-ink">
-                            ${f.price.toFixed(2)}
+                            {atPrice(f.price)}
                           </WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 text-right tabular-nums text-ink">
-                            {f.openAfter.toLocaleString()} sh
+                            {shares(f.openAfter)}
                           </WorkspaceTableCell>
                         </WorkspaceTableRow>
                       ))}
@@ -1180,14 +1172,11 @@ export function TradeCandlestickModal({
                     <WorkspaceTableFooter className="border-t border-line bg-surface-sunk/60 text-ink">
                       <WorkspaceTableRow>
                         <WorkspaceTableCell className="px-2 py-1.5" colSpan={3}>
-                          Bought {shareTotals.bought.toLocaleString()} · sold{" "}
-                          {shareTotals.sold.toLocaleString()}
-                          {shareTotals.remaining > 0
-                            ? ` · runner still open ${shareTotals.remaining.toLocaleString()} sh not yet sold`
-                            : " · flat"}
+                          Bought {formatNumber(shareTotals.bought)} · sold {formatNumber(shareTotals.sold)}
+                          {shareTotals.remaining > 0 ? ` · ${shares(shareTotals.remaining)} still open, not yet sold` : " · flat"}
                         </WorkspaceTableCell>
                         <WorkspaceTableCell className="px-2 py-1.5 text-right tabular-nums" colSpan={3}>
-                          Net {shareTotals.remaining.toLocaleString()} sh
+                          Net {shares(shareTotals.remaining)}
                         </WorkspaceTableCell>
                       </WorkspaceTableRow>
                     </WorkspaceTableFooter>
@@ -1211,7 +1200,7 @@ export function TradeCandlestickModal({
             decisionEnd={latestBound}
             strategyHash={strategyHash}
             sourceLabel="Recorded backtest decisions"
-            contextLabel={`Historical stock context · through ${decisionAsOfDate} (before entry session)`}
+            contextLabel={`Historical stock context · through ${formatDate(decisionAsOfDate)} (before entry session)`}
           />
         </aside>
         </div>

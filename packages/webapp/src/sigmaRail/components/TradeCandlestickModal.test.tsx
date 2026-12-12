@@ -71,10 +71,11 @@ it("headlines the clicked trade and labels the campaign total as secondary", asy
   const total = await screen.findByTestId("campaign-total");
 
   expect(screen.getByText("This trade, still open")).toBeInTheDocument();
-  expect(screen.getByText("$600.00")).toBeInTheDocument();
-  expect(screen.getByText("+50.00%")).toBeInTheDocument();
+  // #1003: a trade's result is signed as in the trade log; a return has one decimal.
+  expect(screen.getByText("+$600.00")).toBeInTheDocument();
+  expect(screen.getByText("+50.0%")).toBeInTheDocument();
   // Campaign at the run's last price 90: realized 30×(70−53.33)=500, open 30×(90−53.33)=1100.
-  expect(total).toHaveTextContent(/^Whole campaign \$1,600\.00/);
+  expect(total).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+/);
   expect(screen.getByText("Part of a NVDA campaign")).toBeInTheDocument();
   const campaign = screen.getByTestId("campaign-details");
   expect(within(campaign).getByText(/Whole NVDA campaign/)).toBeInTheDocument();
@@ -134,4 +135,42 @@ it("shows a closed trade without campaign fills as the trade alone", async () =>
   expect(screen.queryByTestId("campaign-total")).not.toBeInTheDocument();
   expect(screen.queryByTestId("campaign-details")).not.toBeInTheDocument();
   expect(within(screen.getByTestId("trade-details")).getByText("$55.00")).toBeInTheDocument();
+});
+
+describe("the trade chart writes values with the shared helper (#1003 step 4)", () => {
+  it("writes a closed trade's result, its details and their dates as the trade log does, under labels in words", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [], count: 0 });
+    renderModal({
+      ...OPEN_LOT,
+      exit_time: "2024-02-21T15:00:00Z",
+      exit_price: 55,
+      current_price: null,
+      quantity: 1200,
+      profit_loss: -6000,
+      return_pct: -0.0833,
+      mae: 7200.5,
+      mfe: 1800,
+      duration: "8.00:00:00",
+      is_win: false,
+      status: "CLOSED",
+    });
+    await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+    expect(screen.getByText("This trade").parentElement).toHaveTextContent(/^This trade−\$6,000\.00−8\.3%$/);
+    const details = screen.getByTestId("trade-details");
+    expect(details).toHaveTextContent("Entry (buy)$60.0013 Feb 2024");
+    expect(details).toHaveTextContent("Exit (sell)$55.0021 Feb 2024");
+    expect(details).toHaveTextContent("Position size1,200 shares$72,000");
+    expect(details).toHaveTextContent("Time held8 days");
+    expect(details).toHaveTextContent("Worst while open−$7,200.50−10.0%");
+    expect(details).toHaveTextContent("Best while open+$1,800.00+2.5%");
+  });
+
+  it("dates each campaign fill as the page writes dates, with share counts in words", async () => {
+    renderModal(OPEN_LOT);
+    const fills = await screen.findByTestId("campaign-fills");
+    const rows = within(fills).getAllByRole("row").slice(1, 4);
+    expect(rows.map((r) => within(r).getAllByRole("cell")[0]!.textContent)).toEqual(["6 Feb 2024", "13 Feb 2024", "21 Feb 2024"]);
+    expect(rows[2]).toHaveTextContent("−30$70.0030 shares");
+    expect(within(fills).getAllByRole("row").at(-1)).toHaveTextContent("Bought 60 · sold 30 · 30 shares still open, not yet sold");
+  });
 });
