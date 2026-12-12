@@ -1,6 +1,6 @@
 ---
 name: served-text
-description: Write or change any SigmaRail text a person reads. Use before writing a refusal or error message, an alert, an MCP tool or field description, a Spec field, action or setting description (title, summary, meaning), glossary or Learn text, or a Studio label, hint, empty state or button. Builders, the Product designer and the Architect all use it, so text is agreed once in the issue and not reworded after the build.
+description: Rules for any SigmaRail text a person reads. Use it first whenever you write or change a refusal or error message, an alert, a field's title, summary or meaning, an MCP tool or field description, an action or setting description, glossary or Learn text, or a Studio label, hint, empty state or button. Builders, the Product designer and the Architect all use it, so text is agreed once in the issue and not reworded after the build.
 ---
 
 # Text a person reads
