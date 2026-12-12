@@ -26,7 +26,7 @@ function describeAction(a: RiskAction, ruleName: RuleName): string {
   if (a.kind === "exit") return a.fraction == null || a.fraction === 1 ? `exit ${by}` : `sell ${formatPercent(a.fraction, { digits: 0 })} ${by}`;
   if (a.kind === "set_stop") return `stop set to ${price(a.price)} ${by}`;
   if (a.kind === "cooldown") return `cooldown of ${a.sessions ?? "?"} sessions ${by}`;
-  return `entries paused for ${a.days != null ? plural(a.days, "day") : "a number of days not recorded"} ${by}`;
+  return a.days != null ? `entries paused for ${plural(a.days, "day")} ${by}` : `entries paused (days not recorded) ${by}`;
 }
 
 type Position = { quantity?: number; close?: number | null; close_session?: string | null };

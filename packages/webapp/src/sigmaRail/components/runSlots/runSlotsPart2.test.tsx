@@ -143,6 +143,23 @@ describe("Risk (#330)", () => {
     expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("BBB50$12.00noneexit by rule r2");
   });
 
+  it("says how long entries were paused, or that the length was not recorded (#1003)", async () => {
+    const row = {
+      ...RISK_ROWS[0]!,
+      traces: [
+        { symbol: "AAA", rules: [{ id: "r1", status: "matched", unknown: [], skipped: null, effects: [{ kind: "pause_entries", days: 1 }] }], stopped_by: null },
+        { symbol: "BBB", rules: [{ id: "r2", status: "matched", unknown: [], skipped: null, effects: [{ kind: "pause_entries" }] }], stopped_by: null },
+      ],
+    };
+    facts.mockResolvedValue(page("risk", [row]));
+    wrap(<RunRiskTab runId="run-1" />);
+    const table = await screen.findByTestId("run-risk-sessions");
+    fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
+    const session = screen.getByTestId("risk-session");
+    expect(session.querySelector('[data-risk-ticker="AAA"]')).toHaveTextContent("entries paused for 1 day by rule r1");
+    expect(session.querySelector('[data-risk-ticker="BBB"]')).toHaveTextContent("entries paused (days not recorded) by rule r2");
+  });
+
   it("says when the strategy has no Risk rules", async () => {
     const held = { session: "2026-11-02", skipped: null, traces: [], stops: [{ symbol: "AAA", stop: null, rule: null }], positions: { AAA: { quantity: 10 } } };
     // Bought in the only loaded session: Risk never decided on it, so nothing can be said yet.

@@ -51,6 +51,10 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
     expect(verdict).toHaveTextContent(/Fees\W*\$12\.50/);
     expect(screen.getByTitle(/slippage and commission are not included/)).toBeTruthy();
     expect(screen.getByTitle("Share of closing fills above zero.")).toBeTruthy();
+    // The Trades hover says what a trade is without naming the engine (#1003).
+    expect(
+      screen.getByTitle("Closed trades: each sale that reduces a position closes one, so a position sold in two parts counts twice."),
+    ).toBeTruthy();
   });
 
   it("gives the settings on one line: period, starting cash, costs, benchmark, revision", () => {
@@ -101,9 +105,12 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
 });
 
 describe("the verdict names its measures as the glossary does (#1003)", () => {
-  it("shows the served term for worst drawdown", () => {
-    renderVerdict(<RunVerdict report={base} trades={14} />, { max_drawdown: "Worst drawdown", win_rate: "Win rate" });
-    expect(screen.getByTestId("run-verdict")).toHaveTextContent(/Worst drawdown\W*8\.4%/);
+  it("shows whatever term the glossary serves, not a name of its own", () => {
+    // Terms no version of the verdict ever wrote, so only the served glossary can put them there.
+    renderVerdict(<RunVerdict report={base} trades={14} />, { max_drawdown: "Deepest fall", win_rate: "Share of winners" });
+    const verdict = screen.getByTestId("run-verdict");
+    expect(verdict).toHaveTextContent(/Deepest fall\W*8\.4%/);
+    expect(verdict).toHaveTextContent(/Share of winners\W*55%/);
   });
 });
 
