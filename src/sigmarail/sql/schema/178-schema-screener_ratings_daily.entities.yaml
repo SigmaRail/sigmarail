@@ -59,7 +59,7 @@ entities:
   kind: concept
   title: Growth rating (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "The average of the 3-year annual growth rates of diluted EPS and of revenue, in percent, kept within 0 to 100, from the fiscal years as reported. Unknown when either rate is unknown. Its inputs are the figures as reported, each known from the session after its filing."
   binds:
     column: growth_rating
     table: screener_ratings_daily
@@ -68,7 +68,7 @@ entities:
   kind: concept
   title: Valuation rating (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "The average of three scores for P/E, P/B and P/S, where a lower ratio scores higher (a P/E under 10 scores 100; 50 or more scores 10). It is not compared with the industry. The ratios are the vendor's, from the ticker's latest row before this date and at most seven days back. A zero or negative ratio is left out; unknown when none can be used."
   binds:
     column: valuation_rating
     table: screener_ratings_daily
@@ -77,7 +77,7 @@ entities:
   kind: concept
   title: Financial health rating (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "The current ratio (current assets over current liabilities), times 20, kept within 0 to 100. A ratio of 5 or more scores 100. It reads nothing else. From the trailing 12 months as reported, known from the session after their filing."
   binds:
     column: health_rating
     table: screener_ratings_daily
@@ -86,7 +86,7 @@ entities:
   kind: concept
   title: Profitability rating (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "Return on equity, times 200, kept within 0 to 100. A return of 50% or more scores 100, and a negative one scores 0. It reads nothing else. From the trailing 12 months as reported, known from the session after their filing."
   binds:
     column: profitability_rating
     table: screener_ratings_daily
@@ -95,7 +95,7 @@ entities:
   kind: concept
   title: Dividend rating, not computed yet (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "Not computed yet, so always unknown."
   binds:
     column: dividend_rating
     table: screener_ratings_daily
@@ -104,7 +104,7 @@ entities:
   kind: concept
   title: High-growth momentum rating (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "A blend from 0 to 100: 40% near-term growth (the latest quarter's EPS and revenue growth over a year and over a quarter, free-cash-flow growth, and whether growth is speeding up), 30% three-year EPS and revenue growth rates, 30% gross and net margins. Unknown when any part is unknown. Its inputs are the figures as reported, each known from the session after its filing."
   binds:
     column: high_growth_momentum_rating
     table: screener_ratings_daily
@@ -113,7 +113,7 @@ entities:
   kind: concept
   title: Fundamental composite rating (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "The growth, valuation, health, profitability and dividend ratings added and divided by 5. The dividend rating isn't computed and counts 0, so the most this can reach is 80. Unknown when any of the other four is unknown."
   binds:
     column: fundamental_composite
     table: screener_ratings_daily
@@ -122,7 +122,7 @@ entities:
   kind: concept
   title: Weinstein stage analysis score (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "The stock's stage quality from its weekly stage analysis, scaled so 90 or more scores 100. Unknown without a stage analysis for the session."
   binds:
     column: weinstein_score
     table: screener_ratings_daily
@@ -131,7 +131,7 @@ entities:
   kind: concept
   title: O'Neil CAN SLIM score (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "The 3-year annual growth rate of diluted EPS, in percent, kept within 0 to 100, from the fiscal years as reported. Despite the name it reads nothing else. Unknown when the rate is unknown."
   binds:
     column: oneil_score
     table: screener_ratings_daily
@@ -140,7 +140,7 @@ entities:
   kind: concept
   title: Minervini SEPA score (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "The average of the Weinstein score, the O'Neil score and a pattern score: 100 on a new 90-day high, otherwise 75 with 10 or more of the last 30 sessions in a narrow range (under 5% of the 30-day high), 50 with 5 or more, else 0. Unknown when any part is unknown."
   binds:
     column: minervini_score
     table: screener_ratings_daily
@@ -149,7 +149,7 @@ entities:
   kind: concept
   title: Overall quality score (score 0-100)
   unit: ratio
-  definition: From screener_ratings
+  definition: "60% the technical composite and 40% the fundamental composite, from 0 to 100. Unknown when either is unknown."
   binds:
     column: overall_score
     table: screener_ratings_daily
@@ -158,7 +158,7 @@ entities:
   kind: concept
   title: Overall classification, strong buy to avoid (category)
   unit: text
-  definition: From screener_ratings
+  definition: "A label from bands of the overall score: 80 and up is strong buy, 65 buy, 50 watchlist, 35 monitor, and below 35 avoid. The values are written in capitals, with an underscore for the space. Unknown when the overall score is unknown."
   binds:
     column: classification
     table: screener_ratings_daily
@@ -167,7 +167,7 @@ entities:
   kind: concept
   title: Passes the yearly EPS growth screen (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when the 3-year annual growth rate of diluted EPS is 25% or more, from the fiscal years as reported. Unknown when the rate is unknown."
   binds:
     column: screen_eps_yearly
     table: screener_ratings_daily
@@ -176,7 +176,7 @@ entities:
   kind: concept
   title: Passes the quarterly EPS growth screen (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when diluted EPS grew 25% or more from the prior quarter, from the quarters as reported. Unknown when the growth is unknown."
   binds:
     column: screen_eps_quarterly
     table: screener_ratings_daily
@@ -185,7 +185,7 @@ entities:
   kind: concept
   title: Passes the yearly revenue growth screen (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when the 3-year annual growth rate of revenue is 25% or more, from the fiscal years as reported. Unknown when the rate is unknown."
   binds:
     column: screen_revenue_yearly
     table: screener_ratings_daily
@@ -194,7 +194,7 @@ entities:
   kind: concept
   title: Passes the quarterly revenue growth screen (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when revenue grew 25% or more from the prior quarter, from the quarters as reported. Unknown when the growth is unknown."
   binds:
     column: screen_revenue_quarterly
     table: screener_ratings_daily
@@ -203,7 +203,7 @@ entities:
   kind: concept
   title: Passes both yearly EPS and revenue screens (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when both yearly screens pass: 3-year annual growth of 25% or more in diluted EPS and in revenue. Unknown when either is unknown and the other passes."
   binds:
     column: screen_combo_yearly
     table: screener_ratings_daily
@@ -212,7 +212,7 @@ entities:
   kind: concept
   title: Passes both quarterly EPS and revenue screens (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when revenue grew 25% or more from the prior quarter. Despite the name it does not check EPS. Unknown when the growth is unknown."
   binds:
     column: screen_combo_quarterly
     table: screener_ratings_daily
@@ -221,7 +221,7 @@ entities:
   kind: concept
   title: Fundamental growth screens passed (count of 6)
   unit: count
-  definition: From screener_ratings
+  definition: "How many of the six growth screens are known to pass, from 0 to 6. A screen that is unknown counts as not passed."
   binds:
     column: screens_passed
     table: screener_ratings_daily
@@ -230,7 +230,7 @@ entities:
   kind: concept
   title: Volatility contraction pattern setup (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when the last 5 sessions' range is at most 40% of the last 90 sessions' range, their average volume is at most 70% of the 90-session average, and the close is within 10% of the 90-day high."
   binds:
     column: has_vcp_setup
     table: screener_ratings_daily
@@ -239,7 +239,7 @@ entities:
   kind: concept
   title: Volatility contraction pattern breakout (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when the session's high is a new 90-day high. It ignores the close and volume, so it is not a breakout above a base by itself."
   binds:
     column: has_vcp_breakout
     table: screener_ratings_daily
@@ -248,7 +248,7 @@ entities:
   kind: concept
   title: Market in a bull regime (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "One value per session for the whole market: true when the market regime's weekly allocation is at least half. Not usable in a strategy yet; a strategy reads the market through its market fields."
   binds:
     column: is_bull_market
     table: screener_ratings_daily
@@ -257,7 +257,7 @@ entities:
   kind: concept
   title: In a leading industry group (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when the stock's SIC industry is in the top quarter of industries by average relative strength (an industry group rank of 75 or more). Unknown without a rank. For sessions before labels were recorded daily (December 2026), it uses today's industry labels, not the labels of that date; classification_pit is false on those rows."
   binds:
     column: is_leading_industry
     table: screener_ratings_daily
@@ -266,7 +266,7 @@ entities:
   kind: concept
   title: Stage 2 advancing (yes/no)
   unit: bool
-  definition: From screener_ratings
+  definition: "True when the stock's weekly stage analysis puts it in stage 2 for the session."
   binds:
     column: is_stage_2_advancing
     table: screener_ratings_daily

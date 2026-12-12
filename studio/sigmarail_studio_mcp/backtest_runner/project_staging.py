@@ -1,4 +1,4 @@
-"""Build an isolated LEAN project directory from SigmaRail's maintained lab source."""
+"""Build an isolated version 3 LEAN project from SigmaRail's maintained source (#1007)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from sigmarail_lab.v3.project_source import stage_v3_source
 
 
 @dataclass(frozen=True)
@@ -30,7 +32,7 @@ def trading_lab_source_root() -> Path:
         # backtest_runner/project_staging.py -> studio package -> repo root
         repo_root = Path(__file__).resolve().parents[3]
         lab = repo_root / "trading_lab"
-    if not (lab / "main.py").is_file() or not (repo_root / "src" / "sigmarail_lab").is_dir():
+    if not (lab / "sigmarail_spec").is_dir() or not (repo_root / "src" / "sigmarail_lab" / "v3").is_dir():
         raise FileNotFoundError(
             f"SigmaRail Trading Lab source is incomplete: {lab}. "
             "Set SIGMARAIL_TRADING_LAB_SOURCE to the repo's trading_lab directory."
@@ -61,19 +63,16 @@ def stage_lean_project(
     strategy_id: str,
     algorithm_parameters: dict[str, Any] | None = None,
 ) -> StagedProject:
-    """Copy maintained source into a per-run LEAN project and inject run metadata.
+    """Copy the version 3 source into a per-run LEAN project and inject run metadata.
 
-    No strategy source is generated dynamically. The staged folder is a snapshot
-    of ``trading_lab/`` plus a minimal LEAN config and the selected strategy ID.
+    No strategy source is generated dynamically. The staged folder holds only what
+    :func:`sigmarail_lab.v3.project_source.stage_v3_source` copies, plus a minimal LEAN
+    config and the selected strategy ID; ``source_sha256`` is the digest of that source.
     """
     safe_job_id = str(job_id).strip()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", safe_job_id):
         raise ValueError("job_id contains unsupported path characters")
     repo_root = trading_lab_source_root()
-    lab_source = repo_root / "trading_lab"
-    source_digest = hashlib.sha256(
-        (_source_digest(lab_source) + _source_digest(repo_root / "src" / "sigmarail_lab")).encode("ascii")
-    ).hexdigest()
     relative = Path(".sigmarail") / "runs" / safe_job_id / "project"
     destination = (lean_root / relative).resolve()
     workspace = lean_root.resolve()
@@ -82,17 +81,8 @@ def stage_lean_project(
 
     if destination.exists():
         shutil.rmtree(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        lab_source,
-        destination,
-        ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", ".DS_Store"),
-    )
-    shutil.copytree(
-        repo_root / "src" / "sigmarail_lab",
-        destination / "sigmarail_lab",
-        ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", ".DS_Store"),
-    )
+    stage_v3_source(repo_root, destination)
+    source_digest = _source_digest(destination)
 
     template_path = destination / "config.json.template"
     if template_path.is_file():
@@ -112,7 +102,7 @@ def stage_lean_project(
         {
             "algorithm-language": "Python",
             "algorithm-location": "main.py",
-            "algorithm-type-name": "ClickHouseUniverseAlgorithm",
+            "algorithm-type-name": "SigmaRailV3Algorithm",
             "parameters": parameters,
         }
     )

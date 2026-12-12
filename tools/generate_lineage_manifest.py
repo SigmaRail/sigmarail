@@ -27,6 +27,7 @@ CORE_OUTPUTS = [
 ]
 ADDITIONAL_SHARADAR_OUTPUTS = [
     "asset_returns_daily",
+    "daily_valuation",  # the stock summary reads it (ADR 0069); no transform does since #983
     "factor_residuals",
     "group_strength_daily",
     "sata_score",

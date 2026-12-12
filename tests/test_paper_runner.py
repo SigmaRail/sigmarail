@@ -111,10 +111,14 @@ class FakeBroker:
 @pytest.fixture
 def setup(tmp_path):
     repo = tmp_path / "repo"
-    (repo / "trading_lab").mkdir(parents=True)
-    (repo / "trading_lab" / "main.py").write_text("# legacy\n")
+    (repo / "trading_lab" / "sigmarail_spec").mkdir(parents=True)
+    (repo / "trading_lab" / "scripts").mkdir()
+    (repo / "trading_lab" / "scripts" / "lean_backtest_composite.py").write_text("# wrapper\n")
+    (repo / "trading_lab" / "scripts" / "insert_strategy_run.py").write_text("# recorder\n")
+    (repo / "src" / "sigmarail_lab" / "models").mkdir(parents=True)
     (repo / "trading_lab" / "config.json.template").write_text('{"description": "lab"}')
     (repo / "src" / "sigmarail_lab" / "v3").mkdir(parents=True)
+    (repo / "src" / "sigmarail_lab" / "__init__.py").write_text("")
     (repo / "src" / "sigmarail_lab" / "v3" / "lean_main.py").write_text("# v3 entry\n")
     lean_json = tmp_path / "lean_config_template.json"
     lean_json.write_text(json.dumps({

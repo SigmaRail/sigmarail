@@ -41,7 +41,7 @@ TICKERS has one row for each Sharadar table a security appears in. The `table` c
 - Within `stocks` and `funds`, each ticker has exactly one row. A reader that wants one row per security filters ``table IN ('SEP', 'stocks', 'SFP', 'funds')``; `tests/test_tickers_table_filter.py` enforces this.
 - A delisted company's ticker gets a numeric suffix when the symbol is reused (for example `ABAT1`); ACTIONS records ticker changes.
 - The daily load downloads only the `stocks` and `funds` rows.
-- TICKERS holds today's labels only. The classification fields (`sector`, `industry`, `exchange`, `category`, `famaindustry`, `sicsector`, `sicindustry`) are kept point-in-time in `ticker_classification_daily` ([ADR 0047](../adr/0047-pit-classification.md)). Each night the transform writes the newest data date's snapshot from that night's TICKERS, once, with the date it was read (`observed_on`). Nothing rewrites a snapshot, and `--rebuild` never drops the table. The screener reads each field from the latest snapshot on or before its date, and `classification_pit` says whether that snapshot was observed within one session of its date (approximated as no later than the next weekday). Rows written before ADR 0047, and the 1970-01-01 seeds, read `classification_pit` false. Their `exchange` and `category` come from the one-time backfill in `src/sigmarail/sql/operations/classification_backfill_0047.sql`.
+- TICKERS holds today's labels only. The classification fields (`sector`, `industry`, `exchange`, `category`, `famaindustry`, `sicsector`, `sicindustry`) are kept point-in-time in `ticker_classification_daily` ([ADR 0047](../adr/0047-pit-classification.md)). Each night the transform writes the newest data date's snapshot from that night's TICKERS, once, with the date it was read (`observed_on`). Nothing rewrites a snapshot, and `--rebuild` never drops the table. The screener, and `screener_ratings` for `is_leading_industry` ([ADR 0106](../adr/0106-fundamental-ratings-read-point-in-time-inputs.md) rule 3), read each field from the latest snapshot on or before its date, and `classification_pit` says whether that snapshot was observed within one session of its date (approximated as no later than the next weekday). Rows written before ADR 0047, and the 1970-01-01 seeds, read `classification_pit` false. Their `exchange` and `category` come from the one-time backfill in `src/sigmarail/sql/operations/classification_backfill_0047.sql`.
 
   History has gaps ([#996](https://github.com/SigmaRail/sigmarail/issues/996)). Rows exist only for 1997-12-31 to 2000-10-11 and from 2024-10-21 on: a full-history run under the view before ADR 0047 stopped at 2000-10-11 on 2026-12-02, and earlier runs had written only from 2024-10-21. All of them read `classification_pit` false. Genuine snapshots start 2026-12-02. Until #996 was fixed the populate deleted snapshot rows it hadn't written, so 2026-12-07 holds 3 rows and 2026-12-08 and 2026-12-10 none; 2026-12-09 was never written. Those four sessions can't be recovered, because a snapshot is read from that night's TICKERS. A session in a gap reads the latest earlier snapshot, or the 1970-01-01 seed. The populate now never deletes snapshot rows, and it stops the run when the newest date's snapshot holds fewer than 90% of the tickers the view writes for it.
 
@@ -49,23 +49,34 @@ TICKERS has one row for each Sharadar table a security appears in. The `table` c
 
 `marketcap` is in USD millions. Coverage: 1998-12-01 onward, so it is NULL before then. It also lags SEP by about two sessions (2026-11-25 against SEP's 2026-11-27 on 2026-11-29).
 
+`pe`, `pb` and `ps` divide the row's close by fundamentals that step on the filing date's own row, which can be after that close ([ADR 0106](../adr/0106-fundamental-ratings-read-point-in-time-inputs.md) rule 2). Measured on 2025's ART filings whose revenue moved by more than 15%: `ps` steps on the filing date's row in 2,401 of 2,707, and none was seen stepping earlier (#983). So `screener_ratings` reads the three from the ticker's latest DAILY row dated before the session and at most seven days back; with none they are unknown. `daily_valuation` is not read by the ratings.
+
 ## ACTIONS: corporate actions
 
 Coverage: 1997-12-31 onward, with future-dated rows for announced actions. The largest action types are `dividend`, `relation`, `listed`, `delisted`, `split`, `tickerchangefrom`/`tickerchangeto`, `acquisitionby`/`acquisitionof`, `initiated` and `bankruptcyliquidation`.
 
 ## SF1: fundamentals
 
-Indexed by `dimension` (6 values: as-reported and most-recent, by quarter, trailing twelve months and year) and `calendardate` (1990-06-30 onward). `reportperiod` is the fiscal period end. The filing date is the column `date` (the source's `datekey`), and it is real only for the as-reported (AR) dimensions; the most-recent (MR) dimensions carry the period end and are restated. Today's tables (`arq` through `mry`) key each row on `calendardate`, so `daily_fundamentals` uses a quarter from the end of its calendar quarter, weeks before it was filed ([#983](https://github.com/SigmaRail/sigmarail/issues/983)).
+Indexed by `dimension` (6 values: as-reported and most-recent, by quarter, trailing twelve months and year) and `calendardate` (1990-06-30 onward). `reportperiod` is the fiscal period end. The filing date is the column `date` (the source's `datekey`), and it is real only for the as-reported (AR) dimensions; the most-recent (MR) dimensions carry the period end and are restated.
+
+As-reported fundamentals are keyed on their filing date ([ADR 0105](../adr/0105-fundamentals-on-their-filing-date.md)):
+
+- **One row per filing** (rule 1). `arq`, `ary` and `art` hold one row per ticker, filing date and `reportperiod`, sorted in that order, with `calendardate` kept as a column. A refiling of a period is a second row. A row filed before its own `reportperiod` is not loaded; the populate counts and logs those.
+- **What a session knows** (rule 2). On session D the known filings are those dated before D: a filing made on D counts from the next session. The current period is the latest `reportperiod` among them, and each period takes the values of its latest known filing. `daily_fundamentals` reads each dimension that way and names the filing in use with `<dim>_datekey` and `<dim>_filings`, the count of known filings of the current period (rule 4).
+- **Growth** (rule 3). `arq_derived`, `ary_derived` and `art_derived` have one row per ticker and filing date. Each compares periods by `calendardate`, each with the values known on that date, and is unknown when the earlier period has no known filing.
+- **Restated columns** (rule 5). The `mrq_*`, `mry_*` and `mrt_*` columns, the as-reported industry and sector ranks, `art_cash_posture_disagree`, `company_name`, `sector` and `industry` show values not known on their date. They live in `daily_fundamentals_restated`, built from `ary_derived_restated` and `art_derived_restated` for the ranks. `screener_fundamentals_daily` reads both tables and serves every column, so Screens keeps them; they stay out of the `row` catalog.
 
 A ticker-date with no SF1 value (a fund, a filer without that dimension, or a field SF1 leaves empty) is NULL in `daily_fundamentals` and `screener_fundamentals_daily`, and every rating, score and flag in `screener_ratings` and `screener_ratings_daily` that reads it is NULL too, never 0 ([ADR 0003](../adr/0003-three-valued-logic.md), #508). A reported zero stays 0. `dividend_rating` is not computed yet, so it is always NULL; `fundamental_composite` still counts that pillar as 0, as it always has.
 
 ## Point in time
 
-What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-screener-source-reads-sibling-tables.md) rule 5, #622). A screener sibling column joins the version 3 `row` catalog only if every source column its lineage reaches is listed here, and every transform on the way that declares anything but `lookahead_sessions` 0 is listed too. A transform's entry stops the walk there. A transform can be listed column by column (`transform.column`, `*` as a wildcard); then a column of it with no entry stays out. The Spec holds the same list (`sigmarail_spec.lang.point_in_time.POINT_IN_TIME`), and a package test keeps the two equal.
+What is known by a session's close, and under what rule ([ADR 0071](../adr/0071-screener-source-reads-sibling-tables.md) rule 5, #622). A screener sibling column joins the version 3 `row` catalog only if every source column its lineage reaches is listed here, and every transform on the way that declares anything but `lookahead_sessions` 0 is listed too. A transform's entry stops the walk there. A transform can be listed column by column (`transform.column`, `*` as a wildcard); then a column of it with no entry stays out. An entry can name the transforms it holds for, written `daily.pe for screener_ratings`; read by any other transform, that column counts as not listed ([ADR 0106](../adr/0106-fundamental-ratings-read-point-in-time-inputs.md) rule 2). The Spec holds the same list (`sigmarail_spec.lang.point_in_time.POINT_IN_TIME`), and a package test keeps the two equal.
 
 Not listed, so kept out:
 
-- SF1, until [#983](https://github.com/SigmaRail/sigmarail/issues/983) keys it on the filing date. The `screener_ratings` and `screener_fundamentals_daily` columns stay out.
+- SF1's restated dimensions (MRQ, MRY, MRT), the as-reported ranks and `art_cash_posture_disagree`, and today's labels, all in `daily_fundamentals_restated` ([ADR 0105](../adr/0105-fundamentals-on-their-filing-date.md) rule 5). The `screener_fundamentals_daily` columns that read them stay out of the catalog; Screens still shows them.
+- `screener_ratings_daily.is_bull_market`. Its market lineage counts broad-market membership by today's labels ([#1012](https://github.com/SigmaRail/sigmarail/issues/1012)).
+- DAILY's other columns, and its `pe`, `pb` and `ps` read by anything but `screener_ratings`.
 - `ownership_signals_daily.insider_cluster_buy_flag`. Its 7-day cluster counts filings up to 6 days after the anchor filing, so it can be 1 on a session because of filings made later.
 
 | Entry | Known by the session's close because |
@@ -78,6 +89,13 @@ Not listed, so kept out:
 | `ownership_signals_daily.insider_days_since_open_buy` | The latest insider open-market buy filed on or before the session. |
 | `ownership_signals_daily.insider_last_filingdate` | The latest insider filing date on or before the session. |
 | `stage_analysis` | Weekly bars (`weekly_metrics`, which declares `lookahead_sessions` 5, and `weekly_metrics_derived`) are keyed by the week's Monday but hold the completed week; `stage_analysis` reads them only from that week's Friday. Its other inputs are daily rows on or before the session, with point-in-time sector labels (#168). |
+| `arq` | SF1's quarters as reported (ARQ), one row per filing, keyed on the filing date and counted from the session after it (ADR 0105 rules 1 and 2). A later filing of the same quarter is another row. One limit: the vendor can correct an as-reported row in place, and the earlier value can't be recovered. |
+| `ary` | SF1's years as reported (ARY), as ARQ's. |
+| `art` | SF1's trailing 12 months as reported (ART), as ARQ's. |
+| `ticker_classification_daily` | Each ticker's labels as of the session (ADR 0047). Before labels were recorded daily (December 2026), its rows carry today's labels; `classification_pit` is false on them. |
+| `daily.pe for screener_ratings` | DAILY's P/E from the ticker's latest row before the session, at most seven days back. DAILY moves its ratios on the filing date itself, so the session before is read (ADR 0106 rule 2). |
+| `daily.pb for screener_ratings` | DAILY's P/B, read as its P/E. |
+| `daily.ps for screener_ratings` | DAILY's P/S, read as its P/E. |
 
 ## Five-minute bars
 

@@ -2366,10 +2366,10 @@
       "name": "industry_group_rank",
       "type": "number",
       "basis": "none",
-      "description": "From industry_group_strength",
+      "description": "From industry_group_strength, for the ticker\\",
       "title": "Industry group strength rank (percentile 0-100)",
       "unit": "percentile",
-      "meaning": "Percentile of this stock's SIC industry among all industries by average RS rating on the data date (0–100; higher is stronger, unlike rankings where 1 is best). Small industries count too, so a one-stock group can top the list. Unknown when the stock has no SIC industry."
+      "meaning": "Percentile of this stock's SIC industry among all industries by average RS rating on the data date (0–100; higher is stronger, unlike rankings where 1 is best). Small industries count too, so a one-stock group can top the list. The industry is the stock's label in the latest classification snapshot on or before the data date. For sessions before labels were recorded daily (December 2026), it uses today's industry labels, not the labels of that date; classification_pit is false on those rows. Unknown when the stock has no SIC industry."
     },
     {
       "ns": "row",
@@ -3223,6 +3223,116 @@
     },
     {
       "ns": "row",
+      "name": "classification",
+      "type": "string",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Overall classification, strong buy to avoid (category)",
+      "unit": "text",
+      "meaning": "A label from bands of the overall score: 80 and up is strong buy, 65 buy, 50 watchlist, 35 monitor, and below 35 avoid. The values are written in capitals, with an underscore for the space. Unknown when the overall score is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "dividend_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Dividend rating, not computed yet (score 0-100)",
+      "unit": "ratio",
+      "meaning": "Not computed yet, so always unknown."
+    },
+    {
+      "ns": "row",
+      "name": "fundamental_composite",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Fundamental composite rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "The growth, valuation, health, profitability and dividend ratings added and divided by 5. The dividend rating isn't computed and counts 0, so the most this can reach is 80. Unknown when any of the other four is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "growth_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Growth rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "The average of the 3-year annual growth rates of diluted EPS and of revenue, in percent, kept within 0 to 100, from the fiscal years as reported. Unknown when either rate is unknown. Its inputs are the figures as reported, each known from the session after its filing."
+    },
+    {
+      "ns": "row",
+      "name": "has_vcp_breakout",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Volatility contraction pattern breakout (yes/no)",
+      "unit": "bool",
+      "meaning": "True when the session's high is a new 90-day high. It ignores the close and volume, so it is not a breakout above a base by itself."
+    },
+    {
+      "ns": "row",
+      "name": "has_vcp_setup",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Volatility contraction pattern setup (yes/no)",
+      "unit": "bool",
+      "meaning": "True when the last 5 sessions' range is at most 40% of the last 90 sessions' range, their average volume is at most 70% of the 90-session average, and the close is within 10% of the 90-day high."
+    },
+    {
+      "ns": "row",
+      "name": "health_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Financial health rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "The current ratio (current assets over current liabilities), times 20, kept within 0 to 100. A ratio of 5 or more scores 100. It reads nothing else. From the trailing 12 months as reported, known from the session after their filing."
+    },
+    {
+      "ns": "row",
+      "name": "high_growth_momentum_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "High-growth momentum rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "A blend from 0 to 100: 40% near-term growth (the latest quarter's EPS and revenue growth over a year and over a quarter, free-cash-flow growth, and whether growth is speeding up), 30% three-year EPS and revenue growth rates, 30% gross and net margins. Unknown when any part is unknown. Its inputs are the figures as reported, each known from the session after its filing."
+    },
+    {
+      "ns": "row",
+      "name": "is_leading_industry",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings: industry_group_rank >= 75 for the ticker\\",
+      "title": "In a leading industry group (yes/no)",
+      "unit": "bool",
+      "meaning": "True when the stock's SIC industry is in the top quarter of industries by average relative strength (an industry group rank of 75 or more). Unknown without a rank. For sessions before labels were recorded daily (December 2026), it uses today's industry labels, not the labels of that date; classification_pit is false on those rows."
+    },
+    {
+      "ns": "row",
+      "name": "is_stage_2_advancing",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Stage 2 advancing (yes/no)",
+      "unit": "bool",
+      "meaning": "True when the stock's weekly stage analysis puts it in stage 2 for the session."
+    },
+    {
+      "ns": "row",
+      "name": "minervini_score",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Minervini SEPA score (score 0-100)",
+      "unit": "ratio",
+      "meaning": "The average of the Weinstein score, the O'Neil score and a pattern score: 100 on a new 90-day high, otherwise 75 with 10 or more of the last 30 sessions in a narrow range (under 5% of the 30-day high), 50 with 5 or more, else 0. Unknown when any part is unknown."
+    },
+    {
+      "ns": "row",
       "name": "obv_score",
       "type": "number",
       "basis": "none",
@@ -3233,6 +3343,26 @@
     },
     {
       "ns": "row",
+      "name": "oneil_score",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "O'Neil CAN SLIM score (score 0-100)",
+      "unit": "ratio",
+      "meaning": "The 3-year annual growth rate of diluted EPS, in percent, kept within 0 to 100, from the fiscal years as reported. Despite the name it reads nothing else. Unknown when the rate is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "overall_score",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Overall quality score (score 0-100)",
+      "unit": "ratio",
+      "meaning": "60% the technical composite and 40% the fundamental composite, from 0 to 100. Unknown when either is unknown."
+    },
+    {
+      "ns": "row",
       "name": "pocket_pivot_score",
       "type": "number",
       "basis": "none",
@@ -3240,6 +3370,86 @@
       "title": "Pocket pivot score (points, 0 or 30)",
       "unit": "ratio",
       "meaning": "ADR pocket_pivot_score"
+    },
+    {
+      "ns": "row",
+      "name": "profitability_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Profitability rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "Return on equity, times 200, kept within 0 to 100. A return of 50% or more scores 100, and a negative one scores 0. It reads nothing else. From the trailing 12 months as reported, known from the session after their filing."
+    },
+    {
+      "ns": "row",
+      "name": "screen_combo_quarterly",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Passes both quarterly EPS and revenue screens (yes/no)",
+      "unit": "bool",
+      "meaning": "True when revenue grew 25% or more from the prior quarter. Despite the name it does not check EPS. Unknown when the growth is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "screen_combo_yearly",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Passes both yearly EPS and revenue screens (yes/no)",
+      "unit": "bool",
+      "meaning": "True when both yearly screens pass: 3-year annual growth of 25% or more in diluted EPS and in revenue. Unknown when either is unknown and the other passes."
+    },
+    {
+      "ns": "row",
+      "name": "screen_eps_quarterly",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Passes the quarterly EPS growth screen (yes/no)",
+      "unit": "bool",
+      "meaning": "True when diluted EPS grew 25% or more from the prior quarter, from the quarters as reported. Unknown when the growth is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "screen_eps_yearly",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Passes the yearly EPS growth screen (yes/no)",
+      "unit": "bool",
+      "meaning": "True when the 3-year annual growth rate of diluted EPS is 25% or more, from the fiscal years as reported. Unknown when the rate is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "screen_revenue_quarterly",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Passes the quarterly revenue growth screen (yes/no)",
+      "unit": "bool",
+      "meaning": "True when revenue grew 25% or more from the prior quarter, from the quarters as reported. Unknown when the growth is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "screen_revenue_yearly",
+      "type": "bool",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Passes the yearly revenue growth screen (yes/no)",
+      "unit": "bool",
+      "meaning": "True when the 3-year annual growth rate of revenue is 25% or more, from the fiscal years as reported. Unknown when the rate is unknown."
+    },
+    {
+      "ns": "row",
+      "name": "screens_passed",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Fundamental growth screens passed (count of 6)",
+      "unit": "count",
+      "meaning": "How many of the six growth screens are known to pass, from 0 to 6. A screen that is unknown counts as not passed."
     },
     {
       "ns": "row",
@@ -3273,6 +3483,16 @@
     },
     {
       "ns": "row",
+      "name": "valuation_rating",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Valuation rating (score 0-100)",
+      "unit": "ratio",
+      "meaning": "The average of three scores for P/E, P/B and P/S, where a lower ratio scores higher (a P/E under 10 scores 100; 50 or more scores 10). It is not compared with the industry. The ratios are the vendor's, from the ticker's latest row before this date and at most seven days back. A zero or negative ratio is left out; unknown when none can be used."
+    },
+    {
+      "ns": "row",
       "name": "volume_ratio_score",
       "type": "number",
       "basis": "none",
@@ -3290,6 +3510,696 @@
       "title": "Up-day versus down-day volume score (points, up to 40)",
       "unit": "ratio",
       "meaning": "ADR volume_score"
+    },
+    {
+      "ns": "row",
+      "name": "weinstein_score",
+      "type": "number",
+      "basis": "none",
+      "description": "From screener_ratings",
+      "title": "Weinstein stage analysis score (score 0-100)",
+      "unit": "ratio",
+      "meaning": "The stock's stage quality from its weekly stage analysis, scaled so 90 or more scores 100. Unknown without a stage analysis for the session."
+    },
+    {
+      "ns": "row",
+      "name": "arq_currentratio",
+      "type": "number",
+      "basis": "none",
+      "description": "Current Ratio (ARQ)",
+      "title": "Current ratio, quarter as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "Current Ratio (ARQ)"
+    },
+    {
+      "ns": "row",
+      "name": "arq_datekey",
+      "type": "string",
+      "basis": "none",
+      "description": "kind=delivery_projection. Filing date of the ARQ values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+      "title": "Filing date of the quarter figures in use, quarter as reported (date)",
+      "unit": "date",
+      "meaning": "The date of the filing behind this row's quarter-as-reported figures. The figures count from the session after it. When a later filing of the same quarter arrives, this moves to that filing's date on the session after it. Unknown with no known filing."
+    },
+    {
+      "ns": "row",
+      "name": "arq_de",
+      "type": "number",
+      "basis": "none",
+      "description": "Debt to Equity (ARQ)",
+      "title": "Debt to equity, quarter as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "Debt to Equity (ARQ)"
+    },
+    {
+      "ns": "row",
+      "name": "arq_ebit",
+      "type": "number",
+      "basis": "none",
+      "description": "EBIT (ARQ)",
+      "title": "EBIT, earnings before interest and taxes, quarter as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "EBIT (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "arq_ebitda",
+      "type": "number",
+      "basis": "none",
+      "description": "EBITDA (ARQ)",
+      "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, quarter as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "EBITDA (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "arq_ebitdamargin",
+      "type": "number",
+      "basis": "none",
+      "description": "EBITDA Margin (ARQ)",
+      "title": "EBITDA margin, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "EBITDA Margin (ARQ)"
+    },
+    {
+      "ns": "row",
+      "name": "arq_eps_acceleration_q2",
+      "type": "bool",
+      "basis": "none",
+      "description": "ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete",
+      "title": "Year-over-year EPS growth rose 2 quarters in a row, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Yes when year-over-year EPS growth rose in each of the last 2 quarters, comparing the latest 3 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_eps_acceleration_q3",
+      "type": "bool",
+      "basis": "none",
+      "description": "ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete",
+      "title": "Year-over-year EPS growth rose 3 quarters in a row, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Yes when year-over-year EPS growth rose in each of the last 3 quarters, comparing the latest 4 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_eps_acceleration_qoq",
+      "type": "bool",
+      "basis": "none",
+      "description": "EPS acceleration QoQ (ARQ)",
+      "title": "EPS growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "EPS acceleration QoQ (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_eps_growth_qoq",
+      "type": "number",
+      "basis": "none",
+      "description": "QoQ EPS growth (ARQ)",
+      "title": "Diluted EPS growth from the prior quarter, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "QoQ EPS growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_eps_growth_yoy",
+      "type": "number",
+      "basis": "none",
+      "description": "YoY EPS growth (ARQ)",
+      "title": "Diluted EPS growth from a year earlier, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "YoY EPS growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_epsdil",
+      "type": "number",
+      "basis": "none",
+      "description": "Diluted EPS (ARQ)",
+      "title": "Diluted earnings per share, quarter as reported (reporting currency per share)",
+      "unit": "reporting_currency",
+      "meaning": "Diluted EPS (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "arq_fcf",
+      "type": "number",
+      "basis": "none",
+      "description": "Free Cash Flow (ARQ)",
+      "title": "Free cash flow, quarter as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Free Cash Flow (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "arq_fcf_growth_yoy",
+      "type": "number",
+      "basis": "none",
+      "description": "YoY FCF growth (ARQ)",
+      "title": "Free cash flow growth from a year earlier, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "YoY FCF growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_filings",
+      "type": "number",
+      "basis": "none",
+      "description": "kind=delivery_projection. How many filings of the current ARQ period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+      "title": "Filings of the current quarter known so far, quarter as reported (count)",
+      "unit": "count",
+      "meaning": "How many filings of the current quarter were known on this date. 1 is the original filing. More than 1 means the figures in use come from a later filing, such as an amended report or, after a merger, another company's figures. A rule such as arq_filings == 1 keeps those out. Unknown with no known filing."
+    },
+    {
+      "ns": "row",
+      "name": "arq_gp",
+      "type": "number",
+      "basis": "none",
+      "description": "Gross Profit (ARQ)",
+      "title": "Gross profit, quarter as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Gross Profit (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "arq_grossmargin",
+      "type": "number",
+      "basis": "none",
+      "description": "Gross Margin (ARQ)",
+      "title": "Gross margin, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "Gross Margin (ARQ)"
+    },
+    {
+      "ns": "row",
+      "name": "arq_netinccmn",
+      "type": "number",
+      "basis": "none",
+      "description": "Net Income Common (ARQ)",
+      "title": "Net income to common shareholders, quarter as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Net Income Common (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "arq_netincome_growth_yoy",
+      "type": "number",
+      "basis": "none",
+      "description": "YoY net income growth (ARQ)",
+      "title": "Net income growth from a year earlier, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "YoY net income growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_netmargin",
+      "type": "number",
+      "basis": "none",
+      "description": "Net Margin (ARQ)",
+      "title": "Net margin, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "Net Margin (ARQ)"
+    },
+    {
+      "ns": "row",
+      "name": "arq_pmi_up_q2",
+      "type": "bool",
+      "basis": "none",
+      "description": "ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete",
+      "title": "Net margin rose 2 quarters in a row, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Yes when the quarter's net margin rose in each of the last 2 quarters, comparing the latest 3 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_pmi_up_q3",
+      "type": "bool",
+      "basis": "none",
+      "description": "ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete",
+      "title": "Net margin rose 3 quarters in a row, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Yes when the quarter's net margin rose in each of the last 3 quarters, comparing the latest 4 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_revenue",
+      "type": "number",
+      "basis": "none",
+      "description": "Revenue (ARQ)",
+      "title": "Revenue, quarter as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Revenue (ARQ). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "arq_revenue_acceleration_q2",
+      "type": "bool",
+      "basis": "none",
+      "description": "ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete",
+      "title": "Year-over-year revenue growth rose 2 quarters in a row, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Yes when year-over-year revenue growth rose in each of the last 2 quarters, comparing the latest 3 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_revenue_acceleration_q3",
+      "type": "bool",
+      "basis": "none",
+      "description": "ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete",
+      "title": "Year-over-year revenue growth rose 3 quarters in a row, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Yes when year-over-year revenue growth rose in each of the last 3 quarters, comparing the latest 4 quarters; unknown when a quarter is missing. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_revenue_acceleration_qoq",
+      "type": "bool",
+      "basis": "none",
+      "description": "Revenue acceleration QoQ (ARQ)",
+      "title": "Revenue growth from the prior quarter is faster than a quarter earlier, quarter as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Revenue acceleration QoQ (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_revenue_growth_qoq",
+      "type": "number",
+      "basis": "none",
+      "description": "QoQ revenue growth (ARQ)",
+      "title": "Revenue growth from the prior quarter, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "QoQ revenue growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "arq_revenue_growth_yoy",
+      "type": "number",
+      "basis": "none",
+      "description": "YoY revenue growth (ARQ)",
+      "title": "Revenue growth from a year earlier, quarter as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "YoY revenue growth (ARQ). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "art_capex",
+      "type": "number",
+      "basis": "none",
+      "description": "CapEx (ART)",
+      "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "art_capex_abs",
+      "type": "number",
+      "basis": "none",
+      "description": "abs(capex) ART",
+      "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "art_capex_to_da",
+      "type": "number",
+      "basis": "none",
+      "description": "CapEx/DA ART",
+      "title": "Capital spending to depreciation and amortization, trailing 12 months as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "CapEx/DA ART"
+    },
+    {
+      "ns": "row",
+      "name": "art_capex_to_ocf",
+      "type": "number",
+      "basis": "none",
+      "description": "CapEx/OCF ART",
+      "title": "Capital spending to operating cash flow, trailing 12 months as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "CapEx/OCF ART"
+    },
+    {
+      "ns": "row",
+      "name": "art_capex_vs_5y",
+      "type": "number",
+      "basis": "none",
+      "description": "CapEx vs 5y ART",
+      "title": "Capital spending to its 5-year average, trailing 12 months as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "CapEx vs 5y ART. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "art_capex_yoy_growth",
+      "type": "number",
+      "basis": "none",
+      "description": "CapEx YoY ART",
+      "title": "Capital spending growth from a year earlier, trailing 12 months as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "CapEx YoY ART. Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "art_cash_posture",
+      "type": "number",
+      "basis": "none",
+      "description": "Cash posture ART",
+      "title": "Cash posture, capital spending share of operating cash flow: 0 under 20%, 1 from 20%, 2 from 50%, trailing 12 months as reported (code 0-2)",
+      "unit": "count",
+      "meaning": "Cash posture ART"
+    },
+    {
+      "ns": "row",
+      "name": "art_datekey",
+      "type": "string",
+      "basis": "none",
+      "description": "kind=delivery_projection. Filing date of the ART values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+      "title": "Filing date of the trailing 12 months figures in use, trailing 12 months as reported (date)",
+      "unit": "date",
+      "meaning": "The date of the filing behind this row's trailing-12-months-as-reported figures. The figures count from the session after it. When a later filing of the same trailing 12 months arrives, this moves to that filing's date on the session after it. Unknown with no known filing."
+    },
+    {
+      "ns": "row",
+      "name": "art_depamor",
+      "type": "number",
+      "basis": "none",
+      "description": "Depreciation/Amortization (ART)",
+      "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "art_fcf",
+      "type": "number",
+      "basis": "none",
+      "description": "Free Cash Flow (ART)",
+      "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "art_fcf_margin",
+      "type": "number",
+      "basis": "none",
+      "description": "FCF margin ART",
+      "title": "Free cash flow margin, trailing 12 months as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "FCF margin ART"
+    },
+    {
+      "ns": "row",
+      "name": "art_fcf_recon_gap",
+      "type": "number",
+      "basis": "none",
+      "description": "FCF recon gap ART",
+      "title": "Free cash flow minus operating cash flow and capital spending, trailing 12 months as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "FCF recon gap ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "art_fcf_to_ocf",
+      "type": "number",
+      "basis": "none",
+      "description": "FCF/OCF ART",
+      "title": "Free cash flow to operating cash flow, trailing 12 months as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "FCF/OCF ART"
+    },
+    {
+      "ns": "row",
+      "name": "art_filings",
+      "type": "number",
+      "basis": "none",
+      "description": "kind=delivery_projection. How many filings of the current ART period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+      "title": "Filings of the current trailing 12 months known so far, trailing 12 months as reported (count)",
+      "unit": "count",
+      "meaning": "How many filings of the current trailing 12 months were known on this date. 1 is the original filing. More than 1 means the figures in use come from a later filing, such as an amended report or, after a merger, another company's figures. A rule such as art_filings == 1 keeps those out. Unknown with no known filing."
+    },
+    {
+      "ns": "row",
+      "name": "art_fxusd",
+      "type": "number",
+      "basis": "none",
+      "description": "FXUSD (ART)",
+      "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars."
+    },
+    {
+      "ns": "row",
+      "name": "art_ncfo",
+      "type": "number",
+      "basis": "none",
+      "description": "Net Cash Flow from Operations (ART)",
+      "title": "Operating cash flow, trailing 12 months as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "art_ocf_margin",
+      "type": "number",
+      "basis": "none",
+      "description": "OCF margin ART",
+      "title": "Operating cash flow margin, trailing 12 months as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "OCF margin ART"
+    },
+    {
+      "ns": "row",
+      "name": "art_revenue",
+      "type": "number",
+      "basis": "none",
+      "description": "Revenue (ART)",
+      "title": "Revenue, trailing 12 months as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "art_roic",
+      "type": "number",
+      "basis": "none",
+      "description": "ROIC (ART)",
+      "title": "Return on invested capital, trailing 12 months as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "ROIC (ART)"
+    },
+    {
+      "ns": "row",
+      "name": "ary_currentratio",
+      "type": "number",
+      "basis": "none",
+      "description": "Current Ratio (ARY)",
+      "title": "Current ratio, fiscal year as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "Current Ratio (ARY)"
+    },
+    {
+      "ns": "row",
+      "name": "ary_datekey",
+      "type": "string",
+      "basis": "none",
+      "description": "kind=delivery_projection. Filing date of the ARY values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
+      "title": "Filing date of the fiscal year figures in use, fiscal year as reported (date)",
+      "unit": "date",
+      "meaning": "The date of the filing behind this row's year-as-reported figures. The figures count from the session after it. When a later filing of the same fiscal year arrives, this moves to that filing's date on the session after it. Unknown with no known filing."
+    },
+    {
+      "ns": "row",
+      "name": "ary_de",
+      "type": "number",
+      "basis": "none",
+      "description": "Debt to Equity (ARY)",
+      "title": "Debt to equity, fiscal year as reported (ratio)",
+      "unit": "ratio",
+      "meaning": "Debt to Equity (ARY)"
+    },
+    {
+      "ns": "row",
+      "name": "ary_dps",
+      "type": "number",
+      "basis": "none",
+      "description": "Dividends Per Share (ARY)",
+      "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
+      "unit": "reporting_currency",
+      "meaning": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_ebit",
+      "type": "number",
+      "basis": "none",
+      "description": "EBIT (ARY)",
+      "title": "EBIT, earnings before interest and taxes, fiscal year as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "EBIT (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_ebitda",
+      "type": "number",
+      "basis": "none",
+      "description": "EBITDA (ARY)",
+      "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, fiscal year as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "EBITDA (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_ebitdamargin",
+      "type": "number",
+      "basis": "none",
+      "description": "EBITDA Margin (ARY)",
+      "title": "EBITDA margin, fiscal year as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "EBITDA Margin (ARY)"
+    },
+    {
+      "ns": "row",
+      "name": "ary_eps_acceleration_fy",
+      "type": "bool",
+      "basis": "none",
+      "description": "EPS acceleration FY (ARY)",
+      "title": "EPS growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "EPS acceleration FY (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "ary_eps_growth_3y_cagr",
+      "type": "number",
+      "basis": "none",
+      "description": "3y EPS CAGR (ARY)",
+      "title": "Diluted EPS growth, 3-year annual rate, fiscal year as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "3y EPS CAGR (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "ary_eps_growth_yoy",
+      "type": "number",
+      "basis": "none",
+      "description": "YoY EPS growth (ARY)",
+      "title": "Diluted EPS growth from a year earlier, fiscal year as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "YoY EPS growth (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "ary_epsdil",
+      "type": "number",
+      "basis": "none",
+      "description": "Diluted EPS (ARY)",
+      "title": "Diluted earnings per share, fiscal year as reported (reporting currency per share)",
+      "unit": "reporting_currency",
+      "meaning": "Diluted EPS (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_fcf",
+      "type": "number",
+      "basis": "none",
+      "description": "Free Cash Flow (ARY)",
+      "title": "Free cash flow, fiscal year as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Free Cash Flow (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_filings",
+      "type": "number",
+      "basis": "none",
+      "description": "kind=delivery_projection. How many filings of the current ARY period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
+      "title": "Filings of the current fiscal year known so far, fiscal year as reported (count)",
+      "unit": "count",
+      "meaning": "How many filings of the current fiscal year were known on this date. 1 is the original filing. More than 1 means the figures in use come from a later filing, such as an amended report or, after a merger, another company's figures. A rule such as ary_filings == 1 keeps those out. Unknown with no known filing."
+    },
+    {
+      "ns": "row",
+      "name": "ary_gp",
+      "type": "number",
+      "basis": "none",
+      "description": "Gross Profit (ARY)",
+      "title": "Gross profit, fiscal year as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Gross Profit (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_grossmargin",
+      "type": "number",
+      "basis": "none",
+      "description": "Gross Margin (ARY)",
+      "title": "Gross margin, fiscal year as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "Gross Margin (ARY)"
+    },
+    {
+      "ns": "row",
+      "name": "ary_netinccmn",
+      "type": "number",
+      "basis": "none",
+      "description": "Net Income Common (ARY)",
+      "title": "Net income to common shareholders, fiscal year as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Net Income Common (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_netmargin",
+      "type": "number",
+      "basis": "none",
+      "description": "Net Margin (ARY)",
+      "title": "Net margin, fiscal year as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "Net Margin (ARY)"
+    },
+    {
+      "ns": "row",
+      "name": "ary_revenue",
+      "type": "number",
+      "basis": "none",
+      "description": "Revenue (ARY)",
+      "title": "Revenue, fiscal year as reported (reporting currency)",
+      "unit": "reporting_currency",
+      "meaning": "Revenue (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+    },
+    {
+      "ns": "row",
+      "name": "ary_revenue_acceleration_fy",
+      "type": "bool",
+      "basis": "none",
+      "description": "Revenue acceleration FY (ARY)",
+      "title": "Revenue growth from the prior year is faster than a year earlier, fiscal year as reported (yes/no)",
+      "unit": "bool",
+      "meaning": "Revenue acceleration FY (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "ary_revenue_growth_3y_cagr",
+      "type": "number",
+      "basis": "none",
+      "description": "3y revenue CAGR (ARY)",
+      "title": "Revenue growth, 3-year annual rate, fiscal year as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "3y revenue CAGR (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
+    },
+    {
+      "ns": "row",
+      "name": "ary_revenue_yoy_growth",
+      "type": "number",
+      "basis": "none",
+      "description": "YoY revenue growth (ARY)",
+      "title": "Revenue growth from a year earlier, fiscal year as reported (fraction)",
+      "unit": "fraction",
+      "meaning": "YoY revenue growth (ARY). Compares periods by calendar quarter, each with the figures known on this date; unknown when the earlier period has no known filing. A comparison can span a company switch: when a later filing carries another company's figures, as after a merger, the fields switch on the session after it."
     },
     {
       "ns": "row",

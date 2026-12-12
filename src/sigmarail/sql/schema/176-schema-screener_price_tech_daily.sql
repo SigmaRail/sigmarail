@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `sma50d_rs_rating` Nullable(Float64) COMMENT 'From relative_strength',
     `sma200d_rs_rating` Nullable(Float64) COMMENT 'From relative_strength',
     `avg_rs_rating` Nullable(Float64) COMMENT 'From industry_group_strength',
-    `industry_group_rank` Nullable(Float64) COMMENT 'From industry_group_strength',
+    `industry_group_rank` Nullable(Float64) COMMENT 'From industry_group_strength, for the ticker\'s industry label in the latest classification snapshot on or before the session. Past sessions use, in effect, today\'s industry labels; classification_pit is the guard (ADR 0047 rule 4, 0106 rule 3)',
     `minervini_tt_score_full` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_score_full',
     `minervini_tt_score_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_score_light',
     `minervini_tt_score_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_score_enhanced',

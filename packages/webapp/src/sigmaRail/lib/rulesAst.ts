@@ -1,5 +1,5 @@
 /**
- * Rule/Action AST (Phase 1) — client-side mirror of `sigmarail_lab/ir/rules.py`
+ * Rule/Action AST (Phase 1) — the client-side shape of the retired schema 2 rules
  * (C-FW-RULES). Action set: exit, trim, ratchet_stop, cap_weight,
  * arm_cooldown, set_flag. Anything else is a lint error (E205) at save time.
  */
@@ -80,7 +80,7 @@ export type ActionMeta = {
   hint: string;
 };
 
-/** Phase 1 catalog — mirrors ACTION_TERMINAL in sigmarail_lab/ir/rules.py. */
+/** Phase 1 catalog of the retired schema 2 rule actions. */
 export const ACTION_CATALOG: readonly ActionMeta[] = [
   {
     id: "exit",

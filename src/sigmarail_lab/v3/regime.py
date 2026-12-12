@@ -1,7 +1,7 @@
 """The confirmed market regime state a strategy document declares (ADR 0033).
 
-Same semantics as the legacy ``RegimeGateEvaluator`` (``sigmarail_lab/runtime/regime_gate.py``),
-so ported strategies take the same regime days:
+Same semantics as the retired schema 2 ``RegimeGateEvaluator`` (removed in #1007), so ported
+strategies take the same regime days:
 
 - the score is the weighted mean of the ``mkt`` fields named in ``weights``; a field with
   no value adds 0 but its weight still counts;

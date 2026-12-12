@@ -6,7 +6,6 @@ ratchet — is emitted as a rule AST so a stored/generated spec fully describes
 runtime behavior. There is no procedural decision code underneath this.
 
 Consumed by:
-  - ``sigmarail_lab.runtime.qc_swing_risk`` (generated mode: ``rules=None``), and
   - ``sigmarail_query_core.strategy`` (compile-time materialization into
     ``Parameters.rules`` so the saved spec is self-describing) — bridged via
     ``sigmarail_query_core.strategy.risk_ladder`` because the LEAN container only

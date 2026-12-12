@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 from pydantic import BaseModel, ValidationError
@@ -42,7 +41,6 @@ from pydantic import BaseModel, ValidationError
 from . import expr as spec_expr
 
 __all__ = [
-    "ARTIFACT_PATH",
     "LintIssue",
     "classes_by_type",
     "dialect_type_names",
@@ -50,7 +48,6 @@ __all__ = [
     "lint_spec",
     "lint_spec_json",
     "render",
-    "runtime_kwargs_from_artifact",
     "resolve_runtime_kwargs",
 ]
 
@@ -342,20 +339,6 @@ def _lint_parameters(
     return issues
 
 
-def _rule_action_vocabulary() -> dict[str, frozenset[str]] | None:
-    """Action field sets from the committed runtime_param_table artifact."""
-    try:
-        payload = json.loads(ARTIFACT_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    actions = payload.get("actions")
-    if not isinstance(actions, dict):
-        return None
-    return {
-        str(k): frozenset(v) for k, v in actions.items() if isinstance(v, list)
-    }
-
-
 def _registered_columns() -> dict[str, Any]:
     """Column names from the committed, generated SigmaRail field catalog."""
     try:
@@ -374,14 +357,12 @@ def _registered_columns() -> dict[str, Any]:
 def _lint_rules(
     doc: dict, actions: dict[str, frozenset[str]] | None = None
 ) -> list[LintIssue]:
-    """Validate ``Framework/*/Parameters/rules`` action dicts against the artifact.
+    """Validate ``Framework/*/Parameters/rules`` action dicts against ``actions``, when given.
 
     The runtime Rule/ActionNode models are ``extra="forbid"`` — a key outside the
     action's declared fields fails validation *even when null* (compiler-emitted
     ``days``/``flag``/``fraction`` extras bit exactly this way).
     """
-    if actions is None:
-        actions = _rule_action_vocabulary()
     if not actions:
         return []
     issues: list[LintIssue] = []
@@ -665,33 +646,10 @@ def lint_spec_json(
         ]
 
 
-# Committed artifact: valid model types, constructor parameters and action fields,
-# generated from the SigmaRail Lean runtime and packaged with the Spec.
-ARTIFACT_PATH = Path(__file__).resolve().parent / "data" / "runtime-capabilities.json"
-
-
-def runtime_kwargs_from_artifact(
-    path: str | Path | None = None,
-) -> dict[str, set[str] | None] | None:
-    """Load the committed table. ``None`` when absent or unreadable."""
-    target = Path(path) if path else ARTIFACT_PATH
-    try:
-        payload = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    types = payload.get("types")
-    if not isinstance(types, dict):
-        return None
-    return {k: (set(v) if isinstance(v, list) else None) for k, v in types.items()}
-
-
-def resolve_runtime_kwargs() -> dict[str, set[str] | None] | None:
-    """The committed artifact, which is the authoritative table in this process.
-
-    Runtime introspection stays in SigmaRail Lean. Its generated capability artifact is
-    packaged by Spec and checked for drift in the Lean/Spec build.
-    """
-    return runtime_kwargs_from_artifact()
+def resolve_runtime_kwargs() -> None:
+    """No runtime type table: the schema 2 runtime is retired (ADR 0025, #1007), so the
+    type and parameter checks are skipped."""
+    return None
 
 
 def render(issues: list[LintIssue]) -> str:

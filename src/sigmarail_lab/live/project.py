@@ -2,8 +2,8 @@
 
 Each deployment has one folder under the runner's root, ``<root>/<deployment id>/``:
 
-* ``project/``: the maintained lab source (``trading_lab/`` and ``src/sigmarail_lab``), the
-  version 3 entry point and the run package. The per-session capture files are written into
+* ``project/``: the version 3 source (``sigmarail_lab.v3.project_source``), its entry point
+  and the run package. The per-session capture files are written into
   ``project/capture/`` (ADR 0099 rule 2), where the harness reads them.
 * ``output/``: LEAN's results folder, where the harness writes ``sessions/`` (rule 6).
 
@@ -23,6 +23,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+from sigmarail_lab.v3.project_source import stage_v3_source
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_PATH,
     LEAN_PARAMETER_SHA256,
@@ -32,7 +33,6 @@ from sigmarail_lab.v3.run_package import (
 
 RUN_PACKAGE_FILE = "sigmarail-run-package.json"
 ALGORITHM_TYPE = "SigmaRailV3Algorithm"
-_IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", ".DS_Store")
 
 
 class DeploymentSetupError(RuntimeError):
@@ -123,9 +123,7 @@ def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, An
     tmp = folder.root / "project.staging"
     if tmp.exists():
         shutil.rmtree(tmp)
-    shutil.copytree(repo_root / "trading_lab", tmp, ignore=_IGNORE)
-    shutil.copytree(repo_root / "src" / "sigmarail_lab", tmp / "sigmarail_lab", ignore=_IGNORE)
-    shutil.copyfile(tmp / "sigmarail_lab" / "v3" / "lean_main.py", tmp / "main.py")
+    stage_v3_source(repo_root, tmp)
     template = tmp / "config.json.template"
     config = json.loads(template.read_text(encoding="utf-8")) if template.is_file() else {}
     # ADR 0007: LEAN parameters carry only the run identity, fixed per deployment. The runner

@@ -29,7 +29,7 @@ entities:
 - id: sigmarail.mart.screener_ratings.valuation_rating
   kind: concept
   title: valuation rating
-  definition: Valuation rating (0-100) - P/E, PEG, Price/Book ratios vs industry
+  definition: "Valuation rating (0-100): the average of absolute buckets of DAILY pe, pb and ps from the previous session within seven days (ADR 0106 rule 2); a ratio that is unknown, zero, negative or not finite is left out; unknown when none is usable"
   binds:
     column: valuation_rating
     table: screener_ratings
@@ -37,7 +37,7 @@ entities:
 - id: sigmarail.mart.screener_ratings.health_rating
   kind: concept
   title: health rating
-  definition: Financial health rating (0-100) - Balance sheet, debt/equity, liquidity
+  definition: "Financial health rating (0-100): current ratio of the as-reported trailing year (art_currentratio) times 20, clamped to 0-100; unknown when the ratio is unknown"
   binds:
     column: health_rating
     table: screener_ratings
@@ -45,7 +45,7 @@ entities:
 - id: sigmarail.mart.screener_ratings.profitability_rating
   kind: concept
   title: profitability rating
-  definition: Profitability rating (0-100) - ROE, ROA, ROIC, margins
+  definition: "Profitability rating (0-100): return on equity of the as-reported trailing year (art_roe) times 200, clamped to 0-100; unknown when ROE is unknown"
   binds:
     column: profitability_rating
     table: screener_ratings
@@ -188,19 +188,10 @@ entities:
     column: has_vcp_breakout
     table: screener_ratings
   computability: sigmarail_native
-- id: sigmarail.mart.screener_ratings.is_bull_market
-  kind: concept
-  title: is bull market
-  definition: Market in bull regime (from market_regime_signals)
-  binds:
-    column: is_bull_market
-    table: screener_ratings
-  computability: sigmarail_native
 - id: sigmarail.mart.screener_ratings.is_leading_industry
   kind: concept
   title: is leading industry
-  definition: Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher
-    = stronger)
+  definition: "Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger). The industry is the ticker's label in the latest classification snapshot on or before the session. No genuine snapshot exists before late 2026, so past sessions use, in effect, today's industry labels; classification_pit is the guard (ADR 0047 rule 4, 0106 rule 3)"
   binds:
     column: is_leading_industry
     table: screener_ratings

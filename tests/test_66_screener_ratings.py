@@ -72,7 +72,7 @@ class TestScreenerRatingsSchema:
             # Screens
             'screen_eps_yearly', 'screen_revenue_yearly', 'screens_passed',
             # Flags
-            'has_vcp_setup', 'is_stage_2_advancing', 'is_bull_market'
+            'has_vcp_setup', 'is_stage_2_advancing'
         ]
         
         for field in required_fields:
@@ -97,8 +97,9 @@ class TestScreenerRatingsData:
                     AND isFinite(df.ary_revenue_growth_3y_cagr)) AS growth_null_with_inputs,
             countIf(sr.growth_rating IS NOT NULL AND NOT (isFinite(df.ary_eps_growth_3y_cagr)
                     AND isFinite(df.ary_revenue_growth_3y_cagr))) AS growth_set_without_inputs,
-            countIf(sr.profitability_rating IS NULL AND isFinite(df.mrt_roe)) AS profit_null_with_input,
-            countIf(sr.profitability_rating IS NOT NULL AND NOT isFinite(df.mrt_roe)) AS profit_set_without_input,
+            -- The ratings read the as-reported trailing year (ADR 0106 rule 1).
+            countIf(sr.profitability_rating IS NULL AND isFinite(df.art_roe)) AS profit_null_with_input,
+            countIf(sr.profitability_rating IS NOT NULL AND NOT isFinite(df.art_roe)) AS profit_set_without_input,
             countIf(sr.dividend_rating IS NOT NULL) AS dividend_set,
             countIf(sr.profitability_rating IS NOT NULL) AS profit_set
         FROM screener_ratings AS sr FINAL

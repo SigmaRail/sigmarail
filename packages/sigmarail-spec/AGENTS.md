@@ -10,7 +10,7 @@ exist in source code.
 - SQL DDL and `xform_*` views in SigmaRail are authoritative for tables, columns, comments, transforms,
   and Sharadar lineage. Do not hand-edit generated `src/sigmarail_spec/data/lineage.json` or
   `transforms.json`.
-- Core, Studio, and Lab source contracts are content-pinned in `spec/sources.lock.json`.
+- Core and Studio source contracts are content-pinned in `spec/sources.lock.json`.
   Generated JSON is refreshed only after reviewing input changes and the lock diff.
 - Semantics that cannot be derived from SQL or code belong in `metadata/annotations.json` under
   stable generated IDs, with review and source citations where applicable.
@@ -26,8 +26,8 @@ exist in source code.
 From the SigmaRail repository root:
 
 ```bash
-python packages/sigmarail-spec/tools/build.py --lean-source ../Lean
-python packages/sigmarail-spec/tools/build.py --lean-source ../Lean --check
+python packages/sigmarail-spec/tools/build.py
+python packages/sigmarail-spec/tools/build.py --check
 python -m pytest packages/sigmarail-spec/tests/ -q
 python packages/sigmarail-spec/tools/sync_lean_vendor.py --destination trading_lab/sigmarail_spec
 ```

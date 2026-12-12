@@ -1,5 +1,5 @@
 {
   "algorithm-language": "Python",
   "algorithm-location": "main.py",
-  "algorithm-type-name": "ClickHouseUniverseAlgorithm"
+  "algorithm-type-name": "SigmaRailV3Algorithm"
 }

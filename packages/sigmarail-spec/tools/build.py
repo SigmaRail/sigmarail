@@ -8,7 +8,6 @@ import ast
 import hashlib
 import importlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -28,26 +27,6 @@ SOURCES: dict[str, dict[str, Any]] = {
         "paths": ["tools/generate_lineage_manifest.py", "src/sigmarail/query.py", "src/sigmarail/universe.py", "src/sigmarail/sql/schema-manifest.json", "src/sigmarail/sql/schema", "spec/lineage-manifest.json", "src/sigmarail/spec/module-manifest.json"],
         "git": False,
     },
-    "trading_lab": {
-        "path": ".",
-        "paths": [
-            "src/sigmarail_lab/ir",
-            "src/sigmarail_lab/runtime",
-            "src/sigmarail_lab/lean",
-            "trading_lab/main.py",
-        ],
-        "git": False,
-    },
-    "lean": {
-        "path": "Lean",
-        "paths": [
-            "Algorithm.Framework/Alphas", "Algorithm.Framework/Portfolio",
-            "Algorithm.Framework/Execution", "Algorithm.Framework/Risk",
-            "Algorithm.Framework/Selection", "Algorithm/Selection", "Algorithm/Execution",
-            "Algorithm/Risk", "Algorithm/Alphas", "Algorithm/Portfolio",
-        ],
-        "git": True,
-    },
     "studio": {
         "path": ".",
         "paths": ["studio/api/lean_universe.py", "studio/config/urls.py", "studio/sigmarail_studio_mcp/domains/strategy.py", "studio/sigmarail_studio_mcp/domains/core.py", "studio/sigmarail_studio_mcp/server.py", "studio/sigmarail_studio_mcp/data/module-catalog.json", "studio/AGENTS.md"],
@@ -58,7 +37,7 @@ SOURCES: dict[str, dict[str, Any]] = {
 MCP_TOOL_DOMAINS = {
     "data_query": ("core_",),
     "screening": ("screen_",),
-    "strategy_authoring": ("strategy_", "lean_discover_types"),
+    "strategy_authoring": ("strategy_",),
     "backtesting": ("backtest_", "regime_", "optimize_"),
     "live_deployment": ("deploy_",),
     "studio": ("chart_", "studio_"),
@@ -104,10 +83,10 @@ def _git_revision(root: Path) -> str | None:
         return None
 
 
-def source_lock(workspace: Path, lean_root: Path) -> dict[str, Any]:
+def source_lock(workspace: Path) -> dict[str, Any]:
     rows: dict[str, Any] = {}
     for key, cfg in SOURCES.items():
-        source_root = lean_root if key == "lean" else workspace
+        source_root = workspace
         rows[key] = {
             "path": cfg["path"],
             "revision": _git_revision(source_root) if cfg["git"] else None,
@@ -117,8 +96,8 @@ def source_lock(workspace: Path, lean_root: Path) -> dict[str, Any]:
     return {"lock_version": 1, "sources": rows}
 
 
-def verify_lock(workspace: Path, lean_root: Path, expected: dict[str, Any]) -> None:
-    actual = source_lock(workspace, lean_root)
+def verify_lock(workspace: Path, expected: dict[str, Any]) -> None:
+    actual = source_lock(workspace)
     for key, row in actual["sources"].items():
         pinned = expected.get("sources", {}).get(key)
         if not pinned:
@@ -343,7 +322,7 @@ def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
     return {"version": 1, "transforms": sorted(records, key=lambda row: (row["order"], row["target"]))}
 
 
-def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
+def _source_models(workspace: Path) -> dict[str, Any]:
     """Load source Pydantic models from the locked checkout and export JSON schemas."""
     sys.path[:0] = [
         str(ROOT / "src"),
@@ -353,11 +332,6 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
     from sigmarail_spec.data_query import DataQueryV1
     import sigmarail_spec.expr as expr
     from sigmarail_spec.expr import BoolExprItem, SpecExpr
-    from sigmarail_lab.ir.lean_framework_json import LeanFrameworkV1Document
-    from sigmarail_lab.ir.sigmarail_lab_v1_json import SigmaRailStrategyV1Document
-    from sigmarail_lab.ir.runtime_param_table import payload as runtime_payload
-    from sigmarail_lab.ir import sigmarail_screener_framework_types as screener_types
-    from sigmarail_lab.ir.lean_framework_discovery import _scan_py, discover_lean_framework_types
     from sigmarail_spec.universe_query import UniverseQueryV1
     from sigmarail_spec.strategy import PipelineDocument
 
@@ -383,49 +357,13 @@ def _source_models(workspace: Path, lean_root: Path) -> dict[str, Any]:
         ],
         "limits": {"max_boolean_depth": expr.MAX_BOOL_DEPTH, "max_formula_depth": expr.MAX_FORMULA_DEPTH},
     }
-    runtime = runtime_payload()
-    lean_types = discover_lean_framework_types(
-        lean_root=lean_root, include_unwired=True
-    )["types"]
-    trading_lab_root = workspace
-    trading_lab_types = []
-    for path in sorted((trading_lab_root / "src/sigmarail_lab/runtime").rglob("*.py")):
-        if path.name.startswith("_"):
-            continue
-        trading_lab_types.extend(_scan_py(path, trading_lab_root))
-    runtime_types = runtime["types"]
-    fixed_slot_types = {
-        "UniverseSelection": {"SigmaRailClickHouseUniverseSelection"},
-        "Alpha": {"SigmaRailScreenerAlphaModel"},
-        "PortfolioConstruction": {"SigmaRailScreenerPortfolioConstructionModel"},
-        "RiskManagement": {"SigmaRailRiskManagementModel"},
-        "Execution": {"SigmaRailScreenerExecutionModel"},
-    }
-    missing_fixed_types = {
-        slot: sorted(type_ids - runtime_types.keys())
-        for slot, type_ids in fixed_slot_types.items()
-        if type_ids - runtime_types.keys()
-    }
-    if missing_fixed_types:
-        raise ValueError(f"Fixed SigmaRail framework types missing runtime capabilities: {missing_fixed_types}")
-    slot_type_ids = {
-        slot: set(type_ids) for slot, type_ids in fixed_slot_types.items()
-    }
-    classified_type_ids = set().union(*slot_type_ids.values())
     return {
         "expressions": expressions,
         "strategy": {
             "studio_authoring_schema": PipelineDocument.model_json_schema(),
-            "lean_framework_schema": LeanFrameworkV1Document.model_json_schema(),
-            "executable_strategy_schema": SigmaRailStrategyV1Document.model_json_schema(),
             "universe_query_schema": UniverseQueryV1.model_json_schema(),
             "data_query_schema": DataQueryV1.model_json_schema(),
         },
-        "runtime_capabilities": runtime,
-        "runtime_types_by_slot": {
-            slot: sorted(type_ids) for slot, type_ids in slot_type_ids.items()
-        },
-        "unclassified_runtime_type_ids": sorted(set(runtime_types) - classified_type_ids),
         "mcp_tools": _studio_mcp_tools(workspace, DataQueryV1.model_json_schema()),
     }
 
@@ -460,16 +398,7 @@ FIELD_DOMAINS = {
 }
 
 
-STRATEGY_SLOTS = {
-    "universe-selection": {"slot": "UniverseSelection", "purpose": "Select securities from the ClickHouse query AST."},
-    "alpha": {"slot": "Alpha", "purpose": "Emit insights from selected securities and measures."},
-    "portfolio-construction": {"slot": "PortfolioConstruction", "purpose": "Convert insights and holdings into portfolio targets."},
-    "risk-management": {"slot": "RiskManagement", "purpose": "Apply position exits, stops, and risk actions."},
-    "execution": {"slot": "Execution", "purpose": "Submit target orders using the selected fill session."},
-}
-
-
-def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) -> dict[str, bytes]:
+def _render_documents(workspace: Path, lock: dict[str, Any]) -> dict[str, bytes]:
     lineage = _sigmarail_lineage(workspace)
     core_module = json.loads(
         (workspace / "src/sigmarail/spec/module-manifest.json").read_text(encoding="utf-8")
@@ -480,7 +409,7 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
     module_schema = json.loads((ROOT / "spec/modules/module-manifest-v1.schema.json").read_text(encoding="utf-8"))
     entities = _load_entities(workspace)
     transforms = _transforms(workspace, lineage)
-    models = _source_models(workspace, lean_root)
+    models = _source_models(workspace)
     declared_studio_modules = {row["name"] for row in studio_modules["modules"]}
     emitted_studio_modules = {
         tool["module"] for tools in models["mcp_tools"].values() for tool in tools
@@ -500,22 +429,9 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         if transform:
             table["transform_id"] = transform["id"]
 
-    capabilities = models["runtime_capabilities"]
-    slots = {key.replace("-", "_"): value for key, value in STRATEGY_SLOTS.items()}
-    runtime_types = capabilities.get("types", {})
-    # Slot membership is generated from the framework schema and runtime capability table;
-    # model-specific prose remains a source annotation, not inferred from class names.
     strategy = {
-        "version": 1,
         "studio_authoring_schema": models["strategy"]["studio_authoring_schema"],
-        "lean_framework_schema": models["strategy"]["lean_framework_schema"],
-        "executable_strategy_schema": models["strategy"]["executable_strategy_schema"],
         "universe_query_schema": models["strategy"]["universe_query_schema"],
-        "slots": slots,
-        "wire_format": {"kind": "SigmaRailStrategyV1", "schema_version": 3},
-        "capability_types": {name: runtime_types[name] for name in sorted(runtime_types)},
-        "runtime_type_ids_by_slot": models["runtime_types_by_slot"],
-        "unclassified_runtime_type_ids": models["unclassified_runtime_type_ids"],
     }
     expressions_by_domain = {
         domain: {
@@ -547,42 +463,13 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
             "universe_query_schema": strategy["universe_query_schema"],
             "authoring_flow": ["PipelineDocument", "SigmaRailStrategyV1 with five fixed SigmaRail slots"],
         },
-        "strategy/execution.json": {
-            "version": 1,
-            "wire_format": strategy["wire_format"],
-            "executable_strategy_schema": strategy["executable_strategy_schema"],
-            "lean_framework_schema": strategy["lean_framework_schema"],
-            "slots": slots,
-            "runtime_type_ids_by_slot": models["runtime_types_by_slot"],
-            "unclassified_runtime_type_ids": models["unclassified_runtime_type_ids"],
-        },
         "strategy/universe-query.json": strategy["universe_query_schema"],
         # ADR 0101: one decision session's timeline per decide value, authored in the package.
         "strategy/decision-timeline.json": importlib.import_module("sigmarail_spec.decision_timeline").decision_timelines(),
         "data/query-v1.json": models["strategy"]["data_query_schema"],
-        "runtime-capabilities.json": capabilities,
         "annotations.json": annotations,
         # ADR 0083: the glossary is authored at the package root and shipped as package data.
         "glossary.json": json.loads((ROOT / "glossary.json").read_text(encoding="utf-8")),
-        **{
-            f"strategy/slots/{name}.json": {
-                "version": 1,
-                "slot": details["slot"],
-                "purpose": details["purpose"],
-                "type_ids": sorted(models["runtime_types_by_slot"][details["slot"]]),
-                "capability_types": {
-                    key: runtime_types[key]
-                    for key in models["runtime_types_by_slot"][details["slot"]]
-                },
-                "contract_refs": {
-                    "authoring": "sigmarail-spec://v1/strategy/authoring",
-                    "execution": "sigmarail-spec://v1/strategy/execution",
-                    "runtime_capabilities": "sigmarail-spec://v1/strategy/runtime-capabilities",
-                    "expression_core": "sigmarail-spec://v1/expressions/core",
-                },
-            }
-            for name, details in STRATEGY_SLOTS.items()
-        },
         "mcp/index.json": {
             "version": 1,
             "source": "sigmarail/studio/sigmarail_studio_mcp/server.py",
@@ -622,11 +509,8 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         ("expressions.core", "sigmarail-spec://v1/expressions/core", "Expression AST and semantics", "expressions.json"),
         *((f"expressions.{domain}", f"sigmarail-spec://v1/expressions/{domain}", f"Expression contract for {domain.replace('_', ' ')}", f"expressions/{domain}.json") for domain in FIELD_DOMAINS),
         ("strategy.authoring", "sigmarail-spec://v1/strategy/authoring", "Studio authoring contract", "strategy/authoring.json"),
-        ("strategy.execution", "sigmarail-spec://v1/strategy/execution", "LEAN execution contract", "strategy/execution.json"),
         ("strategy.universe-query", "sigmarail-spec://v1/strategy/universe-query", "SigmaRail universe query schema", "strategy/universe-query.json"),
         ("strategy.decision-timeline", "sigmarail-spec://v1/strategy/decision-timeline", "Decision timeline by stage", "strategy/decision-timeline.json"),
-        ("strategy.runtime-capabilities", "sigmarail-spec://v1/strategy/runtime-capabilities", "LEAN model parameters and actions", "runtime-capabilities.json"),
-        *((f"strategy.slot.{name}", f"sigmarail-spec://v1/strategy/slots/{name}", f"Strategy slot: {details['slot']}", f"strategy/slots/{name}.json") for name, details in STRATEGY_SLOTS.items()),
         ("mcp.index", "sigmarail-spec://v1/mcp", "MCP tool catalog", "mcp/index.json"),
         *((f"mcp.tools.{domain}", f"sigmarail-spec://v1/mcp/tools/{domain}", f"MCP {domain.replace('_', ' ')} tools", f"mcp/tools/{domain}.json") for domain in MCP_TOOL_DOMAINS),
     ]
@@ -642,13 +526,11 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         "modules.schema": "JSON Schema for installing and describing SigmaRail core and optional modules.",
         "expressions.core": "Canonical expression AST, JSON schemas, evaluation semantics, and limits.",
         "strategy.authoring": "Studio PipelineDocument and universe-query authoring schemas.",
-        "strategy.execution": "SigmaRailStrategyV1 and LEAN framework execution schemas and slot index.",
         "strategy.universe-query": "SigmaRail universe query JSON schema.",
         "strategy.decision-timeline": (
             "One decision session per decide value, step by step for backtest, paper and live, with every paper "
             "difference and the record that allows it (ADR 0101)."
         ),
-        "strategy.runtime-capabilities": "Generated runtime type parameters, actions, and behavior flags.",
         "mcp.index": "Compact catalog of the SigmaRail-aligned MCP tool operations and their resource URIs.",
     }
     for domain in (*FIELD_DOMAINS, "other"):
@@ -661,10 +543,6 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
         descriptions[f"mcp.tools.{domain}"] = (
             f"Generated MCP input and output schemas for the current {domain.replace('_', ' ')} tool surface."
         )
-    for name, details in STRATEGY_SLOTS.items():
-        descriptions[f"strategy.slot.{name}"] = (
-            f"Focused {details['slot']} slot types and parameters, with references to shared schemas."
-        )
     documents = [
         {
             "id": row[0], "uri": row[1], "title": row[2], "path": row[3],
@@ -675,20 +553,15 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
     index = {
         "spec_id": "sigmarail-spec",
         "spec_version": "0.2.0",
-        "description": "Compact index for SigmaRail data, expressions, Studio authoring, and LEAN strategy capabilities.",
+        "description": "Compact index for SigmaRail data, expressions and Studio authoring.",
         "documents": documents,
-        "retrieval_order": ["index", "modules.core", "data.schema", "data.fields", "data.query", "expressions.core", "strategy.authoring", "strategy.execution"],
+        "retrieval_order": ["index", "modules.core", "data.schema", "data.fields", "data.query", "expressions.core", "strategy.authoring"],
         "retrieval_profiles": {
             "sharadar_query": ["index", "modules.core", "data.schema", "data.fields/{domain}", "data.query", "data.transforms", "mcp.tools.screening"],
             "strategy_authoring": [
                 "index", "expressions.core", "data.fields/{domain}",
-                "strategy.authoring", "strategy/slots/{slot}",
+                "strategy.authoring",
                 "mcp.tools.strategy_authoring",
-            ],
-            "strategy_execution": [
-                "index", "strategy.execution", "strategy/slots/{slot}",
-                "strategy.runtime-capabilities",
-                "mcp.index",
             ],
         },
     }
@@ -707,27 +580,19 @@ def _render_documents(workspace: Path, lean_root: Path, lock: dict[str, Any]) ->
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=REPO_ROOT, help="SigmaRail repository root")
-    default_lean = os.environ.get("SIGMARAIL_LEAN_SOURCE")
-    if not default_lean:
-        candidates = (REPO_ROOT.parent / "Lean", REPO_ROOT.parent.parent / "Lean")
-        default_lean = str(next((path for path in candidates if path.is_dir()), candidates[0]))
-    parser.add_argument("--lean-source", type=Path, default=Path(default_lean), help="custom LEAN engine checkout (pinned in the source lock)")
     parser.add_argument("--check", action="store_true", help="Compare generated outputs without writing")
     parser.add_argument("--write-lock", action="store_true", help="Refresh pinned source revisions and digests")
     args = parser.parse_args(argv)
     workspace = args.workspace.resolve()
-    lean_root = args.lean_source.resolve()
-    if not lean_root.is_dir():
-        parser.error(f"custom LEAN source checkout does not exist: {lean_root}")
-    lock = source_lock(workspace, lean_root)
+    lock = source_lock(workspace)
     if args.write_lock:
         LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
         LOCK_PATH.write_bytes(_canonical_bytes(lock))
         print(f"Updated source lock: {LOCK_PATH.relative_to(ROOT)}")
         return 0
     expected_lock = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
-    verify_lock(workspace, lean_root, expected_lock)
-    outputs = _render_documents(workspace, lean_root, expected_lock)
+    verify_lock(workspace, expected_lock)
+    outputs = _render_documents(workspace, expected_lock)
     mismatches: list[str] = []
     for name, body in sorted(outputs.items()):
         destination = OUTPUT_ROOT / name

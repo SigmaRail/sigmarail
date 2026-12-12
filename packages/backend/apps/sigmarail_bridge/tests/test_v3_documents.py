@@ -108,21 +108,26 @@ def test_schema_2_documents_are_no_longer_saved(user, tenant, tenant_membership_
     assert not WorkspaceStrategyReference.objects.filter(ir_id="legacy").exists()
 
 
-def test_legacy_spec_with_schema_version_3_stays_legacy(user, tenant, tenant_membership_factory):
-    """Legacy algorithm specs also say SchemaVersion 3; only the document kind selects v3."""
+@pytest.mark.parametrize("spec, version", [
+    ({"SchemaVersion": 2}, 2),
+    # Legacy algorithm specs also say SchemaVersion 3; only the document kind selects version 3.
+    ({"SchemaVersion": 3, "Kind": "SigmaRailStrategyV1"}, 3),
+])
+def test_a_schema_2_submit_is_refused_before_any_job(user, tenant, tenant_membership_factory, spec, version):
+    """ADR 0025, #1007: only a version 3 strategy runs; nothing is recorded or queued."""
     client = _client(user, tenant, tenant_membership_factory)
     WorkspaceStrategyReference.objects.create(
-        tenant=tenant, owner_user=user, created_by=user, ir_id="legacy-3", title="Legacy",
-        spec={"SchemaVersion": 3, "Kind": "SigmaRailStrategyV1"}, spec_schema_version=3,
-        content_hash="d" * 64, synced=True,
+        tenant=tenant, owner_user=user, created_by=user, ir_id="legacy", title="Legacy",
+        spec=spec, spec_schema_version=version, content_hash="d" * 64, synced=True,
     )
     response = _post(client, tenant, "/api/backtests/jobs", {
-        "ir_id": "legacy-3", "start_date": "2024-12-02", "end_date": "2024-12-05", "cost_assumptions": STATED_COSTS,
+        "ir_id": "legacy", "start_date": "2024-12-02", "end_date": "2024-12-05", "cost_assumptions": STATED_COSTS,
+        "extra_env": {"initial-cash": "100000", "benchmark": "SPY"},
     })
-    assert response.status_code == 202
-    reference = WorkspaceBacktestReference.objects.get(job_id=response.json()["job_id"])
-    assert "v3_run_spec" not in reference.configuration
-    assert "v3_run_spec" not in _claim_pending_job()
+    assert response.status_code == 400
+    assert response.json()["code"] == "schema_2_retired"
+    assert response.json()["detail"].startswith("This strategy is in the older format")
+    assert not WorkspaceBacktestReference.objects.exists()
 
 
 def test_v3_document_cannot_carry_a_legacy_pipeline(user, tenant, tenant_membership_factory):
@@ -205,19 +210,17 @@ def test_v3_submit_queues_a_complete_run_spec_for_the_worker(user, tenant, tenan
     assert claimed["v3_run_spec"] == expected
 
 
-def test_legacy_submit_carries_no_v3_run_spec(user, tenant, tenant_membership_factory):
-    client = _client(user, tenant, tenant_membership_factory)
-    WorkspaceStrategyReference.objects.create(
-        tenant=tenant, owner_user=user, created_by=user, ir_id="legacy",
-        spec={"SchemaVersion": 2}, spec_schema_version=2, content_hash="f" * 64, synced=True,
+def test_worker_fails_a_queued_schema_2_job(user, tenant):
+    """A schema 2 job queued before the submit refused it fails at claim (#1007)."""
+    reference = WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="legacy", job_id="legacy-queued", run_id="legacy-queued",
+        strategy_snapshot={"SchemaVersion": 2},
+        configuration={"start_date": "2024-12-02", "end_date": "2024-12-05", "strategy_schema_version": 2},
     )
-    response = _post(client, tenant, "/api/backtests/jobs", {
-        "ir_id": "legacy", "start_date": "2024-12-02", "end_date": "2024-12-05", "cost_assumptions": STATED_COSTS,
-    })
-    assert response.status_code == 202
-    reference = WorkspaceBacktestReference.objects.get(job_id=response.json()["job_id"])
-    assert "v3_run_spec" not in reference.configuration
-    assert "v3_run_spec" not in _claim_pending_job()
+    claimed = _claim_pending_job()
+    assert claimed["invalid"] is True and claimed["job_id"] == reference.job_id
+    reference.refresh_from_db()
+    assert reference.status == "failed" and "older format" in reference.error_message
 
 
 def test_worker_fails_a_v3_job_without_its_run_spec(user, tenant):

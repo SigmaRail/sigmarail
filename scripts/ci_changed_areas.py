@@ -57,7 +57,6 @@ LEAN = (
     "studio/api/lean_universe.py",
     "studio/sigmarail_studio_mcp/backtest_runner/*",
     "deploy/lean/*",
-    "tests/test_lean_smoke.py",
     "tests/test_v3_lean_*.py",
     "tests/support/lean_v3.py",
     "scripts/lean-smoke-local.sh",

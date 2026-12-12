@@ -2,7 +2,7 @@
   "annotations_sha256": "29d587166db2966d61bbd085e2af48fed12c0534f1b0531a248275a045a301a4",
   "generator": {
     "path": "tools/build.py",
-    "sha256": "a055075f7e2aff6f20b5e6e037753f5600489e7e495b35a4aa2102335a97084f"
+    "sha256": "9deb61ed1cff3403025957d26ef2a1bdaa9fbc7cb2668d7dd255b9defd8a1e32"
   },
   "runtime_provenance": {
     "bootstrapped_from": {
@@ -19,25 +19,8 @@
     "scope_note": "The expression runtime is included to preserve the current Vera Studio and TradingLab consumer contract. SigmaRail SQL core currently has no AST query parser or evaluator, so this does not claim that SigmaRail database commands execute these expressions."
   },
   "sources": {
-    "lean": {
-      "content_sha256": "df4369c0cd415db4f2695867cc7496819c55fe93fc286eaf61cc28b2ed5c05a1",
-      "hashed_paths": [
-        "Algorithm.Framework/Alphas",
-        "Algorithm.Framework/Portfolio",
-        "Algorithm.Framework/Execution",
-        "Algorithm.Framework/Risk",
-        "Algorithm.Framework/Selection",
-        "Algorithm/Selection",
-        "Algorithm/Execution",
-        "Algorithm/Risk",
-        "Algorithm/Alphas",
-        "Algorithm/Portfolio"
-      ],
-      "path": "Lean",
-      "revision": "affc63475717f5c9906a37618f2032c5ec428400"
-    },
     "sigmarail": {
-      "content_sha256": "c3a6f6bafe984235814d5404ab6d7742f15147a3373251d9538213777c53cc8f",
+      "content_sha256": "fdbf343c81e588122430a96f0a58d5921432fa4598d9d377402d16a793a98e30",
       "hashed_paths": [
         "tools/generate_lineage_manifest.py",
         "src/sigmarail/query.py",
@@ -51,7 +34,7 @@
       "revision": null
     },
     "studio": {
-      "content_sha256": "e2b1960a1d0c2d79456c695a50ba17cc44961e75a5a93a535eba3c9cf6f92f10",
+      "content_sha256": "6c8fd9e19fe02ad7608d976c486953a76e0b3b00601d025bef58723862610e02",
       "hashed_paths": [
         "studio/api/lean_universe.py",
         "studio/config/urls.py",
@@ -60,17 +43,6 @@
         "studio/sigmarail_studio_mcp/server.py",
         "studio/sigmarail_studio_mcp/data/module-catalog.json",
         "studio/AGENTS.md"
-      ],
-      "path": ".",
-      "revision": null
-    },
-    "trading_lab": {
-      "content_sha256": "c8afe38da34e8525f7c9b8015ae649cd366a7930bea28d1f22e4f1b43b276d8b",
-      "hashed_paths": [
-        "src/sigmarail_lab/ir",
-        "src/sigmarail_lab/runtime",
-        "src/sigmarail_lab/lean",
-        "trading_lab/main.py"
       ],
       "path": ".",
       "revision": null

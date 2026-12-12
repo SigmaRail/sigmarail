@@ -9,8 +9,7 @@ from sigmarail_spec import get_document, get_document_text, list_documents
 def test_retrieval_supports_ids_uris_and_encoded_nested_paths() -> None:
     index = get_document("sigmarail-spec://v1/index")
     assert index["spec_id"] == "sigmarail-spec"
-    assert get_document("sigmarail-spec://v1/strategy/slots/alpha")["slot"] == "Alpha"
-    assert json.loads(get_document_text("sigmarail-spec://v1/strategy/slots%2Falpha"))["slot"] == "Alpha"
+    assert json.loads(get_document_text("sigmarail-spec://v1/data/fields%2Ffundamentals"))["domain"] == "fundamentals"
     assert get_document("data.schema")["tables"]
     assert get_document("sigmarail-spec://v1/semantics/annotations")["version"] == 1
     assert len(list_documents()) == len(index["documents"])
@@ -26,11 +25,6 @@ def test_index_exposes_all_requested_field_expression_and_strategy_slices() -> N
         "sigmarail-spec://v1/expressions/price_technical",
         "sigmarail-spec://v1/expressions/fundamentals",
         "sigmarail-spec://v1/expressions/institutional",
-        "sigmarail-spec://v1/strategy/slots/universe-selection",
-        "sigmarail-spec://v1/strategy/slots/alpha",
-        "sigmarail-spec://v1/strategy/slots/portfolio-construction",
-        "sigmarail-spec://v1/strategy/slots/risk-management",
-        "sigmarail-spec://v1/strategy/slots/execution",
     } <= uris
 
 
@@ -57,35 +51,12 @@ def test_index_exposes_filtered_mcp_tool_contracts_from_current_studio() -> None
     assert not any(name.startswith(("catalog_", "kb_", "portfolio_", "research_")) for name in all_tools)
 
 
-def test_strategy_slot_documents_are_focused_and_partition_runtime_types() -> None:
-    from sigmarail_spec import get_document
-
-    execution = get_document("strategy.execution")
-    all_runtime_types = set(get_document("strategy.runtime-capabilities")["types"])
-    slot_names = (
-        "universe-selection", "alpha", "portfolio-construction",
-        "risk-management", "execution",
-    )
-    slot_docs = [
-        get_document(f"sigmarail-spec://v1/strategy/slots/{name}") for name in slot_names
-    ]
-    ids_by_slot = {doc["slot"]: set(doc["type_ids"]) for doc in slot_docs}
-    classified = set().union(*ids_by_slot.values())
-    unclassified = set(execution["unclassified_runtime_type_ids"])
-
-    assert classified | unclassified == all_runtime_types
-    assert sum(map(len, ids_by_slot.values())) == len(classified)
-    assert ids_by_slot == {
-        "UniverseSelection": {"SigmaRailClickHouseUniverseSelection"},
-        "Alpha": {"SigmaRailScreenerAlphaModel"},
-        "PortfolioConstruction": {"SigmaRailScreenerPortfolioConstructionModel"},
-        "RiskManagement": {"SigmaRailRiskManagementModel"},
-        "Execution": {"SigmaRailScreenerExecutionModel"},
-    }
-    for doc in slot_docs:
-        assert "lean_framework_schema" not in doc
-        assert "executable_strategy_schema" not in doc
-        assert set(doc["capability_types"]) == set(doc["type_ids"])
+def test_no_schema_2_strategy_documents_are_generated() -> None:
+    """ADR 0025, #1007: the execution, runtime capability and slot documents were schema 2's."""
+    uris = {item["uri"] for item in list_documents()}
+    assert not {uri for uri in uris if uri.startswith(("sigmarail-spec://v1/strategy/slots",
+                                                       "sigmarail-spec://v1/strategy/execution",
+                                                       "sigmarail-spec://v1/strategy/runtime-capabilities"))}
 
 
 def test_fields_and_transforms_resolve_to_schema_and_exclusions_stay_excluded() -> None:
@@ -159,27 +130,19 @@ def test_lean_vendor_manifest_covers_all_generated_runtime_files() -> None:
 def test_builder_is_deterministic_and_check_mode_does_not_write() -> None:
     from pathlib import Path
     import json
-    import os
     import runpy
 
     root = Path(__file__).parents[1]
     builder = runpy.run_path(str(root / "tools/build.py"))
     workspace = Path(__file__).resolve().parents[3]
-    lean_value = os.environ.get("SIGMARAIL_LEAN_SOURCE")
-    lean_candidates = (workspace.parent / "Lean", workspace.parent.parent / "Lean")
-    lean_root = Path(lean_value).resolve() if lean_value else next(
-        (path for path in lean_candidates if path.is_dir()), lean_candidates[0]
-    )
-    if not lean_root.is_dir():
-        pytest.skip("contract regeneration requires the pinned custom LEAN source checkout")
     lock = json.loads((root / "spec/sources.lock.json").read_text())
-    first = builder["_render_documents"](workspace, lean_root, lock)
-    second = builder["_render_documents"](workspace, lean_root, lock)
+    first = builder["_render_documents"](workspace, lock)
+    second = builder["_render_documents"](workspace, lock)
     assert first == second
 
     before = {name: (root / "src/sigmarail_spec/data" / name).read_bytes() for name in first}
     assert builder["main"]([
-        "--workspace", str(workspace), "--lean-source", str(lean_root), "--check"
+        "--workspace", str(workspace), "--check"
     ]) == 0
     after = {name: (root / "src/sigmarail_spec/data" / name).read_bytes() for name in first}
     assert after == before

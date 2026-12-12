@@ -35,11 +35,12 @@ FUND_DATE = date(2024, 3, 31)
 SOURCES = (
     "tickers", "daily_metrics", "mrt", "mrt_derived", "art", "art_derived", "mrq", "mrq_derived",
     "arq", "arq_derived", "mry", "mry_derived", "ary", "ary_derived", "stage_analysis",
-    "daily_metrics_derived", "market_regime_signals_daily", "technical_ratings", "daily_valuation",
-    "industry_group_strength", "accumulation_distribution_rating",
+    "daily_metrics_derived", "market_regime_signals_daily", "technical_ratings", "daily", "ticker_classification_daily",
+    "industry_group_strength", "accumulation_distribution_rating", "ary_derived_restated", "art_derived_restated",
 )
 TRANSFORMS = (
     "15-schema-daily_fundamentals.sql",
+    "15-schema-daily_fundamentals_restated.sql",
     "177-schema-screener_fundamentals_daily.sql",
     "17-screener-ratings.sql",
     "178-schema-screener_ratings_daily.sql",
@@ -64,6 +65,14 @@ def _world() -> str:
         f"('SEP','{i}','{t}','{t} Inc','Tech','Software',now())" for i, t in enumerate(TICKERS, 1)) + ";\n"
     sql += "INSERT INTO daily_metrics (ticker,date) VALUES " + ",".join(f"('{t}','{DAY}')" for t in TICKERS) + ";\n"
     # Trailing fundamentals: NUL has none; ZRO's ROE is a reported zero; NEG's is negative.
+    # The restated MRT rows feed daily_fundamentals_restated; the ratings read the as-reported ART
+    # filing (ADR 0106 rule 1), here the same values filed on FUND_DATE.
+    trailing = (("AAA", 0.15, 1.5, 0.40, 0.10), ("ZRO", 0.0, 2.0, 0.30, 0.0), ("NEG", -0.5, 0.8, 0.20, -0.3),
+                ("GAP", 0.25, 1.0, 0.50, 0.20))
+    sql += "INSERT INTO art (ticker,date,reportperiod,calendardate,roe,currentratio,grossmargin,netmargin) VALUES " + ",".join(
+        f"('{t}','{FUND_DATE}','{FUND_DATE}','{FUND_DATE}',{roe},{cr},{gm},{nm})" for t, roe, cr, gm, nm in trailing) + ";\n"
+    sql += "INSERT INTO art_derived (ticker,date,datekey,reportperiod,calendardate,filings) VALUES " + ",".join(
+        f"('{t}','{FUND_DATE}','{FUND_DATE}','{FUND_DATE}','{FUND_DATE}',1)" for t, *_ in trailing) + ";\n"
     sql += ("INSERT INTO mrt (ticker,date,roe,currentratio,grossmargin,netmargin,revenue) VALUES "
             f"('AAA','{FUND_DATE}',0.15,1.5,0.40,0.10,1000),"
             f"('ZRO','{FUND_DATE}',0.0,2.0,0.30,0.0,500),"
@@ -74,7 +83,8 @@ def _world() -> str:
     sql += ("INSERT INTO arq_derived (ticker,date,eps_growth_yoy,revenue_growth_yoy,fcf_growth_yoy,"
             "eps_growth_qoq,revenue_growth_qoq,eps_acceleration_qoq,revenue_acceleration_qoq) VALUES "
             f"('AAA','{FUND_DATE}',0.50,0.40,0.20,0.30,0.10,1,0);\n")
-    sql += f"INSERT INTO daily_valuation (ticker,date,pe,pb,ps) VALUES ('AAA','{DAY}',18,4,3);\n"
+    # DAILY's ratios of the session before DAY (ADR 0106 rule 2); the row dated DAY must not count.
+    sql += f"INSERT INTO daily (ticker,date,pe,pb,ps) VALUES ('AAA','2024-05-31',18,4,3),('AAA','{DAY}',1,1,1);\n"
     sql += f"INSERT INTO stage_analysis (ticker,date,stage_code,stage_quality) VALUES ('AAA','{DAY}','2A',72);\n"
     sql += ("INSERT INTO daily_metrics_derived (ticker,date,breakout_signal,vcp_consolidation_days_5pct_30d,"
             "vcp_atr_compression_5d_90d,vcp_volume_dryup_5d_90d,vcp_proximity_90d) VALUES "
@@ -92,17 +102,18 @@ def _world() -> str:
 
 
 READS = {
-    "daily_fundamentals": ("mrt_roe", "mrt_currentratio", "mrt_revenue", "ary_eps_growth_3y_cagr"),
-    "screener_fundamentals_daily": ("mrt_roe", "mrt_currentratio", "mrt_revenue", "ary_eps_growth_3y_cagr"),
+    "daily_fundamentals": ("ary_eps_growth_3y_cagr", "arq_eps_growth_yoy"),
+    "daily_fundamentals_restated": ("mrt_roe", "mrt_currentratio", "mrt_revenue"),
+    "screener_fundamentals_daily": ("mrt_roe", "mrt_currentratio", "mrt_revenue", "ary_eps_growth_3y_cagr", "arq_eps_growth_yoy"),
     "screener_ratings": (
         "growth_rating", "valuation_rating", "health_rating", "profitability_rating", "dividend_rating",
         "high_growth_momentum_rating", "fundamental_composite", "weinstein_score", "oneil_score",
         "minervini_score", "overall_score", "classification", "screen_eps_yearly", "screen_combo_yearly",
-        "screens_passed", "has_vcp_setup", "is_bull_market", "is_leading_industry", "is_stage_2_advancing",
+        "screens_passed", "has_vcp_setup", "is_leading_industry", "is_stage_2_advancing",
     ),
     "screener_ratings_daily": (
         "technical_rating", "technical_composite", "growth_rating", "profitability_rating",
-        "classification", "accumulation_distribution_rating", "obv_score",
+        "classification", "accumulation_distribution_rating", "obv_score", "is_bull_market",
     ),
 }
 
@@ -167,13 +178,16 @@ def _run_server(script: str) -> Got:
 
 def check_missing_fundamentals_are_null(run):
     got = run(_world())
-    for table in ("daily_fundamentals", "screener_fundamentals_daily"):
+    for table in ("daily_fundamentals", "daily_fundamentals_restated", "screener_fundamentals_daily"):
         rows = got[table]
         assert set(rows) == set(TICKERS), table
         assert rows["NUL"] == {c: None for c in READS[table]}, table
-        assert rows["AAA"]["mrt_roe"] == pytest.approx(0.15)
-        assert rows["ZRO"]["mrt_roe"] == 0.0, f"{table}: a reported zero stays 0"
-        assert rows["GAP"]["ary_eps_growth_3y_cagr"] is None, table
+    for table in ("daily_fundamentals_restated", "screener_fundamentals_daily"):
+        assert got[table]["AAA"]["mrt_roe"] == pytest.approx(0.15)
+        assert got[table]["ZRO"]["mrt_roe"] == 0.0, f"{table}: a reported zero stays 0"
+    for table in ("daily_fundamentals", "screener_fundamentals_daily"):
+        assert got[table]["GAP"]["ary_eps_growth_3y_cagr"] is None, table
+        assert got[table]["AAA"]["arq_eps_growth_yoy"] == pytest.approx(0.50), table
 
 
 def check_missing_ratings_are_null(run):
@@ -182,8 +196,6 @@ def check_missing_ratings_are_null(run):
     for column in READS["screener_ratings"]:
         if column == "screens_passed":
             assert nul[column] == 0.0
-        elif column == "is_bull_market":
-            assert nul[column] == "true", "the market regime row exists for the date"
         else:
             assert nul[column] is None, f"NUL {column} = {nul[column]!r}"
 
@@ -216,7 +228,9 @@ def check_missing_ratings_are_null(run):
 
 def check_missing_joined_rows_are_null_in_the_daily_slice(run):
     rows = run(_world())["screener_ratings_daily"]
-    assert rows["NUL"] == {c: None for c in READS["screener_ratings_daily"]}
+    nul = rows["NUL"]
+    assert nul.pop("is_bull_market") == "true", "the market regime row exists for the date"
+    assert nul == {c: None for c in READS["screener_ratings_daily"] if c != "is_bull_market"}
     aaa = rows["AAA"]
     assert aaa["technical_rating"] == pytest.approx(80.0)
     assert aaa["accumulation_distribution_rating"] == 75.0
@@ -233,6 +247,7 @@ CHECKS = (
 
 def test_fundamental_value_columns_are_nullable():
     for name, table in (("15-schema-daily_fundamentals.sql", "daily_fundamentals"),
+                        ("15-schema-daily_fundamentals_restated.sql", "daily_fundamentals_restated"),
                         ("177-schema-screener_fundamentals_daily.sql", "screener_fundamentals_daily")):
         ddl = _create_table(table)
         assert not re.search(r"`\w+` (Float64|Float32|Int8) COMMENT", ddl), name

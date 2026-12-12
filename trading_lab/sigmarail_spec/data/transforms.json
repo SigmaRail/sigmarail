@@ -652,11 +652,13 @@
       "lineage_roots": [
         "sf1"
       ],
-      "lookahead_sessions": "all",
+      "lookahead_sessions": 0,
       "order": 10,
       "outputs": [
         "ticker",
         "date",
+        "reportperiod",
+        "calendardate",
         "revenue",
         "gp",
         "ebit",
@@ -672,12 +674,10 @@
         "lastupdated"
       ],
       "reads": {
-        "arq": [
-          "lastupdated"
-        ],
         "sf1": [
           "calendardate",
           "currentratio",
+          "date",
           "de",
           "ebit",
           "ebitda",
@@ -686,15 +686,15 @@
           "fcf",
           "gp",
           "grossmargin",
-          "lastupdated",
           "netinccmn",
           "netmargin",
+          "reportperiod",
           "revenue"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/10-schema-arq.sql",
-      "sql_sha256": "8623d75a0aeaa47f847f179066f9982a2c94587cfc4647d467c2430c5e995b59",
+      "sql_sha256": "5ae94f26678312ade21ae78e7b833041cf1f5c78635cb26e0b8e7407a88aba69",
       "target": "arq",
       "view": "xform_arq"
     },
@@ -707,11 +707,13 @@
       "lineage_roots": [
         "sf1"
       ],
-      "lookahead_sessions": "all",
+      "lookahead_sessions": 0,
       "order": 11,
       "outputs": [
         "ticker",
         "date",
+        "reportperiod",
+        "calendardate",
         "revenue",
         "gp",
         "ebit",
@@ -731,6 +733,7 @@
         "sf1": [
           "calendardate",
           "currentratio",
+          "date",
           "de",
           "dps",
           "ebit",
@@ -742,12 +745,13 @@
           "grossmargin",
           "netinccmn",
           "netmargin",
+          "reportperiod",
           "revenue"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/11-schema-ary.sql",
-      "sql_sha256": "21379083cf5d2a639fe1e17b582d8e94737bf987e7057d353ec3a48fcc83e195",
+      "sql_sha256": "9ac1123052e1ea04e8c01a51f896b194a771d05ef21eb818ff6cb1a8095f9a79",
       "target": "ary",
       "view": "xform_ary"
     },
@@ -942,11 +946,13 @@
       "lineage_roots": [
         "sf1"
       ],
-      "lookahead_sessions": "all",
+      "lookahead_sessions": 0,
       "order": 15,
       "outputs": [
         "ticker",
         "date",
+        "reportperiod",
+        "calendardate",
         "roa",
         "roe",
         "roic",
@@ -972,14 +978,12 @@
         "lastupdated"
       ],
       "reads": {
-        "art": [
-          "lastupdated"
-        ],
         "sf1": [
           "assetsavg",
           "calendardate",
           "capex",
           "currentratio",
+          "date",
           "de",
           "depamor",
           "ebit",
@@ -991,10 +995,10 @@
           "gp",
           "grossmargin",
           "invcapavg",
-          "lastupdated",
           "ncfo",
           "netinccmn",
           "netmargin",
+          "reportperiod",
           "revenue",
           "roa",
           "roe",
@@ -1003,7 +1007,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/174-schema-art.sql",
-      "sql_sha256": "e985f0229f1c9c27a3f2fb4343ac93b34f62369a1297a4b7c3b60a2c45b954c3",
+      "sql_sha256": "9ca75e1951eb2cc02e075a44f39861ad34d52f966e8f2d26ef696f1935e05ad5",
       "target": "art",
       "view": "xform_art"
     },
@@ -1021,6 +1025,10 @@
       "outputs": [
         "ticker",
         "date",
+        "datekey",
+        "reportperiod",
+        "calendardate",
+        "filings",
         "revenue_growth_yoy",
         "eps_growth_yoy",
         "fcf_growth_yoy",
@@ -1039,19 +1047,18 @@
       ],
       "reads": {
         "arq": [
+          "calendardate",
+          "date",
           "epsdil",
           "fcf",
-          "lastupdated",
           "netinccmn",
+          "reportperiod",
           "revenue"
-        ],
-        "arq_derived": [
-          "lastupdated"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/167-schema-arq_derived.sql",
-      "sql_sha256": "99bb0565d68eefd0689a4ed88903c9733c33b3f4a27ed155ef69d00e6526a2c8",
+      "sql_sha256": "581c64eff3c6a4422c72ee6a27c98ad0155b6b4611ddcbdff51aba681f37ea72",
       "target": "arq_derived",
       "view": "xform_arq_derived"
     },
@@ -1059,26 +1066,22 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.ary_derived",
       "inputs": [
-        "ary",
-        "tickers"
+        "ary"
       ],
       "lineage_roots": [
-        "sf1",
-        "tickers"
+        "sf1"
       ],
       "lookahead_sessions": 0,
       "order": 17,
       "outputs": [
         "ticker",
         "date",
+        "datekey",
+        "reportperiod",
+        "calendardate",
+        "filings",
         "revenue_yoy_growth",
         "eps_growth_yoy",
-        "revenue_yoy_growth_industry_rank",
-        "revenue_yoy_growth_sector_rank",
-        "netmargin_industry_rank",
-        "netmargin_sector_rank",
-        "ebitdamargin_industry_rank",
-        "ebitdamargin_sector_rank",
         "eps_growth_3y_cagr",
         "eps_acceleration_fy",
         "revenue_growth_3y_cagr",
@@ -1087,20 +1090,16 @@
       ],
       "reads": {
         "ary": [
-          "ebitdamargin",
+          "calendardate",
+          "date",
           "epsdil",
-          "netmargin",
+          "reportperiod",
           "revenue"
-        ],
-        "tickers": [
-          "industry",
-          "sector",
-          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/168-schema-ary_derived.sql",
-      "sql_sha256": "c1cc5f5ca7465d44f2c9d96b118a54b952d95971e6c8edf67f498147e93eb257",
+      "sql_sha256": "c8690eb58aebc6f1e581c3798586623f69feea57710115044a4b7982ecdef617",
       "target": "ary_derived",
       "view": "xform_ary_derived"
     },
@@ -1267,19 +1266,20 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.art_derived",
       "inputs": [
-        "art",
-        "mrt_derived",
-        "tickers"
+        "art"
       ],
       "lineage_roots": [
-        "sf1",
-        "tickers"
+        "sf1"
       ],
       "lookahead_sessions": 0,
       "order": 22,
       "outputs": [
         "ticker",
         "date",
+        "datekey",
+        "reportperiod",
+        "calendardate",
+        "filings",
         "ocf_margin",
         "fcf_margin",
         "capex_to_ocf",
@@ -1288,28 +1288,59 @@
         "fcf_recon_gap",
         "capex_yoy_growth",
         "capex_vs_5y",
-        "capex_to_ocf_industry_rank",
-        "capex_to_ocf_sector_rank",
         "cash_posture",
-        "cash_posture_disagree",
         "lastupdated"
       ],
       "reads": {
         "art": [
+          "calendardate",
           "capex",
           "capex_abs",
+          "date",
           "depamor",
           "fcf",
-          "lastupdated",
           "ncfo",
+          "reportperiod",
           "revenue"
-        ],
-        "art_derived": [
-          "lastupdated"
-        ],
-        "mrt_derived": [
-          "cash_posture",
-          "lastupdated"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/175-schema-art_derived.sql",
+      "sql_sha256": "9d21962ca55129ba8b51281284ff4f18da986b84f1244d93dfa38d02919da354",
+      "target": "art_derived",
+      "view": "xform_art_derived"
+    },
+    {
+      "chunk_size": "6m",
+      "id": "sigmarail.transform.ary_derived_restated",
+      "inputs": [
+        "ary",
+        "tickers"
+      ],
+      "lineage_roots": [
+        "sf1",
+        "tickers"
+      ],
+      "lookahead_sessions": "all",
+      "order": 23,
+      "outputs": [
+        "ticker",
+        "date",
+        "revenue_yoy_growth_industry_rank",
+        "revenue_yoy_growth_sector_rank",
+        "netmargin_industry_rank",
+        "netmargin_sector_rank",
+        "ebitdamargin_industry_rank",
+        "ebitdamargin_sector_rank",
+        "lastupdated"
+      ],
+      "reads": {
+        "ary": [
+          "calendardate",
+          "date",
+          "ebitdamargin",
+          "netmargin",
+          "revenue"
         ],
         "tickers": [
           "industry",
@@ -1318,10 +1349,54 @@
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
-      "sql_file": "src/sigmarail/sql/schema/175-schema-art_derived.sql",
-      "sql_sha256": "15d3da724a1b468e3a18a87c30644262a0de6749916cf3f2b393c710badb180e",
-      "target": "art_derived",
-      "view": "xform_art_derived"
+      "sql_file": "src/sigmarail/sql/schema/172-schema-ary_derived_restated.sql",
+      "sql_sha256": "2ab4990d2d6c319be2a9d9e6f92d84cb4bbc256fee729af4f42e96eb2230e755",
+      "target": "ary_derived_restated",
+      "view": "xform_ary_derived_restated"
+    },
+    {
+      "chunk_size": "6m",
+      "id": "sigmarail.transform.art_derived_restated",
+      "inputs": [
+        "art",
+        "mrt_derived",
+        "tickers"
+      ],
+      "lineage_roots": [
+        "sf1",
+        "tickers"
+      ],
+      "lookahead_sessions": "all",
+      "order": 24,
+      "outputs": [
+        "ticker",
+        "date",
+        "capex_to_ocf_industry_rank",
+        "capex_to_ocf_sector_rank",
+        "cash_posture_disagree",
+        "lastupdated"
+      ],
+      "reads": {
+        "art": [
+          "calendardate",
+          "capex_abs",
+          "date",
+          "ncfo"
+        ],
+        "mrt_derived": [
+          "cash_posture"
+        ],
+        "tickers": [
+          "industry",
+          "sector",
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/173-schema-art_derived_restated.sql",
+      "sql_sha256": "580e442b3f8e4c27806658c516341dadb42fc53fcfe1892387730a1d5b736a6b",
+      "target": "art_derived_restated",
+      "view": "xform_art_derived_restated"
     },
     {
       "chunk_size": "1m",
@@ -1333,6 +1408,215 @@
         "art_derived",
         "ary",
         "ary_derived",
+        "daily_metrics"
+      ],
+      "lineage_roots": [
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 25,
+      "outputs": [
+        "ticker",
+        "date",
+        "lastupdated",
+        "arq_datekey",
+        "arq_filings",
+        "arq_revenue",
+        "arq_gp",
+        "arq_ebit",
+        "arq_ebitda",
+        "arq_netinccmn",
+        "arq_epsdil",
+        "arq_fcf",
+        "arq_grossmargin",
+        "arq_netmargin",
+        "arq_ebitdamargin",
+        "arq_currentratio",
+        "arq_de",
+        "arq_revenue_growth_yoy",
+        "arq_eps_growth_yoy",
+        "arq_fcf_growth_yoy",
+        "arq_netincome_growth_yoy",
+        "arq_eps_growth_qoq",
+        "arq_eps_acceleration_qoq",
+        "arq_revenue_growth_qoq",
+        "arq_revenue_acceleration_qoq",
+        "arq_eps_acceleration_q2",
+        "arq_eps_acceleration_q3",
+        "arq_revenue_acceleration_q2",
+        "arq_revenue_acceleration_q3",
+        "arq_pmi_up_q2",
+        "arq_pmi_up_q3",
+        "ary_datekey",
+        "ary_filings",
+        "ary_revenue",
+        "ary_gp",
+        "ary_ebit",
+        "ary_ebitda",
+        "ary_netinccmn",
+        "ary_epsdil",
+        "ary_fcf",
+        "ary_dps",
+        "ary_grossmargin",
+        "ary_netmargin",
+        "ary_ebitdamargin",
+        "ary_currentratio",
+        "ary_de",
+        "ary_revenue_yoy_growth",
+        "ary_eps_growth_yoy",
+        "ary_eps_growth_3y_cagr",
+        "ary_eps_acceleration_fy",
+        "ary_revenue_growth_3y_cagr",
+        "ary_revenue_acceleration_fy",
+        "art_datekey",
+        "art_filings",
+        "art_ncfo",
+        "art_capex",
+        "art_depamor",
+        "art_fxusd",
+        "art_capex_abs",
+        "art_fcf",
+        "art_revenue",
+        "art_roic",
+        "art_ocf_margin",
+        "art_fcf_margin",
+        "art_capex_to_ocf",
+        "art_fcf_to_ocf",
+        "art_capex_to_da",
+        "art_fcf_recon_gap",
+        "art_capex_yoy_growth",
+        "art_capex_vs_5y",
+        "art_cash_posture",
+        "art_roe",
+        "art_currentratio",
+        "art_grossmargin",
+        "art_netmargin"
+      ],
+      "reads": {
+        "arq": [
+          "currentratio",
+          "date",
+          "de",
+          "ebit",
+          "ebitda",
+          "ebitdamargin",
+          "epsdil",
+          "fcf",
+          "gp",
+          "grossmargin",
+          "lastupdated",
+          "netinccmn",
+          "netmargin",
+          "reportperiod",
+          "revenue"
+        ],
+        "arq_derived": [
+          "date",
+          "datekey",
+          "eps_acceleration_q2",
+          "eps_acceleration_q3",
+          "eps_acceleration_qoq",
+          "eps_growth_qoq",
+          "eps_growth_yoy",
+          "fcf_growth_yoy",
+          "filings",
+          "lastupdated",
+          "netincome_growth_yoy",
+          "pmi_up_q2",
+          "pmi_up_q3",
+          "reportperiod",
+          "revenue_acceleration_q2",
+          "revenue_acceleration_q3",
+          "revenue_acceleration_qoq",
+          "revenue_growth_qoq",
+          "revenue_growth_yoy"
+        ],
+        "art": [
+          "capex",
+          "capex_abs",
+          "currentratio",
+          "date",
+          "depamor",
+          "fcf",
+          "fxusd",
+          "grossmargin",
+          "lastupdated",
+          "ncfo",
+          "netmargin",
+          "reportperiod",
+          "revenue",
+          "roe",
+          "roic"
+        ],
+        "art_derived": [
+          "capex_to_da",
+          "capex_to_ocf",
+          "capex_vs_5y",
+          "capex_yoy_growth",
+          "cash_posture",
+          "date",
+          "datekey",
+          "fcf_margin",
+          "fcf_recon_gap",
+          "fcf_to_ocf",
+          "filings",
+          "lastupdated",
+          "ocf_margin",
+          "reportperiod"
+        ],
+        "ary": [
+          "currentratio",
+          "date",
+          "de",
+          "dps",
+          "ebit",
+          "ebitda",
+          "ebitdamargin",
+          "epsdil",
+          "fcf",
+          "gp",
+          "grossmargin",
+          "lastupdated",
+          "netinccmn",
+          "netmargin",
+          "reportperiod",
+          "revenue"
+        ],
+        "ary_derived": [
+          "date",
+          "datekey",
+          "eps_acceleration_fy",
+          "eps_growth_3y_cagr",
+          "eps_growth_yoy",
+          "filings",
+          "lastupdated",
+          "reportperiod",
+          "revenue_acceleration_fy",
+          "revenue_growth_3y_cagr",
+          "revenue_yoy_growth"
+        ],
+        "daily_fundamentals": [
+          "lastupdated"
+        ],
+        "daily_metrics": [
+          "lastupdated"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals.sql",
+      "sql_sha256": "d75b4c43302e8b2adf44b04d3e5aad1491df2a83bb3474499fcd71403035aca0",
+      "target": "daily_fundamentals",
+      "view": "xform_daily_fundamentals"
+    },
+    {
+      "chunk_size": "1m",
+      "id": "sigmarail.transform.daily_fundamentals_restated",
+      "inputs": [
+        "art_derived_restated",
+        "ary_derived_restated",
         "daily_metrics",
         "mrq",
         "mrq_derived",
@@ -1349,7 +1633,7 @@
         "tickers"
       ],
       "lookahead_sessions": 0,
-      "order": 25,
+      "order": 26,
       "outputs": [
         "ticker",
         "date",
@@ -1417,32 +1701,6 @@
         "mrq_netmargin_sector_rank",
         "mrq_ebitdamargin_industry_rank",
         "mrq_ebitdamargin_sector_rank",
-        "arq_revenue",
-        "arq_gp",
-        "arq_ebit",
-        "arq_ebitda",
-        "arq_netinccmn",
-        "arq_epsdil",
-        "arq_fcf",
-        "arq_grossmargin",
-        "arq_netmargin",
-        "arq_ebitdamargin",
-        "arq_currentratio",
-        "arq_de",
-        "arq_revenue_growth_yoy",
-        "arq_eps_growth_yoy",
-        "arq_fcf_growth_yoy",
-        "arq_netincome_growth_yoy",
-        "arq_eps_growth_qoq",
-        "arq_eps_acceleration_qoq",
-        "arq_revenue_growth_qoq",
-        "arq_revenue_acceleration_qoq",
-        "arq_eps_acceleration_q2",
-        "arq_eps_acceleration_q3",
-        "arq_revenue_acceleration_q2",
-        "arq_revenue_acceleration_q3",
-        "arq_pmi_up_q2",
-        "arq_pmi_up_q3",
         "mry_revenue",
         "mry_gp",
         "mry_ebit",
@@ -1461,143 +1719,33 @@
         "mry_netmargin_sector_rank",
         "mry_ebitdamargin_industry_rank",
         "mry_ebitdamargin_sector_rank",
-        "ary_revenue",
-        "ary_gp",
-        "ary_ebit",
-        "ary_ebitda",
-        "ary_netinccmn",
-        "ary_epsdil",
-        "ary_fcf",
-        "ary_dps",
-        "ary_grossmargin",
-        "ary_netmargin",
-        "ary_ebitdamargin",
-        "ary_currentratio",
-        "ary_de",
-        "ary_revenue_yoy_growth",
-        "ary_eps_growth_yoy",
         "ary_revenue_yoy_growth_industry_rank",
         "ary_revenue_yoy_growth_sector_rank",
         "ary_netmargin_industry_rank",
         "ary_netmargin_sector_rank",
         "ary_ebitdamargin_industry_rank",
         "ary_ebitdamargin_sector_rank",
-        "ary_eps_growth_3y_cagr",
-        "ary_eps_acceleration_fy",
-        "ary_revenue_growth_3y_cagr",
-        "ary_revenue_acceleration_fy",
-        "art_ncfo",
-        "art_capex",
-        "art_depamor",
-        "art_fxusd",
-        "art_capex_abs",
-        "art_fcf",
-        "art_revenue",
-        "art_roic",
-        "art_ocf_margin",
-        "art_fcf_margin",
-        "art_capex_to_ocf",
-        "art_fcf_to_ocf",
-        "art_capex_to_da",
-        "art_fcf_recon_gap",
-        "art_capex_yoy_growth",
-        "art_capex_vs_5y",
         "art_capex_to_ocf_industry_rank",
         "art_capex_to_ocf_sector_rank",
-        "art_cash_posture",
         "art_cash_posture_disagree"
       ],
       "reads": {
-        "arq": [
-          "currentratio",
-          "de",
-          "ebit",
-          "ebitda",
-          "ebitdamargin",
-          "epsdil",
-          "fcf",
-          "gp",
-          "grossmargin",
-          "lastupdated",
-          "netinccmn",
-          "netmargin",
-          "revenue"
-        ],
-        "arq_derived": [
-          "eps_acceleration_q2",
-          "eps_acceleration_q3",
-          "eps_acceleration_qoq",
-          "eps_growth_qoq",
-          "eps_growth_yoy",
-          "fcf_growth_yoy",
-          "lastupdated",
-          "netincome_growth_yoy",
-          "pmi_up_q2",
-          "pmi_up_q3",
-          "revenue_acceleration_q2",
-          "revenue_acceleration_q3",
-          "revenue_acceleration_qoq",
-          "revenue_growth_qoq",
-          "revenue_growth_yoy"
-        ],
-        "art": [
-          "capex",
-          "capex_abs",
-          "depamor",
-          "fcf",
-          "fxusd",
-          "lastupdated",
-          "ncfo",
-          "revenue",
-          "roic"
-        ],
-        "art_derived": [
-          "capex_to_da",
-          "capex_to_ocf",
+        "art_derived_restated": [
           "capex_to_ocf_industry_rank",
           "capex_to_ocf_sector_rank",
-          "capex_vs_5y",
-          "capex_yoy_growth",
-          "cash_posture",
           "cash_posture_disagree",
-          "fcf_margin",
-          "fcf_recon_gap",
-          "fcf_to_ocf",
-          "lastupdated",
-          "ocf_margin"
+          "lastupdated"
         ],
-        "ary": [
-          "currentratio",
-          "de",
-          "dps",
-          "ebit",
-          "ebitda",
-          "ebitdamargin",
-          "epsdil",
-          "fcf",
-          "gp",
-          "grossmargin",
-          "lastupdated",
-          "netinccmn",
-          "netmargin",
-          "revenue"
-        ],
-        "ary_derived": [
+        "ary_derived_restated": [
           "ebitdamargin_industry_rank",
           "ebitdamargin_sector_rank",
-          "eps_acceleration_fy",
-          "eps_growth_3y_cagr",
-          "eps_growth_yoy",
           "lastupdated",
           "netmargin_industry_rank",
           "netmargin_sector_rank",
-          "revenue_acceleration_fy",
-          "revenue_growth_3y_cagr",
-          "revenue_yoy_growth",
           "revenue_yoy_growth_industry_rank",
           "revenue_yoy_growth_sector_rank"
         ],
-        "daily_fundamentals": [
+        "daily_fundamentals_restated": [
           "lastupdated"
         ],
         "daily_metrics": [
@@ -1707,10 +1855,10 @@
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
-      "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals.sql",
-      "sql_sha256": "0038cdf1a58564833cbb93c94d5e660351af52f59f7ecd4275f0c028fb86437e",
-      "target": "daily_fundamentals",
-      "view": "xform_daily_fundamentals"
+      "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals_restated.sql",
+      "sql_sha256": "6207218e99c41a8bada3d9383ca84b9303bf410d5914080fb868e62821808b8f",
+      "target": "daily_fundamentals_restated",
+      "view": "xform_daily_fundamentals_restated"
     },
     {
       "chunk_size": "1m",
@@ -2535,21 +2683,19 @@
       "chunk_size": "3m",
       "id": "sigmarail.transform.screener_ratings",
       "inputs": [
+        "daily",
         "daily_fundamentals",
         "daily_metrics_derived",
-        "daily_valuation",
         "industry_group_strength",
-        "market_regime_signals_daily",
         "stage_analysis",
         "technical_ratings",
-        "tickers"
+        "ticker_classification_daily"
       ],
       "lineage_roots": [
         "daily",
         "sep",
         "sf1",
         "sfp",
-        "sp500",
         "tickers"
       ],
       "lookahead_sessions": 0,
@@ -2578,12 +2724,16 @@
         "screens_passed",
         "has_vcp_setup",
         "has_vcp_breakout",
-        "is_bull_market",
         "is_leading_industry",
         "is_stage_2_advancing",
         "lastupdated"
       ],
       "reads": {
+        "daily": [
+          "pb",
+          "pe",
+          "ps"
+        ],
         "daily_fundamentals": [
           "arq_eps_acceleration_qoq",
           "arq_eps_growth_qoq",
@@ -2592,12 +2742,12 @@
           "arq_revenue_acceleration_qoq",
           "arq_revenue_growth_qoq",
           "arq_revenue_growth_yoy",
+          "art_currentratio",
+          "art_grossmargin",
+          "art_netmargin",
+          "art_roe",
           "ary_eps_growth_3y_cagr",
-          "ary_revenue_growth_3y_cagr",
-          "mrt_currentratio",
-          "mrt_grossmargin",
-          "mrt_netmargin",
-          "mrt_roe"
+          "ary_revenue_growth_3y_cagr"
         ],
         "daily_metrics_derived": [
           "breakout_signal",
@@ -2606,16 +2756,8 @@
           "vcp_proximity_90d",
           "vcp_volume_dryup_5d_90d"
         ],
-        "daily_valuation": [
-          "pb",
-          "pe",
-          "ps"
-        ],
         "industry_group_strength": [
           "industry_group_rank"
-        ],
-        "market_regime_signals_daily": [
-          "weekly_allocation_fraction"
         ],
         "stage_analysis": [
           "stage_code",
@@ -2624,14 +2766,13 @@
         "technical_ratings": [
           "technical_composite"
         ],
-        "tickers": [
-          "sicindustry",
-          "ticker"
+        "ticker_classification_daily": [
+          "sicindustry"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/17-screener-ratings.sql",
-      "sql_sha256": "65743c9ba4866b92c40ce7892154025a25c84784d6db8d98b25ac10d2806eb19",
+      "sql_sha256": "15a46a7e2d0d0d331264c00951be1eb3a278838b2fe0a2d725d99e007497b963",
       "target": "screener_ratings",
       "view": "xform_screener_ratings"
     },
@@ -3381,7 +3522,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "7adbb27ec96aa1c228396a7afee7ba300f0c2c6fa533f2de6be75abd14438900",
+      "sql_sha256": "ccdcd38195c6992cadc11d49040fa08c47e61d0211c8c3095c2b8d748ca9cb5e",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },
@@ -3389,7 +3530,8 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_fundamentals_daily",
       "inputs": [
-        "daily_fundamentals"
+        "daily_fundamentals",
+        "daily_fundamentals_restated"
       ],
       "lineage_roots": [
         "sep",
@@ -3466,6 +3608,8 @@
         "mrq_netmargin_sector_rank",
         "mrq_ebitdamargin_industry_rank",
         "mrq_ebitdamargin_sector_rank",
+        "arq_datekey",
+        "arq_filings",
         "arq_revenue",
         "arq_gp",
         "arq_ebit",
@@ -3510,6 +3654,8 @@
         "mry_netmargin_sector_rank",
         "mry_ebitdamargin_industry_rank",
         "mry_ebitdamargin_sector_rank",
+        "ary_datekey",
+        "ary_filings",
         "ary_revenue",
         "ary_gp",
         "ary_ebit",
@@ -3535,6 +3681,8 @@
         "ary_eps_acceleration_fy",
         "ary_revenue_growth_3y_cagr",
         "ary_revenue_acceleration_fy",
+        "art_datekey",
+        "art_filings",
         "art_ncfo",
         "art_capex",
         "art_depamor",
@@ -3559,6 +3707,7 @@
       "reads": {
         "daily_fundamentals": [
           "arq_currentratio",
+          "arq_datekey",
           "arq_de",
           "arq_ebit",
           "arq_ebitda",
@@ -3571,6 +3720,7 @@
           "arq_epsdil",
           "arq_fcf",
           "arq_fcf_growth_yoy",
+          "arq_filings",
           "arq_gp",
           "arq_grossmargin",
           "arq_netinccmn",
@@ -3588,45 +3738,51 @@
           "art_capex_abs",
           "art_capex_to_da",
           "art_capex_to_ocf",
-          "art_capex_to_ocf_industry_rank",
-          "art_capex_to_ocf_sector_rank",
           "art_capex_vs_5y",
           "art_capex_yoy_growth",
           "art_cash_posture",
-          "art_cash_posture_disagree",
+          "art_datekey",
           "art_depamor",
           "art_fcf",
           "art_fcf_margin",
           "art_fcf_recon_gap",
           "art_fcf_to_ocf",
+          "art_filings",
           "art_fxusd",
           "art_ncfo",
           "art_ocf_margin",
           "art_revenue",
           "art_roic",
           "ary_currentratio",
+          "ary_datekey",
           "ary_de",
           "ary_dps",
           "ary_ebit",
           "ary_ebitda",
           "ary_ebitdamargin",
-          "ary_ebitdamargin_industry_rank",
-          "ary_ebitdamargin_sector_rank",
           "ary_eps_acceleration_fy",
           "ary_eps_growth_3y_cagr",
           "ary_eps_growth_yoy",
           "ary_epsdil",
           "ary_fcf",
+          "ary_filings",
           "ary_gp",
           "ary_grossmargin",
           "ary_netinccmn",
           "ary_netmargin",
-          "ary_netmargin_industry_rank",
-          "ary_netmargin_sector_rank",
           "ary_revenue",
           "ary_revenue_acceleration_fy",
           "ary_revenue_growth_3y_cagr",
-          "ary_revenue_yoy_growth",
+          "ary_revenue_yoy_growth"
+        ],
+        "daily_fundamentals_restated": [
+          "art_capex_to_ocf_industry_rank",
+          "art_capex_to_ocf_sector_rank",
+          "art_cash_posture_disagree",
+          "ary_ebitdamargin_industry_rank",
+          "ary_ebitdamargin_sector_rank",
+          "ary_netmargin_industry_rank",
+          "ary_netmargin_sector_rank",
           "ary_revenue_yoy_growth_industry_rank",
           "ary_revenue_yoy_growth_sector_rank",
           "company_name",
@@ -3714,7 +3870,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/177-schema-screener_fundamentals_daily.sql",
-      "sql_sha256": "598d65b0b369ba8a10b628790ce772d0fd32569a3b9c8ee6e516335fd8f2ecff",
+      "sql_sha256": "a379aecd792389bf8cd397ad44ee69eb95f66ad07d4406fd1a90a58882cf2a5f",
       "target": "screener_fundamentals_daily",
       "view": "xform_screener_fundamentals_daily"
     },
@@ -3723,6 +3879,7 @@
       "id": "sigmarail.transform.screener_ratings_daily",
       "inputs": [
         "accumulation_distribution_rating",
+        "market_regime_signals_daily",
         "screener_ratings",
         "technical_ratings"
       ],
@@ -3781,6 +3938,9 @@
           "volume_ratio_score",
           "volume_score"
         ],
+        "market_regime_signals_daily": [
+          "weekly_allocation_fraction"
+        ],
         "screener_ratings": [
           "classification",
           "dividend_rating",
@@ -3790,7 +3950,6 @@
           "has_vcp_setup",
           "health_rating",
           "high_growth_momentum_rating",
-          "is_bull_market",
           "is_leading_industry",
           "is_stage_2_advancing",
           "minervini_score",
@@ -3815,7 +3974,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/178-schema-screener_ratings_daily.sql",
-      "sql_sha256": "6bab1be6ac50875c52b71aebade138b1c7a64fe58f9ec54954d1239065199d85",
+      "sql_sha256": "8b64c94acfea4eae96763286d2699bdce325b673e00861a857bc9c887be34a44",
       "target": "screener_ratings_daily",
       "view": "xform_screener_ratings_daily"
     },

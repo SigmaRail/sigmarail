@@ -17,7 +17,6 @@ from sigmarail_studio_mcp.domains import (
     core,
     deploy,
     kb,
-    lean,
     optimize,
     portfolio,
     regime,
@@ -858,17 +857,6 @@ def _build() -> FastMCP:
     def studio_run_context(run_id: str, trades_limit: int = 50) -> dict[str, Any]:
         """Context-pack for one backtest run (report/trades/equity/spec/warnings)."""
         return studio.run_context(run_id, trades_limit=trades_limit)
-
-    # --- lean domain --------------------------------------------------------
-    @_tool("deployment")
-    def lean_discover_types(
-        slot: str | None = None,
-        include_unwired: bool = True,
-        lean_root: str | None = None,
-        include_sigmarail_screener_ids: bool = True,
-    ) -> dict[str, Any]:
-        """List Lean framework `Type` ids, slots, init parameters, and sigmarail_lab flags."""
-        return lean.discover_types(slot=slot, include_unwired=include_unwired, lean_root=lean_root, include_sigmarail_screener_ids=include_sigmarail_screener_ids)
 
     # --- kb domain ----------------------------------------------------------
     @_tool("knowledge")

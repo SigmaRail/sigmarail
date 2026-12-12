@@ -137,7 +137,9 @@ def test_lineage_values():
 
     assert _by_view("xform_sata_score").lineage.lookback == Lookback("days", 45)
     assert _by_view("xform_daily_metrics").lineage.lookback.unbounded
-    assert _by_view("xform_arq").lineage.lookahead_sessions is None
+    assert _by_view("xform_mrq").lineage.lookahead_sessions is None
+    # An as-reported table holds one row per filing; no later row changes it (ADR 0105 rule 1).
+    assert _by_view("xform_arq").lineage.lookahead_sessions == 0
     assert _by_view("xform_relative_strength_base").lineage.benchmarks == ("SPY",)
 
 

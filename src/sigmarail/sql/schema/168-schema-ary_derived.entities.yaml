@@ -12,15 +12,47 @@ entities:
 - id: sigmarail.mart.ary_derived.date
   kind: concept
   title: date
-  definition: Fiscal year end date (aligned with ary.date).
+  definition: A filing date of the ticker. The row is the state once the filings of that date are known; a session reads the latest row dated before it (ADR 0105 rules 2 and 3).
   binds:
     column: date
+    table: ary_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived.datekey
+  kind: concept
+  title: datekey
+  definition: 'Filing date of the values in use: the latest known filing of the current period.'
+  binds:
+    column: datekey
+    table: ary_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived.reportperiod
+  kind: concept
+  title: reportperiod
+  definition: 'The current period: the latest report period among the known filings.'
+  binds:
+    column: reportperiod
+    table: ary_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived.calendardate
+  kind: concept
+  title: calendardate
+  definition: Calendar year of the current period. Periods are compared by it.
+  binds:
+    column: calendardate
+    table: ary_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.ary_derived.filings
+  kind: concept
+  title: filings
+  definition: How many filings of the current period were known.
+  binds:
+    column: filings
     table: ary_derived
   computability: sigmarail_native
 - id: sigmarail.mart.ary_derived.revenue_yoy_growth
   kind: concept
   title: revenue yoy growth
-  definition: kind=sigmarail_derived. YoY Revenue growth (ARY).
+  definition: kind=sigmarail_derived. YoY Revenue growth (ARY), against the calendar year before; unknown when that year has no known filing.
   binds:
     column: revenue_yoy_growth
     table: ary_derived
@@ -28,63 +60,15 @@ entities:
 - id: sigmarail.mart.ary_derived.eps_growth_yoy
   kind: concept
   title: eps growth yoy
-  definition: kind=sigmarail_derived. YoY EPS growth (ARY).
+  definition: kind=sigmarail_derived. YoY EPS growth (ARY), against the calendar year before; unknown when that year has no known filing.
   binds:
     column: eps_growth_yoy
-    table: ary_derived
-  computability: sigmarail_native
-- id: sigmarail.mart.ary_derived.revenue_yoy_growth_industry_rank
-  kind: concept
-  title: revenue yoy growth industry rank
-  definition: kind=sigmarail_derived. Industry percentile rank for ARY Revenue YoY Growth (0-100).
-  binds:
-    column: revenue_yoy_growth_industry_rank
-    table: ary_derived
-  computability: sigmarail_native
-- id: sigmarail.mart.ary_derived.revenue_yoy_growth_sector_rank
-  kind: concept
-  title: revenue yoy growth sector rank
-  definition: kind=sigmarail_derived. Sector percentile rank for ARY Revenue YoY Growth (0-100).
-  binds:
-    column: revenue_yoy_growth_sector_rank
-    table: ary_derived
-  computability: sigmarail_native
-- id: sigmarail.mart.ary_derived.netmargin_industry_rank
-  kind: concept
-  title: netmargin industry rank
-  definition: kind=sigmarail_derived. Industry percentile rank for ARY Net Margin (0-100).
-  binds:
-    column: netmargin_industry_rank
-    table: ary_derived
-  computability: sigmarail_native
-- id: sigmarail.mart.ary_derived.netmargin_sector_rank
-  kind: concept
-  title: netmargin sector rank
-  definition: kind=sigmarail_derived. Sector percentile rank for ARY Net Margin (0-100).
-  binds:
-    column: netmargin_sector_rank
-    table: ary_derived
-  computability: sigmarail_native
-- id: sigmarail.mart.ary_derived.ebitdamargin_industry_rank
-  kind: concept
-  title: ebitdamargin industry rank
-  definition: kind=sigmarail_derived. Industry percentile rank for ARY EBITDA Margin (0-100).
-  binds:
-    column: ebitdamargin_industry_rank
-    table: ary_derived
-  computability: sigmarail_native
-- id: sigmarail.mart.ary_derived.ebitdamargin_sector_rank
-  kind: concept
-  title: ebitdamargin sector rank
-  definition: kind=sigmarail_derived. Sector percentile rank for ARY EBITDA Margin (0-100).
-  binds:
-    column: ebitdamargin_sector_rank
     table: ary_derived
   computability: sigmarail_native
 - id: sigmarail.mart.ary_derived.eps_growth_3y_cagr
   kind: concept
   title: eps growth 3y cagr
-  definition: kind=sigmarail_derived. 3-Year EPS CAGR (ARY).
+  definition: kind=sigmarail_derived. 3-Year EPS CAGR (ARY), against the calendar year three years before.
   binds:
     column: eps_growth_3y_cagr
     table: ary_derived
@@ -92,7 +76,7 @@ entities:
 - id: sigmarail.mart.ary_derived.eps_acceleration_fy
   kind: concept
   title: eps acceleration fy
-  definition: kind=sigmarail_derived. 1 if current ARY YoY EPS growth > prior year.
+  definition: kind=sigmarail_derived. 1 if current ARY YoY EPS growth > the year before's, 0 if not; unknown when either is.
   binds:
     column: eps_acceleration_fy
     table: ary_derived
@@ -100,7 +84,7 @@ entities:
 - id: sigmarail.mart.ary_derived.revenue_growth_3y_cagr
   kind: concept
   title: revenue growth 3y cagr
-  definition: kind=sigmarail_derived. 3-Year Revenue CAGR (ARY).
+  definition: kind=sigmarail_derived. 3-Year Revenue CAGR (ARY), against the calendar year three years before.
   binds:
     column: revenue_growth_3y_cagr
     table: ary_derived
@@ -108,7 +92,7 @@ entities:
 - id: sigmarail.mart.ary_derived.revenue_acceleration_fy
   kind: concept
   title: revenue acceleration fy
-  definition: kind=sigmarail_derived. 1 if current ARY YoY Revenue growth > prior year.
+  definition: kind=sigmarail_derived. 1 if current ARY YoY Revenue growth > the year before's, 0 if not; unknown when either is.
   binds:
     column: revenue_acceleration_fy
     table: ary_derived

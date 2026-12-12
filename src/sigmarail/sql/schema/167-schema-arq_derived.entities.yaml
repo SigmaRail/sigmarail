@@ -12,9 +12,41 @@ entities:
 - id: sigmarail.mart.arq_derived.date
   kind: concept
   title: date
-  definition: Calendar date of the quarter end (aligned with arq.date).
+  definition: A filing date of the ticker. The row is the state once the filings of that date are known; a session reads the latest row dated before it (ADR 0105 rules 2 and 3).
   binds:
     column: date
+    table: arq_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.arq_derived.datekey
+  kind: concept
+  title: datekey
+  definition: 'Filing date of the values in use: the latest known filing of the current period.'
+  binds:
+    column: datekey
+    table: arq_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.arq_derived.reportperiod
+  kind: concept
+  title: reportperiod
+  definition: 'The current period: the latest report period among the known filings.'
+  binds:
+    column: reportperiod
+    table: arq_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.arq_derived.calendardate
+  kind: concept
+  title: calendardate
+  definition: Calendar quarter of the current period. Periods are compared by it.
+  binds:
+    column: calendardate
+    table: arq_derived
+  computability: sigmarail_native
+- id: sigmarail.mart.arq_derived.filings
+  kind: concept
+  title: filings
+  definition: How many filings of the current period were known.
+  binds:
+    column: filings
     table: arq_derived
   computability: sigmarail_native
 - id: sigmarail.mart.arq_derived.revenue_growth_yoy
@@ -84,8 +116,7 @@ entities:
 - id: sigmarail.mart.arq_derived.eps_acceleration_q2
   kind: concept
   title: eps acceleration q2
-  definition: 'kind=sigmarail_derived. ChartMill s_epsaQ2: 1 iff YoY EPS growth increased for 2 consecutive
-    quarters; NULL if fewer than 3 YoY values.'
+  definition: 'kind=sigmarail_derived. ChartMill s_epsaQ2: 1 iff YoY EPS growth increased for 2 consecutive quarters; NULL if fewer than 3 YoY values.'
   binds:
     column: eps_acceleration_q2
     table: arq_derived
@@ -93,8 +124,7 @@ entities:
 - id: sigmarail.mart.arq_derived.eps_acceleration_q3
   kind: concept
   title: eps acceleration q3
-  definition: 'kind=sigmarail_derived. ChartMill s_epsaQ3: 1 iff YoY EPS growth increased for 3 consecutive
-    quarters; NULL if fewer than 4 YoY values.'
+  definition: 'kind=sigmarail_derived. ChartMill s_epsaQ3: 1 iff YoY EPS growth increased for 3 consecutive quarters; NULL if fewer than 4 YoY values.'
   binds:
     column: eps_acceleration_q3
     table: arq_derived
@@ -102,8 +132,7 @@ entities:
 - id: sigmarail.mart.arq_derived.revenue_acceleration_q2
   kind: concept
   title: revenue acceleration q2
-  definition: 'kind=sigmarail_derived. ChartMill s_revaQ2: 1 iff YoY revenue growth increased for 2 consecutive
-    quarters; NULL if fewer than 3 YoY values.'
+  definition: 'kind=sigmarail_derived. ChartMill s_revaQ2: 1 iff YoY revenue growth increased for 2 consecutive quarters; NULL if fewer than 3 YoY values.'
   binds:
     column: revenue_acceleration_q2
     table: arq_derived
@@ -111,8 +140,7 @@ entities:
 - id: sigmarail.mart.arq_derived.revenue_acceleration_q3
   kind: concept
   title: revenue acceleration q3
-  definition: 'kind=sigmarail_derived. ChartMill s_revaQ3: 1 iff YoY revenue growth increased for 3 consecutive
-    quarters; NULL if fewer than 4 YoY values.'
+  definition: 'kind=sigmarail_derived. ChartMill s_revaQ3: 1 iff YoY revenue growth increased for 3 consecutive quarters; NULL if fewer than 4 YoY values.'
   binds:
     column: revenue_acceleration_q3
     table: arq_derived
@@ -120,8 +148,7 @@ entities:
 - id: sigmarail.mart.arq_derived.pmi_up_q2
   kind: concept
   title: pmi up q2
-  definition: 'kind=sigmarail_derived. ChartMill s_pmiQ2: 1 iff ARQ net margin increased for 2 consecutive
-    quarters; NULL if incomplete window.'
+  definition: 'kind=sigmarail_derived. ChartMill s_pmiQ2: 1 iff ARQ net margin increased for 2 consecutive quarters; NULL if incomplete window.'
   binds:
     column: pmi_up_q2
     table: arq_derived
@@ -129,8 +156,7 @@ entities:
 - id: sigmarail.mart.arq_derived.pmi_up_q3
   kind: concept
   title: pmi up q3
-  definition: 'kind=sigmarail_derived. ChartMill s_pmiQ3: 1 iff ARQ net margin increased for 3 consecutive
-    quarters; NULL if incomplete window.'
+  definition: 'kind=sigmarail_derived. ChartMill s_pmiQ3: 1 iff ARQ net margin increased for 3 consecutive quarters; NULL if incomplete window.'
   binds:
     column: pmi_up_q3
     table: arq_derived

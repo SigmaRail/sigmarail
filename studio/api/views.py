@@ -58,7 +58,6 @@ from screens.ir_preview import (
     get_universe_ir_schema,
 )
 from screens.stock_introspection import get_stock_introspection
-from screens.lineage import build_lineage_parameters, merge_lineage_into_compose
 from screens.live_promotion import (
     check_promotion_gate,
     get_live_deployment_status,
@@ -66,11 +65,8 @@ from screens.live_promotion import (
     register_paper_deployment,
 )
 from screens.strategy_compose import (
-    compose_strategy_v1,
     list_strategy_templates,
     load_framework_catalog,
-    suggest_ir_id,
-    validate_composed_spec,
 )
 from screens.optimizer import (
     create_and_launch_optimization_session,
@@ -109,44 +105,12 @@ def _backtest_runner_unavailable_response() -> Response:
     )
 
 
-def _resolve_universe_spec(universe: dict[str, Any]) -> dict[str, Any]:
-    """Resolve universe payload to a universe_query_v1 spec dict."""
-    source = str(universe.get("source") or "").strip()
-    if source == "saved_screen":
-        raw_id = universe.get("saved_screen_id")
-        screen_id = str(raw_id or "").strip()
-        if not screen_id:
-            raise ValueError("saved_screen_id is required when source is saved_screen")
-        try:
-            screen = get_screen_repository().get(screen_id)
-        except ScreenNotFoundError as exc:
-            raise ValueError(str(exc)) from exc
-        if not isinstance(screen.spec, dict):
-            raise ValueError("saved screen spec must be an object")
-        return screen.spec
-    if source == "screen_preset":
-        preset_id = str(universe.get("preset_id") or universe.get("preset") or "").strip()
-        if not preset_id:
-            raise ValueError("preset_id is required when source is screen_preset")
-        return preset_to_universe_spec(preset_id)
-    if source in ("inline", "inline_spec"):
-        inline_spec = universe.get("inline_spec")
-        if not isinstance(inline_spec, dict):
-            raise ValueError("inline_spec must be an object when source is inline")
-        return inline_spec
-    if source == "screen_template":
-        template_id = str(universe.get("screen_template_id") or "").strip()
-        if not template_id:
-            raise ValueError("screen_template_id is required when source is screen_template")
-        tpl = load_template(template_id)
-        spec = tpl.get("spec")
-        if not isinstance(spec, dict):
-            raise ValueError("screen template spec must be an object")
-        return spec
-    raise ValueError(
-        "universe.source must be one of: saved_screen, screen_preset, inline, "
-        "inline_spec, screen_template"
-    )
+#: Schema 2 strategies are retired (ADR 0025): their compose and rule-preview routes refuse (#1007).
+SCHEMA_2_RETIRED = "This strategy format is retired. Only version 3 strategies run."
+
+
+def _schema_2_retired() -> Response:
+    return Response({"detail": SCHEMA_2_RETIRED, "code": "schema_2_retired"}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class HealthView(APIView):
@@ -1108,103 +1072,8 @@ class BacktestComposeView(APIView):
     permission_classes: list[Any] = []
 
     def post(self, request: Request) -> Response:
-        body = request.data if isinstance(request.data, dict) else {}
-        framework = body.get("framework")
-        full_spec = body.get("spec")
-        template_id = str(body.get("template_id") or "").strip()
-        if not template_id and not framework and not isinstance(full_spec, dict):
-            return Response(
-                {"detail": "template_id, framework, or spec is required"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if not template_id:
-            template_id = "custom_assembled"
-        universe = body.get("universe")
-        if not isinstance(universe, dict) and not isinstance(full_spec, dict):
-            return Response({"detail": "universe must be an object"}, status=status.HTTP_400_BAD_REQUEST)
-        framework_overrides = body.get("framework_overrides")
-        if framework_overrides is not None and not isinstance(framework_overrides, dict):
-            return Response(
-                {"detail": "framework_overrides must be an object"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        algorithm_parameters = body.get("algorithm_parameters")
-        if algorithm_parameters is not None and not isinstance(algorithm_parameters, dict):
-            return Response(
-                {"detail": "algorithm_parameters must be an object"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        title = str(body.get("title") or template_id).strip()
-        lineage = body.get("lineage")
-        try:
-            if isinstance(full_spec, dict):
-                # Pipeline path: frontend pre-compiled a full SigmaRailStrategyV1.
-                # Validate and pass through unchanged; derive lineage from its universe.
-                spec = full_spec
-                fw = spec.get("Framework")
-                universe_slot = fw.get("UniverseSelection") if isinstance(fw, dict) else None
-                universe_params = universe_slot.get("Parameters") if isinstance(universe_slot, dict) else None
-                universe_spec = universe_params.get("query") if isinstance(universe_params, dict) else None
-                if not isinstance(universe_spec, dict):
-                    universe_spec = (
-                        _resolve_universe_spec(universe)
-                        if isinstance(universe, dict)
-                        else {}
-                    )
-                lineage_params = build_lineage_parameters(
-                    universe_spec,
-                    screen_id=lineage.get("studio_screen_id") if isinstance(lineage, dict) else None,
-                    screen_name=(
-                        str(lineage.get("studio_screen_name") or "") or None
-                        if isinstance(lineage, dict)
-                        else None
-                    ),
-                )
-                if lineage_params:
-                    algo = spec.setdefault("AlgorithmParameters", {})
-                    if isinstance(algo, dict):
-                        algo.update(lineage_params)
-            else:
-                universe_spec = _resolve_universe_spec(universe)
-                lineage_params: dict[str, str] | None = None
-                if isinstance(lineage, dict):
-                    lineage_params = build_lineage_parameters(
-                        universe_spec,
-                        screen_id=lineage.get("studio_screen_id"),
-                        screen_name=str(lineage.get("studio_screen_name") or "") or None,
-                    )
-                merged_algo = merge_lineage_into_compose(
-                    algorithm_parameters if isinstance(algorithm_parameters, dict) else None,
-                    lineage_params or build_lineage_parameters(universe_spec),
-                )
-                spec = compose_strategy_v1(
-                    universe_spec=universe_spec,
-                    template_id=template_id,
-                    framework=framework if isinstance(framework, dict) else None,
-                    framework_overrides=framework_overrides,
-                    algorithm_parameters=merged_algo,
-                )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        ok, err = validate_composed_spec(spec)
-        validation = {"ok": ok, "error": err}
-        lineage_out = (
-            spec.get("AlgorithmParameters", {})
-            if isinstance(spec.get("AlgorithmParameters"), dict)
-            else {}
-        )
-        return Response(
-            {
-                "spec": spec,
-                "ir_id_suggested": suggest_ir_id(title, universe_spec),
-                "validation": validation,
-                "lineage": {
-                    "studio_spec_hash": lineage_out.get("studio_spec_hash"),
-                    "studio_screen_id": lineage_out.get("studio_screen_id"),
-                    "studio_screen_name": lineage_out.get("studio_screen_name"),
-                },
-            }
-        )
+        # ADR 0025: schema 2 is retired; this route stays until #1008 removes it (#1007).
+        return _schema_2_retired()
 
 
 class BacktestSpecsView(APIView):
@@ -2924,94 +2793,9 @@ class StrategyEvalRulesView(APIView):
     authentication_classes: list[Any] = []
     permission_classes: list[Any] = []
 
-    _SLOT_PATH = {
-        "pcm": ("Framework", "PortfolioConstruction"),
-        "risk": ("Framework", "RiskManagement"),
-    }
-
     def post(self, request: Request) -> Response:
-        from screens.rule_eval import evaluate_rule_table, fetch_universe_row
-
-        body = request.data if isinstance(request.data, dict) else {}
-        ticker = str(body.get("ticker") or "").strip().upper()
-        if not ticker:
-            return Response({"detail": "ticker is required"}, status=400)
-        slot = str(body.get("slot") or "pcm").strip().lower()
-        fw_key, slot_key = self._SLOT_PATH.get(slot, self._SLOT_PATH["pcm"])
-
-        spec = body.get("spec") if isinstance(body.get("spec"), dict) else None
-        client = get_ch_client()
-        if spec is None:
-            ir_id = str(body.get("ir_id") or "").strip()
-            if not ir_id:
-                return Response(
-                    {"detail": "ir_id or spec is required"}, status=400
-                )
-            rec = get_spec_by_ir_id(client, ir_id)
-            if not rec:
-                return Response({"detail": f"spec {ir_id} not found"}, status=404)
-            spec = rec.get("spec") or {}
-
-        rules = body.get("rules")
-        if rules is None:
-            slot_obj = ((spec.get(fw_key) or {}).get(slot_key) or {})
-            rules = (slot_obj.get("Parameters") or {}).get("rules") or []
-
-        universe = body.get("universe")
-        if isinstance(universe, dict):
-            try:
-                universe_spec = _resolve_universe_spec(universe)
-            except ValueError as exc:
-                return Response({"detail": str(exc)}, status=400)
-        else:
-            fw = spec.get("Framework") or {}
-            universe_spec = (((fw.get("UniverseSelection") or {}).get("Parameters") or {}).get("query")) or {}
-        if not isinstance(universe_spec, dict) or not universe_spec:
-            return Response(
-                {"detail": "no universe_query_v1 found to fetch the ticker row"},
-                status=400,
-            )
-
-        try:
-            day, row = fetch_universe_row(
-                client,
-                universe_spec=universe_spec,
-                ticker=ticker,
-                as_of=str(body.get("as_of_date") or "").strip() or None,
-            )
-        except ValueError as exc:
-            return Response({"detail": str(exc)}, status=400)
-
-        if row is None:
-            return Response(
-                {
-                    "ticker": ticker,
-                    "date": day,
-                    "in_universe": False,
-                    "row": None,
-                    "per_rule": [],
-                    "decision": {"rule": None, "actions": []},
-                    "detail": f"{ticker} is not in this universe on {day}",
-                }
-            )
-
-        overrides = body.get("row_overrides")
-        if isinstance(overrides, dict):
-            row = {**row, **overrides}
-
-        out = evaluate_rule_table(
-            row, rules if isinstance(rules, list) else [], body.get("contexts")
-        )
-        return Response(
-            {
-                "ticker": ticker,
-                "date": day,
-                "in_universe": True,
-                "row": row,
-                "slot": slot,
-                **out,
-            }
-        )
+        # ADR 0025: schema 2 rule tables are retired; this route stays until #1008 removes it (#1007).
+        return _schema_2_retired()
 
 
 class StrategyPresetsView(APIView):

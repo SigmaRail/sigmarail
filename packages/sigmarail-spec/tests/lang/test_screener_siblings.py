@@ -96,11 +96,18 @@ def test_the_ratings_done_when_technical_and_setup_quality_ratings_validate():
 
 def test_columns_that_fail_the_point_in_time_check_stay_out_with_their_verdict():
     held = screener_held_out()
-    for name in ("high_growth_momentum_rating", "overall_score", "arq_revenue", "mrt_roe"):
+    for name in ("is_bull_market", "mrt_roe", "mrq_currentratio", "ary_ebitdamargin_industry_rank"):
         assert screener_catalog().get("row", name) is None, name
         assert held[name].failed_on is not None and not held[name].passes
         assert "unknown_field" in codes(universe({"type": "gt", "left": ref(name), "right": lit(0)}))
     assert not set(held) & set(screener_field_tables())
+
+
+def test_the_as_reported_fundamentals_and_the_ratings_join_the_catalog():
+    """ADR 0105 rule 6 and ADR 0106 (#983): their inputs are known by the session's close."""
+    for name in ("arq_revenue", "arq_datekey", "art_filings", "high_growth_momentum_rating",
+                 "valuation_rating", "overall_score", "is_leading_industry"):
+        assert screener_catalog().get("row", name) is not None, name
 
 
 def test_text_columns_are_the_admitted_enum_and_date_columns():

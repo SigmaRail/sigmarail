@@ -22,11 +22,13 @@
 -- - High Growth Momentum: SigmaRail near-term / multi-year / margin blend (CAN SLIM / Minervini oriented)
 --
 -- Dependencies:
--- - daily_fundamentals: All fundamental metrics (EPS, revenue, ratios)
+-- - daily_fundamentals: as-reported growth and the ART ratings inputs (ADR 0105, 0106 rule 1)
+-- - daily: pe, pb, ps of the previous session (ADR 0106 rule 2)
+-- - ticker_classification_daily: the industry label as of the session (ADR 0106 rule 3)
 -- - technical_ratings: setup_quality_rating, technical_composite
 -- - stage_analysis: stage_primary, stage_quality (Weinstein)
--- - market_regime_signals_daily: Bull/bear market state
 -- - industry_group_strength: Industry rankings
+-- The market flag is_bull_market is on screener_ratings_daily (ADR 0106 rule 4).
 -- - daily_metrics_derived: VCP breakout signals (Minervini)
 --
 -- Storage: ~100 MB per year (~35 columns × ~8000 tickers × 252 days)
@@ -37,9 +39,9 @@ CREATE TABLE IF NOT EXISTS screener_ratings
     `ticker` String COMMENT 'Equity ticker symbol',
     `date` Date COMMENT 'Trading session date',
     `growth_rating` Nullable(Float32) COMMENT 'Long-term steady growth rating (0-100) - 3-year EPS/Revenue CAGR, YoY acceleration [O\'Neil CAN SLIM "E" & "S"]',
-    `valuation_rating` Nullable(Float32) COMMENT 'Valuation rating (0-100) - P/E, PEG, Price/Book ratios vs industry',
-    `health_rating` Nullable(Float32) COMMENT 'Financial health rating (0-100) - Balance sheet, debt/equity, liquidity',
-    `profitability_rating` Nullable(Float32) COMMENT 'Profitability rating (0-100) - ROE, ROA, ROIC, margins',
+    `valuation_rating` Nullable(Float32) COMMENT 'Valuation rating (0-100): the average of absolute buckets of DAILY pe, pb and ps from the previous session within seven days (ADR 0106 rule 2); a ratio that is unknown, zero, negative or not finite is left out; unknown when none is usable',
+    `health_rating` Nullable(Float32) COMMENT 'Financial health rating (0-100): current ratio of the as-reported trailing year (art_currentratio) times 20, clamped to 0-100; unknown when the ratio is unknown',
+    `profitability_rating` Nullable(Float32) COMMENT 'Profitability rating (0-100): return on equity of the as-reported trailing year (art_roe) times 200, clamped to 0-100; unknown when ROE is unknown',
     `dividend_rating` Nullable(Float32) COMMENT 'Dividend quality rating (0-100) - Yield, payout ratio, growth consistency; not computed yet, so NULL',
     `high_growth_momentum_rating` Nullable(Float32) COMMENT 'High-growth momentum (0-100) - SigmaRail blend of ARQ YoY/QoQ growth, 3y CAGR, and TTM margins [CAN SLIM / Minervini oriented]',
     `fundamental_composite` Nullable(Float32) COMMENT 'Average of 5 core ratings (0-100) - growth, valuation, health, profitability, dividend; excludes high_growth_momentum (specialty rating); the uncomputed dividend pillar counts 0; NULL when any other pillar is NULL',
@@ -57,8 +59,7 @@ CREATE TABLE IF NOT EXISTS screener_ratings
     `screens_passed` UInt8 COMMENT 'Count of fundamental screens passed (0-6)',
     `has_vcp_setup` Nullable(Bool) COMMENT 'Has Volatility Contraction Pattern forming [Minervini]',
     `has_vcp_breakout` Nullable(Bool) COMMENT 'Has VCP breakout signal [Minervini]',
-    `is_bull_market` Nullable(Bool) COMMENT 'Market in bull regime (from market_regime_signals)',
-    `is_leading_industry` Nullable(Bool) COMMENT 'Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger)',
+    `is_leading_industry` Nullable(Bool) COMMENT 'Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger). The industry is the ticker\'s label in the latest classification snapshot on or before the session. No genuine snapshot exists before late 2026, so past sessions use, in effect, today\'s industry labels; classification_pit is the guard (ADR 0047 rule 4, 0106 rule 3)',
     `is_stage_2_advancing` Nullable(Bool) COMMENT 'In Weinstein Stage 2 [Stan Weinstein]',
     `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
@@ -75,7 +76,7 @@ COMMENT 'Consolidated ratings table - fundamental ratings, methodology scores, a
 
 -- Example 1: Find Minervini SEPA candidates
 -- SELECT ticker, date, minervini_score, screens_passed, has_vcp_setup
--- FROM screener_ratings
+-- FROM screener_ratings_daily
 -- WHERE date = today()
 --   AND minervini_score >= 7.5
 --   AND screens_passed >= 2
@@ -138,12 +139,11 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings (
     screens_passed,
     has_vcp_setup,
     has_vcp_breakout,
-    is_bull_market,
     is_leading_industry,
     is_stage_2_advancing,
     lastupdated
 )
-COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","stage_analysis","daily_metrics_derived","market_regime_signals_daily","technical_ratings","daily_valuation","tickers","industry_group_strength"],"chunk_size":"3m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_fundamentals":["mrt_roe","mrt_currentratio","mrt_grossmargin","mrt_netmargin","arq_revenue_growth_yoy","arq_eps_growth_yoy","arq_fcf_growth_yoy","arq_eps_growth_qoq","arq_eps_acceleration_qoq","arq_revenue_growth_qoq","arq_revenue_acceleration_qoq","ary_eps_growth_3y_cagr","ary_revenue_growth_3y_cagr"],"stage_analysis":["stage_code","stage_quality"],"daily_metrics_derived":["vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_consolidation_days_5pct_30d","breakout_signal"],"market_regime_signals_daily":["weekly_allocation_fraction"],"technical_ratings":["technical_composite"],"daily_valuation":["pb","pe","ps"],"tickers":["ticker","sicindustry"],"industry_group_strength":["industry_group_rank"]}}'
+COMMENT '{"order":82,"target":"screener_ratings","sources":["daily_fundamentals","stage_analysis","daily_metrics_derived","technical_ratings","daily","ticker_classification_daily","industry_group_strength"],"chunk_size":"3m","grain":"date","lookback":"7d","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_fundamentals":["arq_revenue_growth_yoy","arq_eps_growth_yoy","arq_fcf_growth_yoy","arq_eps_growth_qoq","arq_eps_acceleration_qoq","arq_revenue_growth_qoq","arq_revenue_acceleration_qoq","ary_eps_growth_3y_cagr","ary_revenue_growth_3y_cagr","art_roe","art_currentratio","art_grossmargin","art_netmargin"],"stage_analysis":["stage_code","stage_quality"],"daily_metrics_derived":["vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_consolidation_days_5pct_30d","breakout_signal"],"technical_ratings":["technical_composite"],"daily":["pb","pe","ps"],"ticker_classification_daily":["sicindustry"],"industry_group_strength":["industry_group_rank"]}}'
 AS
 SELECT
     ticker,
@@ -169,7 +169,6 @@ SELECT
     screens_passed,
     has_vcp_setup,
     has_vcp_breakout,
-    is_bull_market,
     is_leading_industry,
     is_stage_2_advancing,
     lastupdated
@@ -183,7 +182,8 @@ FROM (
         -- is NULL, never 0, so no data is never mistaken for a real zero. least/greatest
         -- skip NULL arguments (ClickHouse >= 24.12), so every clamp checks its input first.
         -- The joins run with join_use_nulls = 0: a missing row of a table whose column is not
-        -- Nullable is told by its empty key (`sa.ticker = ''`, `mrs.date = toDate(0)`).
+        -- Nullable is told by its empty key (`sa.ticker = ''`) or, for DAILY, by a row date
+        -- outside the seven days before the session.
         if(isFinite(df.ary_eps_growth_3y_cagr), df.ary_eps_growth_3y_cagr, NULL) AS _eps_cagr,
         if(isFinite(df.ary_revenue_growth_3y_cagr), df.ary_revenue_growth_3y_cagr, NULL) AS _rev_cagr,
         if(isFinite(df.arq_eps_growth_yoy), df.arq_eps_growth_yoy, NULL) AS _eps_yoy,
@@ -191,10 +191,10 @@ FROM (
         if(isFinite(df.arq_eps_growth_qoq), df.arq_eps_growth_qoq, NULL) AS _eps_qoq,
         if(isFinite(df.arq_revenue_growth_qoq), df.arq_revenue_growth_qoq, NULL) AS _rev_qoq,
         if(isFinite(df.arq_fcf_growth_yoy), df.arq_fcf_growth_yoy, NULL) AS _fcf_yoy,
-        if(isFinite(df.mrt_grossmargin), df.mrt_grossmargin, NULL) AS _gross_margin,
-        if(isFinite(df.mrt_netmargin), df.mrt_netmargin, NULL) AS _net_margin,
-        if(isFinite(df.mrt_currentratio), df.mrt_currentratio, NULL) AS _current_ratio,
-        if(isFinite(df.mrt_roe), df.mrt_roe, NULL) AS _roe,
+        if(isFinite(df.art_grossmargin), df.art_grossmargin, NULL) AS _gross_margin,
+        if(isFinite(df.art_netmargin), df.art_netmargin, NULL) AS _net_margin,
+        if(isFinite(df.art_currentratio), df.art_currentratio, NULL) AS _current_ratio,
+        if(isFinite(df.art_roe), df.art_roe, NULL) AS _roe,
         if(sa.ticker = '', NULL, sa.stage_quality) AS _stage_quality,
         if(tr.ticker = '', NULL, tr.technical_composite) AS _technical_composite,
 
@@ -204,48 +204,50 @@ FROM (
         ) AS growth_rating,
 
         -- Valuation Rating (0-100): cheaper absolute PE/PB/PS → higher score.
-        -- Source: daily_valuation (Sharadar daily). No industry-relative PE/PB/PS
-        -- ranks exist on daily_fundamentals; use transparent CASE buckets.
+        -- Source: DAILY's pe, pb and ps from the ticker's latest row dated before the session
+        -- and at most seven days back (ADR 0106 rule 2): a ratio's fundamentals side steps on
+        -- the filing date's own row, so that row is known only from the next session.
+        -- Transparent CASE buckets; no industry-relative ranks.
         -- Negative/zero/non-finite ratios are excluded from the average; if none
         -- is usable the rating is unavailable (NULL).
         (
-            if(dv.pe IS NULL OR NOT isFinite(dv.pe) OR dv.pe <= 0, 0.0,
+            if(dd.date < df.date - 7 OR dd.pe IS NULL OR NOT isFinite(dd.pe) OR dd.pe <= 0, 0.0,
                 multiIf(
-                    dv.pe < 10, 100.0,
-                    dv.pe < 15, 85.0,
-                    dv.pe < 20, 70.0,
-                    dv.pe < 25, 55.0,
-                    dv.pe < 35, 40.0,
-                    dv.pe < 50, 25.0,
+                    dd.pe < 10, 100.0,
+                    dd.pe < 15, 85.0,
+                    dd.pe < 20, 70.0,
+                    dd.pe < 25, 55.0,
+                    dd.pe < 35, 40.0,
+                    dd.pe < 50, 25.0,
                     10.0
                 )
             ) +
-            if(dv.pb IS NULL OR NOT isFinite(dv.pb) OR dv.pb <= 0, 0.0,
+            if(dd.date < df.date - 7 OR dd.pb IS NULL OR NOT isFinite(dd.pb) OR dd.pb <= 0, 0.0,
                 multiIf(
-                    dv.pb < 1, 100.0,
-                    dv.pb < 2, 85.0,
-                    dv.pb < 3, 70.0,
-                    dv.pb < 5, 55.0,
-                    dv.pb < 8, 40.0,
-                    dv.pb < 15, 25.0,
+                    dd.pb < 1, 100.0,
+                    dd.pb < 2, 85.0,
+                    dd.pb < 3, 70.0,
+                    dd.pb < 5, 55.0,
+                    dd.pb < 8, 40.0,
+                    dd.pb < 15, 25.0,
                     10.0
                 )
             ) +
-            if(dv.ps IS NULL OR NOT isFinite(dv.ps) OR dv.ps <= 0, 0.0,
+            if(dd.date < df.date - 7 OR dd.ps IS NULL OR NOT isFinite(dd.ps) OR dd.ps <= 0, 0.0,
                 multiIf(
-                    dv.ps < 1, 100.0,
-                    dv.ps < 2, 85.0,
-                    dv.ps < 4, 70.0,
-                    dv.ps < 6, 55.0,
-                    dv.ps < 10, 40.0,
-                    dv.ps < 15, 25.0,
+                    dd.ps < 1, 100.0,
+                    dd.ps < 2, 85.0,
+                    dd.ps < 4, 70.0,
+                    dd.ps < 6, 55.0,
+                    dd.ps < 10, 40.0,
+                    dd.ps < 15, 25.0,
                     10.0
                 )
             )
         ) / nullIf(
-            if(dv.pe IS NULL OR NOT isFinite(dv.pe) OR dv.pe <= 0, 0, 1) +
-            if(dv.pb IS NULL OR NOT isFinite(dv.pb) OR dv.pb <= 0, 0, 1) +
-            if(dv.ps IS NULL OR NOT isFinite(dv.ps) OR dv.ps <= 0, 0, 1),
+            if(dd.date < df.date - 7 OR dd.pe IS NULL OR NOT isFinite(dd.pe) OR dd.pe <= 0, 0, 1) +
+            if(dd.date < df.date - 7 OR dd.pb IS NULL OR NOT isFinite(dd.pb) OR dd.pb <= 0, 0, 1) +
+            if(dd.date < df.date - 7 OR dd.ps IS NULL OR NOT isFinite(dd.ps) OR dd.ps <= 0, 0, 1),
             0
         ) AS valuation_rating,
 
@@ -354,7 +356,6 @@ FROM (
             AND dmd.vcp_proximity_90d >= 0.90
         ) AS has_vcp_setup,
         (dmd.breakout_signal = 1) AS has_vcp_breakout,
-        if(mrs.date = toDate(0), NULL, mrs.weekly_allocation_fraction >= 0.50) AS is_bull_market,
         -- industry_group_rank = percent_rank of industry avg RS **across industries** (0-100,
         -- higher = stronger). The cut below is the top quartile OF INDUSTRY GROUPS, which is what
         -- "leading industry group" means: measured 2026-09-23 there were 298 industries with ranks
@@ -371,11 +372,24 @@ FROM (
     FROM daily_fundamentals df FINAL
     LEFT JOIN stage_analysis sa FINAL ON df.ticker = sa.ticker AND df.date = sa.date
     LEFT JOIN daily_metrics_derived dmd FINAL ON df.ticker = dmd.ticker AND df.date = dmd.date
-    LEFT JOIN market_regime_signals_daily mrs FINAL ON df.date = mrs.date
     LEFT JOIN technical_ratings tr FINAL ON df.ticker = tr.ticker AND df.date = tr.date
-    LEFT JOIN daily_valuation dv FINAL ON df.ticker = dv.ticker AND df.date = dv.date
-    LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON df.ticker = t.ticker
+    -- No row in the seven days before the session: the three ratios are unknown (0003).
+    ASOF LEFT JOIN (
+        SELECT ticker, date, pe, pb, ps FROM daily FINAL
+        WHERE date >= toDate({chunk_start_date:String}) - 7 AND date < toDate({chunk_end_date:String})
+    ) AS dd ON df.ticker = dd.ticker AND df.date > dd.date
+    -- The industry label as of the session: the latest snapshot on or before it (ADR 0047
+    -- rule 2, 0106 rule 3). Before late 2026 that is a seed row carrying today's label, with
+    -- classification_pit false on the screener rows.
+    ASOF LEFT JOIN (
+        SELECT ticker, date, sicindustry FROM ticker_classification_daily FINAL
+        WHERE date <= toDate({chunk_end_date:String})
+          AND ticker IN (
+              SELECT ticker FROM daily_fundamentals FINAL
+              WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+          )
+    ) AS c ON df.ticker = c.ticker AND df.date >= c.date
     LEFT JOIN industry_group_strength igs FINAL
-        ON df.date = igs.date AND t.sicindustry = igs.industry
+        ON df.date = igs.date AND c.sicindustry = igs.industry
     WHERE df.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 ) AS _sr_inner;

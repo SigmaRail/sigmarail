@@ -4,7 +4,9 @@
 CREATE TABLE IF NOT EXISTS art
 (
     `ticker` String COMMENT 'Ticker Symbol. Unique identifier for a security.',
-    `date` Date COMMENT 'Calendar Date (e.g., end of quarter) for which ART data is reported.',
+    `date` Date COMMENT 'Filing date: the SEC filing date of this row (SF1 date, the source datekey). The row counts from the session after it (ADR 0105).',
+    `reportperiod` Date COMMENT 'Report Period: the end date of the fiscal period this filing reports.',
+    `calendardate` Date COMMENT 'Calendar Date: the calendar quarter (annual: year) the report period is normalized to. Periods are compared by it.',
     `roa` Nullable(Float64) COMMENT 'kind=vendor_copy. Return on Average Assets (ART).',
     `roe` Nullable(Float64) COMMENT 'kind=vendor_copy. Return on Average Equity (ART).',
     `roic` Nullable(Float64) COMMENT 'kind=vendor_copy. Return on Invested Capital (ART).',
@@ -32,7 +34,7 @@ CREATE TABLE IF NOT EXISTS art
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date)
+ORDER BY (ticker, date, reportperiod)
 SETTINGS index_granularity = 8192
 COMMENT 'kind=vendor_copy layer=L1 target=art sf1_dimension=ART';
 
@@ -46,6 +48,8 @@ DROP VIEW IF EXISTS xform_art;
 CREATE VIEW IF NOT EXISTS xform_art (
     ticker,
     date,
+    reportperiod,
+    calendardate,
     roa,
     roe,
     roic,
@@ -70,69 +74,42 @@ CREATE VIEW IF NOT EXISTS xform_art (
     capex_abs,
     lastupdated
 )
-COMMENT '{"order":15,"target":"art","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ART","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","lastupdated","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"],"art":["lastupdated"]}}'
+COMMENT '{"order":15,"target":"art","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ART","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"sf1":["date","reportperiod","calendardate","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"]}}'
 AS
-WITH
-ticker_freshness_check AS (
-    SELECT
-        art.ticker,
-        count() as target_row_count,
-        max(art.lastupdated) as target_last_updated
-    FROM art art FINAL
-    WHERE art.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY art.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM sf1 FINAL
-    WHERE dimension = 'ART'
-      AND calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
-    GROUP BY ticker
-),
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-)
+-- One row per SF1 ART row, keyed on its filing date (ADR 0105 rule 1). A later filing of the
+-- same period is a second row and never overwrites the first. A row filed before its period
+-- end is a source error and is not loaded; the populate log counts them. The calendardate
+-- bound only prunes sf1's partitions: a period is filed on or after its end.
 SELECT
-    s1.ticker,
-    s1.calendardate AS date,
-    s1.roa,
-    s1.roe,
-    s1.roic,
-    s1.revenue,
-    s1.ebit,
-    s1.netinccmn,
-    s1.assetsavg,
-    s1.equityavg,
-    s1.invcapavg,
-    s1.currentratio,
-    s1.de,
-    s1.grossmargin,
-    s1.netmargin,
-    s1.gp,
-    s1.ebitda,
-    s1.epsdil,
-    s1.fcf,
-    s1.ncfo,
-    s1.capex,
-    s1.depamor,
-    s1.fxusd,
-    abs(s1.capex) AS capex_abs,
+    ticker,
+    date,
+    reportperiod,
+    calendardate,
+    roa,
+    roe,
+    roic,
+    revenue,
+    ebit,
+    netinccmn,
+    assetsavg,
+    equityavg,
+    invcapavg,
+    currentratio,
+    de,
+    grossmargin,
+    netmargin,
+    gp,
+    ebitda,
+    epsdil,
+    fcf,
+    ncfo,
+    capex,
+    depamor,
+    fxusd,
+    abs(capex) AS capex_abs,
     now() AS lastupdated
-FROM sf1 s1 FINAL
-WHERE s1.dimension = 'ART'
-  AND s1.calendardate BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-  AND s1.ticker IN (
-      SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
-  );
+FROM sf1 FINAL
+WHERE dimension = 'ART'
+  AND date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+  AND calendardate <= toDate({chunk_end_date:String}) + INTERVAL 1 YEAR
+  AND date >= reportperiod;

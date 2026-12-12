@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -148,7 +147,6 @@ def run_v3_package(
     )
     staged = stage_lean_project(workspace, job_id=job_id, strategy_id=strategy_id)
     project = staged.root
-    shutil.copyfile(project / "sigmarail_lab" / "v3" / "lean_main.py", project / "main.py")
     project_config_path = project / "config.json"
     project_config = json.loads(project_config_path.read_text(encoding="utf-8"))
     project_config["algorithm-type-name"] = "SigmaRailV3Algorithm"

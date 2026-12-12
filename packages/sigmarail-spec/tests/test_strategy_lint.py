@@ -336,25 +336,7 @@ def test_valid_column_refs_are_silent() -> None:
     assert lint(doc) == []
 
 
-# --- committed parameter artifact (R5) ------------------------------------------------
-
-def test_artifact_loader_reads_types(tmp_path) -> None:
-    import json as _json
-
-    path = tmp_path / "t.json"
-    path.write_text(_json.dumps({"types": {"SomeAlpha": ["a", "b"], "LeanBuiltin": None}}))
-    assert spec_lint.runtime_kwargs_from_artifact(path) == {
-        "SomeAlpha": {"a", "b"},
-        "LeanBuiltin": None,
-    }
-
-
-def test_artifact_loader_returns_none_when_unreadable(tmp_path) -> None:
-    assert spec_lint.runtime_kwargs_from_artifact(tmp_path / "missing.json") is None
-    bad = tmp_path / "bad.json"
-    bad.write_text("{not json")
-    assert spec_lint.runtime_kwargs_from_artifact(bad) is None
-
+# --- the retired runtime type table (R5) -------------------------------------------
 
 def test_known_but_uncheckable_type_skips_e201_but_passes_e200() -> None:
     """A Lean built-in is a valid Type whose parameters cannot be introspected here."""
@@ -367,13 +349,10 @@ def test_unknown_type_still_rejected_when_table_is_present() -> None:
     assert "E200" in codes(spec_lint.lint_spec(doc, column_map=COLUMNS, runtime_kwargs={"X": None}))
 
 
-def test_committed_artifact_exists_and_is_well_formed() -> None:
-    """The gate reads this in the Studio process, where sigmarail_lab is not importable."""
-    table = spec_lint.runtime_kwargs_from_artifact()
-    assert table, "packaged runtime_param_table.json is missing or malformed"
-    assert len(table) >= 50
-    assert any(v is not None for v in table.values()), "no type has checkable parameters"
-    assert any(v is None for v in table.values()), "no known-but-uncheckable type"
+def test_no_runtime_table_is_resolved_once_schema_2_is_retired() -> None:
+    """ADR 0025, #1007: the Spec no longer generates the schema 2 runtime's table."""
+    assert spec_lint.resolve_runtime_kwargs() is None
+    assert not hasattr(spec_lint, "ARTIFACT_PATH") and not hasattr(spec_lint, "runtime_kwargs_from_artifact")
 
 
 # --- precision pins (2026-10-02 corpus audit) -----------------------------------------

@@ -240,31 +240,6 @@ def _merge_framework_slot(slot_obj: dict[str, Any], override: dict[str, Any]) ->
             slot_obj[key] = copy.deepcopy(value)
 
 
-def validate_composed_spec(spec: dict[str, Any]) -> tuple[bool, str | None]:
-    """Validate the executable strategy against the canonical SigmaRail Spec schema."""
-    try:
-        from jsonschema import Draft202012Validator
-        from sigmarail_spec import get_document
-
-        schema_document = get_document("strategy/execution.json")
-        schema = schema_document["executable_strategy_schema"]
-        errors = sorted(
-            Draft202012Validator(schema).iter_errors(spec),
-            key=lambda error: tuple(str(part) for part in error.absolute_path),
-        )
-    except Exception as exc:
-        return False, f"SigmaRail strategy schema could not be loaded: {exc}"
-    if errors:
-        detail = "; ".join(
-            f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
-            for error in errors[:8]
-        )
-        if len(errors) > 8:
-            detail += f"; and {len(errors) - 8} more validation error(s)"
-        return False, detail
-    return True, None
-
-
 __all__ = [
     "STRATEGY_TEMPLATES_DIR",
     "compose_assembled_ensemble_v1",
@@ -272,5 +247,4 @@ __all__ = [
     "list_strategy_templates",
     "load_framework_catalog",
     "suggest_ir_id",
-    "validate_composed_spec",
 ]

@@ -197,7 +197,14 @@ def _claim_pending_job() -> dict[str, Any] | None:
         schema_version = configuration.get("strategy_schema_version") or 1
         v3_run_spec = configuration.get("v3_run_spec")
         is_v3 = str(schema_version) == "3" and strategy.get("kind") == "sigmarail.strategy"
-        if is_v3 and not isinstance(v3_run_spec, dict):
+        if not is_v3:
+            # ADR 0025: schema 2 is retired; a job queued before the submit refused it fails (#1007).
+            reference.status = "failed"
+            reference.error_message = ("This strategy is in the older format, which can no longer be backtested. "
+                                       "Only version 3 strategies run.")
+            reference.save(update_fields=["status", "error_message", "updated_at"])
+            return {"invalid": True, "job_id": reference.job_id, "error": reference.error_message}
+        if not isinstance(v3_run_spec, dict):
             # ADR 0007: a version 3 run states its run spec; never fill one in here.
             reference.status = "failed"
             reference.error_message = "Queued version 3 backtest is missing its run spec."
@@ -236,9 +243,8 @@ def _claim_pending_job() -> dict[str, Any] | None:
                 for key, value in evaluation.items()
                 if key in {"initial-cash", "benchmark", "run-costs"} and value is not None
             },
+            "v3_run_spec": v3_run_spec,
         }
-        if is_v3:
-            claimed["v3_run_spec"] = v3_run_spec
         return claimed
 
 

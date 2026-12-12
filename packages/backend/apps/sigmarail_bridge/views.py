@@ -287,6 +287,11 @@ def _strategy_json(reference: WorkspaceStrategyReference) -> dict:
     }
 
 
+#: A backtest of a schema 2 strategy is refused before any job is recorded (ADR 0025, #1007).
+SCHEMA_2_RETIRED = ("This strategy is in the older format, which can no longer be backtested. Only version 3 "
+                    "strategies run.")
+
+
 def is_v3_strategy(reference) -> bool:
     """A saved strategy runs on the version 3 path only when it is a v3 document."""
     return strategy_store.is_v3_reference(reference)
@@ -989,14 +994,17 @@ class DomainAPIRouteView(APIView):
                 base_ir_id = str(request_payload.get("base_ir_id") or "").strip()
                 base_strategy = _accessible_strategy(workspace, request.user, base_ir_id) if base_ir_id else None
                 if base_strategy is not None:
-                    if is_v3_strategy(base_strategy):
-                        diagnostics = v3_document_diagnostics(base_strategy.spec)
-                        if diagnostics is not None:
-                            return Response(
-                                {"detail": "The saved version 3 strategy document is not runnable.",
-                                 "code": "invalid_strategy_document", "diagnostics": diagnostics},
-                                status=status.HTTP_400_BAD_REQUEST,
-                            )
+                    if not is_v3_strategy(base_strategy):
+                        # ADR 0025: schema 2 is retired; its runs can only fail (#1007).
+                        return Response({"detail": SCHEMA_2_RETIRED, "code": "schema_2_retired"},
+                                        status=status.HTTP_400_BAD_REQUEST)
+                    diagnostics = v3_document_diagnostics(base_strategy.spec)
+                    if diagnostics is not None:
+                        return Response(
+                            {"detail": "The saved version 3 strategy document is not runnable.",
+                             "code": "invalid_strategy_document", "diagnostics": diagnostics},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
                     optimizer_snapshot = (base_strategy.spec, base_strategy.content_hash
                                           or strategy_store.content_hash(base_strategy.spec))
 
@@ -1059,6 +1067,10 @@ class DomainAPIRouteView(APIView):
                 if strategy is None:
                     return Response({"detail": "Strategy spec not found in this workspace."},
                                     status=status.HTTP_404_NOT_FOUND)
+                if not is_v3_strategy(strategy):
+                    # ADR 0025: schema 2 is retired; only a version 3 strategy runs (#1007).
+                    return Response({"detail": SCHEMA_2_RETIRED, "code": "schema_2_retired"},
+                                    status=status.HTTP_400_BAD_REQUEST)
                 job_id = str(request_payload.get("job_id") or "").strip() or str(uuid.uuid4())
                 request_payload["job_id"] = job_id
                 algorithm_json = json.dumps(strategy.spec, separators=(",", ":"), sort_keys=True)
@@ -1114,36 +1126,29 @@ class DomainAPIRouteView(APIView):
                                         status=status.HTTP_400_BAD_REQUEST)
                     evaluation["benchmark"] = benchmark
                 # ADR 0007: every run states its fees and slippage; no defaults.
-                from sigmarail_spec.run_costs import ExpressionCosts, RunCostsError, parse_run_costs
+                from sigmarail_spec.run_costs import RunCostsError, parse_run_costs
 
                 try:
                     run_costs = parse_run_costs(request_payload.get("cost_assumptions"))
                 except RunCostsError as exc:
                     return Response({"detail": str(exc), "code": "invalid_costs"},
                                     status=status.HTTP_400_BAD_REQUEST)
-                if not is_v3_strategy(strategy) and isinstance(run_costs, ExpressionCosts):
-                    # ADR 0046 and 0025: expression costs run on the version 3 path only.
-                    return Response({"detail": "Expression costs (schema_version 2) apply to version 3 strategies; "
-                                               "this strategy takes version 1 costs.", "code": "invalid_costs"},
-                                    status=status.HTTP_400_BAD_REQUEST)
                 request_payload["cost_assumptions"] = run_costs.to_dict()
                 evaluation["run-costs"] = run_costs.to_json()
-                v3_run_spec = None
-                if is_v3_strategy(strategy):
-                    diagnostics = v3_document_diagnostics(strategy.spec)
-                    if diagnostics is not None:
-                        return Response(
-                            {"detail": "The saved version 3 strategy document is not runnable.",
-                             "code": "invalid_strategy_document", "diagnostics": diagnostics},
-                            status=status.HTTP_400_BAD_REQUEST,
-                        )
-                    v3_run_spec, problem = _v3_run_spec(
-                        {"start_date": parsed_start.isoformat(), "end_date": parsed_end.isoformat()},
-                        evaluation, run_costs,
+                diagnostics = v3_document_diagnostics(strategy.spec)
+                if diagnostics is not None:
+                    return Response(
+                        {"detail": "The saved version 3 strategy document is not runnable.",
+                         "code": "invalid_strategy_document", "diagnostics": diagnostics},
+                        status=status.HTTP_400_BAD_REQUEST,
                     )
-                    if problem:
-                        return Response({"detail": problem, "code": "invalid_run_settings"},
-                                        status=status.HTTP_400_BAD_REQUEST)
+                v3_run_spec, problem = _v3_run_spec(
+                    {"start_date": parsed_start.isoformat(), "end_date": parsed_end.isoformat()},
+                    evaluation, run_costs,
+                )
+                if problem:
+                    return Response({"detail": problem, "code": "invalid_run_settings"},
+                                    status=status.HTTP_400_BAD_REQUEST)
                 try:
                     backtest_reference = WorkspaceBacktestReference.objects.create(
                         tenant=workspace,
@@ -1162,19 +1167,18 @@ class DomainAPIRouteView(APIView):
                         }
                         | {
                             "strategy_title": strategy.title,
-                            "strategy_schema_version": strategy.spec_schema_version or 1,
+                            "strategy_schema_version": strategy.spec_schema_version,
                             "evaluation": evaluation,
-                        }
-                        | ({"v3_run_spec": v3_run_spec} if v3_run_spec is not None else {}),
+                            "v3_run_spec": v3_run_spec,
+                        },
                     )
                 except IntegrityError:
                     return Response(
                         {"detail": "This backtest job ID is already registered."},
                         status=status.HTTP_409_CONFLICT,
                     )
-                if v3_run_spec is not None:
-                    # ADR 0051 rule 5: a revision that has run keeps its mask for good.
-                    stored_screens.run_admitted(ir_id, strategy.spec, strategy_hash)
+                # ADR 0051 rule 5: a revision that has run keeps its mask for good.
+                stored_screens.run_admitted(ir_id, strategy.spec, strategy_hash)
                 # PostgreSQL is the shared control plane for the API, MCP,
                 # and Linux worker. Queue here and let the worker claim the
                 # pinned strategy; do not fall through to Studio's legacy

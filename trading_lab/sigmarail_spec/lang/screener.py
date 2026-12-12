@@ -87,6 +87,8 @@ SCREENER_SCALE_FREE = frozenset({
     "price_vs_sma10w", "price_vs_sma30w", "price_vs_sma50d", "price_vs_sma50w", "sma10w_slope",
     "sma30w_slope", "sma50w_slope", "insider_days_since_open_buy", "insider_open_buys_90d",
     "insider_open_sells_90d",
+    # A 0-100 rating, admitted with ADR 0106 (#983).
+    "high_growth_momentum_rating",
 })
 """Numbers whose names look priced but that are ratios, percentages or ratings (basis ``none``)."""
 
@@ -97,8 +99,12 @@ SCREENER_FLAGS = frozenset({
     "price_70pct_above_52w_low", "price_within_25pct_52w_high", "minervini_tt_all_conditions_full",
     "minervini_tt_all_conditions_light", "minervini_tt_all_conditions_enhanced",
     "insider_cluster_buy_flag", "inst_calendardate_complete",
+    # As-reported growth flags, admitted with ADR 0105 (#983): 1, 0 or unknown.
+    "arq_eps_acceleration_qoq", "arq_revenue_acceleration_qoq", "arq_eps_acceleration_q2",
+    "arq_eps_acceleration_q3", "arq_revenue_acceleration_q2", "arq_revenue_acceleration_q3",
+    "arq_pmi_up_q2", "arq_pmi_up_q3", "ary_eps_acceleration_fy", "ary_revenue_acceleration_fy",
 })
-"""``UInt8`` columns that are 1/0 flags by name, exposed as true/false."""
+"""Integer columns that are 1/0 flags by name, exposed as true/false."""
 
 SCREENER_STRINGS_AS_TEXT = frozenset({"date"})
 """Columns without a language type, exposed as text. ``date`` is an ISO-8601 session date.

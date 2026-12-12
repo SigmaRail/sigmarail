@@ -36,8 +36,8 @@ CREATE TABLE IF NOT EXISTS screener_ratings_daily
     `screens_passed` UInt8 COMMENT 'From screener_ratings',
     `has_vcp_setup` Nullable(Bool) COMMENT 'From screener_ratings',
     `has_vcp_breakout` Nullable(Bool) COMMENT 'From screener_ratings',
-    `is_bull_market` Nullable(Bool) COMMENT 'From screener_ratings',
-    `is_leading_industry` Nullable(Bool) COMMENT 'From screener_ratings',
+    `is_bull_market` Nullable(Bool) COMMENT 'Market in bull regime: weekly_allocation_fraction >= 0.50 in market_regime_signals_daily for the session; unknown without a row (ADR 0106 rule 4)',
+    `is_leading_industry` Nullable(Bool) COMMENT 'From screener_ratings: industry_group_rank >= 75 for the ticker\'s industry label in the latest classification snapshot on or before the session. Past sessions use, in effect, today\'s industry labels; classification_pit is the guard (ADR 0047 rule 4, 0106 rule 3)',
     `is_stage_2_advancing` Nullable(Bool) COMMENT 'From screener_ratings',
     `accumulation_distribution_rating` Nullable(UInt8) COMMENT 'From accumulation_distribution_rating',
     `volume_score` Nullable(Float32) COMMENT 'ADR volume_score',
@@ -102,7 +102,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings_daily (
     `volume_ratio_score`,
     `obv_score`
 )
-COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"screener_ratings":["growth_rating","valuation_rating","health_rating","profitability_rating","dividend_rating","high_growth_momentum_rating","fundamental_composite","weinstein_score","oneil_score","minervini_score","overall_score","classification","screen_eps_yearly","screen_eps_quarterly","screen_revenue_yearly","screen_revenue_quarterly","screen_combo_yearly","screen_combo_quarterly","screens_passed","has_vcp_setup","has_vcp_breakout","is_bull_market","is_leading_industry","is_stage_2_advancing"],"technical_ratings":["technical_rating","setup_quality_rating","technical_composite"],"accumulation_distribution_rating":["volume_score","pocket_pivot_score","volume_ratio_score","obv_score","accumulation_distribution_rating"]}}'
+COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating","market_regime_signals_daily"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"screener_ratings":["growth_rating","valuation_rating","health_rating","profitability_rating","dividend_rating","high_growth_momentum_rating","fundamental_composite","weinstein_score","oneil_score","minervini_score","overall_score","classification","screen_eps_yearly","screen_eps_quarterly","screen_revenue_yearly","screen_revenue_quarterly","screen_combo_yearly","screen_combo_quarterly","screens_passed","has_vcp_setup","has_vcp_breakout","is_leading_industry","is_stage_2_advancing"],"technical_ratings":["technical_rating","setup_quality_rating","technical_composite"],"accumulation_distribution_rating":["volume_score","pocket_pivot_score","volume_ratio_score","obv_score","accumulation_distribution_rating"],"market_regime_signals_daily":["weekly_allocation_fraction"]}}'
 AS
 SELECT
     sr.ticker AS ticker,
@@ -132,7 +132,8 @@ SELECT
     sr.screens_passed,
     sr.has_vcp_setup,
     sr.has_vcp_breakout,
-    sr.is_bull_market,
+    -- One value per session, as transform 82 computed it before ADR 0106 rule 4.
+    if(mrs.date = toDate(0), NULL, mrs.weekly_allocation_fraction >= 0.50) AS is_bull_market,
     sr.is_leading_industry,
     sr.is_stage_2_advancing,
     if(adr.ticker = '', NULL, adr.accumulation_distribution_rating) AS accumulation_distribution_rating,
@@ -147,4 +148,7 @@ LEFT JOIN technical_ratings AS tr FINAL
 LEFT JOIN accumulation_distribution_rating AS adr FINAL
     ON sr.ticker = adr.ticker AND sr.date = adr.date
    AND adr.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+LEFT JOIN market_regime_signals_daily AS mrs FINAL
+    ON sr.date = mrs.date
+   AND mrs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 WHERE sr.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};
