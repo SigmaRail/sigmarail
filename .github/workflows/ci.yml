@@ -91,6 +91,8 @@ jobs:
           fi
       - name: Extension contracts match their SQL manifests
         run: python tools/generate_extension_contracts.py --check
+      - name: The user guide's glossary matches the Spec glossary
+        run: python tools/generate_guide_glossary.py --check
       # The transform SQL tests run each view in `clickhouse local` and skip without the binary
       # (needs_local, #1030). Copy it from the test stack's server image, pinned by digest, so
       # they run on every Python change, src/sigmarail/sql/ included.

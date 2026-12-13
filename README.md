@@ -41,6 +41,12 @@ SigmaRail's MCP connector describes the platform, its datasets, expressions, and
 to AI agents as they work. Agents can use that information to draft screens and
 strategy specifications for you to review and backtest.
 
+## User guide
+
+The [user guide](docs/guide/README.md) shows how to use SigmaRail Studio and SigmaRail MCP,
+from screening stocks to paper trading. It is being written; its
+[glossary](docs/guide/glossary.md) defines the terms Studio uses.
+
 ## Get started
 
 The commands below install SigmaRail's data and screening tools. They do not start

@@ -1,0 +1,20 @@
+# SigmaRail user guide
+
+How to use SigmaRail: find stocks, turn an idea into a strategy, test it on history, and run it
+on a paper account. This guide is for people using SigmaRail Studio or SigmaRail MCP. For how
+SigmaRail is built, see the [architecture documents](../architecture/README.md).
+
+The guide is being written. Pages marked **Planned** list what they will cover; until then,
+Studio's Learn panel explains each screen and term in place.
+
+## Reading order
+
+1. [Getting started](getting-started.md): what SigmaRail does and the path from idea to paper trading. **Planned**
+2. [Screening stocks](screening.md): Screens, Charts, Watchlists and Market. **Planned**
+3. [Writing a strategy](writing-a-strategy/README.md): the five steps every strategy has, one page each. **Planned**
+4. [Backtests](backtests.md): running a backtest and reading its results. **Planned**
+5. [Paper trading](paper-trading.md): deploying a strategy to a paper account and watching it. **Planned**
+6. [Working with an AI agent](agents-and-mcp.md): using SigmaRail MCP from an assistant. **Planned**
+
+[Glossary](glossary.md): every term the guide and Studio use, generated from the same
+definitions Studio's Learn panel shows.
