@@ -81,13 +81,13 @@ def complete_expression(text: str, caret: int, site: str, document: dict[str, An
     suggestion is ``{text, ns, name, title, meaning}``, ``text`` being its exact spelling. An
     unknown site has no names to offer, so it gives no word.
     """
-    from sigmarail_spec.lang.complete import complete_text
+    from sigmarail_spec.lang.complete import UnknownSiteError, complete_text
 
+    # Only an unknown site means "nothing to offer"; any other error is a fault and reaches the
+    # caller as a GraphQL error.
     try:
         completion = complete_text(text, caret, site, document)
-    except PydanticValidationError:
-        raise
-    except ValueError:
+    except UnknownSiteError:
         return {"word": None, "suggestions": []}
     return {
         "word": list(completion.word) if completion.word is not None else None,

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail_spec.lang.complete import Completion, Suggestion, complete_text, word_at
+from sigmarail_spec.lang.complete import Completion, Suggestion, UnknownSiteError, complete_text, word_at
 
 SPEC = Path(__file__).resolve().parents[2]
 DOC = json.loads((SPEC / "examples/v3/trend-template-breakout.json").read_text())
@@ -95,5 +95,5 @@ def test_at_most_eight_suggestions():
 
 
 def test_an_unknown_site_is_refused():
-    with pytest.raises(ValueError, match="unknown expression site"):
+    with pytest.raises(UnknownSiteError, match="unknown expression site"):
         complete_text("px.c", 4, "universe.nowhere", DOC)

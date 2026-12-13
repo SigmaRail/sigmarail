@@ -22,6 +22,10 @@ from .text import _KEYWORDS, _QUERY_SITE, _RULE_SITE, _TOKEN, Span, TextError, _
 MAX_SUGGESTIONS = 8
 
 
+class UnknownSiteError(ValueError):
+    """``site`` names no expression place this module completes: no names can be offered there."""
+
+
 @dataclass(frozen=True)
 class Suggestion:
     """One name the word could be: ``text`` is its exact spelling, inserted in place of the word."""
@@ -101,7 +105,7 @@ def _site(site: str, document: Mapping[str, Any]) -> tuple[list[Any], frozenset[
         return list(screener_catalog()) + _param_specs(doc), QUERY_NAMESPACES, doc.defs
     rule_site = _RULE_SITE.match(site)
     if rule_site is None:
-        raise ValueError(f"unknown expression site {site!r}")
+        raise UnknownSiteError(f"unknown expression site {site!r}")
     return list(rules_catalog(doc)), SLOT_RULES[rule_site.group(1)].namespaces, doc.defs
 
 
@@ -121,7 +125,7 @@ def complete_text(text: str, caret: int, site: str, document: Mapping[str, Any],
     two characters, a name or title that holds it. A whole keyword (``and``, ``true``) is not
     completed. Names whose spelling starts with the word come first, then names that start with
     it; otherwise the catalog's order is kept. ``site`` is as :func:`.text.check_text` takes it;
-    an unknown site raises ValueError.
+    an unknown site raises :class:`UnknownSiteError`.
     """
     specs, namespaces, defs = _site(site, document)
     found = word_at(text, caret)
@@ -161,4 +165,4 @@ def complete_text(text: str, caret: int, site: str, document: Mapping[str, Any],
     return Completion(span, [s for _, s in ranked[:limit]])
 
 
-__all__ = ["MAX_SUGGESTIONS", "Completion", "Suggestion", "complete_text", "word_at"]
+__all__ = ["MAX_SUGGESTIONS", "Completion", "Suggestion", "UnknownSiteError", "complete_text", "word_at"]
