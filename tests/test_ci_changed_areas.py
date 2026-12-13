@@ -102,6 +102,7 @@ def test_markdown_generated_from_source_comes_from_the_contracts_table():
     # "Regenerate with" command; rows written by hand are not among them.
     assert ci.generated_patterns() == [
         "packages/sigmarail-spec/src/sigmarail_spec/data/**",
+        "docs/guide/glossary.md",
         "packages/sigmarail-spec/spec/sources.lock.json",
         "trading_lab/sigmarail_spec/**",
         "packages/sigmarail-spec/tests/fixtures/editing/**",

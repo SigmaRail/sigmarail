@@ -39,6 +39,7 @@ Every file that is generated from another, or copied from it, has a CI check tha
 | File | Made from | Check | Regenerate with |
 |---|---|---|---|
 | `packages/sigmarail-spec/src/sigmarail_spec/data/**` (field and expression catalogs, slot and authoring documents, MCP index, capability and glossary copies) | Spec sources, `glossary.json`, SigmaRail SQL and lineage | `build.py --check` (CI `spec` job) | `python packages/sigmarail-spec/tools/build.py` |
+| `docs/guide/glossary.md` | `packages/sigmarail-spec/glossary.json` (ADR 0108) | `generate_guide_glossary.py --check` (CI unit job) | `python tools/generate_guide_glossary.py` |
 | `packages/sigmarail-spec/spec/sources.lock.json` | hashes of the paths in `SOURCES` | `build.py --check` | `python packages/sigmarail-spec/tools/build.py --write-lock` |
 | `trading_lab/sigmarail_spec/**` | the Spec runtime subset | `sync_lean_vendor.py --destination trading_lab/sigmarail_spec` (CI `spec` job) | `python packages/sigmarail-spec/tools/sync_lean_vendor.py --destination trading_lab/sigmarail_spec --write` |
 | `packages/sigmarail-spec/tests/fixtures/editing/**` | `tools/editing_fixtures.py` | `test_edits.py` (stale or missing fixture fails) | `python packages/sigmarail-spec/tools/editing_fixtures.py` |

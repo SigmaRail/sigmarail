@@ -655,8 +655,13 @@ def check_text(text: str, site: str, document: Mapping[str, Any]) -> Checked:
     ``<slot>.rules[<i>].when``. A Universe site runs :func:`check_query`; a rule ``when`` runs
     :func:`validate_rules` with the slot's namespaces and the catalog the document gives its rules.
     No rule is added here. Each diagnostic carries the span of the node it names.
+
+    The document is read only as the site's context: its defs, the params' types, the query's
+    fields, whether it has a regime, the group limits' ``by`` and the site itself. An unfinished
+    draft elsewhere in the document is not this site's problem, so it is not reported here
+    (``validate_document`` reports it). A def or param the text names that the document lacks is.
     """
-    from ..document import DocumentError, inline_defs, parse_document  # the document imports this package
+    from ..document import DocumentError, inline_defs  # the document imports this package
 
     query_site = _QUERY_SITE.match(site)
     rule_site = _RULE_SITE.match(site)
@@ -674,10 +679,7 @@ def check_text(text: str, site: str, document: Mapping[str, Any]) -> Checked:
             out.append(replace(d, span=_span_for(rel, spans) if rel is not None else None))
         return out
 
-    try:
-        doc = parse_document(dict(document))
-    except DocumentError as exc:
-        return Checked(tree, None, exc.diagnostics or [Diagnostic("invalid_document", "$", str(exc))])
+    doc = _context(document)
     try:
         expanded = _ADAPTER.validate_python(inline_defs(tree.model_dump(mode="json"), doc.defs))
     except DocumentError as exc:
@@ -692,6 +694,56 @@ def check_text(text: str, site: str, document: Mapping[str, Any]) -> Checked:
     return _check_rule_site(tree, expanded, doc, site, rule_site, spanned)
 
 
+def _get(data: Any, *keys: str) -> Any:
+    for key in keys:
+        data = data.get(key) if isinstance(data, Mapping) else None
+    return data
+
+
+def _context(document: Mapping[str, Any]) -> Any:
+    """The parts of ``document`` a site's check reads, each kept only where the document states it.
+
+    The result has the attributes :func:`rules_catalog` and ``_param_specs`` read, so the check
+    uses the same catalog as ``validate_document``; nothing is filled in. A query field that
+    isn't a valid expression yet, a param without a type and a group limit without a ``by`` are
+    left out, so a site that reads one gets that site's own unknown-field diagnostic.
+    """
+    from types import SimpleNamespace
+
+    from ..document import DocumentError, inline_defs
+
+    def mapping(*keys: str) -> Mapping[str, Any]:
+        value = _get(document, *keys)
+        return value if isinstance(value, Mapping) else {}
+
+    def items(*keys: str) -> list[Any]:
+        value = _get(document, *keys)
+        return value if isinstance(value, list) else []
+
+    defs = dict(mapping("defs"))
+    params = {name: SimpleNamespace(type=spec.get("type")) for name, spec in mapping("params").items()
+              if isinstance(spec, Mapping) and spec.get("type") in ("number", "bool", "string")}
+    fields: dict[str, Node] = {}
+    for name, raw in mapping("universe", "query", "fields").items():
+        try:
+            fields[name] = _ADAPTER.validate_python(inline_defs(raw, defs))
+        except (DocumentError, ValidationError):
+            continue
+    groups = [SimpleNamespace(by=g["by"]) for g in items("portfolio", "allocation", "groups")
+              if isinstance(g, Mapping) and isinstance(g.get("by"), str)]
+    rules = {slot: len(items(slot, "rules")) for slot in ("universe", "alpha", "portfolio", "risk", "execution")}
+    order_by = items("universe", "query", "order_by")
+    return SimpleNamespace(
+        defs=defs,
+        params=params,
+        universe=SimpleNamespace(query=SimpleNamespace(
+            fields=fields, order_by_count=len(order_by))),
+        regime=_get(document, "regime"),
+        portfolio=SimpleNamespace(allocation=SimpleNamespace(groups=groups)),
+        rule_count=rules,
+    )
+
+
 def _walk(node: Node, path: str = ""):
     yield path, node
     for part, child in node.children():
@@ -704,26 +756,24 @@ def _join(path: str, part: str) -> str:
 
 def _check_query_site(tree, expanded, doc, site, m, spanned) -> Checked:
     from ..document import _param_specs, prefixed
-    from .query import QUERY_NAMESPACES, OrderKey, check_query
+    from .query import QUERY_NAMESPACES, OrderKey, Query, check_query
     from .schema import CheckContext, FieldCatalog
     from .screener import screener_catalog
 
-    query = doc.universe.query
+    # Only the site's own expression is checked, so the rest of the query may be unfinished.
     kind = m.group(1)
     if kind == "where":
-        query = query.model_copy(update={"where": expanded})
+        query = Query.model_construct(fields={}, where=expanded, order_by=[], limit=None)
     elif kind == "limit":
-        query = query.model_copy(update={"limit": expanded})
+        query = Query.model_construct(fields={}, where=None, order_by=[], limit=expanded)
     elif m.group(2) is not None:
-        query = query.model_copy(update={"fields": {**query.fields, m.group(2): expanded}})
+        query = Query.model_construct(fields={m.group(2): expanded}, where=None, order_by=[], limit=None)
     else:
         i = int(m.group(3))
-        keys = list(query.order_by)
-        if i > len(keys):
+        if i > doc.universe.query.order_by_count:
             raise ValueError(f"no sort key at {site!r}")
-        key = keys[i] if i < len(keys) else OrderKey(expr=expanded)
-        keys[i:i + 1] = [key.model_copy(update={"expr": expanded})]
-        query = query.model_copy(update={"order_by": keys})
+        # check_query names a key by its index; the keys before it are this one again, and filtered out below.
+        query = Query.model_construct(fields={}, where=None, order_by=[OrderKey(expr=expanded)] * (i + 1), limit=None)
     catalog = FieldCatalog(list(screener_catalog()) + _param_specs(doc))
     diags = prefixed("universe.query", check_query(query, catalog))
     diags = [d for d in diags if _relative(d.path, site) is not None]
@@ -734,16 +784,15 @@ def _check_query_site(tree, expanded, doc, site, m, spanned) -> Checked:
 def _check_rule_site(tree, expanded, doc, site, m, spanned) -> Checked:
     from ..document import prefixed, rules_catalog
     from ..rules.slots import SLOT_RULES
-    from ..rules.validate import validate_rules
+    from ..rules.validate import _check as check_when
     from .schema import CheckContext
 
     slot, i = m.group(1), int(m.group(2))
-    rules = list(getattr(getattr(doc, slot), "rules", None) or [])
-    if i >= len(rules):
+    if i >= doc.rule_count[slot]:
         raise ValueError(f"no rule at {site!r}")
-    rules[i] = rules[i].model_copy(update={"when": expanded})
+    # validate_rules' check of one when: this rule's label and actions, and the other rules, may be unfinished.
     catalog = rules_catalog(doc)
-    diags = prefixed(slot, validate_rules(rules, slot, catalog))
+    diags = prefixed(slot, check_when(expanded, catalog, SLOT_RULES[slot].namespaces, f"rules[{i}].when", "bool"))
     diags = [d for d in diags if _relative(d.path, site) is not None]
     typed = expanded.check(CheckContext(catalog, SLOT_RULES[slot].namespaces, "python"), "")
     return Checked(tree, typed.type if typed is not None else None, spanned(diags))

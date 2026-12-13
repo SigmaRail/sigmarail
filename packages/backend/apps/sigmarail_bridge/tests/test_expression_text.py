@@ -95,6 +95,22 @@ def test_parse_returns_the_stored_tree_and_its_type(member, tenant):
     }
 
 
+def test_a_condition_checks_on_a_draft_whose_overflow_choice_is_still_empty(member, tenant):
+    # A new strategy before the author picks what happens to money that doesn't fit (#1120 e2e).
+    draft = example("spy-buy-and-hold")
+    draft["portfolio"]["allocation"]["overflow"] = None
+    answer = _parse(tenant, member, "px.close > 20", "universe.query.where", draft)
+    assert answer == {
+        "tree": {
+            "type": "gt",
+            "left": {"type": "ref", "ns": "row", "field": "close"},
+            "right": {"type": "lit", "value": 20},
+        },
+        "result_type": "bool",
+        "diagnostics": [],
+    }
+
+
 def test_text_that_does_not_read_gives_no_tree_and_a_spanned_diagnostic(member, tenant):
     # "px.close > " is 11 characters; the missing operand is at its end.
     answer = _parse(tenant, member, "px.close > ", "universe.query.where", example("spy-buy-and-hold"))
