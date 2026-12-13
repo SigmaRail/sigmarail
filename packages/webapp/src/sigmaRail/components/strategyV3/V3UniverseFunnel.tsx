@@ -1,11 +1,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { fetchUniverseFunnel, type UniverseFunnel, type UniverseFunnelLine } from "../../api/universeFunnel";
-import { cn } from "../../lib/utils";
-import { useLearn } from "../../learn/LearnProvider";
-import { formatDate, formatNumber } from "../../lib/format";
+import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
+import { formatNumber } from "../../lib/format";
 import type { V3Document } from "./v3Document";
+import type { FunnelDatePicker, QueryCounts } from "./V3QueryEditor";
+
+export type { FunnelDatePicker } from "./V3QueryEditor";
 
 const count = (n: number) => formatNumber(n);
 
@@ -48,11 +49,8 @@ const counted = (doc: Pick<V3Document, "universe"> | null | undefined): CountedQ
   limit: JSON.stringify(doc?.universe.query?.limit ?? null),
 });
 
-/**
- * The results' session picker (#1091): the date the person picked, if any, the latest session,
- * and the setter. The scanned line's date and the results' picker are one state.
- */
-export type FunnelDatePicker = { value: string; latest: string; pinned: boolean; pick: (date: string | null) => void };
+/** Where the funnel's request stands, as the reader last saw it. */
+type FunnelRead = { data: CountedFunnel | null; failed: boolean; fetching: boolean; retry: () => void };
 
 type FunnelContext = {
   target: FunnelTarget | null;
@@ -61,6 +59,7 @@ type FunnelContext = {
   setPicker: (picker: FunnelDatePicker | null) => void;
   /** The query as the person is editing it, so counts of an older version never pass as current. */
   live: CountedQuery;
+  read: FunnelRead | null;
 };
 const Context = createContext<FunnelContext | null>(null);
 
@@ -71,12 +70,29 @@ const Context = createContext<FunnelContext | null>(null);
 export function UniverseFunnelProvider({ doc, children }: { doc: V3Document; children: ReactNode }) {
   const [target, setTarget] = useState<FunnelTarget | null>(null);
   const [picker, setPicker] = useState<FunnelDatePicker | null>(null);
+  const [read, setRead] = useState<FunnelRead | null>(null);
   const { where, limit } = counted(doc);
   const value = useMemo(
-    () => ({ target, setTarget, picker, setPicker, live: { where, limit } }),
-    [target, picker, where, limit],
+    () => ({ target, setTarget, picker, setPicker, live: { where, limit }, read }),
+    [target, picker, where, limit, read],
   );
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={value}>
+      {/* The request exists only once the results name a session: the editor alone makes none (#833). */}
+      {target ? <FunnelReader target={target} onRead={setRead} /> : null}
+      {children}
+    </Context.Provider>
+  );
+}
+
+/** Reads the funnel of `target` for the provider; renders nothing. */
+function FunnelReader({ target, onRead }: { target: FunnelTarget; onRead: (read: FunnelRead | null) => void }) {
+  const { data, isError, isFetching, refetch } = useFunnelQuery(target);
+  useEffect(() => {
+    onRead({ data: data ?? null, failed: isError, fetching: isFetching, retry: () => void refetch() });
+  }, [onRead, data, isError, isFetching, refetch]);
+  useEffect(() => () => onRead(null), [onRead]);
+  return null;
 }
 
 /** The results say what to count: this document on this session, or nothing (no session). */
@@ -97,58 +113,34 @@ export function usePublishFunnelTarget(doc: V3Document, docKey: string, asOf: st
   useEffect(() => () => setPicker?.(null), [setPicker]);
 }
 
-type Funnel = {
-  target: FunnelTarget;
-  picker: FunnelDatePicker | null;
-  query: ReturnType<typeof useFunnelQuery>;
-  funnel: UniverseFunnel | null;
-  /**
-   * The counts shown were counted for another filter or session than the one on screen: an edit
-   * or a move not yet counted (#834 review, #1091), or the last date's counts while the new date's
-   * load. No row shows them beside the new order.
-   */
-  whereChanged: boolean;
-  limitChanged: boolean;
-};
-
 /**
- * Renders `children` with the funnel the results asked for; nothing outside a provider or before
- * the results know their session, so the editor alone makes no request (#833).
+ * The Universe query's counts for the query editor's rows (#833, #1141), from the funnel the
+ * results asked for; null outside a provider or before the results know their session, so the
+ * editor alone makes no request (#833).
  */
-function WithFunnel({ children }: { children: (funnel: Funnel) => ReactNode }) {
+export function useUniverseQueryCounts(): QueryCounts | null {
   const context = useContext(Context);
-  return context?.target ? (
-    <FunnelFor target={context.target} picker={context.picker} live={context.live}>
-      {children}
-    </FunnelFor>
-  ) : null;
-}
-
-function FunnelFor({
-  target,
-  picker,
-  live,
-  children,
-}: {
-  target: FunnelTarget;
-  picker: FunnelDatePicker | null;
-  live: CountedQuery;
-  children: (funnel: Funnel) => ReactNode;
-}) {
-  const query = useFunnelQuery(target);
+  const target = context?.target;
+  if (!context || !target) return null;
+  const read = context.read;
   // What the shown counts were counted for: the data's own stamp, or the target before any arrive.
-  const stamp = query.data?.counted ?? { ...counted(target.doc), asOf: target.asOf };
+  // Compared with the target and the live query here, so an edit or a new date never shows the
+  // last counts beside it, even before the reader reports (#834 review, #1091).
+  const stamp = read?.data?.counted ?? { ...counted(target.doc), asOf: target.asOf };
   const otherSession = stamp.asOf !== target.asOf;
-  const whereChanged = stamp.where !== live.where || otherSession;
-  const limitChanged = whereChanged || stamp.limit !== live.limit;
-  return <>{children({ target, picker, query, funnel: query.data ?? null, whereChanged, limitChanged })}</>;
+  const whereChanged = stamp.where !== context.live.where || otherSession;
+  return {
+    asOf: target.asOf,
+    picker: context.picker,
+    funnel: read?.data ?? null,
+    failed: read?.failed ?? false,
+    // Until the reader reports, the request is starting.
+    fetching: read?.fetching ?? true,
+    whereChanged,
+    limitChanged: whereChanged || stamp.limit !== context.live.limit,
+    retry: read?.retry ?? (() => undefined),
+  };
 }
-
-const counting = (testId: string) => (
-  <span data-testid={testId} className="text-[11px] text-ink-faint">
-    Counting…
-  </span>
-);
 
 /**
  * The funnel's one line at the top of the result table (#750): "412 matched, limit keeps 50".
@@ -173,186 +165,7 @@ export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
 }
 
 /** The served Universe topic that explains left, alone and unknown (#833). */
-const COUNTS_TOPIC = "slot:universe.funnel";
-
-/** Numbers that open the topic explaining them (#833); plain text outside Learn. */
-function CountsButton({ children, className, testId, label }: { children: ReactNode; className?: string; testId?: string; label?: string }) {
-  const learn = useLearn();
-  const classes = cn("tabular-nums", className);
-  if (!learn) {
-    return (
-      <span data-testid={testId} className={classes}>
-        {children}
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-learn-pass=""
-      data-testid={testId}
-      aria-label={label}
-      title="What these counts mean"
-      className={cn(classes, "rounded text-left hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent")}
-      onClick={(event) => learn.explain(COUNTS_TOPIC, undefined, event.currentTarget)}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** An ISO day as every Studio page writes dates (#1003); the text itself when it isn't one. */
-function longDay(iso: string): string {
-  return /^\d{4}-\d{2}-\d{2}/.test(iso) ? formatDate(iso.slice(0, 10)) : iso;
-}
+export const UNIVERSE_COUNTS_TOPIC = "slot:universe.funnel";
 
 /** The results' session picker, beside the result table. */
 export const SESSION_PICKER_ID = "v3-universe-session-picker";
-
-/**
- * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
- * recount runs, or "Couldn't count; retry" on an error. The date is the date picker (#1091).
- * Nothing outside a provider.
- */
-export function FunnelScannedLine() {
-  return <WithFunnel>{(f) => <ScannedLine {...f} />}</WithFunnel>;
-}
-
-function ScannedLine({ target, picker, query, funnel, whereChanged }: Funnel) {
-  if (query.isError) {
-    return (
-      <p data-testid="query-funnel-scanned" className="text-[11px] text-warn">
-        <button type="button" data-learn-pass="" className="hover:underline" onClick={() => void query.refetch()}>
-          Couldn&rsquo;t count; retry
-        </button>
-      </p>
-    );
-  }
-  return (
-    <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
-      {funnel ? (
-        <CountsButton className={cn((query.isFetching || whereChanged) && "opacity-50")}>{count(funnel.rows_scanned)} scanned</CountsButton>
-      ) : null}
-      {funnel ? " · " : null}
-      <CountsDate asOf={target.asOf} picker={picker} />
-      {query.isFetching || whereChanged ? <span className="text-ink-faint"> · Counting…</span> : null}
-    </div>
-  );
-}
-
-/**
- * "counts for 10 Dec 2026 ▾": the date opens a picker that is the results' session picker, so
- * changing either changes both (#1091). Plain text when the results give no picker.
- */
-function CountsDate({ asOf, picker }: { asOf: string; picker: FunnelDatePicker | null }) {
-  const [open, setOpen] = useState(false);
-  if (!picker) return <span>counts for {longDay(asOf)}</span>;
-  const choose = (date: string | null) => {
-    picker.pick(date);
-    setOpen(false);
-  };
-  return (
-    <>
-      <button
-        type="button"
-        data-learn-pass=""
-        data-testid="query-counts-date"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        className="rounded hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-        onClick={() => setOpen((o) => !o)}
-      >
-        counts for {longDay(asOf)} <span aria-hidden="true">▾</span>
-      </button>
-      {open ? (
-        <div
-          role="dialog"
-          aria-label="Counts date"
-          data-testid="query-counts-date-picker"
-          className="absolute left-0 top-full z-20 mt-1 flex items-center gap-2 rounded border border-line bg-surface p-2 shadow-md"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setOpen(false);
-          }}
-        >
-          <input
-            type="date"
-            autoFocus
-            aria-label="Counts date"
-            className="rounded border border-line bg-background px-1.5 py-0.5 font-mono text-[11px] text-ink"
-            value={picker.value}
-            max={picker.latest || undefined}
-            onChange={(event) => choose(event.target.value || null)}
-          />
-          {picker.pinned ? (
-            <button type="button" data-learn-pass="" className="text-accent hover:underline" onClick={() => choose(null)}>
-              Back to latest
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-function lineText(line: UniverseFunnelLine) {
-  return (
-    <>
-      {count(line.after)} left ·{" "}
-      {line.redundant || line.removes_alone === 0 ? "none alone" : `−${count(line.removes_alone)} alone`}
-      {line.unknown > 0 ? ` · ${count(line.unknown)} unknown` : ""}
-    </>
-  );
-}
-
-/** One condition's counts (#833): "645 left · −13 alone · 111 unknown"; muted when it removes none. */
-export function ConditionCounts({ path }: { path: string }) {
-  return <WithFunnel>{(f) => <ConditionCountsOf path={path} {...f} />}</WithFunnel>;
-}
-
-function ConditionCountsOf({ path, query, funnel, whereChanged }: Funnel & { path: string }) {
-  if (query.isError) return null;
-  // After an edit, counts matched by path may belong to another condition: none show until the
-  // edited filter is counted (#834 review).
-  if (whereChanged) return counting("query-condition-counting");
-  const line = funnel?.lines.find((l) => l.path === path);
-  if (!line) return query.isFetching ? counting("query-condition-counting") : null;
-  const quiet = line.redundant || line.removes_alone === 0;
-  return (
-    <CountsButton
-      testId="query-condition-counts"
-      className={cn("shrink-0 text-[11px]", quiet ? "text-ink-faint" : "text-ink-muted", query.isFetching && "opacity-50")}
-    >
-      {lineText(line)}
-    </CountsButton>
-  );
-}
-
-/** A query that isn't one top-level `all`: its total, "442 matched". */
-export function MatchedCounts() {
-  return <WithFunnel>{(f) => <MatchedCountsOf {...f} />}</WithFunnel>;
-}
-
-function MatchedCountsOf({ query, funnel, whereChanged }: Funnel) {
-  if (whereChanged && !query.isError) return counting("query-condition-counting");
-  if (!funnel || query.isError) return null;
-  return (
-    <CountsButton testId="query-condition-counts" className={cn("shrink-0 text-[11px] text-ink-muted", query.isFetching && "opacity-50")}>
-      {count(funnel.matched)} matched
-    </CountsButton>
-  );
-}
-
-/** The end of the Keep row (#833, #1091): "Keep top 50 of 442" ends "of 442", the rows matched. */
-export function LimitCounts() {
-  return <WithFunnel>{(f) => <LimitCountsOf {...f} />}</WithFunnel>;
-}
-
-function LimitCountsOf({ query, funnel, limitChanged }: Funnel) {
-  if (limitChanged && !query.isError) return counting("query-limit-counting");
-  if (!funnel || query.isError) return null;
-  return (
-    <CountsButton testId="query-limit-counts" className={cn("text-ink-muted", query.isFetching && "opacity-50")}>
-      of {count(funnel.matched)}
-    </CountsButton>
-  );
-}

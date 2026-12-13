@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@sb/webapp-core/components/ui/tabs";
-import { ArrowDown, ArrowUp, GripVertical, Pencil, X } from "lucide-react";
 import { DecisionTimelineView } from "../DecisionTimeline";
 import { timelineFor } from "../../lib/decisionTimeline";
 import { cn } from "../../lib/utils";
@@ -14,17 +13,15 @@ import { servedLabel } from "../../lib/servedTitle";
 import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
 import { exprValue } from "./v3LearnValues";
 import { V3DiagnosticList } from "./V3DiagnosticList";
-import { checkParts, V3ExprEditor } from "./V3ExprEditor";
-import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
-import { ConditionCounts, FunnelScannedLine, LimitCounts, MatchedCounts, UniverseFunnelProvider } from "./V3UniverseFunnel";
-import { DescribedText, fallbackDescription, nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
+import { V3ExprEditor } from "./V3ExprEditor";
+import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "./V3UniverseFunnel";
+import { OrderKeysEditor, V3QueryEditor, withQuerySentences } from "./V3QueryEditor";
+import { nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
-import { V3ConditionDialog } from "./V3ConditionDialog";
 import { V3SlotTitle } from "./V3SlotTitle";
 import { problemCount,
   blankV3Document,
   diagnosticsUnder,
-  moveItem,
   slotRules,
   withSlotRules,
   type V3Allocation,
@@ -102,13 +99,10 @@ export function V3StrategyEditor({
     />
   );
 
-  // Screen for shows each condition of a top-level `all` on its own line (#833), each read as its
-  // part of the query's sentence.
-  const where = doc.universe.query?.where;
   const query = doc.universe.query;
   const descriptions = useMemo(
-    () => withPlainQueryNames(withConditionParts(expressionDescriptions, where), query, authoring),
-    [expressionDescriptions, where, query, authoring],
+    () => withQuerySentences(expressionDescriptions, query, QUERY_SECTION, authoring),
+    [expressionDescriptions, query, authoring],
   );
 
   const fieldTitles = useMemo(() => {
@@ -262,73 +256,6 @@ function sourceWords(source: string): string {
   return SOURCE_WORDS[source] ?? servedLabel({ text: source, exact: source, source: "none" });
 }
 
-function OrderKeysEditor({
-  keys,
-  onChange,
-  namespaces,
-  authoring,
-  doc,
-  label,
-  rawName,
-  path,
-}: {
-  keys: V3OrderKey[];
-  onChange: (keys: V3OrderKey[]) => void;
-  namespaces: string[];
-  authoring: V3Authoring;
-  doc: V3Document;
-  label: string;
-  /** The document's own name for the list, shown on hover (#810 review). */
-  rawName?: string;
-  /** Document path of the key list, e.g. `universe.query.order_by`. */
-  path: string;
-}) {
-  return (
-    <div className="space-y-1">
-      <span className="text-[11px] font-semibold text-ink-muted" title={rawName}>{label}</span>
-      {keys.map((key, i) => (
-        <div key={i} className="flex flex-wrap items-center gap-1.5">
-          <V3ExprEditor
-            label={`${label} ${i + 1}`}
-            path={`${path}[${i}].expr`}
-            value={key.expr}
-            onChange={(expr) => onChange(keys.map((k, j) => (j === i ? { ...k, expr } : k)))}
-            expect="any"
-            namespaces={namespaces}
-            authoring={authoring}
-            doc={doc}
-          />
-          <select
-            aria-label={`${label} ${i + 1} direction`}
-            data-path={`${path}[${i}].direction`}
-            className={selectClass}
-            value={key.direction}
-            onChange={(e) =>
-              onChange(keys.map((k, j) => (j === i ? { ...k, direction: e.target.value as "asc" | "desc" } : k)))
-            }
-          >
-            <option value="asc">ascending</option>
-            <option value="desc">descending</option>
-          </select>
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-2" aria-label="Move up"
-            disabled={i === 0} onClick={() => onChange(moveItem(keys, i, -1))}>↑</Button>
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-danger" aria-label="Remove sort key"
-            data-path={`${path}[${i}]:remove`}
-            onClick={() => onChange(keys.filter((_, j) => j !== i))}>×</Button>
-        </div>
-      ))}
-      <button
-        type="button"
-        data-path={`${path}:add`}
-        className="text-[11px] text-accent hover:underline"
-        onClick={() => onChange([...keys, { expr: null, direction: "desc" }])}
-      >
-        + add sort key
-      </button>
-    </div>
-  );
-}
-
 function UniverseQueryEditor({
   doc,
   onChange,
@@ -341,6 +268,7 @@ function UniverseQueryEditor({
   diagnostics: V3Diagnostic[];
 }) {
   const view = useExprView();
+  const counts = useUniverseQueryCounts();
   const query = doc.universe.query;
   if (!query) {
     return (
@@ -361,9 +289,6 @@ function UniverseQueryEditor({
       </section>
     );
   }
-  const setQuery = (next: Partial<NonNullable<typeof query>>) =>
-    onChange({ ...doc, universe: { ...doc.universe, query: { ...query, ...next } } });
-  const namespaces = ["row", "param", "def"];
   const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
   // The whole query folds away so the rules below it show (issue #152); it starts open, and
   // its expressions are already one line each.
@@ -394,425 +319,19 @@ function UniverseQueryEditor({
           ) : null}
         </p>
       ) : (
-      <>
-      <ScreenForEditor
-        where={query.where ?? null}
-        onChange={(where) => setQuery({ where })}
+      <V3QueryEditor
+        query={query}
+        onChange={(next) => onChange({ ...doc, universe: { ...doc.universe, query: next } })}
+        path={QUERY_SECTION}
         doc={doc}
+        authoring={authoring}
+        diagnostics={queryDiagnostics}
+        counts={counts}
+        countsTopic={UNIVERSE_COUNTS_TOPIC}
+        keepNote={<BeforeRulesNote authoring={authoring} />}
       />
-      <SortRow keys={query.order_by} onChange={(order_by) => setQuery({ order_by })} namespaces={namespaces} authoring={authoring} doc={doc} />
-      <div className="space-y-0.5">
-        <KeepRow limit={query.limit ?? null} onChange={(limit) => setQuery({ limit })} authoring={authoring} doc={doc} />
-        <BeforeRulesNote authoring={authoring} />
-      </div>
-      <V3DiagnosticList diagnostics={queryDiagnostics} />
-      </>
       )}
     </section>
-  );
-}
-
-/** `universe.query.where.items[2]` */
-const conditionPath = (i: number) => `universe.query.where.items[${i}]`;
-const ORDER_PATH = "universe.query.order_by";
-const LIMIT_PATH = "universe.query.limit";
-
-/** The query's labels column: "Screen for", "Sort by", "Keep". */
-const rowLabel = "w-20 shrink-0 pt-1 text-[11px] font-semibold text-ink-muted";
-/** Row buttons: at least 44px square below 1024px wide, where they are tapped (#1091). */
-const rowButton =
-  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-surface-raised hover:text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-accent lg:h-7 lg:w-7";
-
-/**
- * Each expression's served sentence, remembered by the expression itself (#1091): a moved
- * condition keeps its sentence while the check that describes it again runs, and a sentence
- * never sits beside another condition. Descriptions shown are always for the current document
- * (`currentDescriptions`), so what is remembered is never another document's.
- */
-function useSentences() {
-  const view = useExprView();
-  const known = useRef(new Map<string, string>());
-  return (value: V3Expr | null | undefined, path: string): ReactNode => {
-    if (!value) return null;
-    const key = JSON.stringify(value);
-    const served = view?.descriptions[path];
-    if (served) known.current.set(key, served);
-    const text = served ?? known.current.get(key);
-    if (text) return <DescribedText text={text} />;
-    return <span className="italic text-ink-muted">{fallbackDescription(value, view?.fieldTitles, view?.nodeWords)}</span>;
-  };
-}
-
-/** Edit: opens the existing editor for that line under it (the dialog comes later, ADR 0107). */
-function EditButton({ path, label }: { path: string; label: string }) {
-  const view = useExprView();
-  const open = view?.isOpen(path) ?? false;
-  return (
-    <button
-      type="button"
-      data-learn-pass=""
-      data-path={`${path}:open`}
-      aria-label={label}
-      aria-expanded={open}
-      title={label}
-      className={rowButton}
-      onClick={() => view?.setOpen(path, true)}
-    >
-      <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-    </button>
-  );
-}
-
-/** Done, under an editor that has no Done of its own (an empty value). */
-function DoneButton({ path, label }: { path: string; label: string }) {
-  const view = useExprView();
-  return (
-    <button
-      type="button"
-      data-learn-pass=""
-      data-path={`${path}:close`}
-      aria-label={`Done editing ${label}`}
-      className="text-[10px] text-accent hover:underline"
-      onClick={() => view?.setOpen(path, false)}
-    >
-      Done
-    </button>
-  );
-}
-
-/**
- * Screen for (#833, #1091): a top-level `all` reads one row per condition: a drag handle, the
- * condition's sentence, its funnel counts for the session in the scanned line, then Move up,
- * Move down, Edit and Remove. Any other filter reads as one row with its total. Reordering and
- * removing change only the order and the items of the `where` list.
- */
-function ScreenForEditor({
-  where,
-  onChange,
-  doc,
-}: {
-  where: V3Expr | null;
-  onChange: (where: V3Expr | null) => void;
-  doc: V3Document;
-}) {
-  const sentence = useSentences();
-  // The Expression editor dialog edits one condition as text (ADR 0107 rule 7): a row's, a new
-  // one's, or the whole filter's when it isn't one `all`.
-  const [editing, setEditing] = useState<{ kind: "item"; i: number } | { kind: "new" } | { kind: "where" } | null>(null);
-  const [dragged, setDragged] = useState<number | null>(null);
-  // A removed condition can be put back for about 8 seconds (#833 review).
-  // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
-  const [undo, setUndo] = useState<{ before: V3Expr; after: V3Expr | null; n: number } | null>(null);
-  useEffect(() => {
-    if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [undo]);
-  useEffect(() => {
-    if (undo && where !== undo.after) setUndo(null);
-  }, [where, undo]);
-  // A cleared filter reads as an `all` with no conditions yet (#836): an empty line and + Condition,
-  // never a bare expression select. Its first condition makes it an `all` again.
-  const items =
-    where == null ? [] : where.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
-  const setItems = (next: V3Expr[]) =>
-    onChange(where?.type === "all" ? { ...where, items: next } : { type: "all", items: next });
-  const closeEditors = () => setEditing(null);
-  const dialog =
-    editing?.kind === "item" && items?.[editing.i]
-      ? { title: `Edit condition ${editing.i + 1}`, value: items[editing.i]!, path: conditionPath(editing.i) }
-      : editing?.kind === "new"
-        ? { title: "New condition", value: null, path: conditionPath(items?.length ?? 0) }
-        : editing?.kind === "where" && where
-          ? { title: "Edit condition 1", value: where, path: "universe.query.where" }
-          : null;
-  const removeItem = (i: number) => {
-    const rest = items!.filter((_, j) => j !== i);
-    // An `all` needs at least one condition: removing the last clears the filter (#834 review).
-    const next = rest.length ? { ...where!, items: rest } : null;
-    closeEditors();
-    setUndo({ before: where!, after: next, n: i + 1 });
-    onChange(next);
-  };
-  const moveTo = (from: number, to: number) => {
-    if (!items || from === to || to < 0 || to >= items.length) return;
-    const next = [...items];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved!);
-    closeEditors();
-    // Only the order of the `where` items changes; every other key of the `all` stays (#1091).
-    onChange({ ...where!, items: next });
-  };
-
-  const undoLine = undo ? (
-    <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
-      Removed condition {undo.n}.{" "}
-      <button
-        type="button"
-        className="text-accent hover:underline"
-        onClick={() => {
-          onChange(undo.before);
-          setUndo(null);
-        }}
-      >
-        Undo
-      </button>
-    </p>
-  ) : null;
-
-  return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-      <span className={rowLabel} title="where">Screen for</span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <FunnelScannedLine />
-        {items ? (
-          <>
-            {items.length === 0 ? (
-              <p data-testid="query-conditions-empty" className="mt-1 text-[11px] text-ink-muted">
-                No conditions yet. Every scanned symbol passes the filter.
-              </p>
-            ) : null}
-            <ol data-testid="query-conditions" className="space-y-1">
-              {items.map((item, i) => {
-                const path = conditionPath(i);
-                const n = i + 1;
-                return (
-                  <li
-                    key={i}
-                    data-condition-path={path}
-                    className={cn("min-w-0 rounded", dragged !== null && dragged !== i && "outline-dashed outline-1 outline-line")}
-                    onDragOver={(event) => {
-                      if (dragged === null) return;
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = "move";
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      if (dragged !== null) moveTo(dragged, i);
-                      setDragged(null);
-                    }}
-                  >
-                    <div className="flex min-w-0 items-start gap-1">
-                      <span
-                        draggable
-                        role="img"
-                        aria-label={`Drag to reorder condition ${n}`}
-                        title={`Drag to reorder condition ${n}`}
-                        data-testid="condition-handle"
-                        className="mt-1 inline-flex h-5 w-4 shrink-0 cursor-grab items-center justify-center text-ink-faint hover:text-ink active:cursor-grabbing"
-                        onDragStart={(event) => {
-                          event.dataTransfer.effectAllowed = "move";
-                          event.dataTransfer.setData("text/plain", String(i));
-                          setDragged(i);
-                        }}
-                        onDragEnd={() => setDragged(null)}
-                      >
-                        <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
-                      </span>
-                      {/* Counts beside the sentence from 1280px wide; under it on a tablet or beside the sidecar. */}
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
-                        <span data-testid="query-condition-text" className="min-w-0 flex-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
-                          {sentence(item, path)}
-                        </span>
-                        <span className="shrink-0 xl:text-right">
-                          <ConditionCounts path={path} />
-                        </span>
-                      </div>
-                      <span className="flex shrink-0 items-start">
-                        {i > 0 ? (
-                          <button type="button" data-learn-pass="" aria-label={`Move condition ${n} up`} title={`Move condition ${n} up`}
-                            className={rowButton} onClick={() => moveTo(i, i - 1)}>
-                            <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-                          </button>
-                        ) : (
-                          <span aria-hidden="true" className={cn(rowButton, "invisible")} />
-                        )}
-                        {i < items.length - 1 ? (
-                          <button type="button" data-learn-pass="" aria-label={`Move condition ${n} down`} title={`Move condition ${n} down`}
-                            className={rowButton} onClick={() => moveTo(i, i + 1)}>
-                            <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-                          </button>
-                        ) : (
-                          <span aria-hidden="true" className={cn(rowButton, "invisible")} />
-                        )}
-                        <DialogEditButton path={path} label={`Edit condition ${n}`} onClick={() => setEditing({ kind: "item", i })} />
-                        <button type="button" data-learn-pass="" aria-label={`Remove condition ${n}`} title={`Remove condition ${n}`}
-                          className={cn(rowButton, "hover:text-danger")} onClick={() => removeItem(i)}>
-                          <X aria-hidden="true" className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-            {undoLine}
-            <button
-              type="button"
-              data-path="universe.query.where.items:add"
-              className="text-[11px] text-accent hover:underline"
-              onClick={() => setEditing({ kind: "new" })}
-            >
-              + Condition
-            </button>
-          </>
-        ) : (
-          // A filter that isn't one top-level `all` (#1091 item 9): one row, its total, Edit and Remove.
-          <>
-            <div data-condition-path="universe.query.where" className="min-w-0">
-              <div className="flex min-w-0 items-start gap-1">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
-                  <span data-testid="query-condition-text" className="min-w-0 flex-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
-                    {sentence(where, "universe.query.where")}
-                  </span>
-                  <span className="shrink-0 xl:text-right">
-                    <MatchedCounts />
-                  </span>
-                </div>
-                <span className="flex shrink-0 items-start">
-                  <DialogEditButton path="universe.query.where" label="Edit condition 1" onClick={() => setEditing({ kind: "where" })} />
-                  <button type="button" data-learn-pass="" aria-label="Remove condition 1" title="Remove condition 1"
-                    className={cn(rowButton, "hover:text-danger")}
-                    onClick={() => {
-                      closeEditors();
-                      setUndo({ before: where!, after: null, n: 1 });
-                      onChange(null);
-                    }}>
-                    <X aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </span>
-              </div>
-            </div>
-            {undoLine}
-          </>
-        )}
-      </div>
-      <V3ConditionDialog
-        open={dialog !== null}
-        title={dialog?.title ?? ""}
-        value={dialog?.value ?? null}
-        site="universe.query.where"
-        example="px.close >= 10"
-        doc={doc}
-        sentence={dialog?.value ? sentence(dialog.value, dialog.path) : null}
-        onClose={closeEditors}
-        onSave={(next) => {
-          // Only the node at the condition's path is replaced; every other key and item stays.
-          if (editing?.kind === "item" && items) setItems(items.map((it, j) => (j === editing.i ? next : it)));
-          else if (editing?.kind === "new") setItems([...(items ?? []), next]);
-          else if (editing?.kind === "where") onChange(next);
-          closeEditors();
-        }}
-      />
-    </div>
-  );
-}
-
-/** An Edit button that opens the Expression editor dialog; `data-path` keeps `<path>:open` for drivers. */
-function DialogEditButton({ path, label, onClick }: { path: string; label: string; onClick: () => void }) {
-  return (
-    <button type="button" data-learn-pass="" data-path={`${path}:open`} aria-label={label} title={label} className={rowButton} onClick={onClick}>
-      <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-    </button>
-  );
-}
-
-/** "Relative strength rating, descending · Ticker, ascending" (#1091 item 8). */
-function SortRow({
-  keys,
-  onChange,
-  namespaces,
-  authoring,
-  doc,
-}: {
-  keys: V3OrderKey[];
-  onChange: (keys: V3OrderKey[]) => void;
-  namespaces: string[];
-  authoring: V3Authoring;
-  doc: V3Document;
-}) {
-  const view = useExprView();
-  const sentence = useSentences();
-  const open = view ? view.isOpen(ORDER_PATH) : true;
-  const set = keys.filter((key) => key.expr);
-  return (
-    <div className="space-y-1">
-      <div data-testid="query-sort-row" className="flex min-w-0 items-start gap-x-2">
-        <span className={rowLabel} title="order_by">Sort by</span>{" "}
-        <span data-testid="query-sort-text" className="min-w-0 flex-1 py-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
-          {set.length
-            ? keys.map((key, i) =>
-                key.expr ? (
-                  <span key={i}>
-                    {i > 0 ? " · " : null}
-                    {sentence(key.expr, `${ORDER_PATH}[${i}].expr`)}, {key.direction === "asc" ? "ascending" : "descending"}
-                  </span>
-                ) : null,
-              )
-            : <span className="text-ink-faint">none</span>}
-        </span>
-        <EditButton path={ORDER_PATH} label="Edit sort order" />
-      </div>
-      {open ? (
-        <div className="space-y-1 pl-[5.5rem] max-sm:pl-0">
-          <OrderKeysEditor
-            label="Sort by"
-            rawName="order_by"
-            path={ORDER_PATH}
-            keys={keys}
-            onChange={onChange}
-            namespaces={namespaces}
-            authoring={authoring}
-            doc={doc}
-          />
-          {view ? <DoneButton path={ORDER_PATH} label="Sort by" /> : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** "Keep top 50 of 342", or "Keep all of 342" with no limit (#1091 item 8). */
-function KeepRow({
-  limit,
-  onChange,
-  authoring,
-  doc,
-}: {
-  limit: V3Expr | null;
-  onChange: (limit: V3Expr | null) => void;
-  authoring: V3Authoring;
-  doc: V3Document;
-}) {
-  const view = useExprView();
-  const sentence = useSentences();
-  const open = view ? view.isOpen(LIMIT_PATH) : true;
-  return (
-    <div className="space-y-1">
-      <div data-testid="query-keep-row" className="flex min-w-0 items-start gap-x-2">
-        <span className={rowLabel} title="limit">Keep</span>{" "}
-        <span className="min-w-0 flex-1 py-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
-          <span data-testid="query-keep-text">{limit ? <>top {sentence(limit, LIMIT_PATH)}</> : "all"}</span>{" "}
-          <LimitCounts />
-        </span>
-        <EditButton path={LIMIT_PATH} label="Edit limit" />
-      </div>
-      {open ? (
-        <div className="flex flex-wrap items-center gap-2 pl-[5.5rem] max-sm:pl-0">
-          <V3ExprEditor
-            label="Query limit"
-            path={LIMIT_PATH}
-            value={limit}
-            onChange={onChange}
-            expect="number"
-            namespaces={["param"]}
-            authoring={authoring}
-            doc={doc}
-          />
-          {view && !limit ? <DoneButton path={LIMIT_PATH} label="Keep" /> : null}
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -1204,37 +723,4 @@ function NewNameInput({
       </Button>
     </form>
   );
-}
-
-/** Adds each condition's part of the `all` query sentence, keyed by its path, when the parts match. */
-/**
- * The Universe query's sentences read row fields by their plain names (#831). Applied after the
- * sentence is split into its conditions, so a title holding "and" never changes the split.
- */
-function withPlainQueryNames(
-  descriptions: V3ExprDescriptions,
-  query: V3Document["universe"]["query"],
-  authoring: V3Authoring,
-): V3ExprDescriptions {
-  const fields = rowFieldsIn(query);
-  if (!fields.size) return descriptions;
-  const titles = rowFieldTitles(authoring);
-  const next: V3ExprDescriptions = { ...descriptions };
-  for (const [path, text] of Object.entries(descriptions)) {
-    if (path.startsWith("universe.query.") && typeof text === "string") {
-      next[path] = withPlainFieldNames(text, fields, titles);
-    }
-  }
-  return next;
-}
-
-function withConditionParts(descriptions: V3ExprDescriptions, where: V3Expr | null | undefined): V3ExprDescriptions {
-  if (where?.type !== "all" || !Array.isArray(where.items)) return descriptions;
-  const parts = checkParts(descriptions["universe.query.where"], "all", where.items.length);
-  if (!parts) return descriptions;
-  const next = { ...descriptions };
-  parts.forEach((part, i) => {
-    next[conditionPath(i)] ??= part;
-  });
-  return next;
 }
