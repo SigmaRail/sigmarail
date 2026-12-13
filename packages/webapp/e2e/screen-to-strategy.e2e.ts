@@ -1,11 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { example, getStrategy, graphql, openStrategy, saveStrategy, signIn, tenantId, uniqueId } from './support';
+import { example, getStrategy, graphql, saveStrategy, signIn, tenantId, uniqueId } from './support';
 
 // #1142 T4: a screen built on the Screener goes into a strategy unchanged (ADR 0113 rules 2-3).
 // Build a screen, read its counts, save it, Use in strategy, see the same rows and counts on the
 // strategy's Universe for the same date, save the strategy and queue a backtest. Not @lean: the
 // job is checked as queued; waiting for it to finish stays with strategy-run.e2e.ts.
+// Use in strategy from Screens puts the screen in a new draft, never in the strategy last open
+// (#998 item 1); it asks first only when an unsaved new draft is in the way, which this test has.
+// The screen starts from the worked example's own Universe query, so the strategy's rules still
+// find the fields they read and it stays runnable.
 
 // The synthetic database ends on this trading day (sigmarail.testing.synthetic_sharadar).
 const AS_OF = '2024-12-31';
@@ -30,18 +34,23 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
   await signIn(page);
   const tenant = await tenantId(page);
 
-  // An open strategy with an unsaved edit, so Use in strategy asks where the screen goes.
-  const irId = uniqueId('e2e-screen');
-  await saveStrategy(page, irId, 'E2E screen to strategy', example('trend-template-breakout'));
-  await openStrategy(page, irId, 'settings');
-  await page.getByLabel('Strategy name').fill('E2E screen to strategy, edited');
+  // An unsaved new draft from the worked example, renamed: it is in the way of the screen.
+  const strategyName = uniqueId('E2E screen to strategy');
+  const workedExample = example('trend-template-breakout') as { universe: { query: Record<string, unknown> } };
+  // Start from the worked example opens a copy of the saved worked example (EXAMPLE_WALK_STRATEGY),
+  // as a deployment has it; the e2e tenant gets it here. The copy is unsaved until Save.
+  await saveStrategy(page, 'trend-template-breakout', 'Trend template breakout', workedExample);
+  await page.goto('/en/strategies?new=example&slot=settings');
+  await expect(page.getByTestId('strategy-status')).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
+  await page.getByLabel('Strategy name').fill(strategyName);
 
-  // The Screener: a new screen, one condition.
-  // In-app, so the open strategy's unsaved edit stays in this page.
-  // The side rail names the page Screener (sidebar.component.tsx).
-  await page.getByRole('link', { name: 'Screener' }).or(page.getByRole('button', { name: 'Screener' })).first().click();
-  await expect(page.getByTestId('screen-start')).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
-  await page.getByRole('button', { name: 'Add a condition' }).click();
+  // The Screener, on the example's Universe query (the address carries a screen's query as q).
+  // Leaving the page keeps the draft's unsaved edit in this browser.
+  const start = workedExample.universe.query;
+  await page.goto(`/en/screens?q=${encodeURIComponent(JSON.stringify(start))}&view=list`);
+  await expect(page.getByTestId('screen-query')).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
+  const startConditions = (start.where as { items: unknown[] }).items.length;
+  await page.getByRole('button', { name: '+ Condition' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Condition', { exact: true }).fill(CONDITION);
   await expect(dialog.getByTestId('condition-checking')).toHaveCount(0, { timeout: PAGE_TIMEOUT_MS });
@@ -49,8 +58,8 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
   await dialog.getByRole('button', { name: 'Save condition' }).click();
   await expect(dialog).toHaveCount(0);
   const onScreener = await readCounts(page);
-  expect(onScreener.conditions).toHaveLength(1);
-  expect(onScreener.conditions[0]).toMatch(/^[\d,]+ left · /);
+  expect(onScreener.conditions).toHaveLength(startConditions + 1);
+  expect(onScreener.conditions[startConditions]).toMatch(/^[\d,]+ left · /);
 
   // Save it under a name.
   const name = uniqueId('E2E screen');
@@ -61,25 +70,30 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
   await expect(page.getByText(`Saved “${name}”. Find it again under Load screen → Saved.`)).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   await expect(page.getByTestId('screen-name')).toHaveText(name);
 
-  // Use in strategy: the unsaved draft is not replaced without asking.
+  // Use in strategy: the unsaved draft is not replaced without asking; Replace keeps its rename.
   await page.getByRole('button', { name: 'Use in strategy' }).click();
-  await page.getByRole('button', { name: 'Replace its Universe query' }).click();
-  await expect(page).toHaveURL(new RegExp(`/strategies/${irId}`), { timeout: PAGE_TIMEOUT_MS });
+  await page.getByRole('button', { name: 'Replace its Universe query' }).click({ timeout: PAGE_TIMEOUT_MS });
+  await expect(page).toHaveURL(/\/strategies\?new=blank&slot=universe$/, { timeout: PAGE_TIMEOUT_MS });
+  await expect(page.getByText(`The Universe query now comes from the screen “${name}”. Nothing else in the draft changed.`, { exact: false })).toBeVisible();
 
   // The same date on the Universe page (the latest session on both): the same rows, sentences and counts.
   const onUniverse = await readCounts(page);
   expect(onUniverse).toEqual(onScreener);
 
-  // Save the strategy: its Universe query is the screen's, unchanged.
+  // Save the strategy: it gets its own id, and its Universe query is the screen's, unchanged.
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByTestId('strategy-status')).toContainText(/^Saved · /, { timeout: PAGE_TIMEOUT_MS });
+  await expect(page).toHaveURL(/\/strategies\/[^/?]+/, { timeout: PAGE_TIMEOUT_MS });
+  await expect(page.getByTestId('strategy-status')).toHaveText('Saved · runnable', { timeout: PAGE_TIMEOUT_MS });
+  const irId = decodeURIComponent(new URL(page.url()).pathname.split('/strategies/')[1]!);
   const saved = await getStrategy(page, irId);
-  const universe = saved.spec.universe as { query: { where: unknown } };
-  expect(universe.query.where).toEqual({
-    type: 'all',
+  expect(saved.spec.name).toBe(strategyName);
+  const universe = saved.spec.universe as { query: { where: { items: unknown[] }; fields: unknown } };
+  expect(universe.query.fields).toEqual(start.fields);
+  expect(universe.query.where.items).toEqual([
+    ...(start.where as { items: unknown[] }).items,
     // The editor stores px.close as a reference to the screener row's close.
-    items: [{ type: 'gte', left: { type: 'ref', ns: 'row', field: 'close' }, right: { type: 'lit', value: 10 } }],
-  });
+    { type: 'gte', left: { type: 'ref', ns: 'row', field: 'close' }, right: { type: 'lit', value: 10 } },
+  ]);
 
   // Queue a backtest from the run dialog; the job is listed for this strategy.
   await page.goto(`/en/backtests?ir_id=${encodeURIComponent(irId)}`);
