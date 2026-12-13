@@ -52,6 +52,7 @@ from .query_sql import (
     history_from,
     history_layers,
     history_names,
+    history_reach_of,
     join_siblings,
     resolve_limit,
     sibling_column,
@@ -87,7 +88,7 @@ def _outer_history(roots: list[Node]) -> dict[str, Node]:
 
 
 def _range_history_source(
-    query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams, basis: Any,
+    query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams, basis: Any, reach: int,
 ) -> tuple[exp.Expression, HistorySeries]:
     """Each ticker's sessions in the range and its warm-up, every history node computed, aliased ``s``.
 
@@ -113,7 +114,6 @@ def _range_history_source(
                            sessions=history.sessions, latest=set())
     source = history_layers(history, source, names, series, column, bag, basis)
 
-    reach = max(history.rows(n) for n in history.nodes.values())
     days = bag.add_count(history_days(reach))
     projections: list[exp.Expression] = [col(n) for n in names]
     for i, (key, node) in enumerate(_outer_history(_roots(query)).items()):
@@ -139,7 +139,7 @@ def _range_history_source(
 class _RangeLowering:
     """The source and expression lowering of a query over ``[range_start, range_end]``."""
 
-    def __init__(self, query: Query, params: dict[str, Any] | None) -> None:
+    def __init__(self, query: Query, params: dict[str, Any] | None, warm_up_sessions: int = 0) -> None:
         self.query = query
         self.params = dict(params or {})
         table = SOURCE_TABLES.get(query.from_)
@@ -148,13 +148,14 @@ class _RangeLowering:
         self.bag = SqlParams()
         self.basis = _basis_resolver(self.params)
         self.history = _History(query, self.params)
+        self.reach = max(warm_up_sessions, history_reach_of(self.history))
         _refuse_history_siblings(self.history, sibling_reads(query))
         self.source: exp.Expression = exp.Final(this=exp.Table(
             this=exp.to_identifier(table), alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
         self.series: HistorySeries | None = None
         if self.history.nodes:
             self.source, self.series = _range_history_source(
-                query, self.history, self.source, self._column, self.bag, self.basis)
+                query, self.history, self.source, self._column, self.bag, self.basis, self.reach)
         self.day = exp.column("date", table=TABLE_ALIAS)
 
     def _column(self, ref) -> exp.Expression:
@@ -187,8 +188,7 @@ class _RangeLowering:
     def values(self, start: date, end: date) -> dict[str, Any]:
         values = {**self.bag.values, "range_start": start.isoformat(), "range_end": end.isoformat()}
         if self.series is not None:
-            reach = max(self.history.rows(n) for n in self.history.nodes.values())
-            values["history_from"] = history_from(start, reach).isoformat()
+            values["history_from"] = history_from(start, self.reach).isoformat()
         return values
 
 
@@ -251,6 +251,7 @@ def query_range_to_sql(
 
 def query_range_columns_sql(
     query: Query, columns: dict[str, Node], *, start: date, end: date, params: dict[str, Any] | None = None,
+    warm_up_sessions: int = 0,
 ) -> tuple[str, dict[str, Any]]:
     """SQL returning ``date``, ``ticker`` and each of ``columns`` for every row of every session in the range.
 
@@ -259,9 +260,10 @@ def query_range_columns_sql(
     column's value on a row equals the value ``query_to_sql`` gives a field of the same
     expression on that ``as_of``, history nodes included. ``columns`` may read only what the
     query reads: its expressions decide the history sources and sibling joins.
+    ``warm_up_sessions`` is as in ``query_to_sql``: the larger query's ``history_reach``.
     """
     _check_range(start, end)
-    lo = _RangeLowering(query, params)
+    lo = _RangeLowering(query, params, warm_up_sessions)
     select = exp.Select(expressions=[
         exp.alias_(lo.day.copy(), "date", quoted=True),
         exp.alias_(exp.column("ticker", table=TABLE_ALIAS), "ticker", quoted=True),

@@ -34,7 +34,7 @@ from sigmarail_spec.lang import Query, parse_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE
 
 from sigmarail.lang.query_range_sql import query_range_columns_sql, query_range_to_sql
-from sigmarail.lang.query_sql import resolve_limit
+from sigmarail.lang.query_sql import history_reach, resolve_limit
 from sigmarail.lang.sql import SqlLoweringError
 from sigmarail.screen_store import BUCKETS, pick_bucket
 from sigmarail.universe_funnel import where_lines
@@ -65,6 +65,12 @@ class Prepared:
                                       for d in exc.diagnostics]) from exc
         self.params = params
         self.lines = where_lines(self.query.where, prefix=path)
+        # The lines are judged on the warm-up the whole query reads, as a run and the preview read it,
+        # so a ticker counted in members is counted in matched (history_from, ADR 0114 rule 3).
+        try:
+            self.reach = history_reach(self.query, params)
+        except SqlLoweringError as exc:
+            raise UniverseQueryError([{"code": "not_compilable", "path": path or "$", "message": str(exc)}]) from exc
         self.described = [{"path": p, "text": node.describe()} for p, node in self.lines]
         try:
             self.limit = resolve_limit(self.query, params)
@@ -86,7 +92,8 @@ def counts_sql(prepared: Prepared, start: date, end: date, *, sector: bool = Fal
     derived = prepared.derived(sector)
     columns = {name: node for name, node in derived.fields.items() if name != "ticker"}
     try:
-        rows_sql, values = query_range_columns_sql(derived, columns, start=start, end=end, params=prepared.params)
+        rows_sql, values = query_range_columns_sql(derived, columns, start=start, end=end, params=prepared.params,
+                                                   warm_up_sessions=prepared.reach)
     except SqlLoweringError as exc:
         raise UniverseQueryError([{"code": "not_compilable", "path": "$", "message": str(exc)}]) from exc
     n = len(prepared.lines)

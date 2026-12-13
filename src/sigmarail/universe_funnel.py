@@ -33,7 +33,7 @@ from typing import Any
 from sigmarail_spec.lang import All, parse_query
 from sigmarail_spec.lang.nodes import Node
 
-from sigmarail.lang.query_sql import query_to_sql, resolve_limit
+from sigmarail.lang.query_sql import history_reach, query_to_sql, resolve_limit
 from sigmarail.lang.sql import SqlLoweringError
 from sigmarail.universe_v3 import UniverseQueryError, _as_date
 from sigmarail.universe_v3_results import _client, document_query
@@ -71,7 +71,9 @@ def funnel_sql(document: Mapping[str, Any], as_of: Any) -> tuple[list[dict[str, 
                       for i, (_, node) in enumerate(lines)}},
     })
     try:
-        sql, values = query_to_sql(derived, as_of=_as_date(as_of), params=params)
+        # Judged on the warm-up the whole query reads, as a run reads it.
+        sql, values = query_to_sql(derived, as_of=_as_date(as_of), params=params,
+                                   warm_up_sessions=history_reach(query, params))
         limit = resolve_limit(query, params)
     except SqlLoweringError as exc:
         raise UniverseQueryError([{"code": "not_compilable", "path": "universe.query", "message": str(exc)}]) from exc

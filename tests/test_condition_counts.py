@@ -398,3 +398,33 @@ def test_the_count_statement_counts_each_line_in_clickhouse():
     sql, values = counts_sql(Prepared(COUNTED, {}), START, END, sector=True)
     assert "countIf(t0 AND t1 AND t2) AS left_2" in sql and "countIf(NOT t1 AND t0 AND t2) AS alone_1" in sql
     assert 'GROUP BY "date", sector_key' in sql and values["range_start"] == START.isoformat()
+
+
+@_needs_local
+def test_matched_and_members_use_the_whole_querys_warm_up_as_the_preview_does():
+    """The lines need 5 sessions, the sort key 60: the run and the preview read the warm-up the 60
+    sessions need (history_from), so HALT, back from its halt, is judged on its first sessions back
+    from the rows before it. Counts that warmed up for the lines alone left HALT unknown on those
+    sessions, out of matched but in members (whose statement lowers the sort key too)."""
+    query = _query(fields={"ticker": ref("ticker"), "sector": ref("sector")}, where=ABOVE_MEAN,
+                   order_by=[{"expr": window("mean", ref("close"), 60), "direction": "desc"}], limit=lit(100))
+    first, last = SESSIONS[57], SESSIONS[66]
+    out = condition_counts(query, start=first, end=last, client=LocalClient(), bucket="session", group_by="sector")
+    unlimited = parse_query({k: v for k, v in query.items() if k != "limit"})
+    preview: dict[str, list[list[str]]] = {}
+    batch = []
+    for day in SESSIONS[57:67]:
+        sql, values = query_to_sql(unlimited, as_of=day)
+        batch.append(f"{_set(values)} SELECT '{day}', * FROM ({sql}) FORMAT TSV;")
+    for row in _tsv(_ch(" ".join(batch))):
+        preview.setdefault(row[0], []).append(row[1:])
+    s = out["series"]
+    halt_days = 0
+    for k, day in enumerate(s["start"]):
+        rows = preview.get(day, [])
+        halt_days += any(r[0] == "HALT" for r in rows)
+        assert s["query"]["matched"]["mean"][k] == len(rows), day
+        assert s["lines"][0]["left"]["mean"][k] == len(rows), day
+        for entry in s["sectors"]:
+            assert entry["members"]["mean"][k] <= entry["matched"]["mean"][k], (day, entry["sector"])
+    assert halt_days > 0, "HALT passes on a session it is back from its halt, so the case is tested"
