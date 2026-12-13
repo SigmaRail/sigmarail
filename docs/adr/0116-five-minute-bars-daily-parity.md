@@ -4,21 +4,20 @@
 - **Date:** 2026-12-13
 - **Context doc:** [data-sources.md, Five-minute bars](../architecture/data-sources.md#five-minute-bars) and [INTRADAY_BARS.md](../INTRADAY_BARS.md)
 - **Need:** owner request, 2026-12-13, recorded in #1188: intraday bars should carry the same price fields as the daily bars (close, adjusted close, unadjusted close), support the same metrics as daily, roll up to 65-minute bars (six per session) with the same fields and metrics, and be readable through SigmaRail MCP. The owner also asked that the two vendors' bars stop sharing one table's fields with different adjustments, that the existing Sharadar split logic be reused, and that the memory and CPU cost of adjustment be measured before choosing how much to materialize.
-- **Cost:** one new raw table of five-minute bars (at most the size of `ext_price_5m`'s chosen rows: 2.37 billion MarketParquet bars plus Alpaca's from about 2016), one 65-minute table (about one thirteenth of the regular-session five-minute rows), a reconciliation report table, two catalog datasets. No adjusted copy is stored. Populate time is measured in step 1 of the build (rule 9) before the tables are filled.
+- **Cost:** one new raw table of five-minute bars (about the size of the MarketParquet archive, 2.37 billion bars, plus Alpaca's bars after it and in its gaps), one 65-minute table (about one thirteenth of the regular-session five-minute rows), a reconciliation report table, two catalog datasets. No adjusted copy is stored. Populate time is measured in step 1 of the build (rule 9) before the tables are filled.
 
 ## Decision
 
 1. **Two layers.** `ext_price_5m` stays the vendor landing table, as delivered ([INTRADAY_BARS.md](../INTRADAY_BARS.md)): both vendors, their own symbols, their own price basis. A new table, `price_5m`, holds one bar per Sharadar ticker and bar start, in the traded (`raw`) basis. Every reader, metric and the 65-minute rollup reads `price_5m`, never the landing table.
 
-2. **One source per ticker and session.** For each ticker and session, `price_5m` takes all of that session's bars from one vendor:
+2. **One source per ticker and session: MarketParquet where it has the session.** For each ticker and session, `price_5m` takes all of that session's bars from one vendor:
 
-   | Order | Source | When |
-   |---|---|---|
-   | 1 | Alpaca, consolidated feed (`feed = 'sip'`, `adjustment = 'raw'`) | the session has Alpaca bars that pass the reconciliation in rule 6 |
-   | 2 | MarketParquet, un-adjusted by rule 3 | otherwise, when its bars pass rule 6 |
-   | — | none | neither passes; the session is listed in the report and left out |
+   | Source | Sessions |
+   |---|---|
+   | MarketParquet, un-adjusted by rule 3 | every session the archive holds for the ticker, including the years Alpaca also covers |
+   | Alpaca, consolidated feed (`feed = 'sip'`, `adjustment = 'raw'`) | only sessions the archive doesn't hold: after its last session (2026-11-27 for the current download) and any gaps in it |
 
-   A session's bars never mix vendors. The chosen source is a column (`source`), so every bar keeps its provenance.
+   A session's bars never mix vendors. A session whose chosen source fails the reconciliation in rule 6 is left out and listed in the report; the other vendor's bars don't replace it. The chosen source is a column (`source`), so every bar keeps its provenance.
 
 3. **MarketParquet is un-adjusted on promotion.** Its prices are split-adjusted as of the download (`adjusted_as_of`). Let F be the product of the Sharadar ACTIONS `split` factors (shares after ÷ shares before) effective after the bar's session and on or before `adjusted_as_of`. The promotion multiplies the bar's prices by F and divides its volume by F, then checks the result against the daily row (rule 6). A session whose un-adjusted prices miss the daily row by a constant factor (the spin-off case in data-sources.md) fails rule 6 and is left out until the open question on spin-offs is settled.
 
@@ -32,7 +31,7 @@
 
    All three ratios come from that ticker's `daily_prices` row for the session. This is the same rule `daily_metrics` already uses to derive `openadj`, `highadj` and `lowadj` from `closeadj ÷ close`, and the same per-row ratio [ADR 0043](0043-as-raw-conversion.md) uses for `as_raw`. When Sharadar restates a ticker, the daily row changes and every intraday read follows it, with nothing to rewrite. A session newer than the latest daily row has factor 1 and its rows are marked `provisional`, since no action can yet apply after it. A session with no daily row has an unknown factor, so its adjusted fields are NULL ([ADR 0003](0003-three-valued-logic.md)), never the raw price.
 
-6. **Reconciliation decides promotion and is reported.** For each ticker, session and candidate source, the regular-session bars (from `ext_alpaca_market_calendar`'s open to its close) are compared with the unadjusted daily row:
+6. **Reconciliation decides promotion and is reported.** For each ticker, session and its source under rule 2, the regular-session bars (from `ext_alpaca_market_calendar`'s open to its close) are compared with the unadjusted daily row:
 
    | Check | Bars | Daily row (unadjusted) | Catches |
    |---|---|---|---|
@@ -66,12 +65,14 @@
 
 `ext_price_5m` was built to keep each vendor's bars as delivered, and it does: from about 2016 the same symbol and time can have a split-adjusted MarketParquet bar and a raw Alpaca bar in the same columns. Every reader would have to pick a source, map symbols and adjust prices itself, and two readers could pick differently. A second table with one bar per ticker, in one basis, makes that choice once.
 
-Alpaca wins where both vendors have a session, though MarketParquet is the purchased history and Alpaca was meant for updates. Measured on 2026-11-30 (data-sources.md), MarketParquet's volume covers 78% of Sharadar's daily volume in 2026 and 95% in 2016, while Alpaca's matches it (median ratio 1.00), and Alpaca's bars are already raw, with true UTC times and the session's own symbol. Prices agree within a cent on 99.99% of regular-session bars, so the choice only changes volume, and Alpaca's volume is the right one. MarketParquet stays the only source before about 2016 and for any session Alpaca lacks.
+MarketParquet wins where both vendors have a session (owner, 2026-12-13): it is the purchased history, Alpaca supplies updates after it, and taking MarketParquet for every session it holds keeps a ticker's history on one vendor's data, consistent from 2000 to the archive's end. Prices from the two vendors agree within a cent on 99.99% of regular-session bars (data-sources.md, measured 2026-11-30), so the choice mainly decides volume.
 
 Adjusting on read reuses the split logic Sharadar has already applied. `daily_prices` carries `close`, `closeadj` and `closeunadj` for every ticker and date, kept current by the nightly populate and, for rows older than the subscription's five-year window, by `splice_price_history.py`. Their ratios are the adjustment factors, so intraday prices can't drift from the daily ones. The alternatives cost more:
 
 - **A stored adjusted copy, rewritten after each split**, the way `splice_price_history.py` rescales old `sep`/`sfp` rows. Every split would rewrite a ticker's whole five-minute history, and fully adjusted prices change after every cash dividend, which some ticker pays every night ([ADR 0032](0032-refresh-from-action-date.md)). The daily splice already had to write in windows to stay under ClickHouse's partitions-per-insert limit (#394) on tables far smaller than 2.37 billion rows.
 - **Factors built by walking ACTIONS**, as the customized LEAN runtime builds its factor files (#67; per `trading_lab/scripts/lean_backtest_composite.py`, the files come from its ClickHouse data provider, whose code is outside this repository). That would re-derive what Sharadar already publishes in `closeadj`, and could disagree with it. LEAN keeps its own factor files; this record doesn't change them. ACTIONS splits are used only to undo MarketParquet's download-time adjustment (rule 3), where no daily ratio applies.
+- **Alpaca wherever both vendors have a session.** Its volume matches Sharadar's daily volume (median ratio 1.00), while MarketParquet's covers 95% in 2016 and 78% in 2026. Not chosen: it would switch a ticker's history from one vendor to the other around 2016, and the owner wants the history consistent with the rest of the MarketParquet data.
+- **Choosing the source per session by the reconciliation checks**, taking whichever vendor matches the daily row better. Not chosen for the same reason: a ticker's history would alternate between vendors from session to session.
 - **Choosing the source on every read** from `ext_price_5m`. Each query would scan both vendors and resolve precedence and symbols, and the result could change as rows merge, since the table is a `ReplacingMergeTree` read with `FINAL` for exact counts.
 
 The open, close and range checks are cheap, use only the daily row already joined for the factor, and catch the failures that matter: a corporate action in one source but not the other shows at the open, missing bars at the close, and a wrong security in the range.
@@ -81,6 +82,7 @@ Metrics are computed at query time first because storing them means storing adju
 ## Consequences
 
 - New schema under `src/sigmarail/sql/extensions/intraday/`: `price_5m`, `price_65m` and the reconciliation table, each with an entities file. A promotion step after the nightly Alpaca load fills the latest sessions; a one-time backfill promotes history after the measurement in rule 9.
+- Volume in `price_5m` is incomplete for MarketParquet sessions in recent years: 95% of Sharadar's daily volume in 2016 and 78% in 2026 (data-sources.md, measured 2026-11-30). Volume-based metrics (volume averages, dollar volume, relative volume) on five-minute and 65-minute bars read low by that much for those sessions, and step where the source changes to Alpaca after the archive's last session. This is a known cost of rule 2.
 - `ext_price_5m` is unchanged and remains the only table the loaders write. Whether its rows can be pruned once promoted is not decided here.
 - The 15:45 calibration and comparison work (#1184, #1185, [ADR 0115](https://github.com/SigmaRail/sigmarail/pull/1182), proposed) reads `price_5m`, so it inherits one source per session and the reconciliation.
 - Readers never adjust five-minute prices themselves; rule 5 is the only route, as `as_raw` is for daily prices.
@@ -92,7 +94,7 @@ Read on `main` on 2026-12-13: `src/sigmarail/sql/extensions/intraday/schema.sql`
 
 ## Open questions
 
-- **Spin-offs.** MarketParquet's prices differ from Alpaca's by a constant factor for stocks that later spun off a business (GE 0.623, DD 0.418, IBM 0.956 and others, data-sources.md). Rule 3 leaves those sessions out. Before about 2016 there is no Alpaca session to fall back on, so either ACTIONS spin-off records can undo the factor, or those tickers' early history stays out.
-- **Alpaca coverage.** How many tickers and sessions from 2016 on have consolidated-feed bars, so how much history rule 2 takes from each vendor. Not read live for this record.
+- **Spin-offs.** MarketParquet's prices differ from Alpaca's by a constant factor for stocks that later spun off a business (GE 0.623, DD 0.418, IBM 0.956 and others, data-sources.md). Rule 3 leaves those sessions out, and rule 2 takes no Alpaca bars for sessions the archive holds. Either ACTIONS spin-off records can undo the factor, or those sessions stay out.
+- **Gaps in the archive.** How many ticker sessions inside MarketParquet's range it lacks, which rule 2 fills from Alpaca. Not read live for this record.
 - **Fully adjusted rounding.** Sharadar rounds `closeadj` ([ADR 0032](0032-refresh-from-action-date.md) rule 2), so `closeadj ÷ closeunadj` is coarse for low-priced tickers. Whether that matters at five-minute resolution is part of the measurement.
 - **The current session.** A provisional session (factor 1) is right until the next action takes effect. Whether live intraday reads need anything more is left to the live-decision work (#819).
