@@ -81,13 +81,16 @@ class Diagnostic:
     """A validation problem at a path in the expression tree.
 
     ``rule_id`` names the rule the problem belongs to, when it belongs to one, so an editor
-    can show it on that rule (strategy-editing design, section 3.2).
+    can show it on that rule (strategy-editing design, section 3.2). ``span`` is the
+    ``(start, end)`` character range in the expression's text form the problem belongs to, when
+    the expression was checked from text (ADR 0107 rule 5).
     """
 
     code: str
     path: str
     message: str
     rule_id: str | None = None
+    span: tuple[int, int] | None = None
 
 
 @dataclass

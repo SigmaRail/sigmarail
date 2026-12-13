@@ -31,6 +31,16 @@ SCREENER_SIBLING_TABLES: tuple[str, ...] = (
 the catalog one by one, each when its lineage passes the point-in-time check (rule 5,
 :mod:`sigmarail_spec.lang.point_in_time`)."""
 
+SCREENER_TABLE_PREFIXES: dict[str, str] = {
+    "px": SCREENER_TABLE,
+    "fd": "screener_fundamentals_daily",
+    "rt": "screener_ratings_daily",
+    "st": "screener_stage_weekly_daily",
+    "ow": "screener_ownership_daily",
+}
+"""Text prefix of each source table (ADR 0107 rule 9). Spelling only: ``px.close`` is
+``ref{ns: "row", field: "close"}`` in the tree. The one copy of this map; SigmaRail core reads it."""
+
 SCREENER_NOT_JOINED: tuple[str, ...] = ("screener_forecast_models_daily",)
 """Tables the screener source does not join (ADR 0071 rule 6). The forecast models' key includes
 ``model_type``, so joining it would pick a model for the author."""
@@ -322,6 +332,7 @@ __all__ = [
     "SCREENER_SIBLING_TABLES",
     "SCREENER_STRINGS_AS_TEXT",
     "SCREENER_TABLE",
+    "SCREENER_TABLE_PREFIXES",
     "clickhouse_result_type",
     "screener_catalog",
     "screener_columns",
