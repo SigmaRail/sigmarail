@@ -1,7 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fetchConditionCounts } from "../../api/conditionCounts";
+import { fetchAsOfRange } from "../../api/screens";
 import type { ConditionCounts } from "../../api/conditionCounts";
-import { ChartPeriodLine, lineFor, sessionsEndingOn, sessionsIn, type AnsweredCounts, type ChartsStatus } from "./V3ConditionCharts";
+import { ChartPeriodLine, ConditionPeriodProvider, lineFor, useConditionCharts, useConditionPeriod, sessionsEndingOn, sessionsIn, type AnsweredCounts, type ChartsStatus } from "./V3ConditionCharts";
 import { blankV3Document, type V3Expr } from "./v3Document";
+
+jest.mock("../../api/screens", () => ({ fetchAsOfRange: jest.fn() }));
+jest.mock("../../api/conditionCounts", () => ({ ...jest.requireActual("../../api/conditionCounts"), fetchConditionCounts: jest.fn() }));
 
 const A: V3Expr = { type: "ref", ns: "row", field: "price_above_sma50d" };
 const B: V3Expr = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 80 } };
@@ -82,5 +88,58 @@ describe("ChartPeriodLine", () => {
     expect(text()).toBe("Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · Couldn't load the charts. Retry");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the page's period and requests", () => {
+  const DATES = ["2026-12-10", "2026-12-09", "2026-12-08"];
+  beforeEach(() => {
+    jest.mocked(fetchAsOfRange).mockResolvedValue(DATES);
+    jest.mocked(fetchConditionCounts).mockReset();
+    jest.mocked(fetchConditionCounts).mockReturnValue(new Promise(() => {}));
+  });
+  const wrap = (ui: React.ReactNode) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>
+  );
+  function Period({ id }: { id: string }) {
+    const p = useConditionPeriod()?.period;
+    return <p data-testid={id}>{p ? `${p.start}..${p.end}` : "none"}</p>;
+  }
+
+  test("while the last backtest is loading there is no period, so nothing is counted on the default", async () => {
+    render(
+      wrap(
+        <>
+          <ConditionPeriodProvider source pending><Period id="loading" /></ConditionPeriodProvider>
+          <ConditionPeriodProvider source><Period id="none-yet" /></ConditionPeriodProvider>
+        </>,
+      ),
+    );
+    // The sessions are loaded: a strategy with no backtest has the default period, ...
+    await waitFor(() => expect(screen.getByTestId("none-yet").textContent).toBe("2026-12-08..2026-12-10"));
+    // ... and one whose last backtest is still loading has none yet.
+    expect(screen.getByTestId("loading").textContent).toBe("none");
+  });
+
+  test("an edit is counted once it settles, 500 ms after the last change", async () => {
+    function Charts({ query }: { query: typeof ANSWER.query }) {
+      useConditionCharts({ query, enabled: true, date: "2026-12-10", onPickDate: () => undefined, queryPath: "universe.query" });
+      return null;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (query: typeof ANSWER.query) => (
+      <QueryClientProvider client={client}>
+        <ConditionPeriodProvider source={false}><Charts query={query} /></ConditionPeriodProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(ANSWER.query));
+    await waitFor(() => expect(fetchConditionCounts).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(fetchConditionCounts).mock.calls[0]![1]).toEqual({ start: "2026-12-08", end: "2026-12-10" });
+    const edited = { ...ANSWER.query, where: { type: "all" as const, items: [A] } };
+    rerender(page(edited));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(fetchConditionCounts).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchConditionCounts).toHaveBeenCalledTimes(2));
+    expect(jest.mocked(fetchConditionCounts).mock.calls[1]![0]).toEqual(edited);
   });
 });

@@ -38,7 +38,7 @@ export function ScreenerMembershipHistory({
         type="button"
         onClick={() => setOpen((value) => !value)}
         variant="ghost"
-        className="h-auto w-full justify-between rounded-none px-3 py-2 text-left"
+        className="h-auto w-full justify-between rounded-none px-3 py-1.5 text-left"
         aria-expanded={open}
       >
         <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Membership history</span>

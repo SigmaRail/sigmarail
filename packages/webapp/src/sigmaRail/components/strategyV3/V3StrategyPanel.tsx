@@ -1204,7 +1204,11 @@ export function V3StrategyPanel({
         ) : null}
         {doc && editable && authoringQuery.data ? (
           // The condition charts' period: the last backtest's, else a new backtest's (#1143).
-          <ConditionPeriodProvider backtestPeriod={lastRun ? { start: lastRun.start_date, end: lastRun.end_date } : null} source>
+          <ConditionPeriodProvider
+            backtestPeriod={lastRun ? { start: lastRun.start_date, end: lastRun.end_date } : null}
+            pending={lastRunQuery.isLoading}
+            source
+          >
           <V3StrategyEditor
             key={editorSession}
             doc={doc}

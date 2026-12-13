@@ -19,6 +19,8 @@ export type ConditionCountsOptions = {
   params?: Record<string, unknown> | null;
   defs?: Record<string, unknown> | null;
   groupBy?: "sector";
+  /** `session` for the charts (ADR 0114 rule 5: they group columns themselves); omitted, the reader picks (ADR 0053). */
+  bucket?: "session";
   signal?: AbortSignal;
 };
 
@@ -51,7 +53,7 @@ export type ConditionCounts = {
     sessions: number;
     counted: number;
     not_counted: number;
-    query?: Record<"scanned" | "matched" | "members" | "cut", { mean: number | null; least: number | null; most: number | null }>;
+    query: Record<"scanned" | "matched" | "members" | "cut", { mean: number | null; least: number | null; most: number | null }>;
   };
   series: ConditionCountsSeries;
 };
@@ -72,7 +74,7 @@ type GraphQLResponse = { data?: { sigmarailQueryConditionCounts?: unknown }; err
 export async function fetchConditionCounts(
   query: unknown,
   period: { start: string; end: string },
-  { params, defs, groupBy, signal }: ConditionCountsOptions = {},
+  { params, defs, groupBy, bucket, signal }: ConditionCountsOptions = {},
 ): Promise<ConditionCounts> {
   const tenantId = getActiveTenantId();
   if (!tenantId) throw new Error("No active tenant");
@@ -82,7 +84,7 @@ export async function fetchConditionCounts(
     signal,
     body: JSON.stringify({
       query: QUERY_CONDITION_COUNTS,
-      variables: { tenantId, query, start: period.start, end: period.end, params: params ?? null, defs: defs ?? null, groupBy: groupBy ?? null },
+      variables: { tenantId, query, start: period.start, end: period.end, params: params ?? null, defs: defs ?? null, groupBy: groupBy ?? null, bucket: bucket ?? null },
     }),
   });
   const payload = (await response.json().catch(() => null)) as GraphQLResponse | null;
@@ -112,7 +114,7 @@ export function membershipFromCounts(counts: ConditionCounts): UniverseRangeSumm
       if (count != null && count > 0) sectorCounts.push({ date: series.end[i]!, sector: s.sector ?? "Unknown", count });
     }
   }
-  const stats = summary.query?.members;
+  const stats = summary.query.members;
   return {
     start_date: counts.start,
     end_date: counts.end,
@@ -120,9 +122,9 @@ export function membershipFromCounts(counts: ConditionCounts): UniverseRangeSumm
     member_counts: kept.map((i) => members[i]!),
     summary: {
       trading_days: summary.sessions,
-      avg_members_per_day: stats?.mean ?? Number.NaN,
-      min_members_per_day: stats?.least ?? Number.NaN,
-      max_members_per_day: stats?.most ?? Number.NaN,
+      avg_members_per_day: stats.mean,
+      min_members_per_day: stats.least,
+      max_members_per_day: stats.most,
       points: kept.length,
       sampled: false,
     },

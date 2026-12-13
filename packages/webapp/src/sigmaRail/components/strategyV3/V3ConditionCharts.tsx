@@ -1,6 +1,7 @@
 import { keepPreviousData, QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
+import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { ConditionCountsRefused, fetchConditionCounts, type ConditionCounts, type ConditionCountsLine } from "../../api/conditionCounts";
 import { formatDate, formatNumber } from "../../lib/format";
 import { RANGE_PRESETS, clampWindow, presetWindow } from "../../lib/rangePresets";
@@ -306,7 +307,7 @@ export function useConditionCounts({
       queryKey: ["sigmarail-condition-counts", query, params ?? null, defs ?? null, period],
       queryFn: async ({ signal }): Promise<AnsweredCounts> => ({
         query: query!,
-        counts: await fetchConditionCounts(query, period!, { params, defs, signal }),
+        counts: await fetchConditionCounts(query, period!, { params, defs, bucket: "session", signal }),
       }),
       enabled: Boolean(own) && enabled && Boolean(query && period),
       placeholderData: keepPreviousData,
@@ -355,8 +356,11 @@ export function ConditionPeriodProvider({
   source,
   chosen,
   onChoose,
+  pending = false,
   children,
 }: {
+  /** The page's own period is still loading (the last backtest): nothing is counted yet. */
+  pending?: boolean;
   backtestPeriod?: ChartPeriod | null;
   /** Where the default period ends; the latest session when absent. */
   defaultEnd?: string | null;
@@ -375,13 +379,13 @@ export function ConditionPeriodProvider({
   const picked = controlled ? (chosen ?? null) : local && local.on === fallbackKey ? local.period : null;
   const value = useMemo<ConditionPeriod>(
     () => ({
-      period: picked ?? fallback,
+      period: pending ? null : (picked ?? fallback),
       source: !source || picked ? null : backtestPeriod ? "backtest" : "default",
       choose: (next) => (controlled ? onChoose!(next) : setLocal({ on: fallbackKey, period: next })),
       datesDesc,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [picked?.start, picked?.end, fallbackKey, source, backtestPeriod, controlled, onChoose, datesDesc],
+    [pending, picked?.start, picked?.end, fallbackKey, source, backtestPeriod, controlled, onChoose, datesDesc],
   );
   return <PeriodContext.Provider value={value}>{children}</PeriodContext.Provider>;
 }
@@ -413,10 +417,28 @@ export function useConditionCharts({
   const shared = useConditionPeriod();
   const period = shared?.period ?? null;
   const datesDesc = shared?.datesDesc;
-  const counts = useConditionCounts({ query, params, defs, period, enabled });
+  // An edit is counted once typing settles, as the results are (500 ms); meanwhile the last
+  // charts stay, dimmed.
+  const liveKey = JSON.stringify({ query, params: params ?? null, defs: defs ?? null });
+  const settledKey = useDebouncedValue(liveKey, 500);
+  const settled = useMemo(
+    () => JSON.parse(settledKey) as { query: V3Query | null; params: Record<string, unknown> | null; defs: Record<string, unknown> | null },
+    [settledKey],
+  );
+  const counts = useConditionCounts({ ...settled, period, enabled: enabled && settledKey === liveKey });
+  const waiting = settledKey !== liveKey && enabled;
   const status: ChartsStatus =
-    counts.status.kind === "counting" && period ? { kind: "counting", sessions: sessionsIn(datesDesc, period) } : counts.status;
-  const conditionChart = useConditionChartSlot({ queryPath, answer: counts.answer, stale: counts.stale, status, date, onPick: onPickDate });
+    (counts.status.kind === "counting" || waiting) && period
+      ? { kind: "counting", sessions: sessionsIn(datesDesc, period) }
+      : counts.status;
+  const conditionChart = useConditionChartSlot({
+    queryPath,
+    answer: counts.answer,
+    stale: counts.stale || waiting,
+    status,
+    date,
+    onPick: onPickDate,
+  });
   const chartPeriod =
     shared && period ? (
       <ChartPeriodLine

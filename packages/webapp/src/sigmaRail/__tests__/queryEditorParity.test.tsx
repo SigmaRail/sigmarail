@@ -237,11 +237,14 @@ test("both screens ask for the charts with the same query and period; Universe s
   const charts = jest.mocked(fetchConditionCounts).mock.calls.find((call) => !call[2]?.groupBy)!;
   expect(charts[0]).toEqual(QUERY);
   expect(charts[1]).toEqual({ start: "2026-11-26", end: "2026-11-27" });
-  expect(charts[2]).toMatchObject({ params: { min_rs: 80 }, defs });
+  // Studio asks for every session and groups columns itself (ADR 0114 rule 5).
+  expect(charts[2]).toMatchObject({ params: { min_rs: 80 }, defs, bucket: "session" });
   // Membership history: the same operation over the same period, per sector (#1143 task 5).
   await waitFor(() => expect(jest.mocked(fetchConditionCounts).mock.calls.some((call) => call[2]?.groupBy === "sector")).toBe(true));
   const history = jest.mocked(fetchConditionCounts).mock.calls.find((call) => call[2]?.groupBy === "sector")!;
   expect(history[1]).toEqual({ start: "2026-11-26", end: "2026-11-27" });
+  // Membership history in the reader's 0053 buckets.
+  expect(history[2]?.bucket).toBeUndefined();
   // Each session's members from that answer, every session drawn.
   expect((await screen.findByTestId("membership-points")).textContent).toBe("2026-11-26: 50, 2026-11-27: 50");
   universe.unmount();

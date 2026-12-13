@@ -351,7 +351,14 @@ export function V3UniverseResults({
                 : fetchV3UniverseHistory(requestDoc, window)
             }
             rangeKey={chartsPeriod ? ["condition-counts", queryKey] : queryKey}
-            window={chartsPeriod?.period ? { from: chartsPeriod.period.start, to: chartsPeriod.period.end } : null}
+            // Until the page's period is known, nothing is asked for (no window of its own first).
+            window={
+              chartsPeriod
+                ? chartsPeriod.period
+                  ? { from: chartsPeriod.period.start, to: chartsPeriod.period.end }
+                  : { from: "", to: "" }
+                : null
+            }
             onWindowChoose={chartsPeriod ? (w) => chartsPeriod.choose({ start: w.from, end: w.to }) : undefined}
             height={160}
             showSectorComposition

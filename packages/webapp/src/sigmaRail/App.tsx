@@ -366,8 +366,9 @@ function SigmaRailAppContent() {
       selectPreset(urlState.preset);
     }
     if (urlState.view && urlState.view !== screenerView) setScreenerView(urlState.view);
-    if (urlState.charts && (urlState.charts.start !== screenCharts?.start || urlState.charts.end !== screenCharts?.end)) {
-      setScreenCharts(urlState.charts);
+    // Back to an address without a chosen period returns the charts to the page's default.
+    if (urlState.charts?.start !== screenCharts?.start || urlState.charts?.end !== screenCharts?.end) {
+      setScreenCharts(urlState.charts ?? null);
     }
     // Chips present means the sharer had altered the screen: keep it that way so the
     // address keeps carrying them (and the tree shows them).

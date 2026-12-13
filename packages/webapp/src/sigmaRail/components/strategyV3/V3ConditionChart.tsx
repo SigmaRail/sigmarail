@@ -310,6 +310,8 @@ export function V3ConditionChart({
       onKeyDown={key}
       onBlur={() => onHover(null, false)}
     >
+      {/* The 40 px band: lanes, lines and maxima; a tapped readout goes under it, never over it. */}
+      <div className="relative h-10">
       <svg
         width="100%"
         height={HEIGHT}
@@ -424,6 +426,7 @@ export function V3ConditionChart({
         {max.alone > 0 ? `−${n(max.alone)}` : "0"}
       </span>
       ) : null}
+      </div>
       {readout && shown && !touched ? (
         // Hover and keyboard: never over the sentence or the date's counts (#1143 story review):
         // beside the counts when it fits, else over the top lane.
