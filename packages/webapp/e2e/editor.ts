@@ -125,13 +125,14 @@ async function fillQueryFilter(page: Page, where: unknown): Promise<void> {
   const items = where.type === 'all' ? (where.items as Expr[]) : [where];
   for (const [i, item] of items.entries()) {
     const edit = page.getByRole('button', { name: `Edit condition ${i + 1}`, exact: true });
-    if (await edit.count()) await edit.click();
+    const existing = (await edit.count()) > 0;
+    if (existing) await edit.click();
     else await at(page, 'universe.query.where.items:add').click();
-    await fillConditionDialog(page, item);
+    await fillConditionDialog(page, item, existing);
   }
 }
 
-async function fillConditionDialog(page: Page, item: Expr): Promise<void> {
+async function fillConditionDialog(page: Page, item: Expr, existing: boolean): Promise<void> {
   const tenant = await tenantId(page);
   const { sigmarailExpressionPrint: printed } = await graphql<{
     sigmarailExpressionPrint: { writable: boolean; text: string | null; reason: string | null };
@@ -145,16 +146,21 @@ async function fillConditionDialog(page: Page, item: Expr): Promise<void> {
   expect(printed.writable, printed.reason ?? '').toBe(true);
   const dialog = page.getByRole('dialog');
   const text = dialog.getByLabel('Condition', { exact: true });
-  // A new condition opens empty; an existing one opens with its text, replaced here.
   await expect(text).toBeVisible();
   await text.fill(printed.text ?? '');
-  const save = dialog.getByRole('button', { name: 'Save condition' });
-  // Save stays off for a tree the condition already has: then Cancel writes nothing.
   await expect(dialog.getByTestId('condition-checking')).toHaveCount(0);
-  if (await save.isEnabled()) await save.click();
-  else await dialog.getByRole('button', { name: 'Cancel' }).click();
-  const discard = page.getByRole('alertdialog').getByRole('button', { name: 'Discard' });
-  if (await discard.count()) await discard.click();
+  // A clean check shows its result type; a diagnostic here is the failure, not a silent Cancel.
+  await expect(dialog.getByTestId('condition-diagnostics')).toHaveCount(0);
+  await expect(dialog.getByTestId('condition-result-type')).toBeVisible();
+  const save = dialog.getByRole('button', { name: 'Save condition' });
+  if (!existing || (await save.isEnabled())) {
+    await save.click();
+  } else {
+    // The condition already has this tree: Save stays off and Cancel writes nothing.
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    const discard = page.getByRole('alertdialog').getByRole('button', { name: 'Discard' });
+    if (await discard.count()) await discard.click();
+  }
   await expect(dialog).toHaveCount(0);
 }
 
