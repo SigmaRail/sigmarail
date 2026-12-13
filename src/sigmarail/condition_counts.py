@@ -112,13 +112,16 @@ def counts_sql(prepared: Prepared, start: date, end: date, *, sector: bool = Fal
     truth = ", ".join(f'ifNull(toUInt8("{_LINE.format(i)}"), 0) = 1 AS t{i}, isNull("{_LINE.format(i)}") AS u{i}'
                       for i in range(n))
     sector_key = f"nullIf(trimBoth(toString(\"{_SECTOR}\")), '') AS sector_key" if sector else ""
-    inner = ", ".join(x for x in ('"date"', sector_key, truth) if x)
+    # Linear in the lines, so the statement stays far under max_query_size however many there are:
+    # ``passed`` counts the lines a row passes and ``first_out`` is its first line not passed (0: none).
+    tally = (f"toUInt32({' + '.join(f'toUInt32(t{i})' for i in range(n))}) AS passed, "
+             f"arrayFirstIndex(x -> NOT x, [{', '.join(f't{i}' for i in range(n))}]) AS first_out") if n else ""
+    inner = ", ".join(x for x in ('"date"', sector_key, truth, tally) if x)
     counts = ["count() AS scanned"]
     for i in range(n):
-        counts.append("countIf(" + " AND ".join(f"t{j}" for j in range(i + 1)) + f") AS left_{i}")
+        counts.append(f"countIf(first_out = 0 OR first_out > {i + 1}) AS left_{i}")
     for i in range(n):
-        others = [f"t{j}" for j in range(n) if j != i]
-        counts.append("countIf(" + " AND ".join([f"NOT t{i}", *others]) + f") AS alone_{i}")
+        counts.append(f"countIf(NOT t{i} AND passed = {n - 1}) AS alone_{i}")
     for i in range(n):
         counts.append(f"countIf(u{i}) AS unknown_{i}")
     keys = '"date", sector_key' if sector else '"date"'

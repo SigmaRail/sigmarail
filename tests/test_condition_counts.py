@@ -127,8 +127,9 @@ HISTORY_FIELDS = {
 
 
 def _ch(statements: str) -> str:
-    return subprocess.run(["clickhouse", "local", "--multiquery", "--query", FIXTURE + statements],
-                          capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL, check=True).stdout
+    # The SQL goes on stdin: Linux caps one command-line argument at 128 KiB.
+    return subprocess.run(["clickhouse", "local", "--multiquery"], input=FIXTURE + statements,
+                          capture_output=True, text=True, timeout=300, check=True).stdout
 
 
 def _set(values: dict) -> str:
@@ -249,10 +250,10 @@ class LocalClient:
         self.statements.append((sql, dict(settings or {})))
         flags = [f"--{k}={v}" for k, v in (settings or {}).items()]
         out = subprocess.run(
-            ["clickhouse", "local", "--multiquery", *flags, "--query",
-             self.fixture + f"{_set(parameters or {})} {sql} FORMAT JSONCompact "
-             "SETTINGS output_format_json_quote_64bit_integers = 0;"],
-            capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL, check=True).stdout
+            ["clickhouse", "local", "--multiquery", *flags],
+            input=self.fixture + f"{_set(parameters or {})} {sql} FORMAT JSONCompact "
+            "SETTINGS output_format_json_quote_64bit_integers = 0;",
+            capture_output=True, text=True, timeout=300, check=True).stdout
         return _Result(json.loads(out))
 
 
@@ -396,7 +397,7 @@ def test_buckets_and_stats():
 
 def test_the_count_statement_counts_each_line_in_clickhouse():
     sql, values = counts_sql(Prepared(COUNTED, {}), START, END, sector=True)
-    assert "countIf(t0 AND t1 AND t2) AS left_2" in sql and "countIf(NOT t1 AND t0 AND t2) AS alone_1" in sql
+    assert "countIf(first_out = 0 OR first_out > 3) AS left_2" in sql and "countIf(NOT t1 AND passed = 2) AS alone_1" in sql
     assert 'GROUP BY "date", sector_key' in sql and values["range_start"] == START.isoformat()
 
 
@@ -449,3 +450,18 @@ def test_a_universe_query_with_the_strategys_params_and_defs_is_counted():
         condition_counts(query, start="2031-01-06", end="2031-01-13", client=LocalClient(TINY_FIXTURE),
                          params={"floor": 10}, defs={})
     assert raised.value.diagnostics[0]["code"] == "unknown_def"
+
+
+def test_the_count_statement_grows_with_each_condition_not_with_its_square_or_the_range():
+    """The statement goes to ClickHouse whole, under its max_query_size (256 KiB by default): the
+    dates are parameters, and each condition adds a fixed amount. 100 conditions, each a 20-session
+    mean of a lag, over 29 years, are under half the limit."""
+    def cond(i):
+        return gt(ref("close"), window("mean", lag(ref("close"), i + 1), 20 + i))
+
+    def size(n, start):
+        query = _query(where={"type": "all", "items": [cond(i) for i in range(n)]})
+        return len(counts_sql(Prepared(query, {}), start, date(2026, 12, 10), sector=True)[0].encode())
+
+    assert size(100, date(1998, 1, 2)) == size(100, date(2026, 1, 2)) < 128 * 1024
+    assert size(100, START) - size(50, START) < 1.05 * (size(50, START) - size(1, START)) * 50 / 49

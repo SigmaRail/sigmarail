@@ -85,9 +85,10 @@ class _Local:
     def query(self, sql, parameters=None, settings=None):
         self.settings.append(dict(settings or {}))
         out = subprocess.run(
-            ["clickhouse", "local", "--multiquery", "--query", FIXTURE + f"{_set(parameters or {})} {sql} "
-             "FORMAT JSONCompact SETTINGS output_format_json_quote_64bit_integers = 0;"],
-            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, check=True).stdout
+            # On stdin: Linux caps one command-line argument at 128 KiB.
+            ["clickhouse", "local", "--multiquery"], input=FIXTURE + f"{_set(parameters or {})} {sql} "
+            "FORMAT JSONCompact SETTINGS output_format_json_quote_64bit_integers = 0;",
+            capture_output=True, text=True, timeout=120, check=True).stdout
         return _Result(json.loads(out))
 
     def close(self):
