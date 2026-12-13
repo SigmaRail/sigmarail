@@ -485,15 +485,25 @@ class WorkspaceStrategySpecDetailView(APIView):
         return Response(_strategy_json(reference) | {"last_saved": strategy_store.last_saved(reference)})
 
 
-def _unlisted_reason(spec) -> str | None:
-    """Why a stored screen that isn't a version 3 query can't be one: the conversion's own sentence.
+# A stored query held with parameters or definitions (#1142 words): read from the row's shape.
+HOLDS_PARAMETERS = (
+    "It uses parameters or named definitions, which a saved screen can't hold. "
+    "Rebuild it without them in the query editor and save it again."
+)
 
-    Read when the list is read, until stage 4 deletes the converter (ADR 0113 rules 5 and 7).
-    None when the conversion has no sentence for it: a query held with parameters or definitions,
-    or a screen that converts and that ``convert_saved_screens`` hasn't rewritten yet.
+
+def _unlisted_reason(spec) -> str | None:
+    """Why a stored screen that isn't a version 3 query can't be listed.
+
+    A query held with parameters or definitions says so, from its shape. Otherwise the conversion's
+    own sentence, read when the list is read until stage 4 deletes the converter (ADR 0113 rules 5
+    and 7). None only for a screen that converts and that ``convert_saved_screens`` hasn't
+    rewritten yet, a ``{query}`` holder with nothing else included.
     """
-    if not isinstance(spec, dict) or "query" in spec:
+    if not isinstance(spec, dict):
         return None
+    if "query" in spec:
+        return HOLDS_PARAMETERS if spec.get("params") or spec.get("defs") else None
     from sigmarail_spec.screen_to_v3 import screen_to_v3_query
 
     answer = screen_to_v3_query(spec)

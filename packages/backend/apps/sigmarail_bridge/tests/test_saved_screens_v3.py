@@ -166,6 +166,7 @@ def test_the_list_serves_version_3_screens_and_names_the_persons_unlisted_ones(
     restated = _row(tenant, user, "Restated", RESTATED)
     held = _row(tenant, user, "Held", WITH_PARAMS)
     pending = _row(tenant, user, "Pending", V1)
+    bare_holder = _row(tenant, user, "Holder", {"query": QUERY})
 
     with patch("apps.sigmarail_bridge.views.dispatch_api_request") as legacy:
         body = _call(client, "get", tenant, "/api/screens/saved").json()
@@ -177,7 +178,12 @@ def test_the_list_serves_version_3_screens_and_names_the_persons_unlisted_ones(
         (str(mine.id), False), (str(shared.id), True)]
     assert body["count"] == 31
     assert body["unlisted"] == [
-        {"id": str(held.id), "name": "Held", "reason": None},
+        # Read from the row's shape (#1142 words): no converter call.
+        {"id": str(held.id), "name": "Held", "reason": (
+            "It uses parameters or named definitions, which a saved screen can't hold. "
+            "Rebuild it without them in the query editor and save it again.")},
+        # A {query} holder with nothing else converts: the migration unwraps it.
+        {"id": str(bare_holder.id), "name": "Holder", "reason": None},
         {"id": str(pending.id), "name": "Pending", "reason": None},
         {"id": str(restated.id), "name": "Restated", "reason": RESTATED_REASON},
     ]
