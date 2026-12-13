@@ -98,7 +98,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         "CANSLIM Leaders",
         tags=["canslim", "oneil", "growth"],
         description="Stocks passing the quarterly earnings, annual earnings and quarterly sales growth checks, with a relative strength rating of at least 80.",
-        why="Aligns JSON template with MCP screen_stocks canslim (bull market + classification).",
+        why="Finds the growth leaders CANSLIM looks for: earnings and sales growing, and a price outrunning most stocks. It doesn't check the market's direction.",
         how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "julian_komar": _meta(
@@ -121,7 +121,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         "Julian Komar Growth Leaders",
         tags=["komar", "growth", "earnings", "momentum"],
         description="This screen has no conditions yet, so it can't be run or used in a strategy.",
-        why="High-conviction fundamental growth filter on top of the technical momentum base.",
+        why="Planned as Julian Komar Best Winners with growth conditions added. Until they are written, use Julian Komar Best Winners.",
         how="It has no conditions yet.",
     ),
     "weinstein_stage_2_breakout": _meta(
@@ -246,7 +246,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         "Volume surge above the 20-day average",
         tags=["breakout", "deprecated"],
         description="The day's volume more than 1.5 times its 20-day average, price above the 20-day average, 50-day above the 200-day, relative strength rating at least 80.",
-        why="Not in MCP screen_stocks; predicates are incorrect.",
+        why="Kept so strategies that already use it still run. No other built-in screen compares the day's volume with its 20-day average.",
         how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 25 stocks.",
         status=_DEPRECATED,
     ),

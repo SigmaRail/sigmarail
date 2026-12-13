@@ -152,3 +152,20 @@ def test_minervini_trend_template_is_served_as_its_version_3_query():
     assert body["type"] == "query" and body["version"] == 3 and body["from"] == "screener"
     assert body["limit"] == {"type": "lit", "value": 50}
     assert body["order_by"][-1] == {"expr": {"type": "ref", "ns": "row", "field": "ticker"}, "direction": "asc"}
+
+
+def test_the_served_why_is_true_of_the_screen_it_describes():
+    """#1142 review: the designer's sentences replace text the queries no longer bear out."""
+    why = {t["id"]: t.get("why") for t in list_templates()}
+    assert why["canslim_template"] == (
+        "Finds the growth leaders CANSLIM looks for: earnings and sales growing, and a price "
+        "outrunning most stocks. It doesn't check the market's direction."
+    )
+    assert why["julian_komar_growth_leaders"] == (
+        "Planned as Julian Komar Best Winners with growth conditions added. Until they are written, "
+        "use Julian Komar Best Winners."
+    )
+    assert why["composite_alpha_breakout"] == (
+        "Kept so strategies that already use it still run. No other built-in screen compares the "
+        "day's volume with its 20-day average."
+    )
