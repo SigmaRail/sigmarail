@@ -33,6 +33,20 @@ describe("rules read as sentences (#671)", () => {
     expect(screen.queryByTestId("param-inline")).toBeNull();
   });
 
+  it("before the description arrives, a number reads as the description will: a whole number grouped (#1142)", () => {
+    const adv = (value: number) => ({
+      type: "gte",
+      left: { type: "ref", ns: "row", field: "adv20_dollar" },
+      right: { type: "lit", value },
+    }) as never;
+    const titles = { "row.adv20_dollar": "Average daily dollar volume, 20 sessions (USD)" };
+    const words = { gte: "is at least" };
+    // The Spec's own forms (lang/nodes.py _fmt_number): 10,000,000; a decimal as written.
+    expect(fallbackDescription(adv(10000000), titles, words)).toBe("Average daily dollar volume, 20 sessions (USD) is at least 10,000,000");
+    expect(fallbackDescription(adv(12345.5), titles, words)).toBe("Average daily dollar volume, 20 sessions (USD) is at least 12345.5");
+    expect(fallbackDescription(adv(0.95), titles, words)).toBe("Average daily dollar volume, 20 sessions (USD) is at least 0.95");
+  });
+
   it("before the description arrives, a field reads by its served title, not its key", () => {
     const titles = { "row.closeunadj": "Close, unadjusted as traded (price)" };
     expect(fallbackDescription({ type: "ref", ns: "row", field: "closeunadj" }, titles)).toBe("Close, unadjusted as traded (price)");

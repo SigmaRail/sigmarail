@@ -22,6 +22,8 @@ type Job = { job_id: string; ir_id: string; status: string };
 async function readCounts(page: Page) {
   await expect(page.getByTestId('query-condition-counts').first()).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   await expect(page.getByTestId('query-funnel-scanned')).not.toContainText('Counting', { timeout: PAGE_TIMEOUT_MS });
+  // The Spec's sentences, not the stand-ins shown (in italics) until they arrive.
+  await expect(page.locator('[data-testid="query-condition-text"] .italic')).toHaveCount(0, { timeout: PAGE_TIMEOUT_MS });
   return {
     conditions: await page.getByTestId('query-condition-counts').allTextContents(),
     keep: await page.getByTestId('query-keep-row').textContent(),
@@ -103,8 +105,18 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
   const dates = run.locator('input[type="date"]');
   await dates.nth(0).fill('2024-10-01');
   await dates.nth(1).fill(AS_OF);
+  // A strategy with no run yet has no costs to fill from: the dialog asks for each (use 0 for none).
+  for (const label of ['Commission / share ($)', 'Min commission / order ($)', 'Slippage (bps)']) {
+    await run.getByLabel(label).fill('0');
+  }
   await run.getByRole('button', { name: 'Queue backtest' }).click();
-  await expect(run).toBeHidden({ timeout: PAGE_TIMEOUT_MS });
+  try {
+    await expect(run).toBeHidden({ timeout: PAGE_TIMEOUT_MS });
+  } catch (error) {
+    // Say why the dialog refused, in the log.
+    const said = await run.getByRole('alert').allTextContents().catch(() => []);
+    throw new Error(`The New backtest dialog stayed open: ${said.join(' ') || 'no message'}`, { cause: error });
+  }
   await expect
     .poll(async () => {
       const data = await graphql<{ sigmarailBacktestJobs: { jobs: Job[] } }>(

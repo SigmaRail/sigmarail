@@ -78,7 +78,13 @@ export function fallbackDescription(
     if (value.ns === "def") return `definition ${value.field}`;
     return fieldTitles[`${String(value.ns)}.${value.field}`] || value.field;
   }
-  if (value.type === "lit") return value.value === undefined || value.value === "" ? "value…" : String(value.value);
+  if (value.type === "lit") {
+    if (value.value === undefined || value.value === "") return "value…";
+    // As the Spec's description will read it (lang/nodes.py _fmt_number): a whole number grouped,
+    // any other as written, so the sentence doesn't change form when the description arrives (#1142).
+    const v = value.value;
+    return typeof v === "number" && Number.isInteger(v) ? v.toLocaleString("en-US") : String(v);
+  }
   const word = nodeWords[String(value.type)];
   if (!word) return "…";
   const { left, right } = value as { left?: unknown; right?: unknown };
