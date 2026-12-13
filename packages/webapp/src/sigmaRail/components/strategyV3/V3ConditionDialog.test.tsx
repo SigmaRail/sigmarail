@@ -51,11 +51,13 @@ const answers: Record<string, ParsedExpression> = {
       },
     ],
   },
-  "rt.rs_rating >= 85": {
+  "rs_rating >= 85": {
     tree: null,
     result_type: null,
     sentence: null,
-    diagnostics: [{ code: "wrong_prefix", path: "$", message: "`rs_rating` is `px.rs_rating`.", span: [0, 12] }],
+    diagnostics: [
+      { code: "bare_name", path: "$", message: "rs_rating needs its table name. Write it as px.rs_rating.", span: [0, 9] },
+    ],
   },
   "px.adv20_dollar": {
     tree: ref("adv20_dollar"),
@@ -68,7 +70,7 @@ const answers: Record<string, ParsedExpression> = {
     result_type: null,
     sentence: null,
     diagnostics: [
-      { code: "unknown_field", path: "$", message: "rs_r is not a field of any source table. Check the field name.", span: [0, 7] },
+      { code: "unknown_field", path: "$", message: "There is no field called rs_r. Check the spelling.", span: [0, 7] },
     ],
   },
 };
@@ -195,14 +197,13 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
   test("diagnostics show beside the text with the part they name; the text stays and Save stays off", async () => {
     open(STORED);
     await waitFor(() => expect(screen.getByTestId("condition-result-type")).toBeTruthy());
-    type("rt.rs_rating >= 85");
+    type("rs_rating >= 85");
     const list = await screen.findByTestId("condition-diagnostics");
-    // The message's names are set in code type, without the back quotes; then only the marked word.
+    // The served message, then only the marked word: nothing else of the text is echoed.
     const item = within(list).getByRole("listitem");
-    expect(item.textContent).toBe("rs_rating is px.rs_rating.rt.rs_rating");
-    expect([...item.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["rs_rating", "px.rs_rating"]);
-    // The span [0, 12) is the prefixed field; nothing else of the text is echoed.
-    expect(within(list).getByTestId("diagnostic-span").textContent).toBe("rt.rs_rating");
+    expect(item.textContent).toBe("rs_rating needs its table name. Write it as px.rs_rating.rs_rating");
+    // The span [0, 9) is the bare name.
+    expect(within(list).getByTestId("diagnostic-span").textContent).toBe("rs_rating");
     // Ink on the dialog's surface, never amber text on pale yellow.
     expect(list.className).toContain("text-ink");
     expect(list.className).toContain("bg-surface");
@@ -212,12 +213,12 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     expect(within(list).getByTestId("diagnostic-span").querySelector("mark")!.className.split(" ")).toEqual(
       expect.arrayContaining(["decoration-amber-700", "dark:decoration-amber-400"]),
     );
-    expect(textBox().value).toBe("rt.rs_rating >= 85");
+    expect(textBox().value).toBe("rs_rating >= 85");
     expect(textBox().getAttribute("aria-invalid")).toBe("true");
     expect(saveButton().disabled).toBe(true);
     // Choosing the diagnostic selects its part of the text.
     fireEvent.click(within(list).getByTestId("diagnostic-span"));
-    expect([textBox().selectionStart, textBox().selectionEnd]).toEqual([0, 12]);
+    expect([textBox().selectionStart, textBox().selectionEnd]).toEqual([0, 9]);
   });
 
   test("a diagnostic with an empty span shows its message alone", async () => {
@@ -355,7 +356,7 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     // Escape closes the list; the word is what was typed, so its diagnostic shows.
     fireEvent.keyDown(textBox(), { key: "Escape" });
     expect(screen.getByTestId("condition-diagnostics").textContent).toBe(
-      "rs_r is not a field of any source table. Check the field name.px.rs_r",
+      "There is no field called rs_r. Check the spelling.px.rs_r",
     );
     expect(screen.queryByTestId("condition-picking")).toBeNull();
   });
