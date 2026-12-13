@@ -339,7 +339,7 @@ function UniverseQueryEditor({
  * The quiet note under Keep the top (#750, #810 review): the served summary of Universe's
  * "Sort and keep the top" topic, which opens that topic in the sidecar. Nothing without one.
  */
-function BeforeRulesNote({ authoring }: { authoring: V3Authoring }) {
+export function BeforeRulesNote({ authoring }: { authoring: V3Authoring }) {
   const learn = useLearn();
   const topic = authoring.slots
     .find((s) => s.slot === "universe")
