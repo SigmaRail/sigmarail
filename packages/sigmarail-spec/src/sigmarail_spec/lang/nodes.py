@@ -204,8 +204,8 @@ class _Compare(Node):
             return None
         if a.type != b.type:
             cx.error("type_mismatch", path, f"The comparison {self.symbol} needs the same kind of value on both sides, "
-                     f"but the left side is {type_words(a.type)} and the right side is {type_words(b.type)}. Make "
-                     "both sides the same kind.")
+                     f"but the left is {type_words(a.type)} and the right is {type_words(b.type)}. Make them "
+                     "match.")
             return None
         if a.type == "number" and _same_basis(cx, path, a, b, "comparison") is None:
             return None

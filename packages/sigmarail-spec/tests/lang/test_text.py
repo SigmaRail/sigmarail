@@ -551,7 +551,7 @@ def test_a_limit_that_is_not_a_number_names_what_it_gives():
     checked = check_text("true", "universe.query.limit", _document())
     assert [(d.code, d.path, d.message, d.span) for d in checked.diagnostics] == [(
         "type_mismatch", "universe.query.limit",
-        "This must be a number, but it gives true or false. Change it to something that gives a number.", (0, 4))]
+        "This must be a number, but it gives true or false. Use a number instead.", (0, 4))]
 
 
 def test_an_ordering_comparison_names_the_side_that_is_not_a_number():
@@ -571,15 +571,15 @@ def test_an_ordering_comparison_names_the_side_that_is_not_a_number():
 def test_an_equality_of_two_kinds_of_value_names_both_sides():
     checked = check_text('px.close == "a"', "universe.query.where", _document())
     assert [(d.code, d.message) for d in checked.diagnostics] == [(
-        "type_mismatch", ("The comparison == needs the same kind of value on both sides, but the left side is a "
-                          "number and the right side is text. Make both sides the same kind."))]
+        "type_mismatch", ("The comparison == needs the same kind of value on both sides, but the left is a "
+                          "number and the right is text. Make them match."))]
 
 
 def test_a_name_that_is_not_a_field_says_how_to_write_one():
     d = refused("nope > 1")
     assert (d.code, d.message, d.span) == ("unknown_name", (
-        "nope is not a field or a function. Write a field with its table name, such as px.close, or a parameter "
-        "with param., such as param.n."), (0, 4))
+        "nope is not a field or a function. Write a field like px.close, or a parameter "
+        "like param.n."), (0, 4))
 
 
 def test_no_message_a_person_reads_carries_a_backtick():
