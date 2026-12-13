@@ -67,7 +67,12 @@ def history_from(as_of: date, sessions: int) -> date:
     per session plus 30 days leaves room for holidays and short halts. A ticker missing more
     sessions than that has too few rows, so its history is unknown, never shorter (ADR 0003).
     """
-    return as_of - timedelta(days=(sessions * 3 + 1) // 2 + 30)
+    return as_of - timedelta(days=history_days(sessions))
+
+
+def history_days(sessions: int) -> int:
+    """Calendar days :func:`history_from` reads before the data date for ``sessions`` sessions."""
+    return (sessions * 3 + 1) // 2 + 30
 
 
 def _basis_resolver(params: dict[str, Any]):
@@ -430,17 +435,8 @@ def _history_source(
     ``also`` is true for tickers to read even when they fail the pruning on ``where`` (the
     held tickers of :func:`held_rows_to_sql`, ADR 0041).
     """
-    names = ["ticker", "date"]
-    for root in _roots(query):
-        for node in _walk(root):
-            if isinstance(node, Ref) and node.ns == "row" and node.field not in names:
-                names.append(node.field)
-            elif isinstance(node, AsRaw):
-                # as_raw reads its ratio's fields from the row (ADR 0043).
-                names.extend(f for f in AS_RAW_RATIO[basis(node.of)] if f not in names)
-
-    def col(name: str) -> exp.Expression:
-        return exp.column(name, table=TABLE_ALIAS, quoted=True)
+    names = history_names(query, basis)
+    col = history_column
 
     ticker, day = col("ticker"), col("date")
     number = exp.Window(
@@ -471,6 +467,36 @@ def _history_source(
 
     series = HistorySeries(ticker=ticker, date=day, session=col(SESSION_COLUMN), total=col(TOTAL_COLUMN),
                            sessions=history.sessions, latest=history.latest)
+    return history_layers(history, source, names, series, column, bag, basis), series
+
+
+def history_names(query: Query, basis: Any) -> list[str]:
+    """The spine columns a history source reads: ticker, date and every row field the query uses."""
+    names = ["ticker", "date"]
+    for root in _roots(query):
+        for node in _walk(root):
+            if isinstance(node, Ref) and node.ns == "row" and node.field not in names:
+                names.append(node.field)
+            elif isinstance(node, AsRaw):
+                # as_raw reads its ratio's fields from the row (ADR 0043).
+                names.extend(f for f in AS_RAW_RATIO[basis(node.of)] if f not in names)
+    return names
+
+
+def history_column(name: str) -> exp.Expression:
+    """A column of a history source (aliased ``s``)."""
+    return exp.column(name, table=TABLE_ALIAS, quoted=True)
+
+
+def history_layers(
+    history: "_History", source: exp.Expression, names: list[str], series: HistorySeries, column: Any,
+    bag: SqlParams, basis: Any,
+) -> exp.Expression:
+    """``source`` with every history node computed, one nested subquery per nesting depth.
+
+    ``names`` (the source's columns) and ``series.computed`` gain each computed column.
+    """
+    col = history_column
     for layer in history.layers():
         projections: list[exp.Expression] = [col(n) for n in names]
         added: dict[str, exp.Expression] = {}
@@ -482,7 +508,8 @@ def _history_source(
             names.append(name)
         series.computed.update(added)
         source = _subquery(_select_from(projections, source))
-    return source, series
+    return source
 
 
-__all__ = ["SOURCE_TABLES", "TABLE_ALIAS", "held_rows_to_sql", "history_from", "query_to_sql", "resolve_limit"]
+__all__ = ["SOURCE_TABLES", "TABLE_ALIAS", "held_rows_to_sql", "history_days", "history_from", "query_to_sql",
+           "resolve_limit"]

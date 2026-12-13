@@ -41,13 +41,18 @@ from sigmarail.universe_v3_results import _client, document_query
 LINE_FIELD = "line_{}"
 
 
-def where_lines(where: Node | None) -> list[tuple[str, Node]]:
-    """The ``where``'s lines with their document paths: the items of a top-level ``all``, else itself."""
+def where_lines(where: Node | None, prefix: str = "universe.query") -> list[tuple[str, Node]]:
+    """The ``where``'s lines with their paths: the items of a top-level ``all``, else itself.
+
+    ``prefix`` is the query's path: a strategy document's ``universe.query`` by default, empty
+    for a query on its own.
+    """
+    at = f"{prefix}.where" if prefix else "where"
     if where is None:
         return []
     if isinstance(where, All):
-        return [(f"universe.query.where.items[{i}]", item) for i, item in enumerate(where.items)]
-    return [("universe.query.where", where)]
+        return [(f"{at}.items[{i}]", item) for i, item in enumerate(where.items)]
+    return [(at, where)]
 
 
 def funnel_sql(document: Mapping[str, Any], as_of: Any) -> tuple[list[dict[str, Any]], str, dict[str, Any], int | None]:
