@@ -568,7 +568,22 @@ def test_an_ordering_comparison_names_the_side_that_is_not_a_number():
                                         "Use numbers there.")
 
 
+def test_an_equality_of_two_kinds_of_value_names_both_sides():
+    checked = check_text('px.close == "a"', "universe.query.where", _document())
+    assert [(d.code, d.message) for d in checked.diagnostics] == [(
+        "type_mismatch", ("The comparison == needs the same kind of value on both sides, but the left side is a "
+                          "number and the right side is text. Make both sides the same kind."))]
+
+
+def test_a_name_that_is_not_a_field_says_how_to_write_one():
+    d = refused("nope > 1")
+    assert (d.code, d.message, d.span) == ("unknown_name", (
+        "nope is not a field or a function. Write a field with its table name, such as px.close, or a parameter "
+        "with param., such as param.n."), (0, 4))
+
+
 def test_no_message_a_person_reads_carries_a_backtick():
-    for text in ("fd.close > 1", "px.open < row.close", "close > 1", "px.pivot > 1", "nope > 1", "px.close"):
+    for text in ("fd.close > 1", "px.open < row.close", "close > 1", "px.pivot > 1", "nope > 1", "px.close",
+                 'px.close == "a"', "px.close >= true"):
         diagnostics = check_text(text, "universe.query.where", _document()).diagnostics
         assert diagnostics and all("`" not in d.message for d in diagnostics), text

@@ -417,8 +417,8 @@ class _Parser:
         prefix = field_prefix(t.text)
         if prefix is not None:
             return TextError("bare_name", _needs_table(t.text, prefix), (t.start, t.end))
-        return TextError("unknown_name", f"{t.text} is not a field or a function. Write a field with its "
-                         "namespace or source prefix, such as px.close or param.n.", (t.start, t.end))
+        return TextError("unknown_name", f"{t.text} is not a field or a function. Write a field with its table "
+                         "name, such as px.close, or a parameter with param., such as param.n.", (t.start, t.end))
 
     def ref(self, ns: _Tok, f: _Tok) -> Node:
         span = (ns.start, f.end)
