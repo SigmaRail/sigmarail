@@ -93,7 +93,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0105](0105-fundamentals-on-their-filing-date.md) | Fundamentals count from the session after they were filed, in the version that was filed | Accepted (2026-12-11, #997) | no (#983) | SF1, `arq`/`ary`/`art` and their derived tables, `daily_fundamentals`, restated (MR) columns and ranks, `daily_fundamentals_restated`, filing-date fact fields |
 | [0106](0106-fundamental-ratings-read-point-in-time-inputs.md) | The fundamental ratings read only point-in-time inputs | Accepted (2026-12-11, #1013) | no (#983) | `screener_ratings` inputs: ART margins, DAILY valuation columns, `sicindustry` as of the data date, `is_bull_market`, point-in-time list entries |
 | [0055](0055-screen-metric-facts.md) | Rules read a declared screen's daily components as of the data date | Accepted; deferred by 0064 | deferred | the `screens` block, the `scr` namespace, breadth or screen-count gates in rules |
-| [0109](0109-window-percentile-rank.md) | The `window` history node gains `pct_rank`, today's percentile rank within the window | Proposed | no (#1115) | `window` functions, percentile rank within 504 sessions, tightness screens, 0039's node list |
+| [0109](0109-window-percentile-rank.md) | The `window` history node gains `pct_rank`, today's percentile rank within the window | Accepted (2026-12-13, #1119) | no (#1115) | `window` functions, percentile rank within 504 sessions, tightness screens, 0039's node list |
 
 ### Runs and execution
 
@@ -139,9 +139,9 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0057](0057-stored-ema50d.md) | The 50-day EMA is a stored metric, `ema50d`, not a history node | Accepted (2026-12-04, #277), by the Lead (ADR 0048) | yes (#337; production fill pending) | `ema50d`, EMA transforms, an `ema` history node, 0039's node list |
 | [0059](0059-technical-fact-tables.md) | Technical facts are recipes unless they need storage; stored facts go in `tech_*` tables by refresh class | Accepted (2026-12-04, #294); partly deferred by 0064 | rules 1–2 (no build needed: recipes add no tables); rest deferred | technical facts, `tech_*` tables, recipe vs stored column, `monthly_metrics`, transform orders 140–149 |
 | [0060](0060-folds-and-confirmed-facts.md) | Stored technical folds share one seeding rule, and facts are dated when they are known | Accepted (2026-12-04, #294); partly deferred by 0064; refined by 0096 | partly (#336); rest deferred | folds, seeded EMA and Wilder ATR lengths, fold state columns, confirmation dates, completed periods |
-| [0110](0110-breadth-average-change-and-percentiles.md) | Breadth stores the members' average daily change and a 252-session percentile of each breadth input | Proposed | no (#1107) | `avg_pct_change`, breadth percentiles, `broad_market_breadth` components, ranking a market series |
-| [0111](0111-growth-value-ratio.md) | Two fixed growth/value ETF ratios and their 10-week band are stored market facts | Proposed | no (#1113) | `iwf_iwd_*`, `vug_vtv_*`, growth/value leadership, ratios of two tickers, `market_context_daily` benchmarks |
-| [0112](0112-rally-attempt-and-follow-through.md) | SPY and QQQ carry a rally-attempt day count and a follow-through day by rule, stored as a fold | Proposed | no (#1114) | `*_rally_day_count`, `*_follow_through_day`, `*_correction_depth`, the `ftd` proxy, `market_rally_attempt_daily` |
+| [0110](0110-breadth-average-change.md) | Breadth stores the members' average daily change per universe and session | Accepted (2026-12-13, #1119) | no (#1107) | `avg_pct_change`, `broad_market_breadth` components, breadth percentiles (not stored), ranking a market series |
+| [0111](0111-growth-value-ratio.md) | Two fixed growth/value ETF ratios and their 10-week band are stored market facts | Accepted (2026-12-13, #1119) | no (#1113) | `iwf_iwd_*`, `vug_vtv_*`, growth/value leadership, ratios of two tickers, `market_context_daily` benchmarks |
+| [0112](0112-rally-attempt-and-follow-through.md) | SPY carries a rally-attempt day count and a follow-through day by rule, stored as a fold | Accepted (2026-12-13, #1119) | no (#1114, after #772) | `spy_rally_day_count`, `spy_follow_through_day`, the `ftd` proxy, `market_rally_attempt_daily` |
 
 ### Application boundaries and MCP
 

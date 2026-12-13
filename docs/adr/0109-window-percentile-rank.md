@@ -1,9 +1,9 @@
 # 0109. The `window` history node gains `pct_rank`, today's percentile rank within the window
 
-- **Status:** Proposed
-- **Date:** 2026-12-12
+- **Status:** Accepted (2026-12-13, owner's yes on [#1119](https://github.com/SigmaRail/sigmarail/pull/1119); build later)
+- **Date:** 2026-12-13
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Universe queries and history nodes". Amends [0039](0039-history-functions.md) rule 1; uses [0022](0022-structure-bands-and-extension.md)'s percentile definition; keeps [0049](0049-raw-history-inputs.md) and [0059](0059-technical-fact-tables.md) rules 1–2.
-- **Need:** [#1115](https://github.com/SigmaRail/sigmarail/issues/1115): tightness screens ("today's range is in the lowest 10% of the last 15 sessions") can't be written, and a rank within 504 sessions is neither a node function nor a stored fact. Not labelled `mvp-path`; the scope critic rules on it (0063, 0066 rule 4).
+- **Need:** [#1115](https://github.com/SigmaRail/sigmarail/issues/1115): tightness screens ("today's range is in the lowest 10% of the last 15 sessions") can't be written, and a rank within 504 sessions is neither a node function nor a stored fact. The owner accepted it on #1119 (2026-12-13) to build later.
 - **Cost:** no table. One `fn` value in the Spec, its SQL lowering and parity test, generated documents, a lock refresh, the authoring guide and the Studio editor's function list.
 
 ## Decision

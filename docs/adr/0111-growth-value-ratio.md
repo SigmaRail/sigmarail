@@ -1,9 +1,9 @@
 # 0111. Two fixed growth/value ETF ratios and their 10-week band are stored market facts
 
-- **Status:** Proposed
-- **Date:** 2026-12-12
+- **Status:** Accepted (2026-12-13, owner's yes on [#1119](https://github.com/SigmaRail/sigmarail/pull/1119); build later)
+- **Date:** 2026-12-13
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Screener and catalog fields". Applies [0059](0059-technical-fact-tables.md) rules 2 and 3; uses the completed-week rule of [0022](0022-structure-bands-and-extension.md) and [0060](0060-folds-and-confirmed-facts.md) rule 5 as refined by [0096](0096-decide-and-trade-at-the-close.md) rule 3; keeps [0023](0023-breadth-by-universe.md) rule 3.
-- **Need:** [#1113](https://github.com/SigmaRail/sigmarail/issues/1113): growth-versus-value leadership is read from a growth ETF over its value twin against the ratio's 10-week range, and a ticker's row can't read another ticker's close. Not labelled `mvp-path`; the scope critic rules on it (0063, 0066 rule 4).
+- **Need:** [#1113](https://github.com/SigmaRail/sigmarail/issues/1113): growth-versus-value leadership is read from a growth ETF over its value twin against the ratio's 10-week range, and a ticker's row can't read another ticker's close. The owner accepted it on #1119 (2026-12-13) to build later.
 - **Cost:** six columns in `market_context_daily` (one row per session). Its transform declares four more benchmarks, so a restatement of any of them refreshes every date, and its `"lookback"` grows from 56 days to at least 77 so an incremental refresh sees 10 completed weeks.
 
 ## Decision
