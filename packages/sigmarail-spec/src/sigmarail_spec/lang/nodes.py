@@ -26,7 +26,7 @@ from pydantic import (
 )
 
 from .schema import CheckContext, Typed
-from .values import UNKNOWN, Basis, ResultType, Value
+from .values import UNKNOWN, Basis, ResultType, Value, type_words
 
 _NAME = r"^[a-z][a-z0-9_]{0,62}$"
 
@@ -174,10 +174,21 @@ class Ref(Node):
 # --- comparisons ----------------------------------------------------------------------
 
 
+def _not_numbers(symbol: str, left: ResultType, right: ResultType) -> str:
+    """The message when ``symbol`` (``>``, ``>=``, ``<``, ``<=``) is given a side that is not a number."""
+    if left != "number" and right != "number":
+        sides = (f"both sides are {type_words(left)}" if left == right
+                 else f"the left side is {type_words(left)} and the right side is {type_words(right)}")
+        return f"The comparison {symbol} works on two numbers, but {sides}. Use numbers there."
+    side, other = ("left", left) if left != "number" else ("right", right)
+    return f"The comparison {symbol} works on two numbers, but the {side} side is {type_words(other)}. Use a number there."
+
+
 class _Compare(Node):
     left: Expr
     right: Expr
     word: ClassVar[str]
+    symbol: ClassVar[str]
     numeric_only: ClassVar[bool] = True
 
     def children(self):
@@ -189,10 +200,12 @@ class _Compare(Node):
         if a is None or b is None:
             return None
         if self.numeric_only and (a.type != "number" or b.type != "number"):
-            cx.error("type_mismatch", path, f"{self.type} compares numbers, got {a.type} and {b.type}")
+            cx.error("type_mismatch", path, _not_numbers(self.symbol, a.type, b.type))
             return None
         if a.type != b.type:
-            cx.error("type_mismatch", path, f"{self.type} compares values of one type, got {a.type} and {b.type}")
+            cx.error("type_mismatch", path, f"The comparison {self.symbol} needs the same kind of value on both sides, "
+                     f"but the left side is {type_words(a.type)} and the right side is {type_words(b.type)}. Make "
+                     "both sides the same kind.")
             return None
         if a.type == "number" and _same_basis(cx, path, a, b, "comparison") is None:
             return None
@@ -214,6 +227,7 @@ class _Compare(Node):
 
 class Gt(_Compare):
     type: Literal["gt"] = "gt"
+    symbol: ClassVar[str] = ">"
     word: ClassVar[str] = "is above"
 
     def _op(self, a, b):
@@ -222,6 +236,7 @@ class Gt(_Compare):
 
 class Gte(_Compare):
     type: Literal["gte"] = "gte"
+    symbol: ClassVar[str] = ">="
     word: ClassVar[str] = "is at least"
 
     def _op(self, a, b):
@@ -230,6 +245,7 @@ class Gte(_Compare):
 
 class Lt(_Compare):
     type: Literal["lt"] = "lt"
+    symbol: ClassVar[str] = "<"
     word: ClassVar[str] = "is below"
 
     def _op(self, a, b):
@@ -238,6 +254,7 @@ class Lt(_Compare):
 
 class Lte(_Compare):
     type: Literal["lte"] = "lte"
+    symbol: ClassVar[str] = "<="
     word: ClassVar[str] = "is at most"
 
     def _op(self, a, b):
@@ -246,6 +263,7 @@ class Lte(_Compare):
 
 class Eq(_Compare):
     type: Literal["eq"] = "eq"
+    symbol: ClassVar[str] = "=="
     word: ClassVar[str] = "equals"
     numeric_only: ClassVar[bool] = False
 
@@ -255,6 +273,7 @@ class Eq(_Compare):
 
 class Neq(_Compare):
     type: Literal["neq"] = "neq"
+    symbol: ClassVar[str] = "!="
     word: ClassVar[str] = "does not equal"
     numeric_only: ClassVar[bool] = False
 

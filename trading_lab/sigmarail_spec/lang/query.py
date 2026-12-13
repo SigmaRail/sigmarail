@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from .nodes import HISTORY_TYPES, Expr, Node, Rank, Ref
 from .schema import CheckContext, Diagnostic, FieldCatalog, FieldSpec
-from .values import ResultType
+from .values import ResultType, expected_type_message
 
 QUERY_NAMESPACES = frozenset({"row", "param", "def"})
 """Namespaces a query may reference. ``def`` needs the enclosing document's definitions."""
@@ -106,7 +106,7 @@ def _check(node: Node, catalog: FieldCatalog, path: str, expected: ResultType | 
     cx = CheckContext(catalog, QUERY_NAMESPACES, "sql")
     typed = node.check(cx, path)
     if typed is not None and expected is not None and typed.type != expected:
-        cx.error("type_mismatch", path, f"expected a {expected} expression, got {typed.type}")
+        cx.error("type_mismatch", path, expected_type_message(expected, typed.type))
     return cx.diagnostics
 
 
