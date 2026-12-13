@@ -121,6 +121,13 @@ describe("the query editor takes a version 3 query and its counts (#1141)", () =
     expect(next.limit).toBe(QUERY.limit);
   });
 
+  test("the charts' period line sits after the counts date, on the line above the rows", () => {
+    renderEditor({ chartPeriod: <span data-testid="period">Charts: 11 Dec 2025 – 10 Dec 2026</span> });
+    expect(screen.getByTestId("query-funnel-scanned").textContent).toBe(
+      "12,380 scanned · counts for 10 Dec 2026 ▾ · Charts: 11 Dec 2025 – 10 Dec 2026",
+    );
+  });
+
   test("the chart slot sits under the sentence and above the counts, the sentence's full width", () => {
     renderEditor({ conditionChart: (path) => <span data-testid="chart">{path}</span> });
     const [first] = rows();

@@ -1,0 +1,80 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ConditionCounts } from "../../api/conditionCounts";
+import { ChartPeriodLine, lineFor, sessionsEndingOn, sessionsIn, type AnsweredCounts, type ChartsStatus } from "./V3ConditionCharts";
+import { blankV3Document, type V3Expr } from "./v3Document";
+
+const A: V3Expr = { type: "ref", ns: "row", field: "price_above_sma50d" };
+const B: V3Expr = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 80 } };
+const C: V3Expr = { type: "ref", ns: "row", field: "breakout_signal" };
+const stat = (v: number) => ({ mean: [v], least: [v], most: [v] });
+const line = (i: number, left: number) => ({ path: `where.items[${i}]`, text: "", left: stat(left), alone: stat(0), unknown: stat(0) });
+const ANSWER: AnsweredCounts = {
+  query: { ...blankV3Document("q").universe.query!, where: { type: "all", items: [A, B] } },
+  counts: { series: { lines: [line(0, 4518), line(1, 2210)] } } as unknown as ConditionCounts,
+};
+
+describe("lineFor", () => {
+  test("the line at the condition's path, relative to the query", () => {
+    expect(lineFor(ANSWER, "screen.query", "screen.query.where.items[1]", B)?.left.most).toEqual([2210]);
+  });
+  test("a moved condition keeps its own line; a new one has none", () => {
+    expect(lineFor(ANSWER, "screen.query", "screen.query.where.items[0]", B)?.left.most).toEqual([2210]);
+    expect(lineFor(ANSWER, "screen.query", "screen.query.where.items[1]", C)).toBeNull();
+  });
+});
+
+describe("the period", () => {
+  const DESC = ["2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07", "2026-12-04"];
+  test("the sessions ending on the page's date, from the session list", () => {
+    expect(sessionsEndingOn(DESC, "2026-12-09", 3)).toEqual({ start: "2026-12-07", end: "2026-12-09" });
+    // A weekend date ends on the session before it; a list shorter than asked starts at its first.
+    expect(sessionsEndingOn(DESC, "2026-12-06", 252)).toEqual({ start: "2026-12-04", end: "2026-12-04" });
+    expect(sessionsIn(DESC, { start: "2026-12-07", end: "2026-12-10" })).toBe(4);
+  });
+});
+
+function renderLine(status: ChartsStatus, extra: { date?: string; source?: "backtest" | "default" | null } = {}) {
+  const onChange = jest.fn();
+  const onRetry = jest.fn();
+  render(
+    <ChartPeriodLine
+      period={{ start: "2025-12-11", end: "2026-12-10" }}
+      source={extra.source ?? null}
+      date={extra.date ?? "2026-12-10"}
+      status={status}
+      onChange={onChange}
+      onRetry={onRetry}
+    />,
+  );
+  return { onChange, onRetry, text: () => screen.getByTestId("condition-charts-period").textContent };
+}
+
+describe("ChartPeriodLine", () => {
+  test("Universe with no backtest says where the period comes from", () => {
+    const { text } = renderLine({ kind: "ready" }, { source: "default" });
+    expect(text()).toBe("Charts: 11 Dec 2025 – 10 Dec 2026, the period a new backtest starts with ▾");
+  });
+  test("the page's date outside the period", () => {
+    const { text } = renderLine({ kind: "ready" }, { date: "2027-01-04", source: "backtest" });
+    expect(text()).toBe("Charts: 11 Dec 2025 – 10 Dec 2026, the last backtest's period ▾ · 4 Jan 2027 is outside this period");
+  });
+  test("counting", () => {
+    const { text } = renderLine({ kind: "counting", sessions: 252 });
+    expect(text()).toBe("Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · Counting 252 sessions… ");
+  });
+  test("refused for the time limit: Choose a shorter period opens the picker", () => {
+    const { text, onChange } = renderLine({ kind: "refused", code: "query_time_limit" });
+    expect(text()).toBe(
+      "Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · These charts couldn't be counted within the time limit for 11 Dec 2025 – 10 Dec 2026. Choose a shorter period",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose a shorter period" }));
+    fireEvent.click(screen.getByRole("button", { name: "1M" }));
+    expect(onChange).toHaveBeenCalledWith({ start: "2026-11-10", end: "2026-12-10" });
+  });
+  test("a failure: Retry", () => {
+    const { text, onRetry } = renderLine({ kind: "failed" });
+    expect(text()).toBe("Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · Couldn't load the charts. Retry");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});

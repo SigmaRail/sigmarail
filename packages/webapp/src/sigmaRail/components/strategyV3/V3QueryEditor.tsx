@@ -68,6 +68,8 @@ export type V3QueryEditorProps = {
    * full width, about 40px tall. Nothing is reserved when absent.
    */
   conditionChart?: (path: string, condition: V3Expr) => ReactNode;
+  /** The charts' period line (#1143): after "counts for …", on the line above the rows. */
+  chartPeriod?: ReactNode;
 };
 
 const selectClass =
@@ -131,10 +133,11 @@ export function V3QueryEditor({
   countsTopic,
   keepNote,
   conditionChart,
+  chartPeriod,
 }: V3QueryEditorProps) {
   const paths = queryPaths(path);
   const setQuery = (next: Partial<V3Query>) => onChange({ ...query, ...next });
-  const shown = { counts, topic: countsTopic };
+  const shown = { counts, topic: countsTopic, period: chartPeriod };
   return (
     <>
       <ScreenForEditor
@@ -169,7 +172,7 @@ export function V3QueryEditor({
 }
 
 /** The counts and the topic that explains them, as each row reads them. */
-type Shown = { counts: QueryCounts | null; topic: string | undefined };
+type Shown = { counts: QueryCounts | null; topic: string | undefined; period?: ReactNode };
 
 const count = (n: number) => formatNumber(n);
 
@@ -223,7 +226,7 @@ function longDay(iso: string): string {
  * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
  * recount runs, or "Couldn't count; retry" on an error. The date is the date picker (#1091).
  */
-function ScannedLine({ shown: { counts, topic } }: { shown: Shown }) {
+function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (!counts) return null;
   const { funnel, fetching, whereChanged } = counts;
   if (counts.failed) {
@@ -245,6 +248,7 @@ function ScannedLine({ shown: { counts, topic } }: { shown: Shown }) {
       {funnel ? " · " : null}
       <CountsDate asOf={counts.asOf} picker={counts.picker} />
       {fetching || whereChanged ? <span className="text-ink-faint"> · Counting…</span> : null}
+      {period ? <> · {period}</> : null}
     </div>
   );
 }
