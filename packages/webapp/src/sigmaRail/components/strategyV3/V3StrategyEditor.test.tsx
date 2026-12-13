@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { printExpression } from "../../api/expressionText";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
@@ -39,6 +40,14 @@ function renderEditor(doc: V3Document, props: Partial<Parameters<typeof V3Strate
   );
   return { ...utils, onChange };
 }
+
+// The Expression editor dialog asks the server to print a condition (ADR 0107 rule 7); the
+// network is the only thing mocked.
+jest.mock("../../api/expressionText", () => ({
+  ...jest.requireActual("../../api/expressionText"),
+  parseExpression: jest.fn(() => new Promise(() => undefined)),
+  printExpression: jest.fn(async () => ({ writable: true, text: 'st.category == "etf"', reason: null })),
+}));
 
 const lastChange = (onChange: jest.Mock<void, [V3Document]>) => onChange.mock.calls[onChange.mock.calls.length - 1]![0];
 
@@ -141,7 +150,7 @@ describe("V3StrategyEditor (design section 6.5)", () => {
 describe("collapsed expressions (issue #152)", () => {
   const at = (container: HTMLElement, path: string) => container.querySelector(`[data-path="${path}"]`);
 
-  it("shows each expression as its Spec description and opens the form on tap", () => {
+  it("shows each condition as its Spec description and opens it in the Expression editor dialog", async () => {
     const name = "etf-momentum-rotation";
     const { container } = renderEditor(example(name), {
       activeTab: "universe",
@@ -155,16 +164,17 @@ describe("collapsed expressions (issue #152)", () => {
     expect(sentence("universe.query.where.items[1]")).toBe("Average daily dollar volume, 20 sessions (USD) is at least 50,000,000");
     const edit = screen.getByRole("button", { name: "Edit condition 1" });
     expect(edit.getAttribute("data-path")).toBe("universe.query.where.items[0]:open");
-    expect(edit.getAttribute("aria-expanded")).toBe("false");
-    // Collapsed: none of the form controls are rendered.
+    // No inline form for a Universe condition: it is edited as text in the dialog (ADR 0107 rule 7).
     expect(at(container, "universe.query.where.items[0]")).toBeNull();
     expect(screen.getByTestId("query-keep-text").textContent).toBe("top 20");
 
     fireEvent.click(edit);
-    expect(at(container, "universe.query.where.items[0]")).not.toBeNull();
-    expect(edit.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(at(container, "universe.query.where.items[0]:close") as HTMLButtonElement);
+    const dialog = screen.getByRole("dialog", { name: "Edit condition 1" });
+    expect(jest.mocked(printExpression)).toHaveBeenLastCalledWith(example(name).universe.query!.where!.items[0], expect.anything());
+    await waitFor(() => expect((within(dialog).getByLabelText("Condition") as HTMLTextAreaElement).value).toBe('st.category == "etf"'));
     expect(at(container, "universe.query.where.items[0]")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("shows a stand-in until the description arrives", () => {
@@ -174,19 +184,16 @@ describe("collapsed expressions (issue #152)", () => {
     expect(at(container, "universe.query.fields.ticker:open")).toBeNull(); // ticker is always returned
   });
 
-  it("keeps an edited expression open, even one that was empty", () => {
+  it("starts an empty filter from + Condition in the dialog, writing nothing until Save", () => {
     const doc = example("spy-buy-and-hold");
     const blank = { ...doc, universe: { ...doc.universe, query: { ...doc.universe.query!, where: null } } };
-    const { container, onChange, rerender } = renderEditor(blank, { activeTab: "universe" });
-    // An empty filter starts from + Condition (#836); its new condition's editor stays open.
+    const { container, onChange } = renderEditor(blank, { activeTab: "universe" });
+    // An empty filter starts from + Condition (#836); a new condition opens empty as text.
     fireEvent.click(at(container, "universe.query.where.items:add") as HTMLButtonElement);
-    fireEvent.change(at(container, "universe.query.where.items[0]") as HTMLSelectElement, { target: { value: "eq" } });
-    const edited = lastChange(onChange);
-    rerender(
-      <V3StrategyEditor doc={edited} onChange={onChange} authoring={authoring} diagnostics={[]}
-        activeTab="universe" onTabChange={() => undefined} />,
-    );
-    expect((at(container, "universe.query.where.items[0]") as HTMLSelectElement).value).toBe("eq");
+    const dialog = screen.getByRole("dialog", { name: "New condition" });
+    expect((within(dialog).getByLabelText("Condition") as HTMLTextAreaElement).value).toBe("");
+    expect((within(dialog).getByRole("button", { name: "Save condition" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("remembers what is open across tabs", () => {
@@ -495,8 +502,19 @@ describe("served names, never raw identifiers (#1004)", () => {
   });
 
   it("lists nodes, namespaces and fields by their served words; two fields with one title read apart", () => {
-    const { container } = renderEditor(example("etf-momentum-rotation"), { activeTab: "universe" });
-    fireEvent.click(at(container, "universe.query.where.items[1]:open") as HTMLButtonElement);
+    // The structured editor still edits rules, sort and limit; it reads a condition the same way.
+    const doc = example("etf-momentum-rotation");
+    const { container } = render(
+      <V3ExprEditor
+        value={doc.universe.query!.where!.items![1]!}
+        onChange={() => undefined}
+        path="universe.query.where.items[1]"
+        expect="bool"
+        namespaces={["row", "param", "def"]}
+        authoring={authoring}
+        doc={documentForEditing(doc)}
+      />,
+    );
     const nodes = optionTexts(at(container, "universe.query.where.items[1]"));
     expect(nodes).toContain("is at least");
     expect(nodes).toContain("lag (no plain name yet)");
