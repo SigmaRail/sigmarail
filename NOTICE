@@ -5,6 +5,61 @@ This attribution applies to original SigmaRail code written for this project.
 Third-party and vendored components retain their own copyright notices and
 license terms. Refer to their individual notices and license files.
 
+Third-party components
+
+The components below are not SigmaRail's original code. Each keeps its own
+copyright and licence; the full licence texts are in licenses/.
+
+AppTension SaaS Boilerplate
+  https://github.com/apptension/saas-boilerplate
+  Copyright (c) 2023 Apptension. MIT License.
+  licenses/apptension-saas-boilerplate-MIT.txt
+  Most of packages/ is derived from it: the Django backend (packages/backend),
+  the webapp and its libraries (packages/webapp, packages/webapp-libs), workers
+  (packages/workers), internal tooling and docs (packages/internal), infra
+  (packages/infra), the contentful package and the Apollo MCP server
+  configuration (packages/mcp-server). SigmaRail's own additions to these
+  packages, such as packages/backend/apps/sigmarail_bridge,
+  packages/webapp/src/sigmaRail and the SigmaRail operations in
+  packages/mcp-server, are SigmaRail code under the Apache License.
+
+Inter typeface
+  https://github.com/rsms/inter
+  Copyright (c) 2016 The Inter Project Authors. SIL Open Font License 1.1.
+  licenses/inter-OFL-1.1.txt
+  packages/webapp/src/assets/fonts/Inter-*.woff,
+  packages/webapp/public/email-assets/Inter-*.woff,
+  packages/internal/docs/src/assets/fonts/Inter-*.woff
+
+jQuery Modal 0.9.1
+  https://github.com/kylefox/jquery-modal
+  Copyright (c) 2012 Kyle Fox. MIT License.
+  licenses/jquery-modal-MIT.txt
+  packages/backend/apps/finances/static/djstripe/jquery.modal.min.js and .css
+
+WebMCP
+  https://github.com/jasonjmcghee/WebMCP
+  Copyright (c) 2025 Jason McGhee. MIT License.
+  licenses/webmcp-MIT.txt
+  studio/frontend/public/webmcp.js (bundled build)
+
+relay-cursor-paging
+  https://github.com/darthtrevino/relay-cursor-paging
+  Chris Trevino. MIT License, as declared in its package.json.
+  licenses/relay-cursor-paging-MIT.txt
+  get_paging_parameters and check_paging_sanity in
+  packages/backend/common/graphql/pagination/helpers.py are ported from it.
+
+graphene-relay-pagination-example
+  https://github.com/saltycrane/graphene-relay-pagination-example
+  packages/backend/common/graphql/pagination/pagination.py is taken from it,
+  by way of the AppTension SaaS Boilerplate. The upstream repository states
+  no licence.
+
+Patched dependencies
+  patches/nx@*.patch modify Nx (https://github.com/nrwl/nx, MIT License),
+  which is installed from npm under its own licence.
+
 Market data and provider services
 
 The Apache License applies to SigmaRail code; it does not grant rights to any
