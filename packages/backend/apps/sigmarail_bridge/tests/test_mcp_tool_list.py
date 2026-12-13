@@ -230,4 +230,6 @@ def test_the_templates_tool_returns_each_rows_usable_in_strategy_answer(user, te
     rows = body["data"]["sigmarailTemplates"]["templates"]
     assert rows
     for row in rows:
-        assert row["usable_in_strategy"] == screen_to_v3_query(get_template(row["id"]).get("body")), row["id"]
+        body = get_template(row["id"]).get("body")
+        expected = {"usable": True, "query": body} if body else screen_to_v3_query({})
+        assert row["usable_in_strategy"] == expected, row["id"]

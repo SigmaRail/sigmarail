@@ -2,8 +2,9 @@
 
 Two kinds:
 
-- ``screener`` — ``universe_query_v1`` JSON (package data in sigmarail/templates/screens)
-  plus MCP ``screen_stocks`` presets that have no dedicated JSON file.
+- ``screener`` — version 3 queries, JSON package data in sigmarail/templates/screens
+  (ADR 0113 rule 4, #1142). A built-in screen whose version 1 or 2 body didn't convert is
+  retired: listed nowhere and not served; stage 4 (#1144) deletes its body.
 - ``strategy`` — ``PipelineDocument`` from ``strategy.presets`` with catalog
   metadata (tags, why/how, status, embedded screener id).
 
@@ -16,7 +17,6 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from .screen_preset_ir import list_preset_ir_ids, preset_to_universe_query_v1
 from .screen_templates import list_template_ids, load_template_json
 
 Kind = Literal["screener", "strategy"]
@@ -381,12 +381,28 @@ def _screener_meta_for(tid: str) -> dict[str, Any]:
 _SAME_BODY: dict[str, str] = {"julian_komar_best_winners": "julian_komar"}
 
 
+def _is_v3_query(body: Any) -> bool:
+    return isinstance(body, dict) and body.get("type") == "query" and body.get("version") == 3
+
+
+# Listed with no body, as it always was: it has no definition yet (#991; the owner decides).
+_NO_DEFINITION = frozenset({"julian_komar_growth_leaders"})
+
+
 def _screener_body(tid: str) -> dict[str, Any]:
-    tid = _SAME_BODY.get(tid, tid)
-    json_ids = set(list_template_ids())
-    if tid in json_ids:
-        return load_template_json(tid)
-    return preset_to_universe_query_v1(tid)
+    """The template's version 3 query; ``{}`` for the one id with no definition.
+
+    Raises ``ValueError`` for an unknown id and for a retired one, whose body is not version 3.
+    """
+    if tid in _NO_DEFINITION:
+        return {}
+    body_id = _SAME_BODY.get(tid, tid)
+    if body_id not in set(list_template_ids()):
+        raise ValueError(f"unknown template {tid!r}")
+    body = load_template_json(body_id)
+    if not _is_v3_query(body):
+        raise ValueError(f"template {tid!r} is retired: it isn't a version 3 query")
+    return body
 
 
 def _record(
@@ -413,9 +429,14 @@ def _record(
 
 
 def _all_screener_ids() -> list[str]:
-    ids = set(list_template_ids())
-    ids.update(_SCREENER_META)
-    ids.update(list_preset_ir_ids())
+    """Every served screener id: each version 3 body, its older names, and the one with none."""
+    ids = set(_NO_DEFINITION)
+    for tid in set(list_template_ids()) | set(_SAME_BODY):
+        try:
+            _screener_body(tid)
+        except ValueError:
+            continue
+        ids.add(tid)
     return sorted(ids)
 
 
@@ -430,10 +451,7 @@ def list_templates(
     if kind in (None, "screener"):
         for tid in _all_screener_ids():
             meta = _screener_meta_for(tid)
-            try:
-                body = _screener_body(tid) if include_body else {}
-            except ValueError:
-                continue
+            body = _screener_body(tid) if include_body else {}
             rows.append(_record(template_id=tid, kind="screener", meta=meta, body=body))
     if kind in (None, "strategy"):
         from .strategy.presets import PRESETS, get_preset
@@ -486,14 +504,9 @@ def get_template(template_id: str) -> dict[str, Any]:
         rec["requested_id"] = template_id
         return rec
 
-    json_ids = set(list_template_ids())
-    if tid in json_ids or tid in _SCREENER_META or tid in set(list_preset_ir_ids()):
+    if tid in _all_screener_ids():
         meta = _screener_meta_for(tid)
-        try:
-            body = _screener_body(tid)
-        except ValueError:
-            body = {}
-        rec = _record(template_id=tid, kind="screener", meta=meta, body=body)
+        rec = _record(template_id=tid, kind="screener", meta=meta, body=_screener_body(tid))
         rec["requested_id"] = template_id
         return rec
 

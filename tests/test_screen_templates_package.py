@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import tomllib
 from pathlib import Path
+
+import pytest
 
 from sigmarail.features import screen_templates
 from sigmarail.features.template_catalog import list_templates
@@ -11,9 +14,11 @@ from sigmarail.features.template_catalog import list_templates
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_all_25_templates_ship_inside_the_sigmarail_package():
+def test_the_28_version_3_template_bodies_ship_inside_the_sigmarail_package():
+    # The 7 retired version 2 bodies sit apart, read by nothing, until stage 4 (#1144) deletes them.
     ids = screen_templates.list_template_ids()
-    assert len(ids) == 25
+    assert len(ids) == 28
+    assert not set(ids) & set(RETIRED)
     assert screen_templates.templates_dir() == ROOT / "src" / "sigmarail" / "templates" / "screens"
     assert not (ROOT / "studio" / "screens" / "templates").exists(), "the retired Studio copy is gone"
     package_data = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
@@ -44,16 +49,22 @@ NO_BODY_ALIASES = {"komar_growth"}
 def test_every_catalog_id_and_alias_has_a_non_empty_body():
     """#991: no listed id, catalog entry or alias resolves to an empty body ("the screen has no query").
 
-    ``list_templates`` skips an id whose body fails to load, so the listing without bodies must
-    name the same ids as the one with them; ``get_template`` must find a body for each id and alias.
+    The listing without bodies names the same ids as the one with them; ``get_template`` finds a
+    body for each id and each alias of a served id. An alias of a retired screen is not served.
     """
     from sigmarail.features import template_catalog as tc
 
     listed = {r["id"] for r in tc.list_templates(kind="screener")}
     with_body = {r["id"] for r in tc.list_templates(kind="screener", include_body=True)}
-    assert listed - with_body == NO_BODY, f"listed without a body: {sorted(listed - with_body)}"
-    for tid in sorted((listed | set(tc._ALIASES) | set(tc._SCREENER_META)) - NO_BODY - NO_BODY_ALIASES):
+    assert listed == with_body
+    assert {tid for tid in with_body if not tc.get_template(tid)["body"]} == NO_BODY
+    served_aliases = {a for a, target in tc._ALIASES.items() if target in listed}
+    assert set(tc._ALIASES) - served_aliases == {"fair_value", "dividends"}
+    for tid in sorted((listed | served_aliases) - NO_BODY - NO_BODY_ALIASES):
         assert tc.get_template(tid)["body"], f"{tid} has an empty body"
+    for alias in ("fair_value", "dividends"):
+        with pytest.raises(ValueError):
+            tc.get_template(alias)
 
 
 def test_the_one_template_without_a_definition_stays_listed_as_it_was_served():
@@ -77,4 +88,67 @@ def test_julian_komar_is_its_own_preset_and_its_older_names_serve_the_same_scree
     assert best["id"] == "julian_komar_best_winners" and best["body"] == komar["body"]
     listed = {r["id"] for r in tc.list_templates(kind="screener")}
     assert {"julian_komar", "julian_komar_best_winners", "julian_komar_growth_leaders"} <= listed
-    assert len(listed) == 43, "the rows served before #991"
+    # 43 rows were served before #991; 13 are retired (ADR 0113 rule 4).
+    assert len(listed) == 30
+
+
+# Built-in screens are version 3 (ADR 0113 rule 4, #1142). The golden file holds the converter's
+# answer for each old version 1 or 2 body, written before the bodies were replaced.
+GOLDEN = json.loads((ROOT / "tests" / "fixtures" / "builtin_screens_v3.json").read_text(encoding="utf-8"))
+
+# The 13 that don't convert, with the converter's code: listed nowhere; stage 4 (#1144) deletes them.
+RETIRED = {
+    "affordable_growth_compounders": "not_joined",
+    "canslim": "not_point_in_time",
+    "capex_disciplined": "not_point_in_time",
+    "capex_mrt_art_disagree": "not_point_in_time",
+    "capex_reinvesting": "not_point_in_time",
+    "dividend_growth_compounders": "not_joined",
+    "fair_value_discount_compounders": "not_joined",
+    "garp_minervini_forecast_template": "not_point_in_time",
+    "insider_cluster_buy": "not_point_in_time",
+    "minervini_fundamental_growth": "not_joined",
+    "piotroski_undervalued_compounders": "not_joined",
+    "strong_growth_technical_setups": "not_joined",
+    "vcp_tight": "basis_mismatch",
+}
+
+
+def test_the_golden_file_refuses_exactly_the_13_retired_templates():
+    assert len(GOLDEN) == 42
+    refused = {tid: answer["code"] for tid, answer in GOLDEN.items() if not answer["usable"]}
+    assert refused == RETIRED
+
+
+def test_every_listed_template_body_is_the_converters_version_3_query():
+    from sigmarail.universe_v3 import compile_universe_query
+
+    served = {r["id"]: r["body"] for r in list_templates(kind="screener", include_body=True) if r["body"]}
+    assert set(served) == {tid for tid, answer in GOLDEN.items() if answer["usable"]}
+    assert len(served) == 29
+    for tid, body in served.items():
+        expected = GOLDEN[tid]["query"]
+        assert body == expected, tid
+        assert list(body["fields"]) == list(expected["fields"]), f"{tid}: column order"
+        compile_universe_query(body, "2026-12-10")  # it checks as a version 3 query
+
+
+def test_the_retired_templates_are_listed_nowhere_and_not_served():
+    from sigmarail.features import template_catalog as tc
+
+    listed = {r["id"] for r in tc.list_templates(kind="screener")}
+    assert not listed & set(RETIRED)
+    for tid in sorted(set(RETIRED) - set(tc._ALIASES)):
+        with pytest.raises(ValueError):
+            tc.get_template(tid)
+    # The short id "canslim" always named the CANSLIM JSON screen, which converts.
+    assert tc.get_template("canslim")["id"] == "canslim_template"
+
+
+def test_minervini_trend_template_is_served_as_its_version_3_query():
+    from sigmarail.features.template_catalog import get_template
+
+    body = get_template("minervini_trend_template")["body"]
+    assert body["type"] == "query" and body["version"] == 3 and body["from"] == "screener"
+    assert body["limit"] == {"type": "lit", "value": 50}
+    assert body["order_by"][-1] == {"expr": {"type": "ref", "ns": "row", "field": "ticker"}, "direction": "asc"}

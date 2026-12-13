@@ -20,25 +20,10 @@ def test_health() -> None:
     assert resp.json() == {"status": "ok", "service": "sigmarail-studio"}
 
 
-@pytest.mark.django_db
-def test_presets_list_includes_equity() -> None:
-    c = Client()
-    resp = c.get("/api/screens/presets")
-    assert resp.status_code == 200
-    data = resp.json()
-    ids = {p["id"] for p in data}
-    assert "leaders" in ids
-    assert "minervini_tt" in ids
-    assert "canslim" in ids
-    assert "high_rs" in ids
-    labels = {p["id"]: p["label"] for p in data}
-    assert labels["minervini_tt"] == "Minervini TT"
-    assert labels["canslim"] == "CANSLIM"
-
-
-def test_list_presets_helper() -> None:
-    ids = {p["id"] for p in list_screen_presets()}
-    assert "canslim" in ids
+def test_the_version_1_preset_list_is_empty() -> None:
+    # Every preset's template is a version 3 query now (ADR 0113 rule 4, #1142); this reader serves
+    # only version 1 and 2 bodies, and stage 4 (#1144) deletes it.
+    assert list_screen_presets() == []
     assert "leaders" in ALL_SCREEN_PRESETS
 
 
@@ -298,59 +283,19 @@ def test_preview_ir_endpoint_happy() -> None:
 
 
 @pytest.mark.django_db
-def test_templates_list_and_detail() -> None:
+def test_the_version_1_template_reader_finds_no_template() -> None:
+    # The built-in screens are version 3 queries, served by the backend's catalog (#1142).
     c = Client()
     resp = c.get("/api/screens/templates")
     assert resp.status_code == 200
-    ids = {t["id"] for t in resp.json()["templates"]}
-    assert "minervini" in ids
-
-    detail = c.get("/api/screens/templates/minervini")
-    assert detail.status_code == 200
-    data = detail.json()
-    assert data["spec"]["spine"] == "screener_price_tech_daily"
-    assert data["spec"]["version"] == 2
-
-    missing = c.get("/api/screens/templates/does_not_exist")
-    assert missing.status_code == 404
+    assert resp.json()["templates"] == []
+    assert c.get("/api/screens/templates/minervini").status_code == 404
+    assert c.get("/api/screens/templates/does_not_exist").status_code == 404
 
 
-def test_load_template_minervini() -> None:
-    t = load_template("minervini_trend_template")
-    spec = t["spec"]
-    assert spec["order_by"][0]["field"] in ("rs_rating", "technical_rating")
-    select = set(spec["select"])
-    for col in (
-        "technical_rating",
-        "setup_quality_rating",
-        "high_growth_momentum_rating",
-        "sma200d_rising_30d",
-        "avg_vol_50d",
-        "high",
-        "sma50d",
-        "sma150d",
-        "sma200d",
-    ):
-        assert col in select
-    where_items = spec["where"]["items"]
-    assert any(
-        item.get("type") == "eq"
-        and item.get("left", {}).get("name") == "sma200d_rising_30d"
-        and item.get("right", {}).get("value") == 1
-        for item in where_items
-    )
-    assert any(
-        item.get("type") == "gte"
-        and item.get("left", {}).get("name") == "high"
-        and item.get("right", {}).get("type") == "formula"
-        for item in where_items
-    )
-    assert any(
-        item.get("type") == "gte"
-        and item.get("left", {}).get("name") == "avg_vol_50d"
-        and item.get("right", {}).get("value") == 100000
-        for item in where_items
-    )
+def test_load_template_refuses_a_version_3_template() -> None:
+    with pytest.raises(ValueError, match="missing universe_query_v1 spec"):
+        load_template("minervini_trend_template")
 
 
 @pytest.mark.django_db

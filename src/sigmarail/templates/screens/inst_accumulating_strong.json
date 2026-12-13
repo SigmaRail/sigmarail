@@ -1,0 +1,98 @@
+{
+  "type": "query",
+  "version": 3,
+  "from": "screener",
+  "fields": {
+    "ticker": {
+      "type": "ref",
+      "ns": "row",
+      "field": "ticker"
+    },
+    "overall_score": {
+      "type": "ref",
+      "ns": "row",
+      "field": "overall_score"
+    },
+    "inst_calendardate_complete": {
+      "type": "ref",
+      "ns": "row",
+      "field": "inst_calendardate_complete"
+    },
+    "inst_shrholders_qoq_delta": {
+      "type": "ref",
+      "ns": "row",
+      "field": "inst_shrholders_qoq_delta"
+    },
+    "insider_sentiment_90d": {
+      "type": "ref",
+      "ns": "row",
+      "field": "insider_sentiment_90d"
+    },
+    "insider_officer_buys_90d": {
+      "type": "ref",
+      "ns": "row",
+      "field": "insider_officer_buys_90d"
+    },
+    "insider_net_buy_value_90d": {
+      "type": "ref",
+      "ns": "row",
+      "field": "insider_net_buy_value_90d"
+    },
+    "insider_open_sells_90d": {
+      "type": "ref",
+      "ns": "row",
+      "field": "insider_open_sells_90d"
+    }
+  },
+  "where": {
+    "type": "all",
+    "items": [
+      {
+        "type": "eq",
+        "left": {
+          "type": "ref",
+          "ns": "row",
+          "field": "inst_calendardate_complete"
+        },
+        "right": {
+          "type": "lit",
+          "value": true
+        }
+      },
+      {
+        "type": "gte",
+        "left": {
+          "type": "ref",
+          "ns": "row",
+          "field": "inst_shrholders_qoq_delta"
+        },
+        "right": {
+          "type": "lit",
+          "value": 10
+        }
+      }
+    ]
+  },
+  "order_by": [
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "inst_shrholders_qoq_delta"
+      },
+      "direction": "desc"
+    },
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      },
+      "direction": "asc"
+    }
+  ],
+  "limit": {
+    "type": "lit",
+    "value": 50
+  }
+}

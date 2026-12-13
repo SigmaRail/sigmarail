@@ -16,14 +16,15 @@ def test_catalog_domains_use_generated_sigmarail_registry() -> None:
     assert entity["meta"]["table"] == "screener_price_tech_daily"
 
 
-def test_strategy_catalog_combines_local_screener_templates_and_spec_presets() -> None:
+def test_strategy_catalog_lists_spec_presets_and_no_version_1_screener_template() -> None:
     from sigmarail_studio_mcp.domains.strategy import get_template, list_templates
 
+    # The built-in screens are version 3 queries (ADR 0113 rule 4, #1142), which this retiring
+    # catalog's version 1 reader doesn't read; the backend's catalog serves them.
     catalog = list_templates()
     ids = {row["id"] for row in catalog["templates"]}
-    assert "minervini_trend_template" in ids
+    assert "minervini_trend_template" not in ids
     assert "minervini_sepa" in ids
-    assert get_template("minervini_trend_template")["kind"] == "screener"
     assert get_template("minervini_sepa")["kind"] == "strategy"
 
 

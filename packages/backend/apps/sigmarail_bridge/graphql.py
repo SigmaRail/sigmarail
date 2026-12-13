@@ -88,15 +88,23 @@ STRATEGY_TEMPLATE_UNUSABLE = {
 }
 
 
+NO_DEFINITION_UNUSABLE = {
+    "usable": False, "code": "no_query",
+    "reason": "The screen is empty: it has no filters, sort or limit to use.",
+    "field": None, "place": None,
+}
+
+
 def _usable_in_strategy(row):
-    """A template row's "usable in a strategy" answer, computed each time (ADR 0071 rule 7)."""
+    """A template row's "usable in a strategy" answer. Every built-in screen's body is its version 3
+    query (ADR 0113 rule 4), so it is that query; the one listed id with no definition has none."""
     if row.get("kind") != "screener":
         return STRATEGY_TEMPLATE_UNUSABLE
     from sigmarail.features.template_catalog import get_template
-    from sigmarail_spec.screen_to_v3 import screen_to_v3_query
 
-    # The listing has no bodies; get_template loads one, or {} when the screen can't be loaded.
-    return screen_to_v3_query(get_template(row["id"]).get("body"))
+    # The listing has no bodies; get_template loads one.
+    body = get_template(row["id"]).get("body")
+    return {"usable": True, "query": body} if body else NO_DEFINITION_UNUSABLE
 
 
 class SigmaRailStockSnapshot(graphene.ObjectType):
