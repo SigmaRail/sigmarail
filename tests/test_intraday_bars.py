@@ -403,6 +403,9 @@ def test_calendar_command_dry_run_opens_no_database(monkeypatch: pytest.MonkeyPa
     def no_client():
         raise AssertionError("a dry run must not open ClickHouse")
 
+    # main() would switch the process-wide config to --mode's default (prod) and drop the test
+    # database settings that later tests read.
+    monkeypatch.setattr(intraday_bars, "process_shared_args", lambda args: None)
     monkeypatch.setattr(intraday_bars, "get_runtime_alpaca_credentials", lambda: CREDENTIALS)
     monkeypatch.setattr(intraday_bars, "get_client", no_client)
     monkeypatch.setattr(intraday_bars, "load_calendar", fake_load)
@@ -413,6 +416,7 @@ def test_calendar_command_dry_run_opens_no_database(monkeypatch: pytest.MonkeyPa
 
 
 def test_calendar_command_rejects_a_reversed_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intraday_bars, "process_shared_args", lambda args: None)
     monkeypatch.setattr(intraday_bars, "get_runtime_alpaca_credentials", lambda: CREDENTIALS)
     with pytest.raises(SystemExit):
         intraday_bars.main(["calendar", "--start-date", "2018-12-31", "--end-date", "2000-01-01"])
