@@ -16,6 +16,7 @@ import yaml
 from pydantic import ValidationError
 
 from sigmarail_spec.expr import drop_legacy_offset
+from sigmarail_spec.lang.screener import SCREENER_TABLE_PREFIXES
 from sigmarail_spec.data_query import (
     DataQueryV1,
     QueryAliasExpression,
@@ -39,13 +40,8 @@ UNIVERSE_TABLES = {
     "screener_stage_weekly_daily",
     "screener_ownership_daily",
 }
-LEGACY_PREFIX_TABLE = {
-    "px": "screener_price_tech_daily",
-    "fd": "screener_fundamentals_daily",
-    "rt": "screener_ratings_daily",
-    "st": "screener_stage_weekly_daily",
-    "ow": "screener_ownership_daily",
-}
+# The Spec owns the source-table prefixes (ADR 0107 rule 9); this module reads its one copy.
+LEGACY_PREFIX_TABLE = dict(SCREENER_TABLE_PREFIXES)
 _COMPARISONS = {"eq", "neq", "gt", "gte", "lt", "lte"}
 # Stable aliases retained by saved v1 strategies while the canonical dataset
 # catalog uses its physical field names.
