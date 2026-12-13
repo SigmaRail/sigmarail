@@ -457,6 +457,34 @@ def _screener_meta_for(tid: str) -> dict[str, Any]:
     )
 
 
+# The built-in screens retired in stage 2 because their version 1 or 2 body can't be written as a
+# version 3 query (ADR 0113 rule 4, #1142). Kept after stage 4 deletes their bodies, so a request
+# for one is told it was retired rather than that it never existed. The retired body ``canslim``
+# isn't here: that name has always resolved to ``canslim_template``, which converts.
+RETIRED_SCREENS: frozenset[str] = frozenset(
+    {
+        "affordable_growth_compounders",
+        "capex_disciplined",
+        "capex_mrt_art_disagree",
+        "capex_reinvesting",
+        "dividend_growth_compounders",
+        "fair_value_discount_compounders",
+        "garp_minervini_forecast_template",
+        "insider_cluster_buy",
+        "minervini_fundamental_growth",
+        "piotroski_undervalued_compounders",
+        "strong_growth_technical_setups",
+        "vcp_tight",
+    }
+)
+
+
+def is_retired_screen(template_id: str) -> bool:
+    """True for a retired built-in screen, by its id or an older short name (``fair_value``)."""
+    tid = (template_id or "").strip().lower()
+    return tid in RETIRED_SCREENS or _ALIASES.get(tid) in RETIRED_SCREENS
+
+
 # A listed id whose body is another id's: the same screen under an older served name (#991).
 _SAME_BODY: dict[str, str] = {"julian_komar_best_winners": "julian_komar"}
 

@@ -317,7 +317,7 @@ def test_the_presets_are_the_built_in_screens_with_their_version_3_queries(user,
         presets = Query.resolve_sigmarail_screen_presets(None, info, tenant_id="t")["presets"]
     assert {p["id"] for p in presets} == PACKAGED_SCREEN_IDS
     (leaders,) = [p for p in presets if p["id"] == "leaders"]
-    assert leaders == {"id": "leaders", "title": "Leaders", "description": "High RS plus overall_score floor.",
+    assert leaders == {"id": "leaders", "title": "Leaders", "description": "Relative strength rating at least 80 and overall score at least 70, priced at least $5 (adjusted).",
                        "status": "active", "query": get_template("leaders")["body"]}
 
 
@@ -333,10 +333,24 @@ def test_a_preset_runs_its_version_3_query(user, tenant):
             patch("apps.sigmarail_bridge.query_preview._screen_query_client", return_value=client):
         out = Query.resolve_sigmarail_screen_preset_preview(
             None, info, as_of="2026-12-04", tenant_id="t", limit=2, preset="canslim")
-        unknown = Query.resolve_sigmarail_screen_preset_preview(
+        retired = Query.resolve_sigmarail_screen_preset_preview(
             None, info, as_of="2026-12-04", tenant_id="t", preset="vcp_tight")
+        retired_alias = Query.resolve_sigmarail_screen_preset_preview(
+            None, info, as_of="2026-12-04", tenant_id="t", preset="fair_value")
+        unknown = Query.resolve_sigmarail_screen_preset_preview(
+            None, info, as_of="2026-12-04", tenant_id="t", preset="no_such_screen")
     assert out["preset"] == "canslim_template"
     assert out["query"] == query
     assert (out["as_of"], out["count"], out["total"]) == ("2026-12-04", 3, 120)
     assert [row["ticker"] for row in out["rows"]] == ["AAA", "BBB"]
-    assert unknown["code"] == "invalid_screen_preset"
+    assert retired == {
+        "error": "The built-in screen 'vcp_tight' was retired because it can't be written as a strategy's Universe "
+                 "query. GetSigmaRailScreenPresets lists the screens you can use.",
+        "code": "invalid_screen_preset",
+    }
+    assert retired_alias["error"].startswith("The built-in screen 'fair_value' was retired because")
+    assert unknown == {
+        "error": "There is no built-in screen named 'no_such_screen'. GetSigmaRailScreenPresets lists the built-in "
+                 "screens and their ids.",
+        "code": "invalid_screen_preset",
+    }

@@ -1067,7 +1067,14 @@ class Query(graphene.ObjectType):
 
         found = screen_preset(preset or "leaders")
         if found is None:
-            return {"error": f"There is no built-in screen {preset!r}. GetSigmaRailScreenPresets lists them.",
+            from sigmarail.features.template_catalog import is_retired_screen
+
+            if is_retired_screen(preset):
+                return {"error": f"The built-in screen '{preset}' was retired because it can't be written as a "
+                                 "strategy's Universe query. GetSigmaRailScreenPresets lists the screens you can use.",
+                        "code": "invalid_screen_preset"}
+            return {"error": f"There is no built-in screen named '{preset}'. GetSigmaRailScreenPresets lists the "
+                             "built-in screens and their ids.",
                     "code": "invalid_screen_preset"}
         answer = query_preview(found["query"], as_of_date)
         if "error" in answer:
