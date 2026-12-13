@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
+import { graphql, tenantId } from './support';
+
 /**
  * Builds a version 3 document through Studio's editor, control by control, from its JSON.
  *
@@ -113,23 +115,47 @@ async function addRule(page: Page, slot: string, rule: Rule): Promise<void> {
 }
 
 /**
- * The query filter (#836): an `all` is a list of conditions, each added with + Condition and
- * filled at `where.items[i]`; an empty filter shows "No conditions yet." and no expression select.
- * Any other filter is one expression.
+ * The query filter (#836): an `all` is a list of conditions, each added with + Condition; any
+ * other filter is one condition. A Universe condition is edited as text in the Expression
+ * editor dialog (ADR 0107 rule 7): the driver asks the server for the condition's text, types
+ * it, and saves once the check is clean.
  */
 async function fillQueryFilter(page: Page, where: unknown): Promise<void> {
   if (!isExpr(where)) return;
-  if (where.type !== 'all') {
-    await fillExpr(page, 'universe.query.where', where);
-    return;
+  const items = where.type === 'all' ? (where.items as Expr[]) : [where];
+  for (const [i, item] of items.entries()) {
+    const edit = page.getByRole('button', { name: `Edit condition ${i + 1}`, exact: true });
+    if (await edit.count()) await edit.click();
+    else await at(page, 'universe.query.where.items:add').click();
+    await fillConditionDialog(page, item);
   }
-  for (const [i, item] of (where.items as Expr[]).entries()) {
-    const path = `universe.query.where.items[${i}]`;
-    if ((await at(page, path).count()) === 0 && (await at(page, `${path}:open`).count()) === 0) {
-      await at(page, 'universe.query.where.items:add').click();
-    }
-    await fillExpr(page, path, item);
-  }
+}
+
+async function fillConditionDialog(page: Page, item: Expr): Promise<void> {
+  const tenant = await tenantId(page);
+  const { sigmarailExpressionPrint: printed } = await graphql<{
+    sigmarailExpressionPrint: { writable: boolean; text: string | null; reason: string | null };
+  }>(
+    page,
+    `query PrintSigmaRailExpression($tenantId: ID!, $expression: GenericScalar!) {
+       sigmarailExpressionPrint(tenantId: $tenantId, expression: $expression)
+     }`,
+    { tenantId: tenant, expression: item }
+  );
+  expect(printed.writable, printed.reason ?? '').toBe(true);
+  const dialog = page.getByRole('dialog');
+  const text = dialog.getByLabel('Condition', { exact: true });
+  // A new condition opens empty; an existing one opens with its text, replaced here.
+  await expect(text).toBeVisible();
+  await text.fill(printed.text ?? '');
+  const save = dialog.getByRole('button', { name: 'Save condition' });
+  // Save stays off for a tree the condition already has: then Cancel writes nothing.
+  await expect(dialog.getByTestId('condition-checking')).toHaveCount(0);
+  if (await save.isEnabled()) await save.click();
+  else await dialog.getByRole('button', { name: 'Cancel' }).click();
+  const discard = page.getByRole('alertdialog').getByRole('button', { name: 'Discard' });
+  if (await discard.count()) await discard.click();
+  await expect(dialog).toHaveCount(0);
 }
 
 /** Build `doc` in the open editor, starting from Studio's new-strategy draft. */

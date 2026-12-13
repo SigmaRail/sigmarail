@@ -1,3 +1,6 @@
+import { readFileSync } from "fs";
+import { resolve } from "path";
+
 import { setActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import {
@@ -17,12 +20,24 @@ function graphqlResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+const squash = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
+const operation = (name: string) =>
+  readFileSync(resolve(__dirname, `../../../../mcp-server/operations/${name}.graphql`), "utf-8")
+    .split("\n")
+    .filter((line) => !line.startsWith("#"))
+    .join("\n");
+
 const RS80 = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 80 } };
 
 describe("expressionText client (ADR 0107 rule 7)", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     setActiveTenantId("tenant-1");
+  });
+
+  it("sends the SigmaRail MCP tools' query documents", () => {
+    expect(squash(PARSE_EXPRESSION_QUERY)).toBe(squash(operation("parse-sigmarail-expression")));
+    expect(squash(PRINT_EXPRESSION_QUERY)).toBe(squash(operation("print-sigmarail-expression")));
   });
 
   it("asks the server to parse the text at its place in the document, with the active tenant", async () => {
