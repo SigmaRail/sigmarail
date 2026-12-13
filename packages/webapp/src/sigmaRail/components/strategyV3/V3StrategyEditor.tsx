@@ -1,4 +1,7 @@
 import { useMemo, useRef, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
+import { paramValues, useConditionCharts, type ChartPeriod } from "./V3ConditionCharts";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -63,6 +66,8 @@ export type V3StrategyEditorProps = {
   highlighted?: ReadonlySet<string>;
   /** Shown under the Universe rules: membership, sectors and rows for one session (#193, #810). */
   universeResults?: ReactNode;
+  /** The strategy's last backtest's period: the condition charts' period (#1143); null for none. */
+  backtestPeriod?: ChartPeriod | null;
 };
 
 /** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
@@ -77,6 +82,7 @@ export function V3StrategyEditor({
   expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
   universeResults,
+  backtestPeriod = null,
 }: V3StrategyEditorProps) {
   const riskModeText =
     (authoring as V3Authoring & { risk_mode_text?: Record<string, { title?: string; meaning?: string }> }).risk_mode_text ?? {};
@@ -144,7 +150,7 @@ export function V3StrategyEditor({
       <TabsContent value="universe">
         <Card className="space-y-4 p-3.5 shadow-sm">
           {header("universe")}
-          <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} />
+          <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} backtestPeriod={backtestPeriod} />
           {rulesEditor("universe")}
           {universeResults}
         </Card>
@@ -261,15 +267,33 @@ function UniverseQueryEditor({
   onChange,
   authoring,
   diagnostics,
+  backtestPeriod,
 }: {
   doc: V3Document;
   onChange: (doc: V3Document) => void;
   authoring: V3Authoring;
   diagnostics: V3Diagnostic[];
+  backtestPeriod: ChartPeriod | null;
 }) {
   const view = useExprView();
   const counts = useUniverseQueryCounts();
   const query = doc.universe.query;
+  const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
+  // Each condition's chart over the last backtest's period, else a new backtest's (#1143).
+  const datesQuery = useQuery({ ...AS_OF_RANGE_QUERY });
+  const params = useMemo(() => paramValues(doc.params), [doc.params]);
+  const charts = useConditionCharts({
+    query: query ?? null,
+    params,
+    enabled: Boolean(query && counts) && queryDiagnostics.length === 0,
+    date: counts?.asOf ?? "",
+    onPickDate: (date) => counts?.picker?.pick(date),
+    backtestPeriod,
+    defaultEnd: datesQuery.data?.[0] ?? "",
+    source: true,
+    queryPath: QUERY_SECTION,
+    datesDesc: datesQuery.data,
+  });
   if (!query) {
     return (
       <section aria-label="Universe query" className="space-y-2">
@@ -289,7 +313,6 @@ function UniverseQueryEditor({
       </section>
     );
   }
-  const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
   // The whole query folds away so the rules below it show (issue #152); it starts open, and
   // its expressions are already one line each.
   const hidden = view ? view.isOpen(`${QUERY_SECTION}:hidden`) : false;
@@ -329,6 +352,8 @@ function UniverseQueryEditor({
         counts={counts}
         countsTopic={UNIVERSE_COUNTS_TOPIC}
         keepNote={<BeforeRulesNote authoring={authoring} />}
+        conditionChart={charts.conditionChart}
+        chartPeriod={charts.chartPeriod}
       />
       )}
     </section>

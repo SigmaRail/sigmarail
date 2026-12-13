@@ -162,7 +162,9 @@ test("the Screener reads a query exactly as Strategy → Universe does, from the
   ]);
   expect(onScreener.keep).toBe("Keep top 50 of 412");
   expect(onScreener.rows[1]!.sentence).toBe("Relative strength rating (percentile 0-100) is at least 80");
-  expect(onScreener).toEqual(onUniverse);
+  // Both chart the same period; only Universe says where it comes from (#1143, decision 1).
+  expect(onUniverse.scanned).toContain("Charts: 26 Nov 2026 – 27 Nov 2026, the period a new backtest starts with ▾");
+  expect(onScreener).toEqual({ ...onUniverse, scanned: onUniverse.scanned.replace(", the period a new backtest starts with", "") });
   // One call shape on both screens: the same query, counted on the same session.
   expect(screenerCall[0].universe.query).toEqual(universeCall[0].universe.query);
   expect(screenerCall[1]).toBe("2026-11-27");

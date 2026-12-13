@@ -11,6 +11,7 @@ import { formatDate } from "../../lib/format";
 import { validateV3Document } from "../../api/strategyV3";
 import { fetchScreenSparklines, type UnlistedScreen } from "../../api/screens";
 import type { RankedRow, SavedScreen, ScreenTemplateSummary } from "../../types";
+import { paramValues, useConditionCharts } from "../strategyV3/V3ConditionCharts";
 import { V3QueryEditor, withQuerySentences } from "../strategyV3/V3QueryEditor";
 import { nodeWordsOf, useExprView, V3ExprViewProvider } from "../strategyV3/V3ExprView";
 import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "../strategyV3/V3UniverseFunnel";
@@ -176,6 +177,20 @@ function ScreenerBody({
   // A new screen nobody loaded doesn't run over the whole market: it waits for a condition (#416).
   const hasCondition = Boolean(query?.where);
   const canRun = !loading && Boolean(query) && (loaded || hasCondition);
+  // Each condition's chart over 252 sessions ending on the page's date (#1143); none for a query
+  // that doesn't check.
+  const params = useMemo(() => paramValues(doc.params), [doc.params]);
+  const charts = useConditionCharts({
+    query,
+    params,
+    enabled: canRun && diagnostics.length === 0,
+    date: shownDate ?? "",
+    onPickDate: pickDate,
+    defaultEnd: shownDate ?? "",
+    source: false,
+    queryPath: QUERY_PATH,
+    datesDesc: datesQuery.data,
+  });
 
   const priceField = fieldReading(query, "close");
   const ratingField = fieldReading(query, "rs_rating");
@@ -260,6 +275,8 @@ function ScreenerBody({
               diagnostics={diagnostics}
               counts={counts}
               countsTopic={UNIVERSE_COUNTS_TOPIC}
+              conditionChart={charts.conditionChart}
+              chartPeriod={charts.chartPeriod}
             />
           </section>
           {canRun ? (

@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as renderBare, screen, waitFor, within, type RenderOptions } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 import { printExpression } from "../../api/expressionText";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
@@ -23,6 +25,13 @@ const exampleNames = readdirSync(EXAMPLES)
   .filter((f) => f.endsWith(".json"))
   .map((f) => f.replace(/\.json$/, ""));
 const example = (name: string) => read<V3Document>(join(EXAMPLES, `${name}.json`));
+/** Universe's condition charts read through React Query (#1143): each render gets its own client. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return renderBare(ui, { wrapper, ...options });
+}
+
 const TABS = ["universe", "alpha", "portfolio", "risk", "execution", "settings"];
 
 function renderEditor(doc: V3Document, props: Partial<Parameters<typeof V3StrategyEditor>[0]> = {}) {

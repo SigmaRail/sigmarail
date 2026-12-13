@@ -311,3 +311,65 @@ export function useConditionCounts({
   const answer = result.error ? null : (result.data ?? null);
   return { answer, stale: result.isPlaceholderData, status, retry: () => void result.refetch() };
 }
+
+/**
+ * Everything a page passes the query editor for the charts (#1143): the `conditionChart` slot and
+ * the period line. The period is the page's: the last backtest's on Universe, else the latest
+ * `DEFAULT_SESSIONS` sessions (a new backtest's default); on the Screener, `DEFAULT_SESSIONS`
+ * ending on the page's date. A chosen period replaces it until the page's own changes.
+ */
+export function useConditionCharts({
+  query,
+  params,
+  enabled,
+  date,
+  onPickDate,
+  backtestPeriod,
+  defaultEnd,
+  source,
+  queryPath,
+  datesDesc,
+}: {
+  query: V3Query | null;
+  params?: Record<string, unknown> | null;
+  /** The query checks: false sends no request. */
+  enabled: boolean;
+  /** The page's date. */
+  date: string;
+  onPickDate: (date: string) => void;
+  /** Universe: the last backtest's period, or null for none. */
+  backtestPeriod?: ChartPeriod | null;
+  /** Where the default period ends: the latest session (Universe) or the page's date (Screener). */
+  defaultEnd: string;
+  /** Universe says where its period comes from; the Screener doesn't. */
+  source: boolean;
+  queryPath: string;
+  /** The loaded sessions, newest first. */
+  datesDesc: string[] | undefined;
+}) {
+  const fallback = backtestPeriod ?? sessionsEndingOn(datesDesc, defaultEnd);
+  const fallbackKey = fallback ? `${fallback.start}..${fallback.end}` : "";
+  const [chosen, setChosen] = useState<{ on: string; period: ChartPeriod } | null>(null);
+  const period = chosen && chosen.on === fallbackKey ? chosen.period : fallback;
+  const counts = useConditionCounts({ query, params, period, enabled });
+  const status: ChartsStatus =
+    counts.status.kind === "counting" && period ? { kind: "counting", sessions: sessionsIn(datesDesc, period) } : counts.status;
+  const conditionChart = useConditionChartSlot({ queryPath, answer: counts.answer, stale: counts.stale, status, date, onPick: onPickDate });
+  const chartPeriod = period ? (
+    <ChartPeriodLine
+      period={period}
+      source={!source || (chosen && chosen.on === fallbackKey) ? null : backtestPeriod ? "backtest" : "default"}
+      date={date}
+      status={status}
+      onChange={(next) => setChosen({ on: fallbackKey, period: next })}
+      onRetry={counts.retry}
+      floor={datesDesc?.[datesDesc.length - 1]}
+    />
+  ) : null;
+  return { conditionChart, chartPeriod, period };
+}
+
+/** A document's declared parameter values, as the reader takes them. */
+export function paramValues(params: Record<string, { value: unknown }> | undefined): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(params ?? {}).map(([name, p]) => [name, p.value]));
+}

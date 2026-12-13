@@ -1213,6 +1213,7 @@ export function V3StrategyPanel({
             ruleDescriptions={shownRuleDescriptions}
             expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}
+            backtestPeriod={lastRun ? { start: lastRun.start_date, end: lastRun.end_date } : null}
             universeResults={
               <V3UniverseResults
                 doc={doc}
