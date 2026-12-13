@@ -38,7 +38,8 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
 
   // The Screener: a new screen, one condition.
   // In-app, so the open strategy's unsaved edit stays in this page.
-  await page.getByRole('link', { name: 'Screens' }).or(page.getByRole('button', { name: 'Screens' })).first().click();
+  // The side rail names the page Screener (sidebar.component.tsx).
+  await page.getByRole('link', { name: 'Screener' }).or(page.getByRole('button', { name: 'Screener' })).first().click();
   await expect(page.getByTestId('screen-start')).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   await page.getByRole('button', { name: 'Add a condition' }).click();
   const dialog = page.getByRole('dialog');
@@ -56,8 +57,8 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const save = page.getByRole('dialog');
   await save.getByRole('textbox').first().fill(name);
-  await save.getByRole('button', { name: /^Save/ }).last().click();
-  await expect(page.getByText(`Saved “${name}”`)).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
+  await save.getByRole('button', { name: 'Save screen' }).click();
+  await expect(page.getByText(`Saved “${name}”. Find it again under Load screen → Saved.`)).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   await expect(page.getByTestId('screen-name')).toHaveText(name);
 
   // Use in strategy: the unsaved draft is not replaced without asking.
@@ -71,12 +72,13 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
 
   // Save the strategy: its Universe query is the screen's, unchanged.
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByTestId('strategy-status')).toContainText('Saved', { timeout: PAGE_TIMEOUT_MS });
+  await expect(page.getByTestId('strategy-status')).toContainText(/^Saved · /, { timeout: PAGE_TIMEOUT_MS });
   const saved = await getStrategy(page, irId);
   const universe = saved.spec.universe as { query: { where: unknown } };
   expect(universe.query.where).toEqual({
     type: 'all',
-    items: [{ type: 'gte', left: { type: 'ref', ns: 'px', field: 'close' }, right: { type: 'lit', value: 10 } }],
+    // The editor stores px.close as a reference to the screener row's close.
+    items: [{ type: 'gte', left: { type: 'ref', ns: 'row', field: 'close' }, right: { type: 'lit', value: 10 } }],
   });
 
   // Queue a backtest from the run dialog; the job is listed for this strategy.
