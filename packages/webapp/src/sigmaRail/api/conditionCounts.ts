@@ -8,10 +8,19 @@
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse } from "./httpErrors";
+import type { UniverseRangeSummary } from "../types";
 
-export const QUERY_CONDITION_COUNTS = `query GetSigmaRailQueryConditionCounts($tenantId: ID!, $query: GenericScalar!, $start: String!, $end: String!, $params: GenericScalar, $bucket: String, $base: GenericScalar, $groupBy: String) {
-  sigmarailQueryConditionCounts(tenantId: $tenantId, query: $query, start: $start, end: $end, params: $params, bucket: $bucket, base: $base, groupBy: $groupBy)
+export const QUERY_CONDITION_COUNTS = `query GetSigmaRailQueryConditionCounts($tenantId: ID!, $query: GenericScalar!, $start: String!, $end: String!, $params: GenericScalar, $defs: GenericScalar, $bucket: String, $base: GenericScalar, $groupBy: String) {
+  sigmarailQueryConditionCounts(tenantId: $tenantId, query: $query, start: $start, end: $end, params: $params, defs: $defs, bucket: $bucket, base: $base, groupBy: $groupBy)
 }`;
+
+/** What the query is read with: the document's parameter values ({name: value}) and its `defs`, unchanged. */
+export type ConditionCountsOptions = {
+  params?: Record<string, unknown> | null;
+  defs?: Record<string, unknown> | null;
+  groupBy?: "sector";
+  signal?: AbortSignal;
+};
 
 /** Each point's mean, least and most; `null` where the point has no counted session. */
 export type CountStat = { mean: (number | null)[]; least: (number | null)[]; most: (number | null)[] };
@@ -29,6 +38,8 @@ export type ConditionCountsSeries = {
   counted: number[];
   query: Record<"scanned" | "matched" | "members" | "cut", CountStat>;
   lines: ConditionCountsLine[];
+  /** With `groupBy: sector`: matched and members per sector at each point. */
+  sectors?: Array<{ sector: string | null; matched: CountStat; members: CountStat }>;
 };
 
 export type ConditionCounts = {
@@ -36,7 +47,12 @@ export type ConditionCounts = {
   end: string;
   bucket: string;
   limit: number | null;
-  summary: { sessions: number; counted: number; not_counted: number };
+  summary: {
+    sessions: number;
+    counted: number;
+    not_counted: number;
+    query?: Record<"scanned" | "matched" | "members" | "cut", { mean: number | null; least: number | null; most: number | null }>;
+  };
   series: ConditionCountsSeries;
 };
 
@@ -56,8 +72,7 @@ type GraphQLResponse = { data?: { sigmarailQueryConditionCounts?: unknown }; err
 export async function fetchConditionCounts(
   query: unknown,
   period: { start: string; end: string },
-  params?: Record<string, unknown> | null,
-  signal?: AbortSignal,
+  { params, defs, groupBy, signal }: ConditionCountsOptions = {},
 ): Promise<ConditionCounts> {
   const tenantId = getActiveTenantId();
   if (!tenantId) throw new Error("No active tenant");
@@ -67,7 +82,7 @@ export async function fetchConditionCounts(
     signal,
     body: JSON.stringify({
       query: QUERY_CONDITION_COUNTS,
-      variables: { tenantId, query, start: period.start, end: period.end, params: params ?? null },
+      variables: { tenantId, query, start: period.start, end: period.end, params: params ?? null, defs: defs ?? null, groupBy: groupBy ?? null },
     }),
   });
   const payload = (await response.json().catch(() => null)) as GraphQLResponse | null;
@@ -79,4 +94,38 @@ export async function fetchConditionCounts(
   if (!answer) throw new Error("The server returned no counts");
   if (answer.code) throw new ConditionCountsRefused(answer.error || answer.code, answer.code);
   return answer;
+}
+
+/**
+ * Membership history from the same operation (#1143 task 5, #881): the query's members at each
+ * point of the period, and per sector. A point with no counted session is left out, never drawn
+ * as zero; nothing is sampled (ADR 0053), each point is its sessions' mean.
+ */
+export function membershipFromCounts(counts: ConditionCounts): UniverseRangeSummary {
+  const { series, summary } = counts;
+  const members = series.query.members.mean;
+  const kept = series.end.map((_, i) => i).filter((i) => members[i] != null);
+  const sectorCounts: NonNullable<UniverseRangeSummary["sector_counts"]> = [];
+  for (const s of series.sectors ?? []) {
+    for (const i of kept) {
+      const count = s.members.mean[i];
+      if (count != null && count > 0) sectorCounts.push({ date: series.end[i]!, sector: s.sector ?? "Unknown", count });
+    }
+  }
+  const stats = summary.query?.members;
+  return {
+    start_date: counts.start,
+    end_date: counts.end,
+    dates: kept.map((i) => series.end[i]!),
+    member_counts: kept.map((i) => members[i]!),
+    summary: {
+      trading_days: summary.sessions,
+      avg_members_per_day: stats?.mean ?? Number.NaN,
+      min_members_per_day: stats?.least ?? Number.NaN,
+      max_members_per_day: stats?.most ?? Number.NaN,
+      points: kept.length,
+      sampled: false,
+    },
+    ...(series.sectors ? { sector_counts: sectorCounts } : {}),
+  };
 }

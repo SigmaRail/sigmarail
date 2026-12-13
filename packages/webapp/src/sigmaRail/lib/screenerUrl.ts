@@ -31,6 +31,7 @@ import type { V3Query } from "../components/strategyV3/v3Document";
 
 /** An edited screen's version 3 query, as JSON (#1142). */
 const QUERY_PARAM = "q";
+const CHARTS_PARAM = "charts";
 
 function readQuery(raw: string | null): V3Query | null {
   if (!raw) return null;
@@ -63,6 +64,8 @@ export type ScreenerUrlState = {
   filters: AppliedFilterGroup[] | null;
   /** An edited screen's version 3 query (#1142): the screen, with the reference as its origin. */
   query?: V3Query | null;
+  /** The condition charts' period the person chose (#1143): `charts=2025-12-11..2026-12-10`. */
+  charts?: { start: string; end: string } | null;
 };
 
 export const EMPTY_SCREENER_URL_STATE: ScreenerUrlState = {
@@ -76,6 +79,7 @@ export const EMPTY_SCREENER_URL_STATE: ScreenerUrlState = {
   where: null,
   filters: null,
   query: null,
+  charts: null,
 };
 
 const OPS: Record<string, string> = { gt: ">", gte: ">=", lt: "<", lte: "<=", eq: "=" };
@@ -346,7 +350,14 @@ export function readScreenerState(search: string): ScreenerUrlState {
     where,
     filters: where ? extractAppliedFilterGroups(astToWhere(where) as IrWhereNode) : null,
     query: readQuery(params.get(QUERY_PARAM)),
+    charts: readPeriod(params.get(CHARTS_PARAM)),
   };
+}
+
+/** `2025-12-11..2026-12-10`, or null for anything else. */
+function readPeriod(value: string | null): { start: string; end: string } | null {
+  const m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value ?? "");
+  return m && m[1]! <= m[2]! ? { start: m[1]!, end: m[2]! } : null;
 }
 
 /** Escape only what would break the query — keeps `>` `<` `:` `'` `(` `)` readable. */
@@ -390,6 +401,7 @@ export function buildScreenerSearch(
   if (state.query) parts.push(`${QUERY_PARAM}=${encodeURIComponent(JSON.stringify(state.query))}`);
   if (state.asOf && state.asOf !== opts.today) add("as_of", state.asOf);
   if (state.view) add("view", state.view);
+  if (state.charts) add(CHARTS_PARAM, `${state.charts.start}..${state.charts.end}`);
   if (state.universe && state.universe !== "all") add("universe", state.universe);
   if (state.deprecated) add("deprecated", "1");
 

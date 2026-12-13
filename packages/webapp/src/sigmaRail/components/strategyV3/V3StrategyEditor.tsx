@@ -1,7 +1,5 @@
 import { useMemo, useRef, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
-import { paramValues, useConditionCharts, type ChartPeriod } from "./V3ConditionCharts";
+import { paramValues, useConditionCharts } from "./V3ConditionCharts";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -66,8 +64,6 @@ export type V3StrategyEditorProps = {
   highlighted?: ReadonlySet<string>;
   /** Shown under the Universe rules: membership, sectors and rows for one session (#193, #810). */
   universeResults?: ReactNode;
-  /** The strategy's last backtest's period: the condition charts' period (#1143); null for none. */
-  backtestPeriod?: ChartPeriod | null;
 };
 
 /** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
@@ -82,7 +78,6 @@ export function V3StrategyEditor({
   expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
   universeResults,
-  backtestPeriod = null,
 }: V3StrategyEditorProps) {
   const riskModeText =
     (authoring as V3Authoring & { risk_mode_text?: Record<string, { title?: string; meaning?: string }> }).risk_mode_text ?? {};
@@ -150,7 +145,7 @@ export function V3StrategyEditor({
       <TabsContent value="universe">
         <Card className="space-y-4 p-3.5 shadow-sm">
           {header("universe")}
-          <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} backtestPeriod={backtestPeriod} />
+          <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} />
           {rulesEditor("universe")}
           {universeResults}
         </Card>
@@ -267,32 +262,26 @@ function UniverseQueryEditor({
   onChange,
   authoring,
   diagnostics,
-  backtestPeriod,
 }: {
   doc: V3Document;
   onChange: (doc: V3Document) => void;
   authoring: V3Authoring;
   diagnostics: V3Diagnostic[];
-  backtestPeriod: ChartPeriod | null;
 }) {
   const view = useExprView();
   const counts = useUniverseQueryCounts();
   const query = doc.universe.query;
   const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
-  // Each condition's chart over the last backtest's period, else a new backtest's (#1143).
-  const datesQuery = useQuery({ ...AS_OF_RANGE_QUERY });
+  // Each condition's chart over the page's charts period (#1143): V3StrategyPanel sets it.
   const params = useMemo(() => paramValues(doc.params), [doc.params]);
   const charts = useConditionCharts({
     query: query ?? null,
     params,
+    defs: doc.defs,
     enabled: Boolean(query && counts) && queryDiagnostics.length === 0,
     date: counts?.asOf ?? "",
     onPickDate: (date) => counts?.picker?.pick(date),
-    backtestPeriod,
-    defaultEnd: datesQuery.data?.[0] ?? "",
-    source: true,
     queryPath: QUERY_SECTION,
-    datesDesc: datesQuery.data,
   });
   if (!query) {
     return (

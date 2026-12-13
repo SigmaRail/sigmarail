@@ -65,11 +65,17 @@ describe("ChartPeriodLine", () => {
   test("refused for the time limit: Choose a shorter period opens the picker", () => {
     const { text, onChange } = renderLine({ kind: "refused", code: "query_time_limit" });
     expect(text()).toBe(
-      "Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · These charts couldn't be counted within the time limit for 11 Dec 2025 – 10 Dec 2026. Choose a shorter period",
+      "Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · Too long to count within the time limit. Choose a shorter period",
     );
     fireEvent.click(screen.getByRole("button", { name: "Choose a shorter period" }));
     fireEvent.click(screen.getByRole("button", { name: "1M" }));
     expect(onChange).toHaveBeenCalledWith({ start: "2026-11-10", end: "2026-12-10" });
+  });
+  test("refused for the memory limit: the Architect's sentence and the same button", () => {
+    const { text } = renderLine({ kind: "refused", code: "query_memory_limit" });
+    expect(text()).toBe(
+      "Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · These conditions need more memory than one count may use. Choose a shorter period",
+    );
   });
   test("a failure: Retry", () => {
     const { text, onRetry } = renderLine({ kind: "failed" });

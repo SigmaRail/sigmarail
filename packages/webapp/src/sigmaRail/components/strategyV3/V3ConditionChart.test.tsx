@@ -42,8 +42,10 @@ describe("chartColumns", () => {
     expect(cols[1]!.end).toBe("2026-03-06");
   });
 
-  test("each lane's largest value", () => {
+  test("each lane's largest value; none when no session is counted", () => {
     expect(laneMaxima(chartColumns(POINTS, SERIES, 600))).toEqual({ left: 2612, alone: 61 });
+    const none: ConditionSeries = { left: stat([null]), alone: stat([null]), unknown: stat([null]) };
+    expect(laneMaxima(chartColumns({ start: ["2026-03-02"], end: ["2026-03-02"], sessions: [1] }, none, 600))).toEqual({ left: null, alone: null });
   });
 });
 
@@ -154,6 +156,15 @@ describe("V3ConditionChart", () => {
     expect(onPick).toHaveBeenCalledWith("2026-03-03");
   });
 
+  test("the hover readout sits over the top lane when it can't sit beside the counts", () => {
+    renderChart({ hovered: 1, readout: true });
+    // jsdom lays nothing out: no room beside the counts, so over the chart, never under it.
+    const box = screen.getByTestId("condition-chart-readout");
+    expect(box.dataset.place).toBe("over");
+    expect(box.className).toContain("top-0");
+    expect(box.className).not.toContain("top-full");
+  });
+
   test("a tap shows the readout and Show this date; only that button changes the date", () => {
     const { onHover, onPick } = renderChart({ hovered: 1, readout: true });
     const svg = screen.getByTestId("condition-chart").querySelector("svg")!;
@@ -164,6 +175,8 @@ describe("V3ConditionChart", () => {
     fireEvent.click(svg, { clientX: 0 });
     expect(onHover).toHaveBeenLastCalledWith(0, true);
     expect(onPick).not.toHaveBeenCalled();
+    expect(screen.getByTestId("condition-chart-readout").dataset.place).toBe("tapped");
+    expect(screen.getByRole("button", { name: "Show this date" }).className).toContain("h-11");
     fireEvent.click(screen.getByRole("button", { name: "Show this date" }));
     expect(onPick).toHaveBeenCalledWith("2026-03-03");
   });

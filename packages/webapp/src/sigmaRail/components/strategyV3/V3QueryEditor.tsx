@@ -436,7 +436,7 @@ function ConditionBody({ sentence, counts, chart }: { sentence: ReactNode; count
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
         {text}
-        <div data-testid="query-condition-chart" className="h-10 w-full min-w-0">
+        <div data-testid="query-condition-chart" className="min-h-10 w-full min-w-0">
           {chart}
         </div>
         <span className="shrink-0">{counts}</span>

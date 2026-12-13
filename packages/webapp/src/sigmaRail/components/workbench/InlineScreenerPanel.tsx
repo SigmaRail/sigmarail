@@ -11,7 +11,7 @@ import { formatDate } from "../../lib/format";
 import { validateV3Document } from "../../api/strategyV3";
 import { fetchScreenSparklines, type UnlistedScreen } from "../../api/screens";
 import type { RankedRow, SavedScreen, ScreenTemplateSummary } from "../../types";
-import { paramValues, useConditionCharts } from "../strategyV3/V3ConditionCharts";
+import { ConditionPeriodProvider, paramValues, useConditionCharts, type ChartPeriod } from "../strategyV3/V3ConditionCharts";
 import { V3QueryEditor, withQuerySentences } from "../strategyV3/V3QueryEditor";
 import { nodeWordsOf, useExprView, V3ExprViewProvider } from "../strategyV3/V3ExprView";
 import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "../strategyV3/V3UniverseFunnel";
@@ -68,6 +68,9 @@ export interface InlineScreenerPanelProps {
   loadingScreen?: string | null;
   /** The person's id, so the unlisted notice is shown once per person in this browser. */
   userId?: string | null;
+  /** The charts period the person chose, kept in the address (#1143); null: 252 sessions to the date. */
+  chartsPeriod?: ChartPeriod | null;
+  onChartsPeriodChange?: (period: ChartPeriod) => void;
 }
 
 /**
@@ -104,6 +107,12 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
   return (
     <UniverseFunnelProvider doc={doc}>
       <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} nodeWords={nodeWords}>
+        <ConditionPeriodProvider
+          defaultEnd={props.asOf}
+          source={false}
+          chosen={props.chartsPeriod ?? null}
+          onChoose={props.onChartsPeriodChange}
+        >
         <ScreenerBody
           {...props}
           doc={doc}
@@ -111,6 +120,7 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
           authoringStatus={authoringQuery}
           diagnostics={diagnosticsUnder(checkQuery.data?.diagnostics ?? [], QUERY_PATH)}
         />
+        </ConditionPeriodProvider>
       </V3ExprViewProvider>
     </UniverseFunnelProvider>
   );
@@ -183,13 +193,11 @@ function ScreenerBody({
   const charts = useConditionCharts({
     query,
     params,
+    defs: doc.defs,
     enabled: canRun && diagnostics.length === 0,
     date: shownDate ?? "",
     onPickDate: pickDate,
-    defaultEnd: shownDate ?? "",
-    source: false,
     queryPath: QUERY_PATH,
-    datesDesc: datesQuery.data,
   });
 
   const priceField = fieldReading(query, "close");

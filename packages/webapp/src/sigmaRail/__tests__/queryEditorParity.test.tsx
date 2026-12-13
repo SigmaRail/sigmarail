@@ -1,7 +1,8 @@
 /**
  * #1142 T4: one query reads the same on Strategy → Universe and on the Screener (ADR 0113 rule 2):
  * the same sentences, the same "left · alone · unknown" on each row and the same "top N of M",
- * from the same funnel request. Only the network is mocked.
+ * from the same funnel request; and the same condition charts over the same period, from the same
+ * condition-counts request (#1143). Only the network is mocked.
  */
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -10,6 +11,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { fetchAsOfRange } from "../api/screens";
 import { fetchV3Authoring, fetchV3UniverseHistory, fetchV3UniverseMembers, validateV3Document } from "../api/strategyV3";
 import { fetchUniverseFunnel, type UniverseFunnel } from "../api/universeFunnel";
+import { fetchConditionCounts, type ConditionCounts } from "../api/conditionCounts";
+import { ConditionPeriodProvider } from "../components/strategyV3/V3ConditionCharts";
 import { V3StrategyEditor } from "../components/strategyV3/V3StrategyEditor";
 import { V3UniverseResults } from "../components/strategyV3/V3UniverseResults";
 import { screenDocument } from "../components/strategyV3/screenDocument";
@@ -36,6 +39,15 @@ jest.mock("../api/universeFunnel", () => ({
   fetchUniverseFunnel: jest.fn(),
   UniverseFunnelError: class UniverseFunnelError extends Error {},
 }));
+jest.mock("../api/conditionCounts", () => ({
+  ...jest.requireActual("../api/conditionCounts"),
+  fetchConditionCounts: jest.fn(),
+}));
+jest.mock("../components/workbench/SectorMembershipAreaChart", () => ({
+  SectorMembershipAreaChart: ({ dates, memberCounts }: { dates: string[]; memberCounts: number[] }) => (
+    <p data-testid="membership-points">{dates.map((d, i) => `${d}: ${memberCounts[i]}`).join(", ")}</p>
+  ),
+}));
 jest.mock("../components/workbench/StockChartEngine", () => ({ StockChartEngine: () => null }));
 jest.mock("../components/workbench/StockIntrospectionPanel", () => ({ StockIntrospectionPanel: () => null }));
 
@@ -61,21 +73,50 @@ const FUNNEL: UniverseFunnel = {
   members: 50,
 };
 
+const stat = (values: (number | null)[]) => ({ mean: values, least: values, most: values });
+/** The reader's answer over the two sessions: each condition's left and alone on each. */
+const COUNTS: ConditionCounts = {
+  start: "2026-11-26",
+  end: "2026-11-27",
+  bucket: "session",
+  limit: 50,
+  summary: { sessions: 2, counted: 2, not_counted: 0, query: { scanned: { mean: 5200, least: 5190, most: 5210 }, matched: { mean: 410, least: 408, most: 412 }, members: { mean: 50, least: 50, most: 50 }, cut: { mean: 360, least: 358, most: 362 } } },
+  series: {
+    bucket: "session",
+    start: ["2026-11-26", "2026-11-27"],
+    end: ["2026-11-26", "2026-11-27"],
+    sessions: [1, 1],
+    counted: [1, 1],
+    query: { scanned: stat([5190, 5210]), matched: stat([408, 412]), members: stat([50, 50]), cut: stat([358, 362]) },
+    lines: [
+      { path: "where.items[0]", text: "a", left: stat([1010, 980]), alone: stat([310, 300]), unknown: stat([128, 130]) },
+      { path: "where.items[1]", text: "b", left: stat([408, 412]), alone: stat([0, 0]), unknown: stat([0, 0]) },
+      { path: "where.items[2]", text: "c", left: stat([408, 412]), alone: stat([9, 7]), unknown: stat([0, 0]) },
+      { path: "where.items[3]", text: "d", left: stat([2612, null]), alone: stat([61, null]), unknown: stat([0, null]) },
+      { path: "where.items[4]", text: "e", left: stat([null, null]), alone: stat([null, null]), unknown: stat([null, null]) },
+    ],
+    sectors: [{ sector: "Technology", matched: stat([408, 412]), members: stat([50, 50]) }],
+  },
+};
+
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-function renderUniverse() {
+function renderUniverse(doc: V3Document = DOC) {
   return render(
     <QueryClientProvider client={client()}>
+      {/* As V3StrategyPanel sets it: no backtest yet, so a new backtest's period (#1143). */}
+      <ConditionPeriodProvider source>
       <V3StrategyEditor
-        doc={DOC}
+        doc={doc}
         onChange={() => undefined}
         authoring={authoring}
         diagnostics={[]}
         activeTab="universe"
         onTabChange={() => undefined}
         expressionDescriptions={exprText}
-        universeResults={<V3UniverseResults doc={DOC} authoring={authoring} onFieldsChange={() => undefined} />}
+        universeResults={<V3UniverseResults doc={doc} authoring={authoring} onFieldsChange={() => undefined} />}
       />
+      </ConditionPeriodProvider>
     </QueryClientProvider>,
   );
 }
@@ -109,8 +150,13 @@ async function readQuery() {
     sentence: within(row).getByTestId("query-condition-text").textContent,
     counts: within(row).queryByTestId("query-condition-counts")?.textContent ?? null,
   }));
+  await waitFor(() => expect(screen.getAllByTestId("condition-chart-max-left")).toHaveLength(4));
   return {
     rows,
+    charts: screen.getAllByTestId("condition-chart").map((chart) => ({
+      left: within(chart).queryByTestId("condition-chart-max-left")?.textContent ?? null,
+      alone: within(chart).queryByTestId("condition-chart-max-alone")?.textContent ?? null,
+    })),
     keep: screen.getByTestId("query-keep-row").textContent,
     sort: screen.getByTestId("query-sort-text").textContent,
     scanned: screen.getByTestId("query-funnel-scanned").textContent,
@@ -139,6 +185,8 @@ beforeEach(() => {
     sector_counts: [],
     summary: { trading_days: 0, points: 0 },
   } as never);
+  jest.mocked(fetchConditionCounts).mockReset();
+  jest.mocked(fetchConditionCounts).mockResolvedValue(COUNTS);
   jest.mocked(fetchUniverseFunnel).mockReset();
   jest.mocked(fetchUniverseFunnel).mockResolvedValue(FUNNEL);
 });
@@ -168,5 +216,40 @@ test("the Screener reads a query exactly as Strategy → Universe does, from the
   // One call shape on both screens: the same query, counted on the same session.
   expect(screenerCall[0].universe.query).toEqual(universeCall[0].universe.query);
   expect(screenerCall[1]).toBe("2026-11-27");
+  // The charts: each lane's largest value over the period, hand-worked from COUNTS, on both screens.
+  expect(onScreener.charts).toEqual([
+    { left: "1,010", alone: "−310" },
+    { left: "412", alone: "0" },
+    { left: "412", alone: "−9" },
+    // A session with no count is left out of the lane's largest value, never read as zero;
+    // a condition with none counted prints none.
+    { left: "2,612", alone: "−61" },
+    { left: null, alone: null },
+  ]);
   expect(universeCall[1]).toBe("2026-11-27");
+});
+
+test("both screens ask for the charts with the same query and period; Universe sends the strategy's params and defs", async () => {
+  const defs = { liquid: { type: "gte", left: { type: "ref", ns: "row", field: "adv20_dollar" }, right: { type: "lit", value: 1e7 } } };
+  const doc = { ...DOC, params: { min_rs: { type: "number" as const, value: 80 } }, defs } as V3Document;
+  const universe = renderUniverse(doc);
+  await waitFor(() => expect(jest.mocked(fetchConditionCounts).mock.calls.some((call) => !call[2]?.groupBy)).toBe(true));
+  const charts = jest.mocked(fetchConditionCounts).mock.calls.find((call) => !call[2]?.groupBy)!;
+  expect(charts[0]).toEqual(QUERY);
+  expect(charts[1]).toEqual({ start: "2026-11-26", end: "2026-11-27" });
+  expect(charts[2]).toMatchObject({ params: { min_rs: 80 }, defs });
+  // Membership history: the same operation over the same period, per sector (#1143 task 5).
+  await waitFor(() => expect(jest.mocked(fetchConditionCounts).mock.calls.some((call) => call[2]?.groupBy === "sector")).toBe(true));
+  const history = jest.mocked(fetchConditionCounts).mock.calls.find((call) => call[2]?.groupBy === "sector")!;
+  expect(history[1]).toEqual({ start: "2026-11-26", end: "2026-11-27" });
+  // Each session's members from that answer, every session drawn.
+  expect((await screen.findByTestId("membership-points")).textContent).toBe("2026-11-26: 50, 2026-11-27: 50");
+  universe.unmount();
+  jest.mocked(fetchConditionCounts).mockClear();
+
+  renderScreener();
+  await waitFor(() => expect(fetchConditionCounts).toHaveBeenCalled());
+  const onScreener = jest.mocked(fetchConditionCounts).mock.calls[0]!;
+  expect(onScreener[0]).toEqual(QUERY);
+  expect(onScreener[1]).toEqual({ start: "2026-11-26", end: "2026-11-27" });
 });

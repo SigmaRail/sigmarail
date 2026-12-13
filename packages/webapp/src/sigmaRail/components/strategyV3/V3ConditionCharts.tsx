@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { keepPreviousData, QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { ConditionCountsRefused, fetchConditionCounts, type ConditionCounts, type ConditionCountsLine } from "../../api/conditionCounts";
 import { formatDate, formatNumber } from "../../lib/format";
 import { RANGE_PRESETS, clampWindow, presetWindow } from "../../lib/rangePresets";
@@ -57,17 +58,17 @@ export function periodText(period: ChartPeriod): string {
 }
 
 /** The period line's sentence for a status other than ready, in the words agreed on #1143. */
-export function chartsMessage(status: ChartsStatus, period: ChartPeriod): string | null {
+export function chartsMessage(status: ChartsStatus): string | null {
   if (status.kind === "counting") {
     return status.sessions != null ? `Counting ${formatNumber(status.sessions)} sessions…` : "Counting…";
   }
   if (status.kind === "failed") return "Couldn't load the charts.";
   if (status.kind === "refused" && status.code === "query_time_limit") {
-    // Its last sentence, "Choose a shorter period.", is the button that opens the picker.
-    return `These charts couldn't be counted within the time limit for ${periodText(period)}.`;
+    // The period is already on the line; "Choose a shorter period" is the button (#1143 story review).
+    return "Too long to count within the time limit.";
   }
   if (status.kind === "refused" && status.code === "query_memory_limit") {
-    return "These conditions need more memory than one count may use. Try a period of under a year, or fewer conditions that look back over past sessions.";
+    return "These conditions need more memory than one count may use.";
   }
   return null;
 }
@@ -77,8 +78,9 @@ const SOURCE: Record<Exclude<ChartPeriodSource, null>, string> = {
   default: "the period a new backtest starts with",
 };
 
+// At least 44 px tall below 1024 px wide, where it is tapped (#1143 story review).
 const linkButton =
-  "rounded text-accent hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent";
+  "rounded text-accent hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent max-lg:inline-flex max-lg:h-11 max-lg:items-center";
 
 /**
  * "Charts: 11 Dec 2025 – 10 Dec 2026, the period a new backtest starts with ▾", after "counts
@@ -105,7 +107,7 @@ export function ChartPeriodLine({
   floor?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const message = chartsMessage(status, period);
+  const message = chartsMessage(status);
   const outside = date && (date < period.start || date > period.end);
   const choose = (from: string, to: string) => {
     const w = clampWindow(from, to);
@@ -238,7 +240,7 @@ export function useConditionChartSlot({
   initialHover = null,
 }: {
   /** A hovered point and row to open with (the story's readout). */
-  initialHover?: { point: number; path: string } | null;
+  initialHover?: { point: number; path: string; touched?: boolean } | null;
   queryPath: string;
   answer: AnsweredCounts | null;
   /** `answer` was counted for another query or period than the one on screen. */
@@ -265,6 +267,7 @@ export function useConditionChartSlot({
         date={date}
         hovered={hover?.point ?? null}
         readout={hover?.path === path}
+        initialTouched={Boolean(initialHover?.touched && initialHover.path === path)}
         onHover={(point, here) => setHover(point == null ? null : { point, path: here ? path : (hover?.path ?? path) })}
         onPick={(picked) => {
           setHover(null);
@@ -279,28 +282,39 @@ export function useConditionChartSlot({
  * The charts of a query over `period`: one request per query, params and period; the last answer
  * stays, dimmed, while an edit is counted (#1143 point 13).
  */
+/** Never fetches: stands in where no query client is provided. */
+const INERT_CLIENT = new QueryClient();
+
 export function useConditionCounts({
   query,
   params,
+  defs,
   period,
   enabled,
 }: {
   query: V3Query | null;
   params?: Record<string, unknown> | null;
+  /** The document's definitions, sent unchanged so the reader inlines them as the preview does. */
+  defs?: Record<string, unknown> | null;
   period: ChartPeriod | null;
   enabled: boolean;
 }) {
-  const result = useQuery({
-    queryKey: ["sigmarail-condition-counts", query, params ?? null, period],
-    queryFn: async ({ signal }): Promise<AnsweredCounts> => ({
-      query: query!,
-      counts: await fetchConditionCounts(query, period!, params, signal),
-    }),
-    enabled: enabled && Boolean(query && period),
-    placeholderData: keepPreviousData,
-    retry: false,
-    staleTime: 5 * 60_000,
-  });
+  // An editor shown with no query client (a test, a story without one) charts nothing.
+  const own = useContext(QueryClientContext);
+  const result = useQuery(
+    {
+      queryKey: ["sigmarail-condition-counts", query, params ?? null, defs ?? null, period],
+      queryFn: async ({ signal }): Promise<AnsweredCounts> => ({
+        query: query!,
+        counts: await fetchConditionCounts(query, period!, { params, defs, signal }),
+      }),
+      enabled: Boolean(own) && enabled && Boolean(query && period),
+      placeholderData: keepPreviousData,
+      retry: false,
+      staleTime: 5 * 60_000,
+    },
+    own ?? INERT_CLIENT,
+  );
   let status: ChartsStatus;
   if (!enabled) status = { kind: "unchecked" };
   else if (result.isFetching) status = { kind: "counting", sessions: null };
@@ -312,60 +326,109 @@ export function useConditionCounts({
   return { answer, stale: result.isPlaceholderData, status, retry: () => void result.refetch() };
 }
 
+/** The page's one charts period, shared by the condition charts and Membership history (#1143). */
+export type ConditionPeriod = {
+  period: ChartPeriod | null;
+  /** Where it comes from, said on Universe; null on the Screener or once chosen. */
+  source: ChartPeriodSource;
+  choose: (period: ChartPeriod) => void;
+  /** The loaded sessions, newest first. */
+  datesDesc: string[] | undefined;
+};
+
+const PeriodContext = createContext<ConditionPeriod | null>(null);
+
+/** The charts period of the page around, or null outside one. */
+export function useConditionPeriod(): ConditionPeriod | null {
+  return useContext(PeriodContext);
+}
+
+/**
+ * The page's charts period (#1143 decision 1): the last backtest's on Universe, else the latest
+ * `DEFAULT_SESSIONS` sessions (a new backtest's default); on the Screener, `DEFAULT_SESSIONS`
+ * ending on the page's date. A chosen period replaces it: kept by the page when it passes
+ * `chosen` and `onChoose` (the Screener's address), else here until the default changes.
+ */
+export function ConditionPeriodProvider({
+  backtestPeriod = null,
+  defaultEnd,
+  source,
+  chosen,
+  onChoose,
+  children,
+}: {
+  backtestPeriod?: ChartPeriod | null;
+  /** Where the default period ends; the latest session when absent. */
+  defaultEnd?: string | null;
+  /** Say where the period comes from (Universe). */
+  source: boolean;
+  chosen?: ChartPeriod | null;
+  onChoose?: (period: ChartPeriod) => void;
+  children: ReactNode;
+}) {
+  const datesQuery = useQuery({ ...AS_OF_RANGE_QUERY });
+  const datesDesc = datesQuery.data;
+  const fallback = backtestPeriod ?? sessionsEndingOn(datesDesc, defaultEnd || datesDesc?.[0] || "");
+  const fallbackKey = fallback ? `${fallback.start}..${fallback.end}` : "";
+  const [local, setLocal] = useState<{ on: string; period: ChartPeriod } | null>(null);
+  const controlled = onChoose !== undefined;
+  const picked = controlled ? (chosen ?? null) : local && local.on === fallbackKey ? local.period : null;
+  const value = useMemo<ConditionPeriod>(
+    () => ({
+      period: picked ?? fallback,
+      source: !source || picked ? null : backtestPeriod ? "backtest" : "default",
+      choose: (next) => (controlled ? onChoose!(next) : setLocal({ on: fallbackKey, period: next })),
+      datesDesc,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [picked?.start, picked?.end, fallbackKey, source, backtestPeriod, controlled, onChoose, datesDesc],
+  );
+  return <PeriodContext.Provider value={value}>{children}</PeriodContext.Provider>;
+}
+
 /**
  * Everything a page passes the query editor for the charts (#1143): the `conditionChart` slot and
- * the period line. The period is the page's: the last backtest's on Universe, else the latest
- * `DEFAULT_SESSIONS` sessions (a new backtest's default); on the Screener, `DEFAULT_SESSIONS`
- * ending on the page's date. A chosen period replaces it until the page's own changes.
+ * the period line, over the period of the `ConditionPeriodProvider` around it.
  */
 export function useConditionCharts({
   query,
   params,
+  defs,
   enabled,
   date,
   onPickDate,
-  backtestPeriod,
-  defaultEnd,
-  source,
   queryPath,
-  datesDesc,
 }: {
   query: V3Query | null;
   params?: Record<string, unknown> | null;
+  /** The document's `defs`, unchanged. */
+  defs?: Record<string, unknown> | null;
   /** The query checks: false sends no request. */
   enabled: boolean;
   /** The page's date. */
   date: string;
   onPickDate: (date: string) => void;
-  /** Universe: the last backtest's period, or null for none. */
-  backtestPeriod?: ChartPeriod | null;
-  /** Where the default period ends: the latest session (Universe) or the page's date (Screener). */
-  defaultEnd: string;
-  /** Universe says where its period comes from; the Screener doesn't. */
-  source: boolean;
   queryPath: string;
-  /** The loaded sessions, newest first. */
-  datesDesc: string[] | undefined;
 }) {
-  const fallback = backtestPeriod ?? sessionsEndingOn(datesDesc, defaultEnd);
-  const fallbackKey = fallback ? `${fallback.start}..${fallback.end}` : "";
-  const [chosen, setChosen] = useState<{ on: string; period: ChartPeriod } | null>(null);
-  const period = chosen && chosen.on === fallbackKey ? chosen.period : fallback;
-  const counts = useConditionCounts({ query, params, period, enabled });
+  const shared = useConditionPeriod();
+  const period = shared?.period ?? null;
+  const datesDesc = shared?.datesDesc;
+  const counts = useConditionCounts({ query, params, defs, period, enabled });
   const status: ChartsStatus =
     counts.status.kind === "counting" && period ? { kind: "counting", sessions: sessionsIn(datesDesc, period) } : counts.status;
   const conditionChart = useConditionChartSlot({ queryPath, answer: counts.answer, stale: counts.stale, status, date, onPick: onPickDate });
-  const chartPeriod = period ? (
-    <ChartPeriodLine
-      period={period}
-      source={!source || (chosen && chosen.on === fallbackKey) ? null : backtestPeriod ? "backtest" : "default"}
-      date={date}
-      status={status}
-      onChange={(next) => setChosen({ on: fallbackKey, period: next })}
-      onRetry={counts.retry}
-      floor={datesDesc?.[datesDesc.length - 1]}
-    />
-  ) : null;
+  const chartPeriod =
+    shared && period ? (
+      <ChartPeriodLine
+        period={period}
+        source={shared.source}
+        date={date}
+        status={status}
+        onChange={shared.choose}
+        onRetry={counts.retry}
+        floor={datesDesc?.[datesDesc.length - 1]}
+      />
+    ) : null;
   return { conditionChart, chartPeriod, period };
 }
 

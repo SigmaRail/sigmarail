@@ -135,7 +135,7 @@ describe("the query editor takes a version 3 query and its counts (#1141)", () =
     const slot = within(first!).getByTestId("query-condition-chart");
     const counts = within(first!).getByTestId("query-condition-counts");
     expect(slot.textContent).toBe(`${PATH}.where.items[0]`);
-    expect(slot.className).toBe("h-10 w-full min-w-0");
+    expect(slot.className).toBe("min-h-10 w-full min-w-0");
     expect(text.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(slot.compareDocumentPosition(counts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

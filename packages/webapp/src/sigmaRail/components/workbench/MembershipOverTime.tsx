@@ -58,6 +58,12 @@ interface MembershipOverTimeProps {
   afterRules?: ComponentProps<typeof SectorMembershipAreaChart>["afterRules"];
   /** Told the chart's window whenever it changes, so a second series can ask for the same one (#812). */
   onWindowChange?: (window: { start_date: string; end_date: string }) => void;
+  /**
+   * The page's window, when the page keeps it (#1143: the condition charts' period). With it,
+   * choosing a window here tells `onWindowChoose` and the chart follows the page.
+   */
+  window?: { from: string; to: string } | null;
+  onWindowChoose?: (window: { from: string; to: string }) => void;
 }
 
 export function MembershipOverTime({
@@ -76,6 +82,8 @@ export function MembershipOverTime({
   memberLabel,
   afterRules,
   onWindowChange,
+  window: pageWindow = null,
+  onWindowChoose,
 }: MembershipOverTimeProps) {
   // A caller may not have a strategy's evaluation start; default to the last year so the window
   // is always valid (and cheap — the full history is one click away via `Max`).
@@ -85,8 +93,10 @@ export function MembershipOverTime({
     ...AS_OF_RANGE_QUERY,
   }).data?.slice(-1)[0];
 
-  const [rangeFrom, setRangeFrom] = useState(defaultFrom);
-  const [rangeTo, setRangeTo] = useState(asOf);
+  const [ownFrom, setRangeFrom] = useState(defaultFrom);
+  const [ownTo, setRangeTo] = useState(asOf);
+  const rangeFrom = pageWindow?.from ?? ownFrom;
+  const rangeTo = pageWindow?.to ?? ownTo;
 
   useEffect(() => {
     setRangeFrom(defaultFrom);
@@ -101,6 +111,10 @@ export function MembershipOverTime({
   /** Normalise every window change (the only thing to fix is an inverted pair — no width cap). */
   const applyWindow = (from: string, to: string) => {
     const window = clampWindow(from, to);
+    if (onWindowChoose) {
+      onWindowChoose(window);
+      return;
+    }
     setRangeFrom(window.from);
     setRangeTo(window.to);
   };

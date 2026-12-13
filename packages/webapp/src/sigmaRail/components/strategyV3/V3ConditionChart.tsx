@@ -129,13 +129,14 @@ export function readoutText(column: ChartColumn): string {
 }
 
 /** A lane's largest value as printed at its right edge: "2,612" for left, "−61" for alone. */
-export function laneMaxima(columns: ChartColumn[]): { left: number; alone: number } {
-  let left = 0;
-  let alone = 0;
+export function laneMaxima(columns: ChartColumn[]): { left: number | null; alone: number | null } {
+  let left: number | null = null;
+  let alone: number | null = null;
   for (const c of columns) {
-    if (c.left) left = Math.max(left, c.left.most);
-    if (c.alone) alone = Math.max(alone, c.alone.most);
+    if (c.left) left = Math.max(left ?? 0, c.left.most);
+    if (c.alone) alone = Math.max(alone ?? 0, c.alone.most);
   }
+  // A period with no counted session has no largest value: none is printed, never 0.
   return { left, alone };
 }
 
@@ -180,6 +181,8 @@ export type V3ConditionChartProps = {
   onPick: (date: string) => void;
   /** The width to draw before the band is measured. */
   initialWidth?: number;
+  /** Open as tapped (the story's tablet state). */
+  initialTouched?: boolean;
 };
 
 /** A condition's left and alone over the period (#1143). */
@@ -194,10 +197,23 @@ export function V3ConditionChart({
   onHover,
   onPick,
   initialWidth = 600,
+  initialTouched = false,
 }: V3ConditionChartProps) {
   const { ref, width } = useWidth(initialWidth);
   // A tap shows the readout and "Show this date"; only that button changes the date (#1143 point 8).
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(initialTouched);
+  // The hover readout sits beside the date's counts (the row's next line) when both fit, else over
+  // the top lane. Measured after each move; the counts are the element after the chart's band.
+  const readoutRef = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<"beside" | "over">("over");
+  useLayoutEffect(() => {
+    const box = readoutRef.current;
+    const band = ref.current?.parentElement;
+    if (!box || !band) return;
+    const counts = band.nextElementSibling?.firstElementChild ?? band.nextElementSibling;
+    const room = band.clientWidth - (counts ? (counts as HTMLElement).offsetWidth : 0) - 12;
+    setPlace(box.offsetWidth > 0 && box.offsetWidth <= room ? "beside" : "over");
+  });
   const pointer = useRef<string>("mouse");
   useEffect(() => {
     if (!readout) setTouched(false);
@@ -211,7 +227,8 @@ export function V3ConditionChart({
         data-state={state === "counting" ? "counting" : "empty"}
         className={cn(
           "h-10 w-full rounded",
-          state === "counting" ? "animate-pulse bg-surface-sunk" : "border border-dashed border-line",
+          // A still, pale band: the period line says what is counted (#1000: no bare pulse).
+          state === "counting" ? "bg-surface-sunk" : "border border-dashed border-line",
         )}
       />
     );
@@ -224,8 +241,8 @@ export function V3ConditionChart({
   const step = width / columns.length;
   const x = (c: number) => (c + 0.5) * step;
   const max = laneMaxima(columns);
-  const yLeft = (v: number) => (max.left > 0 ? UPPER.bottom - (v / max.left) * (UPPER.bottom - UPPER.top) : UPPER.bottom);
-  const hAlone = (v: number) => (max.alone > 0 ? (v / max.alone) * (LOWER.bottom - LOWER.top) : 0);
+  const yLeft = (v: number) => (max.left ? UPPER.bottom - (v / max.left) * (UPPER.bottom - UPPER.top) : UPPER.bottom);
+  const hAlone = (v: number) => (max.alone ? (v / max.alone) * (LOWER.bottom - LOWER.top) : 0);
 
   // The line through each run of counted columns; a gap where a column has no count.
   const runs: string[] = [];
@@ -287,7 +304,7 @@ export function V3ConditionChart({
       tabIndex={0}
       aria-label={`${label}: rows left and rows removed alone over the period. Left and Right move by one session; Enter shows that date.`}
       className={cn(
-        "relative h-10 w-full rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-accent",
+        "relative w-full rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-accent",
         state === "stale" && "opacity-40",
       )}
       onKeyDown={key}
@@ -389,6 +406,7 @@ export function V3ConditionChart({
           />
         ) : null}
       </svg>
+      {max.left != null ? (
       <span
         data-testid="condition-chart-max-left"
         title="Most rows left on one session in this period."
@@ -396,6 +414,8 @@ export function V3ConditionChart({
       >
         {n(max.left)}
       </span>
+      ) : null}
+      {max.alone != null ? (
       <span
         data-testid="condition-chart-max-alone"
         title="Most rows removed by this condition alone on one session in this period."
@@ -403,29 +423,40 @@ export function V3ConditionChart({
       >
         {max.alone > 0 ? `−${n(max.alone)}` : "0"}
       </span>
-      {readout && shown ? (
+      ) : null}
+      {readout && shown && !touched ? (
+        // Hover and keyboard: never over the sentence or the date's counts (#1143 story review):
+        // beside the counts when it fits, else over the top lane.
         <div
+          ref={readoutRef}
           role="status"
           data-testid="condition-chart-readout"
+          data-place={place}
           className={cn(
-            "absolute top-full z-20 mt-0.5 flex max-w-full items-center gap-2 rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-ink shadow-sm",
-            x(hoveredColumn) < width / 2 ? "left-0" : "right-0",
+            "pointer-events-none absolute z-20 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] leading-tight tabular-nums text-ink shadow-sm",
+            place === "beside" ? "right-0 top-full mt-0.5" : "top-0",
+            place === "over" && (x(hoveredColumn) < width / 2 ? "left-0" : "right-0"),
           )}
         >
-          <span className="tabular-nums">{readoutText(shown)}</span>
-          {touched ? (
-            <button
-              type="button"
-              data-learn-pass=""
-              className="h-11 shrink-0 rounded border border-line px-2 text-accent hover:bg-surface-raised"
-              onClick={() => {
-                setTouched(false);
-                onPick(shown.end);
-              }}
-            >
-              Show this date
-            </button>
-          ) : null}
+          {readoutText(shown)}
+        </div>
+      ) : null}
+      {readout && shown && touched ? (
+        // A tap: the readout and Show this date in the row's flow, under the chart, so it covers nothing.
+        <div role="status" data-testid="condition-chart-readout" data-place="tapped"
+          className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-ink">
+          <span>{readoutText(shown)}</span>
+          <button
+            type="button"
+            data-learn-pass=""
+            className="h-11 shrink-0 rounded border border-line px-3 text-accent hover:bg-surface-raised"
+            onClick={() => {
+              setTouched(false);
+              onPick(shown.end);
+            }}
+          >
+            Show this date
+          </button>
         </div>
       ) : null}
     </div>

@@ -158,7 +158,7 @@ type Charts = {
   none?: boolean;
   source?: ChartPeriodSource;
   date?: string;
-  hover?: { point: number; row: number };
+  hover?: { point: number; row: number; touched?: boolean };
 };
 
 function useStoryCharts(rows: Row[] | null, charts: Charts | null, answeredRows: Row[] | null) {
@@ -175,7 +175,7 @@ function useStoryCharts(rows: Row[] | null, charts: Charts | null, answeredRows:
     status,
     date,
     onPick: setDate,
-    initialHover: charts?.hover ? { point: charts.hover.point, path: item(charts.hover.row) } : null,
+    initialHover: charts?.hover ? { point: charts.hover.point, path: item(charts.hover.row), touched: charts.hover.touched } : null,
   });
   if (!charts) return { slot: undefined, period: undefined, date };
   return {
@@ -301,3 +301,7 @@ export const ConditionChartReadout = () => <Editor rows={ROWS} charts={{ session
 export const ConditionChartAt1024WithLearn = () => <Editor rows={ROWS} charts={{ sessions: 252 }} width={560} />;
 /** The editor column at 768 wide. */
 export const ConditionChartAt768 = () => <Editor rows={ROWS} charts={{ sessions: 252, hover: { point: 30, row: 0 } }} width={736} />;
+/** A tablet: the tapped readout and Show this date, in the row's flow under the chart. */
+export const ConditionChartTappedAt768 = () => (
+  <Editor rows={ROWS} charts={{ sessions: 252, hover: { point: 30, row: 0, touched: true } }} width={736} />
+);

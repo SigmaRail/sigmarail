@@ -25,6 +25,7 @@ import {
   submitBacktest,
 } from "../../api/backtests";
 import { firstProblemTab, lastRunSettings, type LastRunSettings } from "../../lib/strategyRun";
+import { ConditionPeriodProvider } from "./V3ConditionCharts";
 import { readLastStrategy, writeLastStrategy } from "../../lib/lastStrategy";
 import { validateV3Document, type V3ValidationResult } from "../../api/strategyV3";
 import { useAuthoringQuery } from "../../lib/useAuthoring";
@@ -1202,6 +1203,8 @@ export function V3StrategyPanel({
           </Card>
         ) : null}
         {doc && editable && authoringQuery.data ? (
+          // The condition charts' period: the last backtest's, else a new backtest's (#1143).
+          <ConditionPeriodProvider backtestPeriod={lastRun ? { start: lastRun.start_date, end: lastRun.end_date } : null} source>
           <V3StrategyEditor
             key={editorSession}
             doc={doc}
@@ -1213,7 +1216,6 @@ export function V3StrategyPanel({
             ruleDescriptions={shownRuleDescriptions}
             expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}
-            backtestPeriod={lastRun ? { start: lastRun.start_date, end: lastRun.end_date } : null}
             universeResults={
               <V3UniverseResults
                 doc={doc}
@@ -1237,6 +1239,7 @@ export function V3StrategyPanel({
               />
             }
           />
+          </ConditionPeriodProvider>
         ) : null}
         {doc && editable && authoringQuery.isError && !authoringQuery.data ? (
           <PanelState
