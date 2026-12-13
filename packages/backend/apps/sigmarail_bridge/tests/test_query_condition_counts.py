@@ -7,6 +7,7 @@ and memory limits come back as codes with nothing partial.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -118,7 +119,9 @@ def _call(user, tenant, variables, client):
     return body["data"]["sigmarailQueryConditionCounts"]
 
 
-@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+# CI installs the binary (ci.yml, backend job); there a missing binary fails the test instead of skipping it.
+@pytest.mark.skipif(shutil.which("clickhouse") is None and not os.environ.get("GITHUB_ACTIONS"),
+                    reason="clickhouse binary not installed")
 @override_settings(SIGMARAIL_SCREEN_QUERY_MAX_MEMORY_BYTES=3_000_000_000)
 def test_the_tool_counts_every_session_by_sector_under_the_memory_cap(user, tenant, tenant_membership_factory):
     """Hand-worked, floor 10: 6 Jan X 5 (f, t), Y 20 (t, t), Z unknown; 7 Jan X 15 (t, t), Y 25 (t, t),
@@ -205,3 +208,15 @@ def _d(text):
     from datetime import date
 
     return date.fromisoformat(text)
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None and not os.environ.get("GITHUB_ACTIONS"),
+                    reason="clickhouse binary not installed")
+def test_a_reader_that_may_not_change_settings_counts_without_the_memory_cap():
+    """A read-only reader (readonly=1) refuses any setting, so it is served without the cap, as without
+    the time limit (core_data._clickhouse_client), instead of failing every count."""
+    client = _Local()
+    client.sigmarail_settings_refused = True
+    out = query_condition_counts(QUERY, _d("2031-01-06"), _d("2031-01-08"), params={"floor": 10}, client=client)
+    assert out["summary"]["query"]["members"] == {"mean": 1.0, "least": 1, "most": 1}
+    assert client.settings and all(x == {} for x in client.settings)

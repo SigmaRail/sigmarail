@@ -3,9 +3,9 @@
 The one service function behind the GraphQL field, so Studio and SigmaRail MCP get the same
 answer (ADR 0038). The counting is SigmaRail core's ``sigmarail.condition_counts``: one ClickHouse
 statement per chunk of sessions. Every statement shares the request's screen time limit (#420),
-through the deadline client, and runs under the per-statement memory cap in settings. A chunk
-that stops refuses the whole answer with a code (ADR 0104 rule 4); nothing partial is returned.
-Read-only.
+through the deadline client, and runs under the per-statement memory cap in settings (a reader
+that may not change settings runs without both). A chunk that stops refuses the whole answer
+with a code (ADR 0104 rule 4); nothing partial is returned. Read-only.
 """
 
 from __future__ import annotations
@@ -38,10 +38,14 @@ def query_condition_counts(
     owned = client is None
     client = client or _screen_query_client()
     period = f"{_day(start)} – {_day(end)}"
+    # A strictly read-only reader (readonly=1) refuses every setting; it is served without the
+    # memory cap, as _clickhouse_client serves it without the time limit.
+    refused = getattr(client, "sigmarail_settings_refused", False)
+    settings = {} if refused else {"max_memory_usage": screen_query_max_memory()}
     try:
         return condition_counts(
             query, start=start, end=end, client=client, params=params, bucket=bucket, base=base, group_by=group_by,
-            settings={"max_memory_usage": screen_query_max_memory()},
+            settings=settings,
         )
     except UniverseQueryError as exc:
         return {"error": str(exc), "code": "invalid_universe_query", "diagnostics": exc.diagnostics}

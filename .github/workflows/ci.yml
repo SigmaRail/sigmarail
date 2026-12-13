@@ -185,6 +185,15 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/src:${{ github.workspace }}/studio
         # A model that drifts from its migrations fails here, not at the next makemigrations (#940).
         run: uv run --frozen python manage.py makemigrations --check --dry-run
+      # The condition counts operation runs its SQL in `clickhouse local` (#1143), as the unit job's
+      # SQL tests do; in CI that test fails rather than skips without the binary.
+      - name: Install the ClickHouse binary for the SQL tests
+        run: |
+          image=clickhouse/clickhouse-server:26.5@sha256:84d05b9c205e8de9d8e471fc8fbb3aaf0c07a8bec1bd57ac3a4a4ac2399abe38
+          id=$(docker create "$image")
+          sudo docker cp "$id:/usr/bin/clickhouse" /usr/local/bin/clickhouse
+          docker rm "$id" >/dev/null
+          clickhouse local --query "SELECT 'clickhouse local ' || version()"
       - name: Run backend tests
         working-directory: packages/backend
         # The image puts SigmaRail core, the LEAN integration and Studio's api package
