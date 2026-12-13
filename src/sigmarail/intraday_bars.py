@@ -503,6 +503,41 @@ def load_alpaca(
     return summary
 
 
+def load_calendar(
+    client: Any,
+    *,
+    credentials: dict[str, str],
+    environment: str,
+    start_date: date,
+    end_date: date,
+    write: bool = False,
+    session: Any = None,
+) -> dict[str, Any]:
+    """Load Alpaca's market calendar for a date range, without loading any bars.
+
+    The bar loaders write calendar rows only for the sessions they load, so this fills the
+    calendar for years without Alpaca bars. The table keeps the newest row per session date,
+    so a range can be loaded again.
+    """
+    sessions = alpaca_bars.fetch_market_calendar(
+        start_date=start_date, end_date=end_date, credentials=credentials,
+        environment=environment, session=session,
+    )
+    if not sessions:
+        raise AlpacaImportError("Alpaca returned no trading sessions for the requested dates")
+    early_closes = sum(1 for _day, _open, close in sessions if close != "16:00")
+    summary: dict[str, Any] = {
+        "sessions_found": len(sessions), "first_session": sessions[0][0].isoformat(),
+        "last_session": sessions[-1][0].isoformat(), "early_closes": early_closes,
+        "calendar_rows_written": 0,
+    }
+    if write:
+        if client is None:
+            raise ValueError("a ClickHouse client is required when --write is set")
+        summary["calendar_rows_written"] = alpaca_bars.insert_market_calendar(client, sessions)
+    return summary
+
+
 # --- Command line ------------------------------------------------------------------
 
 
@@ -540,6 +575,16 @@ def _parser() -> argparse.ArgumentParser:
     for command in (files, alpaca):
         command.add_argument("--force", action="store_true", help="Load units again even if the load log has them")
         command.add_argument("--write", action="store_true", help="Insert into the selected ClickHouse database; default only reports what is pending")
+
+    calendar = commands.add_parser(
+        "calendar", parents=[create_shared_parser()],
+        help="Load Alpaca's market calendar (session open and close, early closes included) without bars",
+    )
+    calendar.add_argument("--start-date", required=True, help="Inclusive first date (YYYY-MM-DD); Alpaca's calendar starts in 1970")
+    calendar.add_argument("--end-date", required=True, help="Inclusive final date (YYYY-MM-DD)")
+    calendar.add_argument("--environment", choices=("paper", "live"), default="paper", help="Environment of the Alpaca key")
+    calendar.add_argument("--studio-profile-id", help="UUID of a saved Studio Alpaca profile in the OS vault; default is the runtime secret file")
+    calendar.add_argument("--write", action="store_true", help="Insert into the selected ClickHouse database; default only reports what Alpaca returns")
     return parser
 
 
@@ -571,6 +616,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             finally:
                 client.close()
+        elif args.command == "calendar":
+            credentials = _alpaca_credentials(args)
+            if not credentials:
+                raise CredentialStoreError("No Alpaca credentials are configured for this runtime")
+            start_date, end_date = date.fromisoformat(args.start_date), date.fromisoformat(args.end_date)
+            if start_date > end_date:
+                parser.error("--start-date must be on or before --end-date")
+            client = get_client() if args.write else None
+            try:
+                result = load_calendar(
+                    client, credentials=credentials, environment=args.environment,
+                    start_date=start_date, end_date=end_date, write=args.write,
+                )
+            finally:
+                if client is not None:
+                    client.close()
         else:
             credentials = _alpaca_credentials(args)
             if not credentials:

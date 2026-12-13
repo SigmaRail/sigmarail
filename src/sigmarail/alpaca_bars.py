@@ -176,7 +176,7 @@ def fetch_bars(
     start_utc: datetime,
     end_utc: datetime,
     credentials: dict[str, str],
-    feed: str = "iex",
+    feed: str = "sip",
     adjustment: str = "raw",
     symbol_batch_size: int = 200,
     request_interval_seconds: float = 0.25,
@@ -318,7 +318,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--symbols-file", help="UTF-8 file with one ticker or comma-separated tickers per line")
     parser.add_argument("--studio-profile-id", required=True, help="UUID of a saved Alpaca account profile in SigmaRail Studio; secrets are read from the OS credential vault")
     parser.add_argument("--environment", choices=("paper", "live"), required=True, help="Environment of the selected Studio Alpaca profile; used only for the read-only calendar endpoint")
-    parser.add_argument("--feed", choices=("sip", "iex"), default="iex")
+    parser.add_argument("--feed", choices=("sip", "iex"), default="sip", help="Consolidated tape (sip) or IEX only; the free plan serves SIP history that ends at least 15 minutes ago")
     parser.add_argument("--adjustment", choices=("raw", "split", "dividend", "spin-off", "all"), default="raw")
     parser.add_argument("--symbol-batch-size", type=int, default=200)
     parser.add_argument("--request-interval-seconds", type=float, default=0.25)

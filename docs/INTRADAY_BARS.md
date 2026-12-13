@@ -90,6 +90,20 @@ sigmarail-load-intraday alpaca --mode prod --recent-days 7 --write
 - **Pace.** A full session is about 620,000 bars in about 230 requests. The free plan allows 200
   requests a minute, so the history from 2016 takes about two days of continuous running.
 
+## Market calendar
+
+The bar loaders write `ext_alpaca_market_calendar` rows only for the sessions in their date range.
+The `calendar` command loads the calendar alone, with no bars, for any range Alpaca serves
+(1970 to 2029):
+
+```sh
+sigmarail-load-intraday calendar --mode prod --start-date 2000-01-01 --end-date 2018-12-31
+sigmarail-load-intraday calendar --mode prod --start-date 2000-01-01 --end-date 2018-12-31 --write
+```
+
+Without `--write` it reports the sessions found, the first and last, and the early closes, and
+opens no database connection. The table keeps the newest row per session date (read it with `FINAL`), so a range can be loaded again.
+
 ## Credentials and the data-updater
 
 On a workstation, pass `--studio-profile-id`; the key pair is read from the OS credential vault

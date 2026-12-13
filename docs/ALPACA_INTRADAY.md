@@ -75,9 +75,11 @@ sigmarail-load-alpaca \
   --write
 ```
 
-The feed defaults to IEX and adjustment defaults to raw; both are explicit
-columns in the data key. Choose `--feed sip` only for profiles with SIP data
-entitlement. Reimporting a bar writes a newer `ingested_at` version, allowing
+The feed defaults to SIP (the consolidated tape) and adjustment defaults to raw;
+both are explicit columns in the data key. Alpaca's free plan serves SIP history
+from 2016 for requests that end at least 15 minutes in the past; only the most
+recent 15 minutes need a paid plan. Choose `--feed iex` for IEX's own trades
+only. Reimporting a bar writes a newer `ingested_at` version, allowing
 `ReplacingMergeTree`/`FINAL` reads to expose provider corrections.
 
 ## Data objects and caveats
