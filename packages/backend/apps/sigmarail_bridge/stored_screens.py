@@ -34,21 +34,34 @@ def revision_ref(ir_id: str, content_hash: str) -> str:
 
 
 def screen_query(spec: Any) -> Optional[tuple[dict, Optional[dict], Optional[dict]]]:
-    """The version 3 query of a saved screen spec, with its defs and params, or None.
+    """The version 3 query of a saved screen spec, as ``(query, None, None)``, or None.
 
-    A saved screen is version 3 when its spec is a version 3 query, or holds one under ``query``
-    (with optional ``defs`` and ``params``). Schema 2 screens (``UniverseQueryV1``) are read-only
-    history and are not registered (ADR 0025, ADR 0051 consequences).
+    A saved screen's spec is a bare version 3 query (ADR 0113 rule 1). Any other spec, version 1
+    or 2 or a query held with ``defs`` or ``params``, is not listed or registered until
+    ``manage.py convert_saved_screens`` rewrites it (rule 5).
     """
+    return (spec, None, None) if _is_v3_query(spec) else None
+
+
+def check_screen(spec: Any) -> list[dict[str, str]]:
+    """The checker's diagnostics for a spec saved as a screen; empty when it can be saved.
+
+    A screen is a bare version 3 query with no parameters or definitions (ADR 0113 rule 1), so it
+    is checked against the screener alone: a ``param`` or ``def`` reference is an unknown field,
+    and a ``{query, defs, params}`` holder or a version 1 or 2 spec is the wrong shape (0104 rule 4).
+    The date only places the compiled statement; the check doesn't read data.
+    """
+    from datetime import date
+
+    from sigmarail.universe_v3 import UniverseQueryError, compile_universe_query
+
     if not isinstance(spec, dict):
-        return None
-    if _is_v3_query(spec):
-        return spec, None, None
-    inner = spec.get("query")
-    if _is_v3_query(inner):
-        defs, params = spec.get("defs"), spec.get("params")
-        return inner, defs if isinstance(defs, dict) else None, params if isinstance(params, dict) else None
-    return None
+        return [{"code": "invalid_shape", "path": "$", "message": "spec must be an object"}]
+    try:
+        compile_universe_query(spec, date(2026, 1, 2), {})
+    except UniverseQueryError as exc:
+        return list(exc.diagnostics)
+    return []
 
 
 def _is_v3_query(value: Any) -> bool:

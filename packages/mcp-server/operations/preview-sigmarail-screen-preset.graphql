@@ -1,4 +1,7 @@
-# Run a named SigmaRail screener preset for one as-of date with a bounded result count.
+# Run one built-in screen's version 3 query on asOf, the data date, as a strategy's Universe runs it. preset is a
+# built-in screen's id from GetSigmaRailScreenPresets (default leaders). Returns the screen's id and query, and its
+# members on that date: at most limit rows (1 to 100, default 50), with count, the members the query keeps, and
+# total, the stocks that pass its conditions before its limit. A date with no screener rows returns no rows.
 query PreviewSigmaRailScreenPreset($tenantId: ID!, $asOf: String!, $preset: String, $limit: Int) {
   sigmarailScreenPresetPreview(tenantId: $tenantId, asOf: $asOf, preset: $preset, limit: $limit)
 }

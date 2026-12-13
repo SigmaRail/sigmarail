@@ -1,4 +1,7 @@
-# Create a private tenant-owned screen after compiling and previewing its UniverseQueryV1 AST.
+# Save a private screen in the workspace. spec is a version 3 query with no parameters or definitions, the same
+# object as a strategy's Universe query (write it from GetSigmaRailStrategyAuthoring, or copy a built-in screen's
+# query), and its fields' order is the screen's column order. A spec that doesn't check is refused with code
+# invalid_universe_query and the checker's diagnostics, and nothing is saved.
 mutation SaveSigmaRailScreen(
   $tenantId: ID!
   $screenName: String!

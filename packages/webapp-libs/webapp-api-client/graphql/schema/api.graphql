@@ -66,9 +66,9 @@ type Query {
   sigmarailUniverseFacts(document: GenericScalar!, startDate: String!, endDate: String!, bucket: String, tenantId: ID!): GenericScalar
   "Members after the Universe rules for a version 3 document as edited (ADR 0097): the run's own Universe step on the query's rows, every screener session of the window, served in calendar buckets with members_after_rules mean, min and max beside the query's members (labelled mean over sessions). members gives each query row on asOf (a data date, default the last session): included, the matched rules with their effects, and every rule's status. Refused, with a reason, when the Universe has Check problems, a Universe rule has once, or the window is over 260 sessions. A preview, not a run."
   sigmarailUniverseAfterRules(document: GenericScalar!, startDate: String!, endDate: String!, asOf: String, bucket: String, tenantId: ID!): GenericScalar
-  "List supported named screen presets backed by the canonical SigmaRail universe templates."
+  "List the built-in screens. Each has its id, title, description, status (active or deprecated) and query: its version 3 query, the same object as a strategy's Universe query."
   sigmarailScreenPresets(tenantId: ID!): GenericScalar
-  "Run one named point-in-time SigmaRail screener preset."
+  "Run one built-in screen's version 3 query on asOf, the data date, as a strategy's Universe runs it. preset is a built-in screen's id (default leaders). Returns the screen's id and query, and its members on that date: at most limit rows (1 to 100, default 50), with count, the members the query keeps, and total, the stocks that pass its conditions before its limit. A date with no screener rows returns no rows."
   sigmarailScreenPresetPreview(asOf: String!, limit: Int, preset: String, tenantId: ID!): GenericScalar
   "Inspect canonical screener AST stage prefixes using the bounded layers, asof, range, or diff probe."
   sigmarailScreenProbe(input: GenericScalar!, tenantId: ID!): GenericScalar
@@ -84,7 +84,7 @@ type Query {
   sigmarailStrategyFactors(tenantId: ID!): GenericScalar
   "List canonical built-in SigmaRail strategy presets."
   sigmarailStrategyPresets(tenantId: ID!): GenericScalar
-  "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run. Each row's usable_in_strategy is computed when asked (ADR 0071 rule 7): for a screener template, {usable: true, query} with the version 3 Universe query, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit); a strategy template is never usable."
+  "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy templates are legacy schema 2 presets that cannot be saved or run. Each row's usable_in_strategy is {usable: true, query} with a screener template's version 3 query, or {usable: false, code, reason, field, place} for a strategy template, which is never usable, and for a screener template with no definition yet."
   sigmarailTemplates(kind: String, status: String, tenantId: ID!): GenericScalar
   "A Screens screen or built-in template (universe_query_v1, version 1 or 2) as a version 3 Universe query, the answer Use in strategy reads (ADR 0071 rule 7): {usable: true, query}, or {usable: false, code, reason, field, place} naming the field and its place (filter 2, second sort key, the limit). Read-only."
   sigmarailScreenToV3Query(spec: GenericScalar!, tenantId: ID!): GenericScalar
@@ -1461,7 +1461,7 @@ type FileFieldType {
   name: String
 }
 type ApiMutation {
-  "Create a private screen in the active tenant from a canonical UniverseQueryV1 AST. Compile and preview the AST first; this writes the screen to AppTension PostgreSQL."
+  "Save a private screen in the workspace. spec is a version 3 query with no parameters or definitions, the same object as a strategy's Universe query, and its fields' order is the screen's column order. A spec that doesn't check is refused with code invalid_universe_query and the checker's diagnostics, and nothing is saved."
   sigmarailSaveScreen(screenName: String!, spec: GenericScalar!, screenDescription: String, sourceTemplateId: String, tenantId: ID!): GenericScalar
   "Save a whole version 3 strategy document ({kind: sigmarail.strategy, version: 3}), passed as pipelineDocument, in the active tenant. Saving an existing strategy requires expectedHash, the irContentHash you read; a new irId needs none. An incomplete document is saved and returned with its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes. irId is your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; keep it for every revision."
   sigmarailSaveStrategy(irId: String!, title: String!, pipelineDocument: GenericScalar!, notes: String, category: String, tags: [String], expectedHash: String, tenantId: ID!): GenericScalar

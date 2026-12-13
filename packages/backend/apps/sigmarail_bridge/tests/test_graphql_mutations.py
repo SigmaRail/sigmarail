@@ -19,13 +19,15 @@ from .v3_examples import example
 pytestmark = pytest.mark.django_db
 
 
-def test_save_screen_compiles_ast_before_writing():
+def test_save_screen_writes_through_the_checked_save():
+    """The save checks the spec as a version 3 query (test_saved_screens_v3); the mutation passes it on."""
     tenant = SimpleNamespace(pk="tenant-1")
-    screen_spec = {"version": 1, "from": "daily_screener", "select": ["ticker"], "where": {}}
+    screen_spec = {"type": "query", "version": 3, "from": "screener",
+                   "fields": {"ticker": {"type": "ref", "ns": "row", "field": "ticker"}},
+                   "where": None, "order_by": [], "limit": None}
     expected = {"ok": True, "result": {"id": "screen-1"}}
     with (
         patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant),
-        patch("sigmarail.universe.compile_universe_spec", return_value=("SELECT 1", {})) as compile_spec,
         patch("apps.sigmarail_bridge.graphql._workspace_api_call", return_value=expected) as api_call,
     ):
         result = Mutation.resolve_sigmarail_save_screen(
@@ -37,7 +39,6 @@ def test_save_screen_compiles_ast_before_writing():
         )
 
     assert result is expected
-    compile_spec.assert_called_once_with(screen_spec)
     assert api_call.call_args.args[1:4] == (tenant, "POST", "/api/screens/saved")
     assert api_call.call_args.args[4]["spec"] == screen_spec
 
@@ -186,8 +187,9 @@ def test_live_performance_rejects_another_tenants_deployment_before_clickhouse(u
 
 
 def test_graphql_screen_mutation_persists_tenant_owned_screen(user, tenant, tenant_membership_factory):
-    from screens.adapter import preset_to_universe_spec
+    from sigmarail.features.template_catalog import get_template
 
+    leaders = get_template("leaders")["body"]
     tenant_membership_factory(user=user, tenant=tenant)
     client = APIClient()
     client.force_authenticate(user=user)
@@ -202,7 +204,7 @@ def test_graphql_screen_mutation_persists_tenant_owned_screen(user, tenant, tena
             "variables": {
                 "tenantId": to_global_id("TenantType", tenant.id),
                 "screenName": "MCP screen integration",
-                "spec": preset_to_universe_spec("leaders"),
+                "spec": leaders,
             },
         },
         format="json",
@@ -213,7 +215,8 @@ def test_graphql_screen_mutation_persists_tenant_owned_screen(user, tenant, tena
     payload = response.json()["data"]["sigmarailSaveScreen"]
     assert payload["ok"] is True, response.json()
     screen = WorkspaceScreen.objects.get(name="MCP screen integration", tenant=tenant, owner_user=user)
-    assert screen.spec["version"] == 2
+    assert screen.spec == leaders
+    assert list(screen.spec["fields"]) == list(leaders["fields"])
 
 
 def test_graphql_strategy_mutation_persists_tenant_owned_v3_strategy(user, tenant, tenant_membership_factory):

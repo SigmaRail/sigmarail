@@ -83,8 +83,9 @@ def _call(client, method, tenant, path, body=None):
 def test_only_version_3_queries_count_as_v3_screens():
     q = _query(80)
     assert stored_screens.screen_query(q) == (q, None, None)
-    wrapped = {"query": q, "params": {"min_rs": 80}, "defs": {}}
-    assert stored_screens.screen_query(wrapped) == (q, {}, {"min_rs": 80})
+    # A screen is a bare query (ADR 0113 rule 1); convert_saved_screens unwraps a stored holder.
+    assert stored_screens.screen_query({"query": q}) is None
+    assert stored_screens.screen_query({"query": q, "params": {"min_rs": 80}, "defs": {}}) is None
     assert stored_screens.screen_query(SCHEMA_2_SCREEN) is None
     assert stored_screens.screen_query({**q, "version": 2}) is None
     assert stored_screens.screen_query(None) is None
@@ -116,10 +117,10 @@ def test_a_v3_screen_is_registered_on_save_moved_on_update_and_released_on_delet
     assert store.calls == [("release", second, ref, False)]
 
 
-def test_a_schema_2_screen_is_never_registered(user, tenant, tenant_membership_factory, store):
+def test_a_schema_2_screen_is_refused_and_never_registered(user, tenant, tenant_membership_factory, store):
     client = _client(user, tenant, tenant_membership_factory)
     created = _call(client, "post", tenant, "/api/screens/saved", {"name": "Old", "spec": SCHEMA_2_SCREEN})
-    assert created.status_code == 201
+    assert created.status_code == 400 and created.json()["code"] == "invalid_universe_query"
     assert store.calls == []
 
 

@@ -90,7 +90,7 @@ STRATEGY_TEMPLATE_UNUSABLE = {
 
 NO_DEFINITION_UNUSABLE = {
     "usable": False, "code": "no_query",
-    "reason": "The screen is empty: it has no filters, sort or limit to use.",
+    "reason": "The screen is empty: it has no conditions, sort or limit to use.",
     "field": None, "place": None,
 }
 
@@ -244,14 +244,23 @@ class Query(graphene.ObjectType):
     )
     sigmarail_screen_presets = GenericScalar(
         tenant_id=graphene.ID(required=True),
-        description="List supported named screen presets backed by the canonical SigmaRail universe templates.",
+        description=(
+            "List the built-in screens. Each has its id, title, description, status (active or deprecated) and "
+            "query: its version 3 query, the same object as a strategy's Universe query."
+        ),
     )
     sigmarail_screen_preset_preview = GenericScalar(
         as_of=graphene.String(required=True),
         limit=graphene.Int(),
         preset=graphene.String(),
         tenant_id=graphene.ID(required=True),
-        description="Run one named point-in-time SigmaRail screener preset.",
+        description=(
+            "Run one built-in screen's version 3 query on asOf, the data date, as a strategy's Universe runs it. "
+            "preset is a built-in screen's id (default leaders). Returns the screen's id and query, and its "
+            "members on that date: at most limit rows (1 to 100, default 50), with count, the members the "
+            "query keeps, and total, the stocks that pass its conditions before its limit. A date with no "
+            "screener rows returns no rows."
+        ),
     )
     sigmarail_screen_probe = GenericScalar(
         input=GenericScalar(required=True),
@@ -297,9 +306,9 @@ class Query(graphene.ObjectType):
         description=(
             "List installed screener and strategy templates from the canonical SigmaRail catalog. Strategy "
             "templates are legacy schema 2 presets that cannot be saved or run. Each row's usable_in_strategy is "
-            "computed when asked (ADR 0071 rule 7): for a screener template, {usable: true, query} with the "
-            "version 3 Universe query, or {usable: false, code, reason, field, place} naming the field and its "
-            "place (filter 2, second sort key, the limit); a strategy template is never usable."
+            "{usable: true, query} with a screener template's version 3 query, or {usable: false, code, reason, "
+            "field, place} for a strategy template, which is never usable, and for a screener template with no "
+            "definition yet."
         ),
     )
     sigmarail_screen_to_v3_query = GenericScalar(
@@ -1042,9 +1051,9 @@ class Query(graphene.ObjectType):
     @staticmethod
     def resolve_sigmarail_screen_presets(root, info, tenant_id):
         _authorize_tenant(info, tenant_id)
-        from screens.adapter import list_screen_presets
+        from .screen_templates import screen_presets
 
-        return {"presets": list_screen_presets()}
+        return {"presets": screen_presets()}
 
     @staticmethod
     def resolve_sigmarail_screen_preset_preview(root, info, as_of, tenant_id, limit=50, preset="leaders"):
@@ -1053,20 +1062,18 @@ class Query(graphene.ObjectType):
             as_of_date = date.fromisoformat(str(as_of))
         except (TypeError, ValueError) as exc:
             raise ValidationError("asOf must be an ISO date (YYYY-MM-DD).") from exc
-        from screens.adapter import preview_screen
+        from .query_preview import query_preview
+        from .screen_templates import screen_preset
 
-        client = _clickhouse_client()
-        try:
-            return preview_screen(
-                client,
-                as_of=as_of_date.isoformat(),
-                preset=preset or "leaders",
-                limit=min(max(int(limit or 50), 1), 100),
-            )
-        except ValueError as exc:
-            return {"error": str(exc), "code": "invalid_screen_preset"}
-        finally:
-            client.close()
+        found = screen_preset(preset or "leaders")
+        if found is None:
+            return {"error": f"There is no built-in screen {preset!r}. GetSigmaRailScreenPresets lists them.",
+                    "code": "invalid_screen_preset"}
+        answer = query_preview(found["query"], as_of_date)
+        if "error" in answer:
+            return answer
+        shown = min(max(int(limit or 50), 1), 100)
+        return {"preset": found["id"], "query": found["query"], **answer, "rows": answer["rows"][:shown]}
 
     @staticmethod
     def resolve_sigmarail_screen_probe(root, info, input, tenant_id):
@@ -2053,8 +2060,10 @@ class Mutation(graphene.ObjectType):
         source_template_id=graphene.String(),
         tenant_id=graphene.ID(required=True),
         description=(
-            "Create a private screen in the active tenant from a canonical UniverseQueryV1 AST. "
-            "Compile and preview the AST first; this writes the screen to AppTension PostgreSQL."
+            "Save a private screen in the workspace. spec is a version 3 query with no parameters or "
+            "definitions, the same object as a strategy's Universe query, and its fields' order is the "
+            "screen's column order. A spec that doesn't check is refused with code invalid_universe_query "
+            "and the checker's diagnostics, and nothing is saved."
         ),
     )
     sigmarail_save_strategy = GenericScalar(
@@ -2228,12 +2237,7 @@ class Mutation(graphene.ObjectType):
     ):
         tenant = _authorize_tenant(info, tenant_id)
         screen_spec = _json_object(spec, "spec")
-        try:
-            from sigmarail.universe import compile_universe_spec
-
-            compile_universe_spec(screen_spec)
-        except Exception as exc:
-            return {"ok": False, "code": "INVALID_SCREEN_AST", "message": str(exc)}
+        # The save checks the spec as a version 3 query and refuses it with the checker's diagnostics.
         result = _workspace_api_call(
             info,
             tenant,

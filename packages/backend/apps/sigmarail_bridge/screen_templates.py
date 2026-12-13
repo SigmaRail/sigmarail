@@ -66,6 +66,30 @@ def packaged_universe_screens() -> list[dict[str, Any]]:
     return screens
 
 
+def screen_presets() -> list[dict[str, Any]]:
+    """The built-in screens for ``GetSigmaRailScreenPresets``: id, title, description, status, query."""
+    catalog = _load_catalog()
+    return [
+        {
+            "id": template["id"],
+            "title": template["label"],
+            "description": template.get("description", ""),
+            "status": template["status"],
+            "query": catalog["details"][template["id"]]["spec"],
+        }
+        for template in catalog["templates"]
+    ]
+
+
+def screen_preset(preset_id: str) -> dict[str, Any] | None:
+    """One built-in screen's id and version 3 query, by id or older short name; None when none."""
+    from sigmarail.features.template_catalog import resolve_template_id
+
+    tid = resolve_template_id(str(preset_id or "").strip().lower())
+    detail = _load_catalog()["details"].get(tid)
+    return None if detail is None else {"id": tid, "query": detail["spec"]}
+
+
 def _catalog_response(request: Request) -> tuple[dict[str, Any] | None, Response | None]:
     _, error = _workspace_for_request(request)
     if error:

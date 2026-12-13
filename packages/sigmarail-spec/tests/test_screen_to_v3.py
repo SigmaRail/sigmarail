@@ -5,8 +5,6 @@ Ported from Studio's ``screenToV3Query`` tests, plus the field and place of each
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import pytest
 from sigmarail_spec.screen_to_v3 import screen_to_v3_query
@@ -88,14 +86,14 @@ def test_a_node_version_3_lacks_is_refused_with_its_place():
     ]}
     out = screen_to_v3_query({**HIGH_RS, "where": where})
     assert out == {"usable": False, "code": "no_v3_form", "field": "close", "place": "filter 2",
-                   "reason": "Its filter “Close, split-adjusted” uses the condition “between”, which a strategy "
+                   "reason": "Its condition “Close, split-adjusted” uses the condition “between”, which a strategy "
                              "can't express."}
 
 
 def test_an_unknown_field_names_the_field_and_its_place():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("legacy_score"), "right": lit(1)}})
     assert (out["code"], out["field"], out["place"]) == ("unknown_field", "legacy_score", "filter 1")
-    assert out["reason"] == "Its filter uses “legacy_score”, a field a strategy can't read."
+    assert out["reason"] == "Its condition uses “legacy_score”, a field a strategy can't read."
     order = [{"field": "rs_rating", "direction": "desc"}, {"field": "mrt_roe", "direction": "desc"}]
     out = screen_to_v3_query({**HIGH_RS, "order_by": order})
     assert (out["field"], out["place"]) == ("mrt_roe", "second sort key")
@@ -144,7 +142,7 @@ def test_a_bad_node_inside_a_group_is_refused_not_dropped():
 
 def test_refuses_parts_that_change_membership_but_have_no_version_3_place():
     out = screen_to_v3_query({**HIGH_RS, "post_where": {"type": "gt", "left": col("close"), "right": lit(1)}})
-    assert out["reason"] == ("It uses a filter applied after ranking, which a strategy's Universe "
+    assert out["reason"] == ("It uses a condition applied after ranking, which a strategy's Universe "
                              "can't express.")
     assert not screen_to_v3_query({**HIGH_RS, "computed": {"ratio": {}}})["usable"]
     assert screen_to_v3_query({**HIGH_RS, "post_where": None, "computed": {}})["usable"]
@@ -187,23 +185,10 @@ def test_the_screeners_own_spine_is_not_a_custom_one():
     assert screen_to_v3_query({**HIGH_RS, "where": None, "where_sql": "close > 5"})["code"] == "unsupported_part"
 
 
-TEMPLATES = Path(__file__).resolve().parents[3] / "src" / "sigmarail" / "templates" / "screens"
-
-
-@pytest.mark.skipif(not TEMPLATES.is_dir(), reason="outside the SigmaRail repository")
-@pytest.mark.parametrize("path", sorted(TEMPLATES.glob("*.json")) if TEMPLATES.is_dir() else [], ids=lambda p: p.stem)
-def test_every_packaged_template_converts_or_names_a_field_and_place(path):
-    """#624: a built-in template is never refused for its format; a refusal names where it is."""
-    out = screen_to_v3_query(json.loads(path.read_text(encoding="utf-8")))
-    if not out["usable"]:
-        assert out["code"] in {"not_point_in_time", "not_joined"}, out
-        assert out["place"] and out["field"], out
-
-
 def test_a_held_out_column_says_why_not_that_it_is_missing():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gte", "left": col("mrt_roe"), "right": lit(0.2)}})
     assert (out["code"], out["field"], out["place"]) == ("not_point_in_time", "mrt_roe", "filter 1")
-    assert out["reason"] == ("Its filter “Return on equity, trailing 12 months, restated” comes from restated "
+    assert out["reason"] == ("Its condition “Return on equity, trailing 12 months, restated” comes from restated "
                              "company figures, which show values that were not known on that date, so a backtest "
                              "could see the future.")
 
@@ -218,7 +203,7 @@ def test_the_as_reported_figures_and_the_ratings_convert():
 def test_a_forecast_column_says_rule_6():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("growth_rate_pct"), "right": lit(10)}})
     assert (out["code"], out["field"]) == ("not_joined", "growth_rate_pct")
-    assert out["reason"] == ("Its filter “Estimated annual fundamental growth rate percentage” comes from a "
+    assert out["reason"] == ("Its condition “Estimated annual fundamental growth rate percentage” comes from a "
                              "forecast model, and a strategy can't yet say which model to use.")
 
 
@@ -230,7 +215,7 @@ def test_a_name_nobody_has_is_still_unknown():
 def test_the_insider_cluster_flag_is_not_point_in_time():
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "eq", "left": col("insider_cluster_buy_flag"), "right": lit(1)}})
     assert (out["code"], out["field"]) == ("not_point_in_time", "insider_cluster_buy_flag")
-    assert out["reason"] == ("Its filter “Insider cluster buying” isn't known to use only what was public by "
+    assert out["reason"] == ("Its condition “Insider cluster buying” isn't known to use only what was public by "
                              "that day's close, so a backtest could see the future.")
 
 
@@ -280,15 +265,15 @@ def test_every_refusal_is_a_sentence_for_a_person():
         for text in ("version 3", "(filter", "sort key)", "_", "#", "SF1", "row."):
             assert text not in reason, reason
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": col("closeadj"), "right": col("close")}})
-    assert out["reason"].startswith("Its filter “Close, adjusted for splits and dividends” mixes prices on different")
+    assert out["reason"].startswith("Its condition “Close, adjusted for splits and dividends” mixes prices on different")
 
 
 def test_computed_columns_and_offsets_are_not_carried_over_rather_than_inexpressible():
     out = screen_to_v3_query({**HIGH_RS, "computed": [{"alias": "x"}]})
     assert out["reason"] == "It uses computed columns, which can't be carried over automatically yet."
     out = screen_to_v3_query({**HIGH_RS, "computed": [{"alias": "x"}], "post_where": {"type": "gt"}})
-    assert out["reason"] == ("It uses a filter applied after ranking, which a strategy's Universe can't express; "
+    assert out["reason"] == ("It uses a condition applied after ranking, which a strategy's Universe can't express; "
                              "and computed columns, which can't be carried over automatically yet.")
     out = screen_to_v3_query({**HIGH_RS, "where": {"type": "gt", "left": {**col("close"), "offset": 5}, "right": lit(1)}})
-    assert out["reason"] == ("Its filter “Close, split-adjusted” reads an earlier day's value, which can't be "
+    assert out["reason"] == ("Its condition “Close, split-adjusted” reads an earlier day's value, which can't be "
                              "carried over automatically yet.")
