@@ -216,16 +216,21 @@ def test_every_catalog_field_prints_with_its_table_prefix(field):
 
 def test_a_wrong_prefix_is_refused_naming_the_right_one():
     d = refused("fd.close > 1")
-    assert (d.code, d.message, d.span) == ("wrong_prefix", "`close` is `px.close`.", (0, 8))
+    assert (d.code, d.message, d.span) == ("wrong_prefix", "close is in another table. Write it as px.close.",
+                                           (0, 8))
 
 
 def test_row_and_bare_names_are_refused():
     d = refused("px.open < row.close")
-    assert (d.code, d.message, d.span) == ("wrong_prefix", "`close` is `px.close`.", (10, 19))
+    assert (d.code, d.message, d.span) == ("wrong_prefix", "close needs its table name. Write it as px.close.",
+                                           (10, 19))
     d = refused("close > 1")
-    assert (d.code, d.message, d.span) == ("bare_name", "`close` is `px.close`.", (0, 5))
+    assert (d.code, d.message, d.span) == ("bare_name", "close needs its table name. Write it as px.close.", (0, 5))
+    d = refused("rs_rating > 1")
+    assert d.message == "rs_rating needs its table name. Write it as px.rs_rating."
     d = refused("px.pivot > 1")
-    assert (d.code, d.span) == ("unknown_field", (0, 8))
+    assert (d.code, d.message, d.span) == ("unknown_field", "There is no field called pivot. Check the spelling.",
+                                           (0, 8))
 
 
 def test_a_row_field_with_no_table_is_unwritable():
@@ -526,3 +531,44 @@ def test_check_text_leaves_out_a_query_field_too_deep_to_read():
     doc["universe"]["query"]["fields"]["deep"] = deep
     checked = check_text("px.close > 1", "universe.query.where", doc)
     assert (checked.result_type, checked.diagnostics) == ("bool", [])
+
+
+# --- type messages a person reads -------------------------------------------------------------------
+
+
+def test_a_where_that_is_not_true_or_false_says_how_to_make_it_a_condition():
+    checked = check_text("px.close", "universe.query.where", _document())
+    assert [(d.code, d.message, d.span) for d in checked.diagnostics] == [(
+        "type_mismatch", ("A condition must be true or false, but this gives a number. Compare it with a value, "
+                          "for example by adding >= and a number."), (0, 8))]
+    checked = check_text('"A"', "universe.query.where", _document())
+    assert [d.message for d in checked.diagnostics] == [
+        ("A condition must be true or false, but this gives text. Compare it with a value, for example by adding "
+         "== and text in double quotes.")]
+
+
+def test_a_limit_that_is_not_a_number_names_what_it_gives():
+    checked = check_text("true", "universe.query.limit", _document())
+    assert [(d.code, d.path, d.message, d.span) for d in checked.diagnostics] == [(
+        "type_mismatch", "universe.query.limit",
+        "This must be a number, but it gives true or false. Change it to something that gives a number.", (0, 4))]
+
+
+def test_an_ordering_comparison_names_the_side_that_is_not_a_number():
+    def message(text: str) -> str:
+        return check_text(text, "universe.query.where", _document()).diagnostics[0].message
+
+    assert message("px.close >= true") == ("The comparison >= works on two numbers, but the right side is true or "
+                                           "false. Use a number there.")
+    assert message('"a" < px.close') == ("The comparison < works on two numbers, but the left side is text. Use a "
+                                         "number there.")
+    assert message('true > "a"') == ("The comparison > works on two numbers, but the left side is true or false and "
+                                     "the right side is text. Use numbers there.")
+    assert message("true <= false") == ("The comparison <= works on two numbers, but both sides are true or false. "
+                                        "Use numbers there.")
+
+
+def test_no_message_a_person_reads_carries_a_backtick():
+    for text in ("fd.close > 1", "px.open < row.close", "close > 1", "px.pivot > 1", "nope > 1", "px.close"):
+        diagnostics = check_text(text, "universe.query.where", _document()).diagnostics
+        assert diagnostics and all("`" not in d.message for d in diagnostics), text

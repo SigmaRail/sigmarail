@@ -416,7 +416,7 @@ class _Parser:
     def _bare(self, t: _Tok) -> TextError:
         prefix = field_prefix(t.text)
         if prefix is not None:
-            return TextError("bare_name", f"`{t.text}` is `{prefix}.{t.text}`.", (t.start, t.end))
+            return TextError("bare_name", _needs_table(t.text, prefix), (t.start, t.end))
         return TextError("unknown_name", f"{t.text} is not a field or a function. Write a field with its "
                          "namespace or source prefix, such as px.close or param.n.", (t.start, t.end))
 
@@ -425,10 +425,11 @@ class _Parser:
         if ns.text in SCREENER_TABLE_PREFIXES or ns.text == "row":
             prefix = field_prefix(f.text)
             if prefix is None:
-                raise TextError("unknown_field", f"{f.text} is not a field of any source table. Check the field "
-                                "name.", span)
+                raise TextError("unknown_field", f"There is no field called {f.text}. Check the spelling.", span)
             if ns.text != prefix:
-                raise TextError("wrong_prefix", f"`{f.text}` is `{prefix}.{f.text}`.", span)
+                message = (_needs_table(f.text, prefix) if ns.text == "row"
+                           else f"{f.text} is in another table. Write it as {prefix}.{f.text}.")
+                raise TextError("wrong_prefix", message, span)
             return self._mark(_build(Ref, span, type="ref", ns="row", field=f.text), *span)
         return self._mark(_build(Ref, span, type="ref", ns=ns.text, field=f.text), *span)
 
@@ -499,6 +500,10 @@ class _Parser:
             raise TextError("bad_arguments", f"{fn} takes {len(names)} input{'s' if len(names) > 1 else ''}: "
                             f"{', '.join(names)}.", span)
         return self._mark(_build(_CALL_CLASSES[fn], span, type=fn, **dict(zip(names, args))), *span)
+
+
+def _needs_table(field_name: str, prefix: str) -> str:
+    return f"{field_name} needs its table name. Write it as {prefix}.{field_name}."
 
 
 def _number(text: str) -> int | float:

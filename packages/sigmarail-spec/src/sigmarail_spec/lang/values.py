@@ -50,4 +50,22 @@ def is_unknown(value: object) -> bool:
     return value is UNKNOWN
 
 
-__all__ = ["UNKNOWN", "Backend", "Basis", "ResultType", "Value", "is_unknown"]
+_GIVES = {"bool": "true or false", "number": "a number", "string": "text"}
+_EXAMPLE = {"number": "adding >= and a number", "string": "adding == and text in double quotes"}
+
+
+def type_words(result: ResultType) -> str:
+    """A result type as a person reads it: ``true or false``, ``a number`` or ``text``."""
+    return _GIVES[result]
+
+
+def expected_type_message(expected: ResultType, got: ResultType) -> str:
+    """The message when an expression gives ``got`` where its place needs ``expected``."""
+    if expected == "bool":
+        return (f"A condition must be true or false, but this gives {_GIVES[got]}. Compare it with a value, "
+                f"for example by {_EXAMPLE[got]}.")
+    return (f"This must be {_GIVES[expected]}, but it gives {_GIVES[got]}. Change it to something that gives "
+            f"{_GIVES[expected]}.")
+
+
+__all__ = ["UNKNOWN", "Backend", "Basis", "ResultType", "Value", "expected_type_message", "is_unknown", "type_words"]

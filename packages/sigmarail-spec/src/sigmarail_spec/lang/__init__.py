@@ -87,7 +87,7 @@ from .screener import (
     screener_text_columns,
 )
 from .text import Checked, Printed, TextError, check_text, field_prefix, parse_text, print_text
-from .values import UNKNOWN, Backend, Basis, ResultType, Value, is_unknown
+from .values import UNKNOWN, Backend, Basis, ResultType, Value, expected_type_message, is_unknown
 
 _ADAPTER: TypeAdapter[Expr] = TypeAdapter(Expr)
 
@@ -114,7 +114,7 @@ def check_expr(
     cx = CheckContext(catalog, frozenset(namespaces), backend)
     typed = expr.check(cx, "")
     if typed is not None and expected is not None and typed.type != expected:
-        cx.error("type_mismatch", "$", f"expected a {expected} expression, got {typed.type}")
+        cx.error("type_mismatch", "$", expected_type_message(expected, typed.type))
     return cx.diagnostics
 
 
