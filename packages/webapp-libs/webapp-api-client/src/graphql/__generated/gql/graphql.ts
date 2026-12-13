@@ -3117,6 +3117,8 @@ export type Query = {
   sigmarailLivePerformance?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read the market-regime and allocation context for one session date. */
   sigmarailMarketRegime?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Count a version 3 query's conditions on every session from start to end. For each condition: left, the rows that pass it and every condition before it; alone, the rows only it removes; unknown, the rows where it can't be judged. For the query: scanned, matched, members (matched, capped by its limit) and cut (the rows the limit removes). The answer opens with a summary over the range, then a series in bucket (session to year; by default the finest with at most 260 points), each point with its mean, least and most and its sessions. Give base, another query, to count it on the same sessions. With groupBy sector, matched and members are also counted per sector on each session. A range that can't be counted within the time or memory limit is refused, and nothing partial is returned: choose a shorter range. */
+  sigmarailQueryConditionCounts?: Maybe<Scalars['GenericScalar']['output']>;
   /** Run a version 3 Universe query (type query, version 3) for the session asOf, as a run does. Returns rows (exactly the query's fields, members after its limit), count (the rows returned), total (the rows that pass where, before the limit, so counts compare across sessions without paging) and sql_hash. params gives the query's param values. An invalid query returns code invalid_universe_query with diagnostics, each a code, path and message. Read-only. The schema 1 and 2 forms stay on sigmarailScreenPreview's spec, read-only (ADR 0025). */
   sigmarailQueryPreview?: Maybe<Scalars['GenericScalar']['output']>;
   /** Check authenticated tenant access, effective permission codes, and read-only ClickHouse coverage for the latest price and market-context sessions. Returns actionable status codes; an unavailable dataset is never represented as a zero-valued market result. */
@@ -3638,6 +3640,18 @@ export type QuerySigmarailLivePerformanceArgs = {
 
 export type QuerySigmarailMarketRegimeArgs = {
   asOfDate: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailQueryConditionCountsArgs = {
+  base?: InputMaybe<Scalars['GenericScalar']['input']>;
+  bucket?: InputMaybe<Scalars['String']['input']>;
+  end: Scalars['String']['input'];
+  groupBy?: InputMaybe<Scalars['String']['input']>;
+  params?: InputMaybe<Scalars['GenericScalar']['input']>;
+  query: Scalars['GenericScalar']['input'];
+  start: Scalars['String']['input'];
   tenantId: Scalars['ID']['input'];
 };
 

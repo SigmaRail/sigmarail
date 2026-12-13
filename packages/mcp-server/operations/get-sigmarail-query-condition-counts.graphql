@@ -1,0 +1,16 @@
+# Count a version 3 query's conditions on every session from start to end. For each condition: left, the rows that pass
+# it and every condition before it; alone, the rows only it removes; unknown, the rows where it can't be judged. For
+# the query: scanned, matched, members (matched, capped by its limit) and cut (the rows the limit removes). The answer
+# opens with a summary over the range, then a series in bucket (session to year; by default the finest with at most 260
+# points), each point with its mean, least and most and its sessions. Give base, another query, to count it on the same
+# sessions. With groupBy sector, matched and members are also counted per sector on each session. A range that can't be
+# counted within the time or memory limit is refused, and nothing partial is returned: choose a shorter range.
+query GetSigmaRailQueryConditionCounts(
+  $tenantId: ID!, $query: GenericScalar!, $start: String!, $end: String!, $params: GenericScalar,
+  $bucket: String, $base: GenericScalar, $groupBy: String
+) {
+  sigmarailQueryConditionCounts(
+    tenantId: $tenantId, query: $query, start: $start, end: $end, params: $params,
+    bucket: $bucket, base: $base, groupBy: $groupBy
+  )
+}
