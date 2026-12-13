@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { fetchAsOfRange, fetchSavedScreens, fetchTemplate, fetchTemplates } from "../../api/screens";
 import { fetchV3Authoring, fetchV3UniverseHistory, fetchV3UniverseMembers, validateV3Document } from "../../api/strategyV3";
 import { fetchUniverseFunnel } from "../../api/universeFunnel";
+import { ApiError } from "../../api/httpErrors";
 import type { V3Authoring, V3Query } from "../strategyV3/v3Document";
 import { ScreensView } from "./ScreensView";
 import { noStocksPass } from "./InlineScreenerPanel";
@@ -59,11 +60,13 @@ const HIGH_RS: V3Query = {
 
 function renderPage(props: Partial<Parameters<typeof ScreensView>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const tree = (more: Partial<Parameters<typeof ScreensView>[0]>) => (
     <QueryClientProvider client={client}>
-      <ScreensView initialTemplateId="high_rs" userId="u1" {...props} />
-    </QueryClientProvider>,
+      <ScreensView initialTemplateId="high_rs" userId="u1" {...props} {...more} />
+    </QueryClientProvider>
   );
+  const view = render(tree({}));
+  return Object.assign(view, { reload: (more: Partial<Parameters<typeof ScreensView>[0]>) => view.rerender(tree(more)) });
 }
 
 beforeEach(() => {
@@ -142,4 +145,47 @@ test("Load screen names each unlisted saved screen with why, once, and ? brings 
   expect(screen.queryByTestId("unlisted-screens")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Saved screens that can't be opened here" }));
   expect(screen.getByTestId("unlisted-screens")).toBeInTheDocument();
+});
+
+const conditions = () => [...document.querySelectorAll("[data-condition-path]")].length;
+
+test("a failed page request shows a Retry that asks again (#418)", async () => {
+  const timeout = () => new ApiError("Gateway Timeout", 504, null);
+  jest.mocked(fetchTemplates).mockClear();
+  jest.mocked(fetchSavedScreens).mockClear();
+  jest.mocked(fetchTemplates).mockRejectedValueOnce(timeout());
+  jest.mocked(fetchSavedScreens).mockRejectedValueOnce(timeout());
+  renderPage();
+  const templates = await screen.findByTestId("screens-error-templates");
+  expect(templates).toHaveTextContent(/^Couldn't load the built-in screens\. The server took too long to answer\.Retry$/);
+  expect(await screen.findByTestId("screens-error-saved")).toHaveTextContent(
+    /^Couldn't load your saved screens\. The server took too long to answer\.Retry$/,
+  );
+  fireEvent.click(within(templates).getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.queryByTestId("screens-error-templates")).toBeNull());
+  expect(fetchTemplates).toHaveBeenCalledTimes(2);
+  // The other failure stays until its own Retry.
+  expect(screen.getByTestId("screens-error-saved")).toBeInTheDocument();
+  expect(fetchSavedScreens).toHaveBeenCalledTimes(1);
+});
+
+test("edits stay with the screen they were made on when another screen loads (#592)", async () => {
+  const OTHER: V3Query = {
+    ...HIGH_RS,
+    where: { type: "all", items: [HIGH_RS.where!.items[0]!, { type: "gte", left: { type: "ref", ns: "row", field: "close" }, right: { type: "lit", value: 5 } }] },
+  } as V3Query;
+  const changes: (V3Query | null)[] = [];
+  const page = renderPage({ onQueryChange: (q) => changes.push(q) });
+  await screen.findByTestId("screen-query");
+  expect(conditions()).toBe(1);
+  // An edit on High Relative Strength: its one condition removed.
+  fireEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
+  await waitFor(() => expect(conditions()).toBe(0));
+  expect(screen.getByTestId("screen-edited")).toBeInTheDocument();
+
+  // A saved screen loads from the side rail: it shows as saved, without the edit.
+  page.reload({ loadedScreen: { id: 9, name: "Closes above 5", spec: OTHER as never } });
+  await waitFor(() => expect(screen.getByTestId("screen-name")).toHaveTextContent("Closes above 5"));
+  expect(conditions()).toBe(2);
+  expect(screen.queryByTestId("screen-edited")).toBeNull();
 });
