@@ -216,16 +216,21 @@ def test_every_catalog_field_prints_with_its_table_prefix(field):
 
 def test_a_wrong_prefix_is_refused_naming_the_right_one():
     d = refused("fd.close > 1")
-    assert (d.code, d.message, d.span) == ("wrong_prefix", "`close` is `px.close`.", (0, 8))
+    assert (d.code, d.message, d.span) == ("wrong_prefix", "close is in another table. Write it as px.close.",
+                                           (0, 8))
 
 
 def test_row_and_bare_names_are_refused():
     d = refused("px.open < row.close")
-    assert (d.code, d.message, d.span) == ("wrong_prefix", "`close` is `px.close`.", (10, 19))
+    assert (d.code, d.message, d.span) == ("wrong_prefix", "close needs its table name. Write it as px.close.",
+                                           (10, 19))
     d = refused("close > 1")
-    assert (d.code, d.message, d.span) == ("bare_name", "`close` is `px.close`.", (0, 5))
+    assert (d.code, d.message, d.span) == ("bare_name", "close needs its table name. Write it as px.close.", (0, 5))
+    d = refused("rs_rating > 1")
+    assert d.message == "rs_rating needs its table name. Write it as px.rs_rating."
     d = refused("px.pivot > 1")
-    assert (d.code, d.span) == ("unknown_field", (0, 8))
+    assert (d.code, d.message, d.span) == ("unknown_field", "There is no field called pivot. Check the spelling.",
+                                           (0, 8))
 
 
 def test_a_row_field_with_no_table_is_unwritable():
@@ -438,3 +443,147 @@ def test_spans_are_keyed_by_tree_path():
     assert spans == {"": (0, 32), "items[0]": (0, 12), "items[0].left": (0, 8), "items[0].right": (11, 12),
                      "items[1]": (17, 32), "items[1].item": (21, 32), "items[1].item.left": (21, 28),
                      "items[1].item.right": (31, 32)}
+
+
+# --- depth: text nested past MAX_DEPTH is one diagnostic, never a RecursionError -------------------
+
+TOO_DEEP = ("This expression is more than 100 levels deep. Write it with fewer brackets, calls or operators "
+            "inside one another.")
+
+
+def _added(terms: int) -> Node:
+    """``1 + 1 + ... + 1``: a left-nested tree ``terms`` levels deep, built without the parser."""
+    node = parse_expr(lit(1))
+    for _ in range(terms - 1):
+        node = parse_expr({"type": "add", "left": dump_expr(node), "right": lit(1)})
+    return node
+
+
+def test_the_depth_limit_is_100_levels():
+    from sigmarail_spec.lang.text import MAX_DEPTH
+    assert MAX_DEPTH == 100
+
+
+def test_thousands_of_open_brackets_are_one_diagnostic_on_the_first_bracket_past_the_limit():
+    text = "(" * 5000 + "1" + ")" * 5000
+    assert refused(text) == Diagnostic("too_deep", "$", TOO_DEEP, span=(100, 101))
+    checked = check_text(text, "universe.query.where", _document())
+    assert (checked.tree, checked.result_type) == (None, None)
+    assert checked.diagnostics == [Diagnostic("too_deep", "$", TOO_DEEP, span=(100, 101))]
+
+
+def test_brackets_100_deep_read_and_101_deep_are_refused():
+    assert tree("(" * 100 + "1" + ")" * 100) == lit(1)
+    assert refused("(" * 101 + "1" + ")" * 101).span == (100, 101)
+    # A call's brackets count: abs( 99 times holds a tree 100 levels deep; 100 times is 101 levels.
+    assert tree("abs(" * 99 + "1" + ")" * 99)["type"] == "abs"
+    assert refused("abs(" * 100 + "1" + ")" * 100) == Diagnostic("too_deep", "$", TOO_DEEP, span=(0, 501))
+
+
+def test_a_tree_more_than_100_levels_deep_is_refused_without_brackets():
+    # 100 terms: 99 additions over a literal, 100 levels.
+    assert tree(" + ".join(["1"] * 100)) == dump_expr(_added(100))
+    text = " + ".join(["1"] * 101)
+    assert refused(text) == Diagnostic("too_deep", "$", TOO_DEEP, span=(0, 401))
+    # 101 nots over a literal: the innermost not past the limit is spanned.
+    text = "not " * 5000 + "true"
+    assert refused(text) == Diagnostic("too_deep", "$", TOO_DEEP, span=(4 * 4900, 20004))
+
+
+def test_a_tree_too_deep_for_text_is_unwritable():
+    reason = "This expression is more than 100 levels deep, so it has no text form. It opens read-only."
+    printed = print_text(_added(100))
+    assert printed.writable and printed.text == " + ".join(["1"] * 100)
+    assert print_text(_added(101)).reason == reason
+    deep: dict[str, Any] = lit(1)
+    for _ in range(5000):
+        deep = {"type": "not", "item": deep}
+    assert print_text(deep).reason == reason
+
+
+def test_check_text_refuses_a_condition_its_defs_make_too_deep():
+    # "deep" is 60 levels: 58 nots over a comparison (2 levels). "deeper" is 40 nots over it: 100
+    # levels. Under the "and", written in, the condition is 101 levels deep.
+    deep: dict[str, Any] = {"type": "gt", "left": row("close"), "right": lit(1)}
+    for _ in range(58):
+        deep = {"type": "not", "item": deep}
+    deeper: dict[str, Any] = ref("def", "deep")
+    for _ in range(40):
+        deeper = {"type": "not", "item": deeper}
+    doc = _document(defs={"deep": deep, "deeper": deeper})
+    text = "px.volume > 1 and def.deeper"
+    checked = check_text(text, "universe.query.where", doc)
+    message = ("With its definitions written in, this expression is more than 100 levels deep. Use fewer "
+               "definitions inside one another, or shorten them.")
+    assert (checked.tree is not None, checked.result_type) == (True, None)
+    assert checked.diagnostics == [Diagnostic("too_deep", "universe.query.where.items[1]", message, span=(18, 28))]
+    assert text[18:28] == "def.deeper"
+    # Without the "and" it is 100 levels, and checks clean.
+    checked = check_text("def.deeper", "universe.query.where", doc)
+    assert (checked.result_type, checked.diagnostics) == ("bool", [])
+
+
+def test_check_text_leaves_out_a_query_field_too_deep_to_read():
+    deep: dict[str, Any] = row("close")
+    for _ in range(5000):
+        deep = {"type": "abs", "arg": deep}
+    doc = _document()
+    doc["universe"]["query"]["fields"]["deep"] = deep
+    checked = check_text("px.close > 1", "universe.query.where", doc)
+    assert (checked.result_type, checked.diagnostics) == ("bool", [])
+
+
+# --- type messages a person reads -------------------------------------------------------------------
+
+
+def test_a_where_that_is_not_true_or_false_says_how_to_make_it_a_condition():
+    checked = check_text("px.close", "universe.query.where", _document())
+    assert [(d.code, d.message, d.span) for d in checked.diagnostics] == [(
+        "type_mismatch", ("A condition must be true or false, but this gives a number. Compare it with a value, "
+                          "for example by adding >= and a number."), (0, 8))]
+    checked = check_text('"A"', "universe.query.where", _document())
+    assert [d.message for d in checked.diagnostics] == [
+        ("A condition must be true or false, but this gives text. Compare it with a value, for example by adding "
+         "== and text in double quotes.")]
+
+
+def test_a_limit_that_is_not_a_number_names_what_it_gives():
+    checked = check_text("true", "universe.query.limit", _document())
+    assert [(d.code, d.path, d.message, d.span) for d in checked.diagnostics] == [(
+        "type_mismatch", "universe.query.limit",
+        "This must be a number, but it gives true or false. Change it to something that gives a number.", (0, 4))]
+
+
+def test_an_ordering_comparison_names_the_side_that_is_not_a_number():
+    def message(text: str) -> str:
+        return check_text(text, "universe.query.where", _document()).diagnostics[0].message
+
+    assert message("px.close >= true") == ("The comparison >= works on two numbers, but the right side is true or "
+                                           "false. Use a number there.")
+    assert message('"a" < px.close') == ("The comparison < works on two numbers, but the left side is text. Use a "
+                                         "number there.")
+    assert message('true > "a"') == ("The comparison > works on two numbers, but the left side is true or false and "
+                                     "the right side is text. Use numbers there.")
+    assert message("true <= false") == ("The comparison <= works on two numbers, but both sides are true or false. "
+                                        "Use numbers there.")
+
+
+def test_an_equality_of_two_kinds_of_value_names_both_sides():
+    checked = check_text('px.close == "a"', "universe.query.where", _document())
+    assert [(d.code, d.message) for d in checked.diagnostics] == [(
+        "type_mismatch", ("The comparison == needs the same kind of value on both sides, but the left side is a "
+                          "number and the right side is text. Make both sides the same kind."))]
+
+
+def test_a_name_that_is_not_a_field_says_how_to_write_one():
+    d = refused("nope > 1")
+    assert (d.code, d.message, d.span) == ("unknown_name", (
+        "nope is not a field or a function. Write a field with its table name, such as px.close, or a parameter "
+        "with param., such as param.n."), (0, 4))
+
+
+def test_no_message_a_person_reads_carries_a_backtick():
+    for text in ("fd.close > 1", "px.open < row.close", "close > 1", "px.pivot > 1", "nope > 1", "px.close",
+                 'px.close == "a"', "px.close >= true"):
+        diagnostics = check_text(text, "universe.query.where", _document()).diagnostics
+        assert diagnostics and all("`" not in d.message for d in diagnostics), text
