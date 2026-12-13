@@ -94,6 +94,7 @@ def test_julian_komar_is_its_own_preset_and_its_older_names_serve_the_same_scree
 
 # Built-in screens are version 3 (ADR 0113 rule 4, #1142). The golden file holds the converter's
 # answer for each old version 1 or 2 body, written before the bodies were replaced.
+# #1198 redefined minervini_trend_template; its entry is the screen as redefined.
 GOLDEN = json.loads((ROOT / "tests" / "fixtures" / "builtin_screens_v3.json").read_text(encoding="utf-8"))
 
 # The 13 that don't convert, with the converter's code: listed nowhere; stage 4 (#1144) deletes them.
@@ -168,4 +169,50 @@ def test_the_served_why_is_true_of_the_screen_it_describes():
     assert why["composite_alpha_breakout"] == (
         "Kept so strategies that already use it still run. No other built-in screen compares the "
         "day's volume with its 20-day average."
+    )
+
+
+def test_minervini_trend_template_asks_the_books_eight_criteria():
+    """#1198: price, average stack, 52-week range, relative strength, plus the volume floor."""
+    from sigmarail.features.template_catalog import get_template
+
+    def row(field):
+        return {"type": "ref", "ns": "row", "field": field}
+
+    def lit(value):
+        return {"type": "lit", "value": value}
+
+    def cmp(op, left, right):
+        return {"type": op, "left": left, "right": right}
+
+    def times(field, factor):
+        return {"type": "mul", "left": row(field), "right": lit(factor)}
+
+    served = get_template("minervini_trend_template")
+    body = served["body"]
+    assert body["where"] == {
+        "type": "all",
+        "items": [
+            cmp("gt", row("close"), row("sma50d")),
+            cmp("gt", row("close"), row("sma150d")),
+            cmp("gt", row("close"), row("sma200d")),
+            cmp("gt", row("sma50d"), row("sma150d")),
+            cmp("gt", row("sma50d"), row("sma200d")),
+            cmp("gt", row("sma150d"), row("sma200d")),
+            cmp("eq", row("sma200d_rising_30d"), lit(True)),
+            cmp("gte", row("close"), times("high_52w", 0.75)),
+            cmp("gte", row("close"), times("low_52w", 1.25)),
+            cmp("gte", row("rs_rating"), lit(70)),
+            cmp("gte", row("avg_vol_50d"), lit(100000)),
+        ],
+    }
+    assert list(body["fields"]) == [
+        "ticker", "close", "high", "sma50d", "sma150d", "sma200d", "sma200d_rising_30d", "high_52w",
+        "low_52w", "avg_vol_50d", "rs_rating", "technical_rating", "minervini_score", "overall_score",
+        "classification",
+    ]
+    assert served["description"] == (
+        "Price above the 50-, 150- and 200-day averages, stacked in that order, with the 200-day rising "
+        "over 30 days; price within 25% of the 52-week high and at least 25% above the 52-week low; "
+        "relative strength rating at least 70; average volume at least 100,000 shares."
     )

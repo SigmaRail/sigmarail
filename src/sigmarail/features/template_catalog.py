@@ -69,7 +69,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
     "minervini_trend_template": _meta(
         "Minervini Trend Template",
         tags=["minervini", "trend-template", "stage-2"],
-        description="Price above the 50-, 150- and 200-day averages, stacked in that order, with the 200-day rising over 30 days; the day's high within 25% of the 52-week high and the price at least 30% above the 52-week low; relative strength rating at least 70, setup quality and growth momentum ratings at least 70 and 60; average volume at least 100,000 shares.",
+        description="Price above the 50-, 150- and 200-day averages, stacked in that order, with the 200-day rising over 30 days; price within 25% of the 52-week high and at least 25% above the 52-week low; relative strength rating at least 70; average volume at least 100,000 shares.",
         why="Primary Stage-2 gate. Most SEPA work should start here, not the 1m/5m forks.",
         how="Sorted by technical rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
@@ -197,7 +197,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
     "minervini_trend_template_5m": _meta(
         "Minervini Trend Template, strict",
         tags=["minervini", "deprecated"],
-        description="The same moving-average stack with the 200-day average rising over 150 days, and no setup or growth rating floors. Use Minervini Trend Template instead.",
+        description="The same moving-average stack with the 200-day average rising over 150 days. Use Minervini Trend Template instead.",
         why="Unlabeled duplicate of the standard template; use minervini_trend_template.",
         how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
@@ -205,7 +205,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
     "minervini_trend_template_1m": _meta(
         "Minervini Trend Template, early",
         tags=["minervini", "deprecated"],
-        description="The same moving-average stack, at least 25% above the 52-week low and a relative strength rating of at least 60, with no setup or growth rating floors. Use Minervini Trend Template instead.",
+        description="The same moving-average stack, at least 25% above the 52-week low and a relative strength rating of at least 60. Use Minervini Trend Template instead.",
         why="Unlabeled duplicate; keep as a variant only if you explicitly want earlier turns.",
         how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
