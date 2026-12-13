@@ -50,7 +50,10 @@ const counted = (doc: Pick<V3Document, "universe"> | null | undefined): CountedQ
 });
 
 /** Where the funnel's request stands, as the reader last saw it. */
-type FunnelRead = { data: CountedFunnel | null; failed: boolean; fetching: boolean; retry: () => void };
+type FunnelRead = { key: string; data: CountedFunnel | null; failed: boolean; fetching: boolean; retry: () => void };
+
+/** One funnel request: the document as of its key, on its session. */
+const targetKey = (target: FunnelTarget) => `${target.docKey}|${target.asOf}`;
 
 type FunnelContext = {
   target: FunnelTarget | null;
@@ -89,8 +92,9 @@ export function UniverseFunnelProvider({ doc, children }: { doc: V3Document; chi
 function FunnelReader({ target, onRead }: { target: FunnelTarget; onRead: (read: FunnelRead | null) => void }) {
   const { data, isError, isFetching, refetch } = useFunnelQuery(target);
   useEffect(() => {
-    onRead({ data: data ?? null, failed: isError, fetching: isFetching, retry: () => void refetch() });
-  }, [onRead, data, isError, isFetching, refetch]);
+    onRead({ key: targetKey(target), data: data ?? null, failed: isError, fetching: isFetching, retry: () => void refetch() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onRead, data, isError, isFetching, refetch, target.docKey, target.asOf]);
   useEffect(() => () => onRead(null), [onRead]);
   return null;
 }
@@ -122,17 +126,20 @@ export function useUniverseQueryCounts(): QueryCounts | null {
   const context = useContext(Context);
   const target = context?.target;
   if (!context || !target) return null;
-  const read = context.read;
+  // A read of an earlier target says nothing of this one's request: its failure isn't this one's
+  // (#1141 review), and this one's request is starting.
+  const read = context.read?.key === targetKey(target) ? context.read : null;
+  const data = read?.data ?? context.read?.data ?? null;
   // What the shown counts were counted for: the data's own stamp, or the target before any arrive.
   // Compared with the target and the live query here, so an edit or a new date never shows the
   // last counts beside it, even before the reader reports (#834 review, #1091).
-  const stamp = read?.data?.counted ?? { ...counted(target.doc), asOf: target.asOf };
+  const stamp = data?.counted ?? { ...counted(target.doc), asOf: target.asOf };
   const otherSession = stamp.asOf !== target.asOf;
   const whereChanged = stamp.where !== context.live.where || otherSession;
   return {
     asOf: target.asOf,
     picker: context.picker,
-    funnel: read?.data ?? null,
+    funnel: data,
     failed: read?.failed ?? false,
     // Until the reader reports, the request is starting.
     fetching: read?.fetching ?? true,

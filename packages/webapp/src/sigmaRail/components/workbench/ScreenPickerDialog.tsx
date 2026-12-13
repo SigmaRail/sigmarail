@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from '@sb/webapp-core/components/ui/dialog';
 import { Input } from '@sb/webapp-core/components/ui/input';
-import { deleteSavedScreen } from '../../api/screens';
+import { deleteSavedScreen, type UnlistedScreen } from '../../api/screens';
 import { PanelState } from '../PanelState';
 import type { SavedScreen, ScreenTemplateSummary } from '../../types';
 import { formatDate } from "../../lib/format";
@@ -22,6 +22,10 @@ interface ScreenPickerDialogProps {
   templatesLoading?: boolean;
   templatesError?: string | null;
   screens: SavedScreen[];
+  /** The person's stored screens that can't be listed (ADR 0113 rule 5), named once (#1142). */
+  unlisted?: UnlistedScreen[];
+  /** Whose browser memory of the notice this is. */
+  userId?: string | null;
   screensLoading?: boolean;
   screensError?: string | null;
   screensWarning?: string | null;
@@ -41,6 +45,8 @@ export function ScreenPickerDialog({
   templatesLoading = false,
   templatesError = null,
   screens,
+  unlisted = [],
+  userId = null,
   screensLoading = false,
   screensError = null,
   screensWarning = null,
@@ -51,6 +57,17 @@ export function ScreenPickerDialog({
 }: ScreenPickerDialogProps) {
   const [filter, setFilter] = useState<FilterCategory>('all');
   const [search, setSearch] = useState('');
+  const seenKey = unlistedSeenKey(userId);
+  const unlistedNames = JSON.stringify(unlisted.map((screen) => screen.name).sort());
+  const [seen, setSeen] = useState<string | null>(() => readSeen(seenKey));
+  const [notice, setNotice] = useState<boolean | null>(null);
+  // Shown until Got it, and again whenever the list of unlisted screens changes (#1142).
+  const noticeOpen = unlisted.length > 0 && (notice ?? seen !== unlistedNames);
+  const gotIt = () => {
+    writeSeen(seenKey, unlistedNames);
+    setSeen(unlistedNames);
+    setNotice(false);
+  };
   const queryClient = useQueryClient();
 
   const deleteMutation = useMutation({
@@ -143,6 +160,7 @@ export function ScreenPickerDialog({
                 ['custom', `Saved (${savedScreens.length})`],
               ] as const
             ).map(([category, label]) => (
+              <span key={category} className="inline-flex items-center">
               <Button
                 key={category}
                 type="button"
@@ -154,6 +172,20 @@ export function ScreenPickerDialog({
               >
                 {label}
               </Button>
+              {category === 'custom' && unlisted.length > 0 && !noticeOpen ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 px-0 text-xs"
+                  aria-label="Saved screens that can't be opened here"
+                  title="Saved screens that can't be opened here"
+                  onClick={() => setNotice(true)}
+                >
+                  ?
+                </Button>
+              ) : null}
+              </span>
             ))}
           </div>
 
@@ -186,6 +218,7 @@ export function ScreenPickerDialog({
               />
             </div>
           )}
+          {noticeOpen && filter !== 'system' ? <UnlistedNotice unlisted={unlisted} onGotIt={gotIt} /> : null}
           {screensWarning && filter === 'all' && !screensError && (
             <div
               role="status"
@@ -321,4 +354,45 @@ export function ScreenPickerDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Said for a stored screen whose conversion has no sentence of its own (#1142 words). */
+export const NOT_MOVED_YET =
+  "It hasn't been moved to the new query format yet. It will be listed again once it is moved, with the same conditions, sort and limit.";
+
+/** The person's saved screens that aren't listed, each with why, until Got it (#1142). */
+function UnlistedNotice({ unlisted, onGotIt }: { unlisted: UnlistedScreen[]; onGotIt: () => void }) {
+  return (
+    <div role="status" data-testid="unlisted-screens" className="border-b border-border bg-warn-soft/40 px-4 py-3 text-sm text-ink">
+      <p className="font-semibold">Some saved screens can&rsquo;t be opened here.</p>
+      <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs">
+        {unlisted.map((screen) => (
+          <li key={`${screen.id}:${screen.name}`}>
+            <span className="font-semibold">{screen.name}</span>: {screen.reason ?? NOT_MOVED_YET}
+          </li>
+        ))}
+      </ul>
+      <Button type="button" variant="outline" size="sm" className="mt-2 h-9 px-3 text-xs" onClick={onGotIt}>
+        Got it
+      </Button>
+    </div>
+  );
+}
+
+const unlistedSeenKey = (userId: string | null) => `sigmarail.unlisted-screens-seen.${userId ?? 'anonymous'}`;
+
+function readSeen(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSeen(key: string, names: string) {
+  try {
+    window.localStorage.setItem(key, names);
+  } catch {
+    // A browser that keeps nothing shows the notice each time.
+  }
 }

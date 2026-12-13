@@ -469,9 +469,21 @@ function ScreenForEditor({
   conditionChart?: (path: string, condition: V3Expr) => ReactNode;
 }) {
   const sentence = useSentences();
+  const view = useExprView();
   // The Expression editor dialog edits one condition as text (ADR 0107 rule 7): a row's, a new
   // one's, or the whole filter's when it isn't one `all`.
   const [editing, setEditing] = useState<{ kind: "item"; i: number } | { kind: "new" } | { kind: "where" } | null>(null);
+  // A page can ask for a new condition from outside the list, as `+ Condition` does: by opening
+  // the add path in the surrounding view (#1142, the Screener's first step).
+  const addPath = `${paths.where}.items:add`;
+  const addAsked = view?.isOpen(addPath) ?? false;
+  const canAdd = where == null || (where.type === "all" && Array.isArray(where.items));
+  useEffect(() => {
+    if (!addAsked) return;
+    view?.setOpen(addPath, false);
+    if (canAdd) setEditing({ kind: "new" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addAsked]);
   const [dragged, setDragged] = useState<number | null>(null);
   // A removed condition can be put back for about 8 seconds (#833 review).
   // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
