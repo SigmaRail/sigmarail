@@ -1,4 +1,5 @@
-# List installed named screen presets supported by SigmaRail Core.
+# List the built-in screens. Each has its id, title, description, status (active or deprecated) and query: its
+# version 3 query, the same object as a strategy's Universe query, to put in universe.query unchanged.
 query GetSigmaRailScreenPresets($tenantId: ID!) {
   sigmarailScreenPresets(tenantId: $tenantId)
 }

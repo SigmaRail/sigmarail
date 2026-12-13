@@ -1693,7 +1693,11 @@ export function BacktestView({
     [navigate, generateLocalePath],
   );
   // Strategies with no strategy and no new draft asked for reopens the last one, or offers a start (#715 C1).
-  const newDraft = new URLSearchParams(location.search).get("new");
+  // Read from the address as it is now: Strategies' own "?new=blank" for a screen from Screens
+  // can still be in flight when the panel is done with the screen, and for that one render the
+  // landing would reopen the last strategy over the new draft (#1142, #998 item 1).
+  const liveSearch = window.location.pathname === location.pathname ? window.location.search : location.search;
+  const newDraft = new URLSearchParams(liveSearch).get("new");
   const showLanding = activeTab === "compose" && !routeStrategyIrId && !newDraft && !screenHandoff && !loadedComposeSpec;
   // A screen sent from Screens is a new draft, and the address says so. Otherwise, once the screen
   // is taken or refused, the landing would reopen the last strategy over the draft or the refusal

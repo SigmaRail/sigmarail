@@ -26,24 +26,29 @@ def test_every_template_row_carries_the_answer_the_spec_computes(user, tenant):
     assert [r["id"] for r in rows] == [r["id"] for r in list_templates()]
     for row in rows:
         answer = row["usable_in_strategy"]
-        if row["kind"] == "screener":
-            assert answer == screen_to_v3_query(get_template(row["id"]).get("body")), row["id"]
+        if row["kind"] == "screener" and row["id"] == "julian_komar_growth_leaders":
+            # Listed with no definition (#991): the same answer the converter gave an empty screen.
+            assert answer == screen_to_v3_query({})
+        elif row["kind"] == "screener":
+            assert answer == {"usable": True, "query": get_template(row["id"])["body"]}, row["id"]
         else:
             assert answer["usable"] is False and answer["code"] == "legacy_strategy_preset"
         if not answer["usable"]:
             assert {"code", "reason", "field", "place"} <= set(answer)
 
 
-def test_a_built_in_template_that_reads_a_held_out_field_names_it():
+def test_each_built_in_screen_is_usable_as_its_version_3_query():
+    """ADR 0113 rule 4 (#1142): a built-in screen is its version 3 query; a retired one isn't listed."""
+    from sigmarail.features.template_catalog import get_template
+
     rows = {r["id"]: r for r in _call(Query.resolve_sigmarail_templates, None, None, kind="screener")["templates"]}
-    garp = rows["garp_minervini_forecast_template"]["usable_in_strategy"]
-    assert garp["usable"] is False and garp["code"] == "not_point_in_time" and garp["place"]
-    assert garp["field"] == "mrt_epsdil" and "comes from restated company figures" in garp["reason"]
-    # overall_score is point in time since ADR 0106 (#983), so leaders now converts.
-    assert rows["leaders"]["usable_in_strategy"]["usable"] is True
-    cluster = rows["insider_cluster_buy"]["usable_in_strategy"]
-    assert (cluster["code"], cluster["field"]) == ("not_point_in_time", "insider_cluster_buy_flag")
-    assert rows["high_rs"]["usable_in_strategy"]["usable"] is True
+    assert len(rows) == 30
+    assert "garp_minervini_forecast_template" not in rows and "insider_cluster_buy" not in rows
+    leaders = rows["leaders"]["usable_in_strategy"]
+    assert leaders == {"usable": True, "query": get_template("leaders")["body"]}
+    assert leaders["query"]["limit"] == {"type": "lit", "value": 50}
+    assert leaders["query"]["order_by"][0] == {"expr": {"type": "ref", "ns": "row", "field": "overall_score"},
+                                               "direction": "desc"}
 
 
 def test_the_screen_conversion_answers_a_saved_screen(user, tenant):

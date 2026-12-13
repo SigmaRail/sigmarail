@@ -37,6 +37,8 @@ import { EXAMPLE_WALK_STRATEGY, deployTours, exampleWalkTours } from "./learn/to
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
+import { isScreenQuery } from "./components/strategyV3/screenDocument";
+import type { V3Query } from "./components/strategyV3/v3Document";
 import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
 import { asOfDefaultNote, defaultAsOfDate } from "./lib/asOfDefault";
 import {
@@ -97,6 +99,12 @@ const queryClient = new QueryClient({
  * An empty screen is the honest starting point; presets are something you pick.
  */
 const NO_PRESET = "";
+
+/**
+ * The retiring Screener Studio dialog still saves its version 1 spec. The server refuses it, since a
+ * screen is a version 3 query (ADR 0113 rule 1), and stage 4 (#1144) deletes the dialog.
+ */
+const retiringV1Save = (spec: UniverseQueryV1) => spec as unknown as V3Query;
 const PREVIEW_LIMIT = 50;
 const IR_DEBOUNCE_MS = 400;
 const RESULTS_GRID_CHUNK = 12;
@@ -272,6 +280,11 @@ function SigmaRailAppContent() {
   const [preset, setPreset] = useState<string>(NO_PRESET);
   const [templateId, setTemplateId] = useState<string | null>(initialParams.arrival.templateId);
   const [spec, setSpec] = useState<UniverseQueryV1 | null>(null);
+  const { data: screensCommon } = useCommonQuery();
+  // The fragment-masked user still carries its id (commonQueryCurrentUserFragment).
+  const screensUserId = (screensCommon?.currentUser as { id?: string } | null | undefined)?.id ?? null;
+  // An edited screen's version 3 query, carried by the address (#1142).
+  const [screenQuery, setScreenQuery] = useState<V3Query | null>(urlState.query ?? null);
   const [filterRows, setFilterRows] = useState<AppliedFilterRow[]>([]);
   const [asOf, setAsOf] = useState(initialParams.date);
   const rangeQuery = useQuery({
@@ -401,6 +414,7 @@ function SigmaRailAppContent() {
             { source, preset, templateId, savedScreenId, pendingScreenId, edited: screenEdited, spec },
             urlState.where,
           ),
+          ...(screenQuery ? { where: null, query: screenQuery } : {}),
           asOf,
           view: screenerView,
         },
@@ -426,6 +440,7 @@ function SigmaRailAppContent() {
     pendingScreenId,
     screenerView,
     spec,
+    screenQuery,
     screenEdited,
     location.pathname,
     navigate,
@@ -680,7 +695,8 @@ function SigmaRailAppContent() {
       const detail = await queryClient.fetchQuery(screenTemplateDetailQuery(id));
       if (wantedTemplate.current !== id) return;
       if (!screenEditedRef.current) setSpec(detail.spec);
-      const { rows } = extractAppliedFilters(detail.spec.where);
+      // A version 3 query has no version 1 filter rows (#1142); stage 4 deletes this path.
+      const { rows } = isScreenQuery(detail.spec) ? { rows: [] } : extractAppliedFilters(detail.spec.where);
       setFilterRows(rows);
       setBaselineSpecJson(
         JSON.stringify(applyFiltersToSpec(detail.spec, rows)),
@@ -715,7 +731,7 @@ function SigmaRailAppContent() {
     setTemplateId(null);
     setSavedScreenId(screen.id);
     setSpec(opts.addressTree ? null : screen.spec);
-    const { rows } = extractAppliedFilters(screen.spec.where);
+    const { rows } = isScreenQuery(screen.spec) ? { rows: [] } : extractAppliedFilters(screen.spec.where);
     setFilterRows(rows);
     setBaselineSpecJson(
       JSON.stringify(applyFiltersToSpec(screen.spec, rows)),
@@ -805,7 +821,7 @@ function SigmaRailAppContent() {
     try {
       const created = await createSavedScreen({
         name,
-        spec: liveSpec,
+        spec: retiringV1Save(liveSpec),
       });
       markSaved(created.id, liveSpec);
       await invalidateSavedScreens();
@@ -828,7 +844,7 @@ function SigmaRailAppContent() {
       setSaving(true);
       try {
         const updated = await updateSavedScreen(savedScreenId, {
-          spec: liveSpec,
+          spec: retiringV1Save(liveSpec),
         });
         markSaved(updated.id, liveSpec);
         await invalidateSavedScreens();
@@ -1059,7 +1075,7 @@ function SigmaRailAppContent() {
       if (savedScreenId != null) {
         setSaving(true);
         const updated = await updateSavedScreen(savedScreenId, {
-          spec: liveSpec,
+          spec: retiringV1Save(liveSpec),
         });
         markSaved(updated.id, liveSpec);
         await invalidateSavedScreens();
@@ -1149,25 +1165,24 @@ function SigmaRailAppContent() {
           }}
           initialViewMode={urlState.view}
           onViewModeChange={setScreenerView}
-          initialWhere={urlState.where}
+          // The page's own copy: a return from another tab has no q in its address.
+          initialQuery={screenQuery}
+          userId={screensUserId}
           onTemplateChange={(id) => {
+            setScreenQuery(null);
             void selectTemplate(id);
           }}
           onSavedScreenChange={(screen) => {
+            setScreenQuery(null);
             if (screen) selectSavedScreen(screen);
           }}
-          onSpecChange={(sp) => {
-            setSpec(sp);
-            setScreenEdited(true);
+          onQueryChange={(query) => {
+            setScreenQuery(query);
+            setScreenEdited(Boolean(query));
           }}
-          onAsOfChange={setAsOf}
-          onSendToStrategy={(sp, name, query) => {
-            setBacktestPrefill({
-              universeSource: "inline",
-              inlineSpec: sp,
-              title: name || "Custom Screen",
-              dirty: true,
-            });
+          onAsOfChange={(date) => setAsOf(date ?? defaultAsOf ?? "")}
+          onSendToStrategy={(query, name) => {
+            // The screen's query goes unchanged into the draft's Universe (ADR 0113 rule 3, #1015).
             setScreenHandoff({ id: Date.now(), query, name: name || "Screen" });
             handleTabChange("compose");
           }}

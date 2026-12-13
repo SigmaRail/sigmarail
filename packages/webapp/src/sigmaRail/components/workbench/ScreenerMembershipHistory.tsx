@@ -5,11 +5,33 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 export function ScreenerMembershipHistory({
   children,
   defaultOpen = true,
+  storageKey = null,
 }: {
   children: ReactNode;
   defaultOpen?: boolean;
+  /** Starts closed and keeps the person's choice in this browser under this key (#1142). */
+  storageKey?: string | null;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpenState] = useState(() => {
+    if (!storageKey) return defaultOpen;
+    try {
+      return window.localStorage.getItem(storageKey) === "open";
+    } catch {
+      return false;
+    }
+  });
+  const setOpen = (update: (value: boolean) => boolean) =>
+    setOpenState((value) => {
+      const next = update(value);
+      if (storageKey) {
+        try {
+          window.localStorage.setItem(storageKey, next ? "open" : "closed");
+        } catch {
+          // A browser that keeps nothing opens it closed each time.
+        }
+      }
+      return next;
+    });
   return (
     <section className="min-w-0 border-b border-line bg-surface">
       <Button

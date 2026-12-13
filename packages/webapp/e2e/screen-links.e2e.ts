@@ -13,11 +13,15 @@ async function saveScreen(page: Page, name: string): Promise<string> {
     headers: { Authorization: `Bearer ${token}`, 'X-Tenant-ID': tenant },
     data: {
       name,
-      // Stored as a person saves it: no sort, projection or limit (the screener fills those in).
+      // A screen is a version 3 query (ADR 0113 rule 1).
       spec: {
-        version: 1,
-        from: 'daily_screener',
-        where: { type: 'all', items: [{ type: 'gte', left: { type: 'col', name: 'close' }, right: { type: 'lit', value: 0 } }] },
+        type: 'query',
+        version: 3,
+        from: 'screener',
+        fields: { ticker: { type: 'ref', ns: 'row', field: 'ticker' } },
+        where: { type: 'all', items: [{ type: 'gte', left: { type: 'ref', ns: 'row', field: 'close' }, right: { type: 'lit', value: 0 } }] },
+        order_by: [{ expr: { type: 'ref', ns: 'row', field: 'ticker' }, direction: 'asc' }],
+        limit: { type: 'lit', value: 50 },
       },
     },
   });

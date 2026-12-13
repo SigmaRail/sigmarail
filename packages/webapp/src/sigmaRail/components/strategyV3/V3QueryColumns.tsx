@@ -164,19 +164,28 @@ function Popover({
 }
 
 const itemClass = "block w-full rounded px-2 py-1.5 text-left hover:bg-muted focus:bg-muted focus:outline-none";
+/** At least 44 px tall below 1024 px wide, where the menu is tapped (#1142). */
+const moveClass = "max-[1023px]:min-h-11";
 
-/** A column header's ⋯ menu: Rename, Edit expression, Remove column (warning first when read). */
+/**
+ * A column header's ⋯ menu: Rename, Edit expression, Move left, Move right, Remove column (warning
+ * first when read). A move with nowhere to go isn't offered.
+ */
 function ColumnMenu({
   name,
   readers,
   onRename,
   onEdit,
+  onMoveLeft,
+  onMoveRight,
   onRemove,
 }: {
   name: string;
   readers: string[];
   onRename: () => void;
   onEdit: () => void;
+  onMoveLeft: (() => void) | null;
+  onMoveRight: (() => void) | null;
   onRemove: () => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -233,6 +242,16 @@ function ColumnMenu({
               <button type="button" role="menuitem" className={itemClass} onClick={act(onEdit)}>
                 Edit expression
               </button>
+              {onMoveLeft ? (
+                <button type="button" role="menuitem" className={cn(itemClass, moveClass)} onClick={act(onMoveLeft)}>
+                  Move left
+                </button>
+              ) : null}
+              {onMoveRight ? (
+                <button type="button" role="menuitem" className={cn(itemClass, moveClass)} onClick={act(onMoveRight)}>
+                  Move right
+                </button>
+              ) : null}
               <button
                 type="button"
                 role="menuitem"
@@ -509,6 +528,17 @@ export function useQueryColumns({
     entries.splice(removed.index, 0, [removed.name, removed.expr]);
     onFields(Object.fromEntries(entries));
   };
+  /** Swaps a column with its neighbour; ticker stays first. */
+  const move = (name: string, by: -1 | 1) => {
+    const entries = Object.entries(fields);
+    const at = entries.findIndex(([key]) => key === name);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= entries.length || entries[to]![0] === "ticker") return null;
+    return () => {
+      [entries[at], entries[to]] = [entries[to]!, entries[at]!];
+      onFields(Object.fromEntries(entries));
+    };
+  };
   const add = (name: string) => onFields({ ...fields, [name]: { type: "ref", ns: "row", field: name } });
 
   const addColumn = (className?: string) => (
@@ -527,6 +557,8 @@ export function useQueryColumns({
             view?.setOpen(`universe.query.fields.${col}`, true);
             setEditing({ kind: "expression", name: col });
           }}
+          onMoveLeft={move(col, -1)}
+          onMoveRight={move(col, 1)}
           onRemove={() => remove(col)}
         />
       ),

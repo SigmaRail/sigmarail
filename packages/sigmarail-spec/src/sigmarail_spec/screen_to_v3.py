@@ -44,8 +44,8 @@ _COMPARISONS = frozenset({"gt", "gte", "lt", "lte", "eq"})
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 
 UNSUPPORTED_KEYS = {
-    "where_sql": "a filter written as SQL text",
-    "post_where": "a filter applied after ranking",
+    "where_sql": "a condition written as SQL text",
+    "post_where": "a condition applied after ranking",
     "computed": "computed columns",
     "joins": "joined tables",
     "spine": "a base table other than the daily screener's",
@@ -282,11 +282,12 @@ def _title(name: str) -> str:
 
 
 def _part(place: str | None) -> str:
-    return "sort" if place and "sort key" in place else "filter"
+    """The word for the part a place names: "sort", or "condition", as both screens say (#1005)."""
+    return "sort" if place and "sort key" in place else "condition"
 
 
 def _subject(place: str | None, field: str | None) -> str:
-    """Who the sentence is about: the filter or sort by its field's title, else by its position."""
+    """Who the sentence is about: the condition or sort by its field's title, else by its position."""
     if place == "the limit":
         return "Its limit"
     if not place or place == "filters" or place.startswith("after "):
@@ -295,7 +296,8 @@ def _subject(place: str | None, field: str | None) -> str:
         return f"Its {_part(place)} “{_title(field)}”"
     if place.startswith("filter "):
         number = int(place.split(" ")[1])
-        return f"Its {_ORDINALS[number - 1]} filter" if number <= len(_ORDINALS) else f"Its filter number {number}"
+        return (f"Its {_ORDINALS[number - 1]} condition" if number <= len(_ORDINALS)
+                else f"Its condition number {number}")
     return f"Its {place}"
 
 
@@ -336,7 +338,7 @@ def screen_to_v3_query(spec: Any, catalog: FieldCatalog | None = None) -> dict[s
     screener = catalog is None
     catalog = catalog or FieldCatalog(screener_catalog())
     if not isinstance(spec, dict) or not spec:
-        return _refusal("no_query", "The screen is empty: it has no filters, sort or limit to use.")
+        return _refusal("no_query", "The screen is empty: it has no conditions, sort or limit to use.")
     version = spec.get("version", 2)
     if isinstance(version, bool) or version not in (1, 2):
         return _refusal("unknown_version", f"It is saved in a screen format (“{version}”) that can't be read.")

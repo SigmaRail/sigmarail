@@ -26,6 +26,11 @@ interface MiniSparklineCardProps {
    * `onOpen` when given (the summary, #516), else the card's click; `title` replaces the link's hover text.
    */
   tickerLink?: { asOf?: string | null; from?: ChartOrigin | null; onOpen?: (ticker: string) => void; title?: string };
+  /**
+   * The price and the rating badge read fields the screen's query may not return (#1142). A field
+   * it doesn't return leaves its spot empty, with this hint; one it returns with no value reads unknown.
+   */
+  absent?: { price?: string | null; rating?: string | null };
 }
 
 /**
@@ -55,6 +60,7 @@ export function MiniSparklineCard({
   sparklineError = null,
   onClick,
   tickerLink,
+  absent,
 }: MiniSparklineCardProps) {
   const ticker = String(row.ticker ?? "");
 
@@ -105,7 +111,12 @@ export function MiniSparklineCard({
               ) : (
                 <span className="font-bold text-sm text-accent group-hover:underline font-mono">{ticker}</span>
               )}
-              {rs !== null && (
+              {absent?.rating ? (
+                <span data-testid="card-rating-absent" title={absent.rating} className="inline-block h-4 w-5 rounded border border-dashed border-line" />
+              ) : absent && rs === null ? (
+                <span data-testid="card-rating-unknown" className="text-[9px] text-ink-muted">unknown</span>
+              ) : null}
+              {rs !== null && !absent?.rating && (
                 <span
                   className={cn(
                     "text-[9px] font-bold px-1 py-0.5 rounded",
@@ -170,9 +181,13 @@ export function MiniSparklineCard({
       {/* KPI Row */}
       <div className="flex items-center justify-between px-3 py-1.5 text-xs font-mono">
         {/* Price */}
-        <span className="font-bold text-ink">
-          {formatMoney(close, { digits: 2 })}
-        </span>
+        {absent?.price ? (
+          <span data-testid="card-price-absent" title={absent.price} className="inline-block h-4 w-12 rounded border border-dashed border-line" />
+        ) : absent && close === null ? (
+          <span data-testid="card-price-unknown" className="text-ink-muted">unknown</span>
+        ) : (
+          <span className="font-bold text-ink">{formatMoney(close, { digits: 2 })}</span>
+        )}
 
         {/* Stage badge */}
         <span className={cn(

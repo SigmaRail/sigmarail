@@ -1,0 +1,128 @@
+{
+  "type": "query",
+  "version": 3,
+  "from": "screener",
+  "fields": {
+    "ticker": {
+      "type": "ref",
+      "ns": "row",
+      "field": "ticker"
+    },
+    "close": {
+      "type": "ref",
+      "ns": "row",
+      "field": "close"
+    },
+    "closeadj": {
+      "type": "ref",
+      "ns": "row",
+      "field": "closeadj"
+    },
+    "rs_rating": {
+      "type": "ref",
+      "ns": "row",
+      "field": "rs_rating"
+    },
+    "overall_score": {
+      "type": "ref",
+      "ns": "row",
+      "field": "overall_score"
+    },
+    "minervini_score": {
+      "type": "ref",
+      "ns": "row",
+      "field": "minervini_score"
+    },
+    "oneil_score": {
+      "type": "ref",
+      "ns": "row",
+      "field": "oneil_score"
+    },
+    "classification": {
+      "type": "ref",
+      "ns": "row",
+      "field": "classification"
+    },
+    "sma50d": {
+      "type": "ref",
+      "ns": "row",
+      "field": "sma50d"
+    },
+    "atr_14_pct": {
+      "type": "ref",
+      "ns": "row",
+      "field": "atr_14_pct"
+    }
+  },
+  "where": {
+    "type": "all",
+    "items": [
+      {
+        "type": "gte",
+        "left": {
+          "type": "ref",
+          "ns": "row",
+          "field": "rs_rating"
+        },
+        "right": {
+          "type": "lit",
+          "value": 80
+        }
+      },
+      {
+        "type": "gte",
+        "left": {
+          "type": "ref",
+          "ns": "row",
+          "field": "overall_score"
+        },
+        "right": {
+          "type": "lit",
+          "value": 70
+        }
+      },
+      {
+        "type": "gte",
+        "left": {
+          "type": "ref",
+          "ns": "row",
+          "field": "closeadj"
+        },
+        "right": {
+          "type": "lit",
+          "value": 5.0
+        }
+      }
+    ]
+  },
+  "order_by": [
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "overall_score"
+      },
+      "direction": "desc"
+    },
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "rs_rating"
+      },
+      "direction": "desc"
+    },
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      },
+      "direction": "asc"
+    }
+  ],
+  "limit": {
+    "type": "lit",
+    "value": 50
+  }
+}

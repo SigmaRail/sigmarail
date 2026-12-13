@@ -12,6 +12,7 @@ import type {
   UniverseRangeSummary,
   UniverseSectorSummary,
 } from "../types";
+import type { V3Query } from "../components/strategyV3/v3Document";
 import { toExternalChartSymbol } from "../lib/externalChartSymbol";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { readResponse } from "./httpErrors";
@@ -270,12 +271,25 @@ export async function fetchTurnover(body: {
   }
 }
 
+/**
+ * One of the person's stored screens that isn't a version 3 query, so it isn't listed or opened
+ * (ADR 0113 rule 5). `reason` is the conversion's sentence, or null when it has none.
+ */
+export type UnlistedScreen = { id: string; name: string; reason: string | null };
+
 export type SavedScreensResponse = {
   screens: SavedScreen[];
   count?: number;
   shared_catalog_available: boolean;
   shared_catalog_warning?: string;
+  unlisted: UnlistedScreen[];
 };
+
+function isUnlistedScreen(value: unknown): value is UnlistedScreen {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.name === "string" && (row.reason == null || typeof row.reason === "string");
+}
 
 function isSavedScreenResponse(value: unknown): value is SavedScreen {
   if (!value || typeof value !== "object") return false;
@@ -312,6 +326,9 @@ export async function fetchSavedScreens(): Promise<SavedScreensResponse> {
       typeof response.shared_catalog_warning === "string"
         ? response.shared_catalog_warning
         : undefined,
+    unlisted: Array.isArray(response.unlisted)
+      ? response.unlisted.filter(isUnlistedScreen).map((row) => ({ id: String(row.id ?? ""), name: row.name, reason: row.reason ?? null }))
+      : [],
   };
 }
 
@@ -319,7 +336,8 @@ export async function createSavedScreen(body: {
   name: string;
   description?: string;
   source_template_id?: string;
-  spec: UniverseQueryV1;
+  /** A version 3 query (ADR 0113 rule 1). */
+  spec: V3Query;
 }): Promise<SavedScreen> {
   return request<SavedScreen>("/api/screens/saved", {
     method: "POST",
@@ -329,7 +347,7 @@ export async function createSavedScreen(body: {
 
 export async function updateSavedScreen(
   id: number | string,
-  body: { name?: string; description?: string; spec?: UniverseQueryV1; source_template_id?: string },
+  body: { name?: string; description?: string; spec?: V3Query; source_template_id?: string },
 ): Promise<SavedScreen> {
   return request<SavedScreen>(`/api/screens/saved/${encodeURIComponent(String(id))}`, {
     method: "PUT",

@@ -1,4 +1,4 @@
-"""Canonical ``universe_query_v1`` screen templates (single catalog for Studio + docs).
+"""Built-in screen templates (single catalog for Studio + docs): version 3 queries (ADR 0113 rule 4).
 
 The JSON bodies are package data in ``sigmarail/templates/screens`` (#991, ADR 0029), so every
 image that ships ``src/sigmarail`` serves them.

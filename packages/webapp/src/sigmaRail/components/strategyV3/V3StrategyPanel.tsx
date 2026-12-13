@@ -2,7 +2,7 @@ import { formatDateTime } from "../../lib/format";
 import { IdBadge } from "../IdBadge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -153,13 +153,18 @@ export function V3StrategyPanel({
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("slot") ?? "universe";
   const activeTab = TAB_KEYS.has(tabParam) ? tabParam : "universe";
+  const location = useLocation();
   const setActiveTab = useCallback(
     (tab: string) => {
-      const next = new URLSearchParams(searchParams);
+      // From the address as it is now: a navigation still in flight (Strategies' own
+      // "?new=blank" for a screen from Screens) has changed the browser's address but not yet
+      // this render's, and building on the older one would drop it (#1142, #998 item 1).
+      const live = window.location.pathname === location.pathname ? window.location.search : null;
+      const next = new URLSearchParams(live ?? searchParams);
       next.set("slot", tab);
       setSearchParams(next, { replace: true });
     },
-    [searchParams, setSearchParams],
+    [searchParams, setSearchParams, location.pathname],
   );
 
   const [loaded, setLoaded] = useState<BacktestSpecSummary | null>(initialSpec ?? null);

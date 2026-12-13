@@ -524,6 +524,26 @@ describe("returned fields are the table's columns (#833)", () => {
     expect(fieldNames()).toContain("adv20_dollar");
   });
 
+  test("Move left and Move right reorder the query's fields; ticker stays first (#1142)", async () => {
+    renderPage();
+    await screen.findByTestId("v3-universe-rows");
+    const start = Object.keys(doc.universe.query!.fields);
+    expect(start[0]).toBe("ticker");
+    const [second, third] = [start[1]!, start[2]!];
+    // The column beside ticker can't move left of it; it moves right past the next one.
+    fireEvent.click(menu(second));
+    expect(screen.queryByRole("menuitem", { name: "Move left" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move right" }));
+    expect(fieldNames()).toEqual(["ticker", third, second, ...start.slice(3)]);
+    fireEvent.click(menu(second));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move left" }));
+    expect(fieldNames()).toEqual(start);
+    // The last column has no Move right.
+    fireEvent.click(menu(start[start.length - 1]!));
+    expect(screen.queryByRole("menuitem", { name: "Move right" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Move left" })).toBeInTheDocument();
+  });
+
   test("a column edit doesn't rerun the funnel scan (#834 review)", async () => {
     renderPage();
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toBeTruthy());

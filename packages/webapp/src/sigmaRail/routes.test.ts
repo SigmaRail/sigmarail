@@ -96,4 +96,8 @@ describe("chart address date (issues #473, #514)", () => {
   it("drops the screener's own parameters from a chart address", () => {
     expect(chartSearch("?screen=7&view=grid&from=screen%3A7", "2026-12-04", today)).toBe("from=screen%3A7&as_of=2026-12-04");
   });
+
+  it("drops an edited screen's query, so it doesn't follow the person to Strategies (#1142)", () => {
+    expect(chartSearch("?template=high_rs&q=%7B%22type%22%3A%22query%22%7D&view=list&new=blank", today, today)).toBe("new=blank");
+  });
 });

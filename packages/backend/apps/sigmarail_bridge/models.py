@@ -27,7 +27,8 @@ class WorkspaceScreen(WorkspaceOwnedModelMixin, TimestampedMixin):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
-    spec = models.JSONField()
+    # A version 3 query (ADR 0113 rule 1), stored as json so its fields keep their column order.
+    spec = DocumentJSONField()
     source_template_id = models.CharField(max_length=160, blank=True, default="")
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

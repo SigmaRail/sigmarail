@@ -2,8 +2,9 @@
 
 Two kinds:
 
-- ``screener`` — ``universe_query_v1`` JSON (package data in sigmarail/templates/screens)
-  plus MCP ``screen_stocks`` presets that have no dedicated JSON file.
+- ``screener`` — version 3 queries, JSON package data in sigmarail/templates/screens
+  (ADR 0113 rule 4, #1142). A built-in screen whose version 1 or 2 body didn't convert is
+  retired: listed nowhere and not served; stage 4 (#1144) deletes its body.
 - ``strategy`` — ``PipelineDocument`` from ``strategy.presets`` with catalog
   metadata (tags, why/how, status, embedded screener id).
 
@@ -16,7 +17,6 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from .screen_preset_ir import list_preset_ir_ids, preset_to_universe_query_v1
 from .screen_templates import list_template_ids, load_template_json
 
 Kind = Literal["screener", "strategy"]
@@ -67,104 +67,104 @@ def _meta(
 
 _SCREENER_META: dict[str, dict[str, Any]] = {
     "minervini_trend_template": _meta(
-        "Minervini Trend Template (Standard)",
+        "Minervini Trend Template",
         tags=["minervini", "trend-template", "stage-2"],
-        description="Full SEPA trend template: SMAs stacked, 200d rising, RS ≥ 70, 52w location.",
+        description="Price above the 50-, 150- and 200-day averages, stacked in that order, with the 200-day rising over 30 days; the day's high within 25% of the 52-week high and the price at least 30% above the 52-week low; relative strength rating at least 70, setup quality and growth momentum ratings at least 70 and 60; average volume at least 100,000 shares.",
         why="Primary Stage-2 gate. Most SEPA work should start here, not the 1m/5m forks.",
-        how="close>sma150>sma200, sma200 rising 30d, RS≥70, 30% above 52w low, within 25% of 52w high.",
+        how="Sorted by technical rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "vcp_triad_coiling": _meta(
-        "VCP Direct L7 Triad",
+        "Volatility Contraction (VCP) Coiling",
         tags=["vcp", "minervini", "coiling"],
-        description="ATR compression + volume dry-up + proximity to the 90d high, Stage-2/RS floors.",
+        description="Stocks in Stage 2 whose 5-day range has shrunk to 40% or less of its 90-day range, whose 5-day average volume is 70% or less of its 90-day average, and whose price is within 10% of the 90-day high; relative strength rating at least 70; priced at least $5 (adjusted).",
         why="Continuous VCP suite is more selective than consolidation-day counts (~98% pass).",
-        how="vcp_atr_compression_5d_90d≤0.40 AND vcp_volume_dryup_5d_90d≤0.70 AND vcp_proximity_90d≥0.90.",
+        how="Sorted by setup quality rating, highest first, then relative strength rating; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "setup_quality_leaders": _meta(
         "Setup Quality Leaders",
         tags=["setup-quality", "leaders", "vcp"],
-        description="Composite setup_quality_rating ≥ 70 with RS and Stage-2 floors.",
+        description="Stocks in Stage 2 with a setup quality rating of at least 70 and a relative strength rating of at least 80, priced at least $5 (adjusted).",
         why="setup_quality already bakes VCP triad + tightness on L2; use it when you want the scored composite.",
-        how="rt.setup_quality_rating≥70, rs_rating≥80, is_stage_2_advancing=1.",
+        how="Sorted by setup quality rating, highest first, then relative strength rating; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "pocket_pivot_high_rs": _meta(
-        "Pocket Pivot in Strong Market Leaders",
+        "Pullback to the 10-day average in leaders",
         tags=["pocket-pivot", "leaders"],
-        description="Constructive pullback near the 10-day SMA with RS ≥ 75.",
+        description="Price between 2% below and 5% above the 10-day average, above the 50-day average, with the 50-day above the 200-day, relative strength rating at least 75, average volume at least 250,000 shares.",
         why="SEPA add/entry on leaders that coiled without breaking the 50-day.",
-        how="close within 2–5% of sma10d, above sma50d>sma200d, RS≥75.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "canslim_template": _meta(
-        "CANSLIM Leader Filter",
+        "CANSLIM Leaders",
         tags=["canslim", "oneil", "growth"],
-        description="O'Neil EPS/sales screens + RS + bull-market gate, excluding AVOID.",
-        why="Aligns JSON template with MCP screen_stocks canslim (bull market + classification).",
-        how="screen_eps_quarterly/yearly + revenue quarterly, RS≥80, is_bull_market=1, not AVOID.",
+        description="Stocks passing the quarterly earnings, annual earnings and quarterly sales growth checks, with a relative strength rating of at least 80.",
+        why="Finds the growth leaders CANSLIM looks for: earnings and sales growing, and a price outrunning most stocks. It doesn't check the market's direction.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "julian_komar": _meta(
         "Julian Komar Best Winners",
         tags=["komar", "momentum", "growth", "asymmetric"],
-        description="Julian Komar's high-momentum leader screener: ≥70% above 52w low, ADR% ≥ 4.5%, price > 50 SMA, 3M/6M performance > 0, high dollar volume.",
+        description="At least 70% above the 52-week low, average true range at least 4.5% of price, 3- and 6-month returns above 0%, price above the 50-day average and the 10-day at or above the 20-day, priced at least $1, and the close times 30-day average volume at least $10 million.",
         why="Small hunting ground of exceptional growth and momentum stocks with asymmetric upside.",
-        how="close >= 1, atr_14_pct >= 4.5, price_70pct_above_52w_low = 1, perf_3m > 0, perf_6m > 0, close > sma50d, sma10d >= sma20d, dollar_volume >= 10M, sorted by perf_3m desc.",
+        how="Sorted by 3-month return, highest first, then relative strength rating; ties by ticker, A to Z. At most 50 stocks.",
     ),
     # The same screen as julian_komar, listed under the id it was always served by (#991).
     "julian_komar_best_winners": _meta(
         "Julian Komar Best Winners",
         tags=["komar", "momentum", "growth", "asymmetric"],
-        description="Julian Komar's high-momentum leader screener: ≥70% above 52w low, ADR% ≥ 4.5%, price > 50 SMA, 3M/6M performance > 0, high dollar volume.",
+        description="The same screen as Julian Komar Best Winners, under its earlier id.",
         why="Small hunting ground of exceptional growth and momentum stocks with asymmetric upside.",
-        how="close >= 1, atr_14_pct >= 4.5, price_70pct_above_52w_low = 1, perf_3m > 0, perf_6m > 0, close > sma50d, sma10d >= sma20d, dollar_volume >= 10M, sorted by perf_3m desc.",
+        how="Sorted by 3-month return, highest first, then relative strength rating; ties by ticker, A to Z. At most 50 stocks.",
     ),
     # Listed with no body, as it always was: it has no definition yet (#991; the owner decides).
     "julian_komar_growth_leaders": _meta(
         "Julian Komar Growth Leaders",
         tags=["komar", "growth", "earnings", "momentum"],
-        description="Julian Komar momentum setup combined with 20%+ YoY revenue growth and 50%+ YoY EPS growth.",
-        why="High-conviction fundamental growth filter on top of the technical momentum base.",
-        how="Julian Komar technical criteria PLUS arq_revenue_growth_yoy >= 0.20 AND arq_eps_growth_yoy >= 0.50.",
+        description="This screen has no conditions yet, so it can't be run or used in a strategy.",
+        why="Planned as Julian Komar Best Winners with growth conditions added. Until they are written, use Julian Komar Best Winners.",
+        how="It has no conditions yet.",
     ),
     "weinstein_stage_2_breakout": _meta(
-        "Stan Weinstein Stage 2 Advancing Breakouts",
+        "Weinstein Stage 2",
         tags=["weinstein", "stage-2"],
-        description="Weekly Stage-2 advancing with 50>200 and rising 200.",
+        description="Stage 2A or 2B, price above the 50-day average and the 50-day above the 200-day, 200-day rising over 30 days, relative strength rating at least 70, average volume at least 200,000 shares.",
         why="Stage-2 is the advancing phase; this is the weekly-stage companion to daily TT.",
-        how="stage_code is 2A or 2B, close>sma50>sma200, sma200d_rising_30d, RS≥70.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "leaders": _meta(
         "Leaders",
         tags=["leaders", "rs"],
-        description="High RS plus overall_score floor.",
+        description="Relative strength rating at least 80 and overall score at least 70, priced at least $5 (adjusted).",
         why="Simple MCP leaders preset used in daily scans.",
-        how="rs_rating≥80 AND overall_score≥70.",
+        how="Sorted by overall score, highest first, then relative strength rating; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "high_rs": _meta(
         "High Relative Strength",
         tags=["rs", "leaders"],
-        description="RS rating ≥ 90 (aligned with MCP screen_stocks).",
+        description="Relative strength rating at least 90, priced at least $5 (adjusted).",
         why="IBD-style RS leadership cut; IR previously used 85 and drifted from MCP.",
-        how="rs_rating≥90, closeadj≥5.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "minervini_tt": _meta(
-        "Minervini TT (flag)",
+        "Minervini Trend Template, single check",
         tags=["minervini", "trend-template"],
-        description="Binary minervini_tt_all_conditions_full flag.",
+        description="Stocks that pass every Trend Template condition as one stored yes-or-no value, priced at least $5 (adjusted).",
         why="Fast MCP equivalent of the standard trend template flag.",
-        how="minervini_tt_all_conditions_full=1.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "inst_accumulating": _meta(
-        "Institutional accumulating",
+        "Institutions adding",
         tags=["ownership", "institutions"],
-        description="Holder count rising on a complete calendar date.",
+        description="The number of institutional holders rose by at least 3 since the prior quarter, counting only complete quarterly filings.",
         why="Sponsorship confirmation, not a standalone entry.",
-        how="inst_calendardate_complete=1 AND inst_shrholders_qoq_delta≥3.",
+        how="Sorted by change in institutional holders since the prior quarter, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "inst_accumulating_strong": _meta(
-        "Institutional accumulating (strong)",
+        "Institutions adding, strong",
         tags=["ownership", "institutions"],
-        description="Large quarter-over-quarter holder increase.",
+        description="The number of institutional holders rose by at least 10 since the prior quarter, counting only complete quarterly filings.",
         why="Stricter sponsorship gate.",
-        how="inst_shrholders_qoq_delta≥10.",
+        how="Sorted by change in institutional holders since the prior quarter, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "insider_cluster_buy": _meta(
         "Insider cluster buy",
@@ -174,11 +174,11 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         how="insider_cluster_buy_flag=1.",
     ),
     "insider_net_buy": _meta(
-        "Insider net buy",
+        "Insider net buying",
         tags=["ownership", "insiders"],
-        description="90d net-buy sentiment with at least one officer buy.",
+        description="Insiders were net buyers over the last 90 days, with at least one purchase by an officer.",
         why="Officer buying is higher quality than generic insider flow.",
-        how="insider_sentiment_90d=net_buy AND insider_officer_buys_90d≥1.",
+        how="Sorted by 90-day net insider purchase value, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "capex_reinvesting": _meta(
         "Capex reinvesting",
@@ -195,19 +195,19 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         how="mrt_cash_posture=1 AND mrt_fcf_to_ocf≥0.5.",
     ),
     "minervini_trend_template_5m": _meta(
-        "Minervini Trend Template (5-Month / Strict)",
+        "Minervini Trend Template, strict",
         tags=["minervini", "deprecated"],
-        description="Stricter 5-month 200-SMA fork of the standard TT.",
+        description="The same moving-average stack with the 200-day average rising over 150 days, and no setup or growth rating floors. Use Minervini Trend Template instead.",
         why="Unlabeled duplicate of the standard template; use minervini_trend_template.",
-        how="Same TT stack with a longer 200-SMA rising window.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
     ),
     "minervini_trend_template_1m": _meta(
-        "Minervini Trend Template (1-Month / Early)",
+        "Minervini Trend Template, early",
         tags=["minervini", "deprecated"],
-        description="Early-turnaround 1-month 200-SMA fork.",
+        description="The same moving-average stack, at least 25% above the 52-week low and a relative strength rating of at least 60, with no setup or growth rating floors. Use Minervini Trend Template instead.",
         why="Unlabeled duplicate; keep as a variant only if you explicitly want earlier turns.",
-        how="Same TT stack with a shorter 200-SMA rising window.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
     ),
     "vcp_tight": _meta(
@@ -219,11 +219,11 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         status=_DEPRECATED,
     ),
     "minervini_vcp_breakout": _meta(
-        "Minervini VCP & Stage 2 Consolidation",
+        "Stage 2 setups, older version",
         tags=["vcp", "deprecated"],
-        description="Older VCP/stage template; redundant with vcp_triad_coiling + weinstein.",
+        description="Stage 2A or 2B, setup quality rating at least 70, relative strength rating at least 70, above the 50- and 200-day averages, average volume at least 100,000 shares. Use Volatility Contraction (VCP) Coiling or Weinstein Stage 2 instead.",
         why="Consol-day / stage mix without the continuous triad.",
-        how="Historic JSON predicates; do not use for new work.",
+        how="Sorted by setup quality rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
     ),
     "piotroski_undervalued_compounders": _meta(
@@ -243,19 +243,19 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         status=_DEPRECATED,
     ),
     "composite_alpha_breakout": _meta(
-        "Composite alpha breakout (orphan)",
+        "Volume surge above the 20-day average",
         tags=["breakout", "deprecated"],
-        description="Studio-only IR that treated sma20d as a literal in one predicate.",
-        why="Not in MCP screen_stocks; predicates are incorrect.",
-        how="Phase 2 hard-delete.",
+        description="The day's volume more than 1.5 times its 20-day average, price above the 20-day average, 50-day above the 200-day, relative strength rating at least 80.",
+        why="Kept so strategies that already use it still run. No other built-in screen compares the day's volume with its 20-day average.",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 25 stocks.",
         status=_DEPRECATED,
     ),
     "insider_selling": _meta(
         "Insider selling",
         tags=["ownership", "insiders"],
-        description="Net-sell sentiment or clustered open sells.",
+        description="A risk watch, not an entry screen. Insiders were net sellers over the last 90 days, or made at least 2 open-market sales.",
         why="Risk/distribution watch, not an entry screen.",
-        how="insider_sentiment_90d=net_sell OR insider_open_sells_90d≥2.",
+        how="Sorted by 90-day count of insider open-market sales, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
     ),
     "capex_mrt_art_disagree": _meta(
@@ -264,6 +264,86 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         description="Diagnostic disagreement between MRT and ART cash posture.",
         why="Research diagnostic, not a tradable universe.",
         how="art_cash_posture_disagree=1.",
+        status=_DEPRECATED,
+    ),
+    "minervini_momentum_leaders": _meta(
+        "Minervini Momentum Leaders",
+        tags=[],
+        description="Stocks passing the light Trend Template check, with a relative strength rating of at least 85, the day's high within 15% of the 52-week high and average volume of at least 150,000 shares.",
+        why="",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "minervini_high_tight_flag": _meta(
+        "High Tight Flag",
+        tags=[],
+        description="At least 70% above the 52-week low, the day's high within 15% of the 52-week high, above the 50-day average, relative strength rating at least 80, average volume at least 100,000 shares.",
+        why="",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "swing_pullback_sma20": _meta(
+        "Pullback to the 20-day average",
+        tags=[],
+        description="Price below the 10-day average but at or above the 20-day, with the 20-, 50- and 200-day averages stacked; relative strength rating at least 70; average volume at least 200,000 shares.",
+        why="",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "kullamagi_breakout_momentum": _meta(
+        "Breakout momentum",
+        tags=[],
+        description="A 1-month return of at least 20%, the day's high within 15% of the 52-week high, above the 50-day average, relative strength rating at least 80, average volume at least 250,000 shares.",
+        why="",
+        how="Sorted by 1-month return, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "near_52w_high_breakout": _meta(
+        "Near the 52-week high",
+        tags=[],
+        description="The day's high within 5% of the 52-week high, above the 50-day average with the 50-day above the 200-day, relative strength rating at least 80, average volume at least 250,000 shares.",
+        why="",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "bull_flag_breakouts": _meta(
+        "Bull flag",
+        tags=[],
+        description="The day's high within 12% of the 52-week high, setup quality rating at least 65, above the 50-day average, with the 50-day above the 200-day, relative strength rating at least 70, average volume at least 200,000 shares.",
+        why="",
+        how="Sorted by setup quality rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "breakout_quality_setups": _meta(
+        "Breakout quality setups",
+        tags=[],
+        description="Technical and setup quality ratings both at least 70, price at least $15, average volume at least 300,000 shares.",
+        why="",
+        how="Sorted by setup quality rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "unusual_volume_breakouts": _meta(
+        "Unusual volume",
+        tags=[],
+        description="The day's volume more than 2 times average volume, the day's high within 15% of the 52-week high, above the 50-day average, relative strength rating at least 65, average volume at least 200,000 shares.",
+        why="",
+        how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "volatility_squeeze_breakout": _meta(
+        "Volatility squeeze",
+        tags=[],
+        description="Average true range at most 3.5% of price, setup quality rating at least 65, above the 50-day average, with the 50-day above the 200-day, relative strength rating at least 65, average volume at least 300,000 shares.",
+        why="",
+        how="Sorted by setup quality rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
+        status=_DEPRECATED,
+    ),
+    "high_trend_intensity_volume": _meta(
+        "Strong trend",
+        tags=[],
+        description="Price above the 20-day average and the 20-, 50- and 200-day stacked, 200-day rising over 30 days, 3-month return at least 25%, relative strength rating at least 75, average volume at least 300,000 shares.",
+        why="",
+        how="Sorted by 3-month return, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
     ),
 }
@@ -370,23 +450,67 @@ def _screener_meta_for(tid: str) -> dict[str, Any]:
     return _meta(
         _humanize(tid),
         tags=["unlabeled", "deprecated"],
-        description=f"JSON template {tid} (not in the active catalog).",
+        description="This built-in screen has no description yet.",
         why="Unlabeled or redundant; Phase 2 hard-delete unless promoted.",
         how="See the JSON file in sigmarail/templates/screens.",
         status=_DEPRECATED,
     )
 
 
+# The built-in screens retired in stage 2 because their version 1 or 2 body can't be written as a
+# version 3 query (ADR 0113 rule 4, #1142). Kept after stage 4 deletes their bodies, so a request
+# for one is told it was retired rather than that it never existed. The retired body ``canslim``
+# isn't here: that name has always resolved to ``canslim_template``, which converts.
+RETIRED_SCREENS: frozenset[str] = frozenset(
+    {
+        "affordable_growth_compounders",
+        "capex_disciplined",
+        "capex_mrt_art_disagree",
+        "capex_reinvesting",
+        "dividend_growth_compounders",
+        "fair_value_discount_compounders",
+        "garp_minervini_forecast_template",
+        "insider_cluster_buy",
+        "minervini_fundamental_growth",
+        "piotroski_undervalued_compounders",
+        "strong_growth_technical_setups",
+        "vcp_tight",
+    }
+)
+
+
+def is_retired_screen(template_id: str) -> bool:
+    """True for a retired built-in screen, by its id or an older short name (``fair_value``)."""
+    tid = (template_id or "").strip().lower()
+    return tid in RETIRED_SCREENS or _ALIASES.get(tid) in RETIRED_SCREENS
+
+
 # A listed id whose body is another id's: the same screen under an older served name (#991).
 _SAME_BODY: dict[str, str] = {"julian_komar_best_winners": "julian_komar"}
 
 
+def _is_v3_query(body: Any) -> bool:
+    return isinstance(body, dict) and body.get("type") == "query" and body.get("version") == 3
+
+
+# Listed with no body, as it always was: it has no definition yet (#991; the owner decides).
+_NO_DEFINITION = frozenset({"julian_komar_growth_leaders"})
+
+
 def _screener_body(tid: str) -> dict[str, Any]:
-    tid = _SAME_BODY.get(tid, tid)
-    json_ids = set(list_template_ids())
-    if tid in json_ids:
-        return load_template_json(tid)
-    return preset_to_universe_query_v1(tid)
+    """The template's version 3 query; ``{}`` for the one id with no definition.
+
+    Raises ``ValueError`` for an unknown id and for a retired one, whose body is not version 3.
+    """
+    if tid in _NO_DEFINITION:
+        return {}
+    body_id = _SAME_BODY.get(tid, tid)
+    if body_id not in set(list_template_ids()):
+        raise ValueError(f"unknown template {tid!r}")
+    body = load_template_json(body_id)
+    if not _is_v3_query(body):
+        raise ValueError(f"template {tid!r} is retired: it isn't a version 3 query")
+    return body
 
 
 def _record(
@@ -413,9 +537,14 @@ def _record(
 
 
 def _all_screener_ids() -> list[str]:
-    ids = set(list_template_ids())
-    ids.update(_SCREENER_META)
-    ids.update(list_preset_ir_ids())
+    """Every served screener id: each version 3 body, its older names, and the one with none."""
+    ids = set(_NO_DEFINITION)
+    for tid in set(list_template_ids()) | set(_SAME_BODY):
+        try:
+            _screener_body(tid)
+        except ValueError:
+            continue
+        ids.add(tid)
     return sorted(ids)
 
 
@@ -430,10 +559,7 @@ def list_templates(
     if kind in (None, "screener"):
         for tid in _all_screener_ids():
             meta = _screener_meta_for(tid)
-            try:
-                body = _screener_body(tid) if include_body else {}
-            except ValueError:
-                continue
+            body = _screener_body(tid) if include_body else {}
             rows.append(_record(template_id=tid, kind="screener", meta=meta, body=body))
     if kind in (None, "strategy"):
         from .strategy.presets import PRESETS, get_preset
@@ -486,14 +612,9 @@ def get_template(template_id: str) -> dict[str, Any]:
         rec["requested_id"] = template_id
         return rec
 
-    json_ids = set(list_template_ids())
-    if tid in json_ids or tid in _SCREENER_META or tid in set(list_preset_ir_ids()):
+    if tid in _all_screener_ids():
         meta = _screener_meta_for(tid)
-        try:
-            body = _screener_body(tid)
-        except ValueError:
-            body = {}
-        rec = _record(template_id=tid, kind="screener", meta=meta, body=body)
+        rec = _record(template_id=tid, kind="screener", meta=meta, body=_screener_body(tid))
         rec["requested_id"] = template_id
         return rec
 

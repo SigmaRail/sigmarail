@@ -172,7 +172,7 @@ def _serialize_workspace_broker_account(profile: dict, reference) -> dict:
     }
 
 
-def _legacy_shared_screens(request: Request) -> list[dict]:
+def _legacy_shared_screens(request: Request | None) -> list[dict]:
     response = _dispatch_domain_api("GET", "/api/screens/saved", request=request)
     response.raise_for_status()
     payload = response.json()
@@ -485,51 +485,65 @@ class WorkspaceStrategySpecDetailView(APIView):
         return Response(_strategy_json(reference) | {"last_saved": strategy_store.last_saved(reference)})
 
 
+# A stored query held with parameters or definitions (#1142 words): read from the row's shape.
+HOLDS_PARAMETERS = (
+    "It uses parameters or named definitions, which a saved screen can't hold. "
+    "Rebuild it without them in the query editor and save it again."
+)
+
+
+def _unlisted_reason(spec) -> str | None:
+    """Why a stored screen that isn't a version 3 query can't be listed.
+
+    A query held with parameters or definitions says so, from its shape. Otherwise the conversion's
+    own sentence, read when the list is read until stage 4 deletes the converter (ADR 0113 rules 5
+    and 7). None only for a screen that converts and that ``convert_saved_screens`` hasn't
+    rewritten yet, a ``{query}`` holder with nothing else included.
+    """
+    if not isinstance(spec, dict):
+        return None
+    if "query" in spec:
+        return HOLDS_PARAMETERS if spec.get("params") or spec.get("defs") else None
+    from sigmarail_spec.screen_to_v3 import screen_to_v3_query
+
+    answer = screen_to_v3_query(spec)
+    return None if answer.get("usable") else answer.get("reason")
+
+
+def _screen_refusal(spec) -> Response | None:
+    """A 400 with the checker's diagnostics when ``spec`` can't be saved as a screen (0104 rule 4)."""
+    problems = stored_screens.check_screen(spec)
+    if not problems:
+        return None
+    first = problems[0]
+    more = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
+    return Response(
+        {"detail": f"{first['path']}: {first['message']}{more}", "code": "invalid_universe_query",
+         "diagnostics": problems},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 class WorkspaceSavedScreensView(APIView):
-    """User-owned screen CRUD with shared legacy screens kept read-only."""
+    """The built-in screens and the person's and the workspace's shared screens, each a version 3
+    query (ADR 0113 rule 1). ``unlisted`` names the person's own stored screens that aren't."""
 
     def get(self, request: Request) -> Response:
         workspace, error = _workspace_for_request(request)
         if error:
             return error
-        owned = [
-            _serialize_workspace_screen(screen)
-            for screen in WorkspaceScreen.objects.filter(tenant=workspace).filter(
-                Q(owner_user=request.user) | Q(is_shared=True)
-            )
-        ]
+        listed, unlisted = [], []
+        for screen in WorkspaceScreen.objects.filter(tenant=workspace).filter(
+            Q(owner_user=request.user) | Q(is_shared=True)
+        ):
+            if stored_screens.screen_query(screen.spec) is not None:
+                listed.append(_serialize_workspace_screen(screen))
+            elif screen.owner_user_id == request.user.pk:
+                unlisted.append({"id": str(screen.id), "name": screen.name, "reason": _unlisted_reason(screen.spec)})
         from .screen_templates import packaged_universe_screens
 
-        system_screens = packaged_universe_screens()
-        try:
-            shared = _legacy_shared_screens(request)
-        except (InProcessDispatchError, ValueError):
-            # Built-in templates belong to this application. Keep them and
-            # workspace-owned screens usable when the transitional service that
-            # supplies legacy shared screens is unavailable.
-            records = system_screens + owned
-            return Response(
-                {
-                    "screens": records,
-                    "count": len(records),
-                    "shared_catalog_available": False,
-                    "shared_catalog_warning": (
-                        "Legacy shared saved screens are temporarily unavailable. "
-                        "Built-in templates and your workspace screens are available."
-                    ),
-                }
-            )
-        # The packaged active catalog is authoritative for built-ins; retain
-        # legacy custom/shared screens, but don't surface stale system entries.
-        legacy_shared = [screen for screen in shared if not screen.get("is_system")]
-        records = system_screens + legacy_shared + owned
-        return Response(
-            {
-                "screens": records,
-                "count": len(records),
-                "shared_catalog_available": True,
-            }
-        )
+        records = packaged_universe_screens() + listed
+        return Response({"screens": records, "count": len(records), "unlisted": unlisted})
 
     def post(self, request: Request) -> Response:
         workspace, error = _workspace_for_request(request)
@@ -540,8 +554,9 @@ class WorkspaceSavedScreensView(APIView):
         spec = body.get("spec")
         if not name:
             return Response({"detail": "name is required"}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(spec, dict):
-            return Response({"detail": "spec must be an object"}, status=status.HTTP_400_BAD_REQUEST)
+        refused = _screen_refusal(spec)
+        if refused is not None:
+            return refused
         try:
             screen = WorkspaceScreen.objects.create(
                 tenant=workspace,
@@ -573,8 +588,9 @@ class WorkspaceSavedScreenDetailView(APIView):
         spec = body.get("spec")
         if not name:
             return Response({"detail": "name is required"}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(spec, dict):
-            return Response({"detail": "spec must be an object"}, status=status.HTTP_400_BAD_REQUEST)
+        refused = _screen_refusal(spec)
+        if refused is not None:
+            return refused
 
         if screen_id.startswith("shared:"):
             return WorkspaceSavedScreensView().post(request)
@@ -582,6 +598,13 @@ class WorkspaceSavedScreenDetailView(APIView):
         try:
             screen = WorkspaceScreen.objects.get(id=screen_id, tenant=workspace, owner_user=request.user)
         except (WorkspaceScreen.DoesNotExist, ValueError, ValidationError):
+            if WorkspaceScreen.objects.filter(id=screen_id, tenant=workspace, is_shared=True).exclude(
+                owner_user=request.user
+            ).exists():
+                return WorkspaceSavedScreensView().post(request)  # saving a shared screen saves a copy
+            return Response({"detail": "Saved screen not found."}, status=status.HTTP_404_NOT_FOUND)
+        if stored_screens.screen_query(screen.spec) is None:
+            # Unlisted: stored unchanged and not opened (ADR 0113 rule 5).
             return Response({"detail": "Saved screen not found."}, status=status.HTTP_404_NOT_FOUND)
         previous_spec = screen.spec
         screen.name = name

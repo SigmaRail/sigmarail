@@ -11,14 +11,16 @@
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { cn } from "../../lib/utils";
 import type { ChartOrigin } from "../../routes";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import type { OrderDirection } from "../../types";
-import { MembershipAsOfTable } from "../MembershipWorkbench";
+import { MembershipAsOfTable, MembershipTickerInspect } from "../MembershipWorkbench";
+import { ScreenerMembershipHistory } from "../workbench/ScreenerMembershipHistory";
 import { MembershipOverTime } from "../workbench/MembershipOverTime";
 import {
   UniverseSectorSummaryTable,
@@ -83,7 +85,31 @@ export function V3UniverseResults({
   savedRevision = null,
   authoring = null,
   onFieldsChange = null,
+  session: pageSession = null,
+  afterRules: showAfterRules = true,
+  membershipStorageKey = null,
+  grid = null,
+  emptyText = null,
+  stockReview = false,
+  sectorTable = true,
 }: {
+  /** The sector table for the session; the Screener shows the sector mix in membership history instead. */
+  sectorTable?: boolean;
+  /**
+   * The page's one date control (the Screener, #1142): it picks the session the rows, the counts
+   * and the chart show, and this section shows no date input of its own. Null: the section's own.
+   */
+  session?: { value: string | null; pick: (date: string | null) => void } | null;
+  /** Members after the Universe rules; off for a query with no rules (a screen). */
+  afterRules?: boolean;
+  /** Membership over time folds away, closed at first, and the person's choice is kept under this key. */
+  membershipStorageKey?: string | null;
+  /** Shown instead of the table, e.g. the Screener's cards; the same rows in the same order. */
+  grid?: ((rows: Record<string, unknown>[], asOf: string, open: (ticker: string) => void) => ReactNode) | null;
+  /** Said when the query keeps no rows on the session, e.g. which counts to read. */
+  emptyText?: ((session: string) => string) | null;
+  /** The picked row's price under the membership chart, with its stock review. */
+  stockReview?: boolean;
   doc: V3Document;
   /** The editor's authoring data; with `onFieldsChange`, the table's columns edit the query (#833). */
   authoring?: V3Authoring | null;
@@ -114,7 +140,10 @@ export function V3UniverseResults({
   });
   const latest = datesQuery.data?.[0] ?? "";
 
-  const [pinnedDate, setPinnedDate] = useState<string | null>(null);
+  const [ownPinnedDate, setOwnPinnedDate] = useState<string | null>(null);
+  const pinnedDate = pageSession ? pageSession.value : ownPinnedDate;
+  const setPinnedDate = pageSession ? pageSession.pick : setOwnPinnedDate;
+  const [stockTicker, setStockTicker] = useState<string | null>(null);
   const [sortField, setSortField] = useState("");
   const [sortDir, setSortDir] = useState<OrderDirection>("desc");
   const [visible, setVisible] = useState(PAGE);
@@ -188,7 +217,7 @@ export function V3UniverseResults({
   const previewQuery = useQuery({
     queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, previewAsOf],
     queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, previewAsOf),
-    enabled: hasQuery && Boolean(chartWindow),
+    enabled: showAfterRules && hasQuery && Boolean(chartWindow),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,
@@ -198,7 +227,7 @@ export function V3UniverseResults({
   const previewError = previewQuery.isError ? errorText(previewQuery.error) : null;
 
   // The fallback, when the preview is refused or fails: a finished run of exactly this revision (#750).
-  const matchingRun = useMatchingRun(savedRevision).data ?? null;
+  const matchingRun = useMatchingRun(showAfterRules ? savedRevision : null).data ?? null;
   const runId = matchingRun?.runId ?? null;
   const runCounts = useRunMemberCounts(runId).data ?? null;
   // The run's decision that read this session's rows (its data date), if the run covers it.
@@ -295,11 +324,16 @@ export function V3UniverseResults({
   const shown = sectorRows.slice(0, visible);
   const shownSession = session || (noSession ? null : asOf);
 
+  const sessionHeading = (
+    <h3 data-testid="v3-universe-session" className={cn("text-xs font-semibold text-ink", !pageSession && "mr-auto")}>
+      {shownSession ? `Query rows on ${longDate(shownSession)}` : "Query rows"}
+      {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
+    </h3>
+  );
   return (
-    <section aria-label="Universe results" className="min-w-0 space-y-4" data-testid="v3-universe-results">
-      <section aria-label="Membership over time" data-testid="v3-universe-membership" className="min-w-0 space-y-1.5">
-        <h3 className="text-xs font-semibold">Membership over time</h3>
-        {latest ? (
+    <section aria-label="Universe results" className={cn("min-w-0", pageSession ? "space-y-2" : "space-y-4")} data-testid="v3-universe-results">
+      {(() => {
+        const chart = latest ? (
           <MembershipOverTime
             asOf={latest}
             fetchRange={(window) => fetchV3UniverseHistory(requestDoc, window)}
@@ -311,24 +345,40 @@ export function V3UniverseResults({
             memberLabel="Query rows"
             afterRules={afterRules}
             onWindowChange={setChartWindow}
+            priceTicker={stockReview ? (selectedTicker ?? null) : undefined}
+            onOpenTicker={stockReview ? setStockTicker : undefined}
           />
         ) : (
           <PanelState size="inline" testId="v3-universe-dates-state" status={panelStatus(datesQuery, { what: "the market dates" })} />
-        )}
-        <AfterRulesNote
-          preview={preview}
-          refusal={refusal}
-          error={previewError}
-          fromRun={fromRun}
-          updating={previewQuery.isFetching}
-        />
-      </section>
+        );
+        if (membershipStorageKey) {
+          return (
+            <div data-testid="v3-universe-membership" className="min-w-0">
+              <ScreenerMembershipHistory storageKey={membershipStorageKey}>{chart}</ScreenerMembershipHistory>
+            </div>
+          );
+        }
+        return (
+          <section aria-label="Membership over time" data-testid="v3-universe-membership" className="min-w-0 space-y-1.5">
+            <h3 className="text-xs font-semibold">Membership over time</h3>
+            {chart}
+            {showAfterRules ? (
+              <AfterRulesNote
+                preview={preview}
+                refusal={refusal}
+                error={previewError}
+                fromRun={fromRun}
+                updating={previewQuery.isFetching}
+              />
+            ) : null}
+          </section>
+        );
+      })()}
 
+      {pageSession ? null : (
       <div id={SESSION_PICKER_ID} className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <h3 data-testid="v3-universe-session" className="mr-auto text-xs font-semibold text-ink">
-          {shownSession ? `Query rows on ${longDate(shownSession)}` : "Query rows"}
-          {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
-        </h3>
+        {sessionHeading}
+        {(
         <label className="inline-flex items-center gap-1.5">
           <span className="sr-only sm:not-sr-only">Session</span>
           <input
@@ -340,7 +390,8 @@ export function V3UniverseResults({
             onChange={(event) => setPinnedDate(event.target.value || null)}
           />
         </label>
-        {pinnedDate ? (
+        )}
+        {pinnedDate && !pageSession ? (
           <Button
             type="button"
             variant="link"
@@ -352,6 +403,7 @@ export function V3UniverseResults({
           </Button>
         ) : null}
       </div>
+      )}
       {noSession ? (
         <p data-testid="v3-universe-funnel-no-session" className="text-[11px] text-muted-foreground">
           No screener session on or before {asOf}.
@@ -364,7 +416,7 @@ export function V3UniverseResults({
       ) : null}
 
 
-      {sectors.length > 0 && members?.sectors ? (
+      {sectorTable && sectors.length > 0 && members?.sectors ? (
         <UniverseSectorSummaryTable
           title="Sectors"
           sectors={sectors}
@@ -379,8 +431,13 @@ export function V3UniverseResults({
       ) : null}
 
       <section aria-label="Result table" className="min-w-0 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-[11px] text-muted-foreground">
-          <span>
+        <div
+          id={pageSession ? SESSION_PICKER_ID : undefined}
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-[11px] text-muted-foreground"
+        >
+          {/* With the page's date, the heading shares the count's line, so a row shows sooner (#1142). */}
+          {pageSession ? sessionHeading : null}
+          <span className={pageSession ? "mr-auto" : undefined}>
             {shownFunnelDate && !noSession ? (
               <>
                 <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
@@ -408,6 +465,22 @@ export function V3UniverseResults({
           ) : null}
         </div>
         {editColumns?.panel}
+        {emptyText && membersForDate && membersStatus.kind === "ready" && (members?.count ?? 0) === 0 && members?.as_of ? (
+          <p data-testid="v3-universe-no-rows" className="text-[12px] text-ink">
+            {emptyText(members.as_of)}
+          </p>
+        ) : null}
+        {grid ? (
+          membersStatus.kind !== "ready" ? (
+            <PanelState size="row" testId="v3-universe-rows-state" status={membersStatus} />
+          ) : (
+            grid(shown, members?.as_of ?? asOf, (picked) => {
+              const ticker = picked.trim().toUpperCase();
+              setSelectedTicker(ticker);
+              setReviewTicker(ticker);
+            })
+          )
+        ) : (
         <div data-testid="v3-universe-rows" className="min-w-0">
           <MembershipAsOfTable
             columns={tableColumns}
@@ -448,6 +521,7 @@ export function V3UniverseResults({
             <PanelState size="row" testId="v3-universe-rows-state" status={membersStatus} />
           ) : null}
         </div>
+        )}
         {visible < sectorRows.length ? (
           <Button
             type="button"
@@ -475,6 +549,9 @@ export function V3UniverseResults({
           }}
           onClose={() => setReviewTicker(null)}
         />
+      ) : null}
+      {stockTicker ? (
+        <MembershipTickerInspect ticker={stockTicker} asOfDate={members?.as_of ?? asOf} onClose={() => setStockTicker(null)} />
       ) : null}
     </section>
   );

@@ -1,77 +1,106 @@
 {
-  "version": 2,
-  "spine": "screener_price_tech_daily",
-  "select": [
-    "ticker",
-    "close",
-    "volume",
-    "avg_vol_50d",
-    "rs_rating",
-    "technical_rating",
-    "stage_code"
-  ],
-  "computed": [],
+  "type": "query",
+  "version": 3,
+  "from": "screener",
+  "fields": {
+    "ticker": {
+      "type": "ref",
+      "ns": "row",
+      "field": "ticker"
+    },
+    "close": {
+      "type": "ref",
+      "ns": "row",
+      "field": "close"
+    },
+    "volume": {
+      "type": "ref",
+      "ns": "row",
+      "field": "volume"
+    },
+    "avg_vol_50d": {
+      "type": "ref",
+      "ns": "row",
+      "field": "avg_vol_50d"
+    },
+    "rs_rating": {
+      "type": "ref",
+      "ns": "row",
+      "field": "rs_rating"
+    },
+    "technical_rating": {
+      "type": "ref",
+      "ns": "row",
+      "field": "technical_rating"
+    },
+    "stage_code": {
+      "type": "ref",
+      "ns": "row",
+      "field": "stage_code"
+    }
+  },
   "where": {
     "type": "all",
     "items": [
       {
         "type": "gt",
         "left": {
-          "type": "col",
-          "name": "volume"
+          "type": "ref",
+          "ns": "row",
+          "field": "volume"
         },
         "right": {
-          "type": "formula",
-          "op": "*",
-          "args": [
-            {
-              "type": "col",
-              "name": "avg_vol_50d"
-            },
-            {
-              "type": "lit",
-              "value": 2.0
-            }
-          ]
+          "type": "mul",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "avg_vol_50d"
+          },
+          "right": {
+            "type": "lit",
+            "value": 2.0
+          }
         }
       },
       {
         "type": "gte",
         "left": {
-          "type": "col",
-          "name": "high"
+          "type": "ref",
+          "ns": "row",
+          "field": "high"
         },
         "right": {
-          "type": "formula",
-          "op": "*",
-          "args": [
-            {
-              "type": "col",
-              "name": "high_52w"
-            },
-            {
-              "type": "lit",
-              "value": 0.85
-            }
-          ]
+          "type": "mul",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "high_52w"
+          },
+          "right": {
+            "type": "lit",
+            "value": 0.85
+          }
         }
       },
       {
         "type": "gt",
         "left": {
-          "type": "col",
-          "name": "close"
+          "type": "ref",
+          "ns": "row",
+          "field": "close"
         },
         "right": {
-          "type": "col",
-          "name": "sma50d"
+          "type": "ref",
+          "ns": "row",
+          "field": "sma50d"
         }
       },
       {
         "type": "gte",
         "left": {
-          "type": "col",
-          "name": "rs_rating"
+          "type": "ref",
+          "ns": "row",
+          "field": "rs_rating"
         },
         "right": {
           "type": "lit",
@@ -81,8 +110,9 @@
       {
         "type": "gte",
         "left": {
-          "type": "col",
-          "name": "avg_vol_50d"
+          "type": "ref",
+          "ns": "row",
+          "field": "avg_vol_50d"
         },
         "right": {
           "type": "lit",
@@ -93,9 +123,24 @@
   },
   "order_by": [
     {
-      "field": "rs_rating",
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "rs_rating"
+      },
       "direction": "desc"
+    },
+    {
+      "expr": {
+        "type": "ref",
+        "ns": "row",
+        "field": "ticker"
+      },
+      "direction": "asc"
     }
   ],
-  "limit_per_day": 50
+  "limit": {
+    "type": "lit",
+    "value": 50
+  }
 }

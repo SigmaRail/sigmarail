@@ -19,6 +19,13 @@ from .v3_examples import example
 
 pytestmark = pytest.mark.django_db
 
+# A saved screen is a version 3 query (ADR 0113 rule 1).
+SCREEN_QUERY = {
+    "type": "query", "version": 3, "from": "screener",
+    "fields": {"ticker": {"type": "ref", "ns": "row", "field": "ticker"}},
+    "where": None, "order_by": [], "limit": None,
+}
+
 
 def test_runtime_identity_reports_build_metadata_without_tenant_context(user, monkeypatch):
     client = APIClient()
@@ -964,7 +971,7 @@ def test_legacy_sqlite_account_metadata_is_imported_on_first_workspace_read(
     assert account.active is False
 
 
-def test_workspace_screen_list_is_scoped_and_keeps_legacy_screens_read_only(
+def test_workspace_screen_list_is_scoped_and_never_reads_the_retiring_service(
     user, tenant_factory, tenant_membership_factory
 ):
     from apps.sigmarail_bridge.models import WorkspaceScreen
@@ -973,79 +980,24 @@ def test_workspace_screen_list_is_scoped_and_keeps_legacy_screens_read_only(
     tenant_membership_factory(user=user, tenant=workspace)
     client = APIClient()
     client.force_authenticate(user=user)
-    legacy_request = httpx.Request("GET", "http://studio-api.internal:8001/api/screens/saved")
-    legacy_response = httpx.Response(
-        200,
-        request=legacy_request,
-        json={
-            "screens": [
-                {"id": "default", "name": "Built in", "is_system": True, "spec": {}},
-                {"id": "old-123", "name": "Legacy screen", "is_system": False, "spec": {}},
-            ]
-        },
-    )
     WorkspaceScreen.objects.create(
-        tenant=workspace,
-        created_by=user,
-        owner_user=user,
-        name="Workspace screen",
-        spec={"version": 1},
+        tenant=workspace, created_by=user, owner_user=user, name="Workspace screen", spec=SCREEN_QUERY,
     )
 
-    with patch("apps.sigmarail_bridge.views.dispatch_api_request", return_value=legacy_response):
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request") as legacy:
         response = client.get(
             "/api/screens/saved",
             HTTP_X_TENANT_ID=to_global_id("TenantType", workspace.id),
         )
+    legacy.assert_not_called()
 
     assert response.status_code == 200
     screens = response.json()["screens"]
     system_screens = [screen for screen in screens if screen.get("is_system")]
     assert sorted(str(screen["id"]) for screen in system_screens) == sorted(PACKAGED_SCREEN_IDS)
     assert [(screen["id"], screen.get("is_shared", False)) for screen in screens if not screen.get("is_system")] == [
-        ("shared:old-123", True),
         (str(WorkspaceScreen.objects.get(name="Workspace screen").id), False),
     ]
-
-
-def test_workspace_screen_list_marks_malformed_shared_catalog_unavailable(
-    user, tenant_factory, tenant_membership_factory
-):
-    from apps.sigmarail_bridge.models import WorkspaceScreen
-
-    workspace = tenant_factory()
-    tenant_membership_factory(user=user, tenant=workspace)
-    WorkspaceScreen.objects.create(
-        tenant=workspace,
-        created_by=user,
-        owner_user=user,
-        name="Workspace screen",
-        spec={"version": 1},
-    )
-    malformed_response = httpx.Response(
-        200,
-        request=httpx.Request("GET", "http://studio-api.internal:8001/api/screens/saved"),
-        json={"screens": None},
-    )
-    client = APIClient()
-    client.force_authenticate(user=user)
-
-    with patch("apps.sigmarail_bridge.views.dispatch_api_request", return_value=malformed_response):
-        response = client.get(
-            "/api/screens/saved",
-            HTTP_X_TENANT_ID=to_global_id("TenantType", workspace.id),
-        )
-
-    payload = response.json()
-    assert response.status_code == 200
-    assert payload["shared_catalog_available"] is False
-    assert "temporarily unavailable" in payload["shared_catalog_warning"]
-    assert "Built-in templates" in payload["shared_catalog_warning"]
-    screens = payload["screens"]
-    system_screens = [screen for screen in screens if screen.get("is_system")]
-    assert sorted(str(screen["id"]) for screen in system_screens) == sorted(PACKAGED_SCREEN_IDS)
-    assert all(screen.get("spec", {}).get("from") == "daily_screener" for screen in system_screens)
-    assert [screen["name"] for screen in screens if not screen.get("is_system")] == ["Workspace screen"]
 
 
 def test_workspace_screen_create_and_update_are_isolated_by_membership(
@@ -1063,7 +1015,7 @@ def test_workspace_screen_create_and_update_are_isolated_by_membership(
 
     created = client.post(
         "/api/screens/saved",
-        {"name": "Private screen", "spec": {"version": 1}},
+        {"name": "Private screen", "spec": SCREEN_QUERY},
         format="json",
         HTTP_X_TENANT_ID=to_global_id("TenantType", first_workspace.id),
     )
@@ -1075,7 +1027,7 @@ def test_workspace_screen_create_and_update_are_isolated_by_membership(
     outsider.force_authenticate(user=other_user)
     missing = outsider.put(
         f"/api/screens/saved/{screen_id}",
-        {"name": "Stolen", "spec": {"version": 2}},
+        {"name": "Stolen", "spec": SCREEN_QUERY},
         format="json",
         HTTP_X_TENANT_ID=to_global_id("TenantType", second_workspace.id),
     )
@@ -1092,7 +1044,7 @@ def test_saving_shared_screen_creates_workspace_copy(user, tenant, tenant_member
 
     response = client.put(
         "/api/screens/saved/shared:old-123",
-        {"name": "My copy", "description": "Private copy", "spec": {"version": 1}},
+        {"name": "My copy", "description": "Private copy", "spec": SCREEN_QUERY},
         format="json",
         HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
     )
@@ -1114,7 +1066,7 @@ def test_saved_screens_are_private_between_members_of_the_same_workspace(
     owner_client.force_authenticate(user=user)
     created = owner_client.post(
         "/api/screens/saved",
-        {"name": "Private screen", "spec": {"version": 1}},
+        {"name": "Private screen", "spec": SCREEN_QUERY},
         format="json",
         HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
     )
@@ -1133,7 +1085,7 @@ def test_saved_screens_are_private_between_members_of_the_same_workspace(
         listed = other_client.get("/api/screens/saved", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
     hidden = other_client.put(
         f"/api/screens/saved/{created.json()['id']}",
-        {"name": "Changed", "spec": {"version": 2}},
+        {"name": "Changed", "spec": SCREEN_QUERY},
         format="json",
         HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
     )

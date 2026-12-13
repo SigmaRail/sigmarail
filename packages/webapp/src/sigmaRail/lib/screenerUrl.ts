@@ -27,6 +27,20 @@ import {
   type AstNode,
 } from "./screenAst";
 import type { AppliedFilterGroup, IrWhereNode } from "../types";
+import type { V3Query } from "../components/strategyV3/v3Document";
+
+/** An edited screen's version 3 query, as JSON (#1142). */
+const QUERY_PARAM = "q";
+
+function readQuery(raw: string | null): V3Query | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === "object" && value.type === "query" && value.version === 3 ? (value as V3Query) : null;
+  } catch {
+    return null;
+  }
+}
 
 export const LEGACY_FILTERS_PARAM = "filters";
 const LEGACY_CODEC = "v1";
@@ -47,6 +61,8 @@ export type ScreenerUrlState = {
   where: AstNode | null;
   /** The same tree as editable chips, for the editor's display model. */
   filters: AppliedFilterGroup[] | null;
+  /** An edited screen's version 3 query (#1142): the screen, with the reference as its origin. */
+  query?: V3Query | null;
 };
 
 export const EMPTY_SCREENER_URL_STATE: ScreenerUrlState = {
@@ -59,6 +75,7 @@ export const EMPTY_SCREENER_URL_STATE: ScreenerUrlState = {
   deprecated: false,
   where: null,
   filters: null,
+  query: null,
 };
 
 const OPS: Record<string, string> = { gt: ">", gte: ">=", lt: "<", lte: "<=", eq: "=" };
@@ -328,6 +345,7 @@ export function readScreenerState(search: string): ScreenerUrlState {
     deprecated: params.get("deprecated") === "1" || params.get("deprecated") === "true",
     where,
     filters: where ? extractAppliedFilterGroups(astToWhere(where) as IrWhereNode) : null,
+    query: readQuery(params.get(QUERY_PARAM)),
   };
 }
 
@@ -369,6 +387,7 @@ export function buildScreenerSearch(
     for (const [key, value] of pairs) add(key, value);
   }
 
+  if (state.query) parts.push(`${QUERY_PARAM}=${encodeURIComponent(JSON.stringify(state.query))}`);
   if (state.asOf && state.asOf !== opts.today) add("as_of", state.asOf);
   if (state.view) add("view", state.view);
   if (state.universe && state.universe !== "all") add("universe", state.universe);

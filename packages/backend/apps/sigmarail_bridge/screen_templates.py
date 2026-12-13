@@ -13,70 +13,31 @@ from rest_framework.views import APIView
 from .views import _workspace_for_request
 
 
+def _is_v3_query(spec: Any) -> bool:
+    return isinstance(spec, dict) and spec.get("type") == "query" and spec.get("version") == 3
+
+
 @lru_cache(maxsize=1)
 def _load_catalog() -> dict[str, Any]:
-    # SigmaRail owns the built-in v1 screener specs. Read that catalog directly
-    # instead of depending on a generated JSON bundle that is not shipped with
-    # the application image.
+    """The built-in screens: each one's version 3 query (ADR 0113 rules 1 and 4).
+
+    SigmaRail owns the catalog and serves only version 3 bodies; a retired screen is not in it.
+    The one listed id with no definition yet has no query, so it is not a screen here.
+    """
     from sigmarail.features.template_catalog import list_templates, summary_row
 
     templates: list[dict[str, Any]] = []
     details: dict[str, dict[str, Any]] = {}
-    records = list_templates(kind="screener", include_body=True)
-    for record in records:
+    for record in list_templates(kind="screener", include_body=True):
         spec = record.get("body")
-        if (
-            not isinstance(spec, dict)
-            or spec.get("version") != 1
-            or spec.get("from") != "daily_screener"
-        ):
-            continue
         template_id = record.get("id")
-        if not isinstance(template_id, str) or not template_id:
+        if not _is_v3_query(spec) or not isinstance(template_id, str) or not template_id:
             continue
+        if template_id in details or not isinstance(record.get("title"), str) or not record["title"]:
+            raise ValueError(f"invalid or duplicate screen template {template_id!r}")
         templates.append(summary_row(record))
-        details[template_id] = {
-            "id": template_id,
-            "screen_ir": "universe_query_v1",
-            "spec": spec,
-        }
-
-    # Preserve the established UI ids as aliases for their SigmaRail presets.
-    preset_aliases = {
-        "minervini_trend_template": ("minervini_tt", "Minervini Trend Template (Standard)"),
-        "canslim_template": ("canslim", "CANSLIM Leader Filter"),
-    }
-    for alias, (target, label) in preset_aliases.items():
-        if target not in details:
-            continue
-        templates.append({"id": alias, "label": label, "status": "active"})
-        details[alias] = {**details[target], "id": alias}
-
-    template_ids: set[str] = set()
-    for template in templates:
-        if not isinstance(template, dict):
-            raise ValueError("invalid screen template summary")
-        template_id = template.get("id")
-        if not isinstance(template_id, str) or not template_id or template_id in template_ids:
-            raise ValueError("invalid or duplicate screen template id")
-        if not isinstance(template.get("label"), str) or not template["label"]:
-            raise ValueError("screen template label is required")
-        template_ids.add(template_id)
-
-    if template_ids != set(details):
-        raise ValueError("screen template summaries and details do not match")
-    for template_id, detail in details.items():
-        spec = detail.get("spec") if isinstance(detail, dict) else None
-        if (
-            not isinstance(detail, dict)
-            or detail.get("id") != template_id
-            or not isinstance(spec, dict)
-            or spec.get("version") != 1
-            or spec.get("from") != "daily_screener"
-            or not isinstance(spec.get("where"), dict)
-        ):
-            raise ValueError(f"invalid universe query document for template {template_id!r}")
-    return {"schema_version": 1, "templates": templates, "details": details}
+        details[template_id] = {"id": template_id, "spec": spec}
+    return {"schema_version": 3, "templates": templates, "details": details}
 
 
 def packaged_universe_screens() -> list[dict[str, Any]]:
@@ -96,7 +57,6 @@ def packaged_universe_screens() -> list[dict[str, Any]]:
                 "name": summary["label"],
                 "description": summary.get("description", ""),
                 "spec": detail["spec"],
-                "screen_ir": detail.get("screen_ir", "universe_query_v1"),
                 "is_system": True,
                 "is_shared": False,
                 "source_template_id": template_id,
@@ -104,6 +64,30 @@ def packaged_universe_screens() -> list[dict[str, Any]]:
             }
         )
     return screens
+
+
+def screen_presets() -> list[dict[str, Any]]:
+    """The built-in screens for ``GetSigmaRailScreenPresets``: id, title, description, status, query."""
+    catalog = _load_catalog()
+    return [
+        {
+            "id": template["id"],
+            "title": template["label"],
+            "description": template.get("description", ""),
+            "status": template["status"],
+            "query": catalog["details"][template["id"]]["spec"],
+        }
+        for template in catalog["templates"]
+    ]
+
+
+def screen_preset(preset_id: str) -> dict[str, Any] | None:
+    """One built-in screen's id and version 3 query, by id or older short name; None when none."""
+    from sigmarail.features.template_catalog import resolve_template_id
+
+    tid = resolve_template_id(str(preset_id or "").strip().lower())
+    detail = _load_catalog()["details"].get(tid)
+    return None if detail is None else {"id": tid, "query": detail["spec"]}
 
 
 def _catalog_response(request: Request) -> tuple[dict[str, Any] | None, Response | None]:

@@ -442,7 +442,8 @@ function ConditionBody({ sentence, counts, chart }: { sentence: ReactNode; count
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
       {text}
-      <span className="shrink-0 xl:text-right">{counts}</span>
+      {/* The counts' own size, not the page's 24 px line: a five-condition screen keeps a result row in view (#1142). */}
+      <span className="shrink-0 text-[11px] leading-tight xl:text-right">{counts}</span>
     </div>
   );
 }
@@ -469,9 +470,21 @@ function ScreenForEditor({
   conditionChart?: (path: string, condition: V3Expr) => ReactNode;
 }) {
   const sentence = useSentences();
+  const view = useExprView();
   // The Expression editor dialog edits one condition as text (ADR 0107 rule 7): a row's, a new
   // one's, or the whole filter's when it isn't one `all`.
   const [editing, setEditing] = useState<{ kind: "item"; i: number } | { kind: "new" } | { kind: "where" } | null>(null);
+  // A page can ask for a new condition from outside the list, as `+ Condition` does: by opening
+  // the add path in the surrounding view (#1142, the Screener's first step).
+  const addPath = `${paths.where}.items:add`;
+  const addAsked = view?.isOpen(addPath) ?? false;
+  const canAdd = where == null || (where.type === "all" && Array.isArray(where.items));
+  useEffect(() => {
+    if (!addAsked) return;
+    view?.setOpen(addPath, false);
+    if (canAdd) setEditing({ kind: "new" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addAsked]);
   const [dragged, setDragged] = useState<number | null>(null);
   // A removed condition can be put back for about 8 seconds (#833 review).
   // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
