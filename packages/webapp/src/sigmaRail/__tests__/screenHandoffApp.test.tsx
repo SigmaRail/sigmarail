@@ -1,0 +1,111 @@
+/**
+ * #1142 e2e at 2f474a6a: Screens → Use in strategy, in the whole app, after a strategy with an
+ * unsaved edit was open. The screen goes into a new draft; the last strategy is never reopened over
+ * it (#998 item 1), and its edit stays kept. Only the network is mocked.
+ */
+import { readFileSync } from "fs";
+import { join } from "path";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { BrowserRouter } from "react-router-dom";
+
+import { fetchTemplate } from "../api/screens";
+import { fetchV3Authoring, validateV3Document } from "../api/strategyV3";
+import SigmaRailApplication from "../App";
+import { writeLastStrategy } from "../lib/lastStrategy";
+import { fetchBacktestSpecDetail } from "../api/backtests";
+import { readDraft, writeDraft } from "../components/strategyV3/v3Draft";
+
+jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path.replace(/^\/+/, "")}` }));
+jest.mock("@sb/webapp-tenants/providers/currentTenantProvider/currentTenantProvider.hook", () => ({
+  useCurrentTenant: () => ({ data: { id: "tenant-1" } }),
+}));
+jest.mock("../lib/webmcpProvider", () => ({ initWebMCP: jest.fn() }));
+jest.mock("../api/screens", () => ({
+  previewIr: jest.fn(),
+  previewScreen: jest.fn().mockResolvedValue({ rows: [], count: 0 }),
+  fetchAsOfRange: jest.fn().mockResolvedValue(["2026-12-07"]),
+  fetchScreenSparklines: jest.fn().mockResolvedValue({ series: {} }),
+  fetchTemplates: jest.fn().mockResolvedValue([{ id: "high_rs", label: "High Relative Strength" }]),
+  fetchTemplate: jest.fn(),
+  fetchPresets: jest.fn().mockResolvedValue([]),
+  fetchFields: jest.fn().mockResolvedValue([]),
+  fetchSavedScreens: jest.fn().mockResolvedValue({ screens: [] }),
+  fetchTurnover: jest.fn(),
+  createSavedScreen: jest.fn(),
+  updateSavedScreen: jest.fn(),
+  deleteSavedScreen: jest.fn(),
+}));
+jest.mock("../api/strategyV3", () => ({
+  ...jest.requireActual("../api/strategyV3"),
+  fetchV3Authoring: jest.fn(),
+  validateV3Document: jest.fn(),
+  fetchV3UniverseMembers: jest.fn(() => new Promise(() => {})),
+  fetchV3UniverseHistory: jest.fn(() => new Promise(() => {})),
+}));
+jest.mock("../api/universeFunnel", () => ({ fetchUniverseFunnel: jest.fn(() => new Promise(() => {})), UniverseFunnelError: class extends Error {} }));
+jest.mock("../components/workbench/MembershipOverTime", () => ({ MembershipOverTime: () => null }));
+jest.mock("../components/workbench/ScreenerMembershipHistory", () => ({ ScreenerMembershipHistory: () => null }));
+jest.mock("../api/backtests");
+jest.mock("../api/live");
+jest.mock("../api/evidence");
+jest.mock("../lib/tenantRequest", () => ({ ...jest.requireActual("../lib/tenantRequest"), getActiveTenantId: () => "tenant-1" }));
+
+const HIGH_RS = {
+  type: "query",
+  version: 3,
+  from: "screener",
+  fields: { ticker: { type: "ref", ns: "row", field: "ticker" } },
+  where: { type: "all", items: [{ type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 90 } }] },
+  order_by: [{ expr: { type: "ref", ns: "row", field: "ticker" }, direction: "asc" }],
+  limit: { type: "lit", value: 50 },
+};
+const EXAMPLE = JSON.parse(
+  readFileSync(join(__dirname, "../../../../sigmarail-spec/examples/v3/trend-template-breakout.json"), "utf-8"),
+);
+const AUTHORING = JSON.parse(
+  readFileSync(join(__dirname, "../../../../sigmarail-spec/tests/fixtures/editing/authoring.json"), "utf-8"),
+);
+
+beforeEach(() => {
+  window.localStorage.clear();
+  (fetchV3Authoring as jest.Mock).mockResolvedValue(AUTHORING);
+  (validateV3Document as jest.Mock).mockResolvedValue({ valid: true, diagnostics: [], expressions: {} });
+  (fetchBacktestSpecDetail as jest.Mock).mockImplementation(async (id: string) => ({
+    ir_id: id, schema_status: "v3", spec: EXAMPLE, ir_content_hash: "h1", title: EXAMPLE.name,
+  }));
+  (fetchTemplate as jest.Mock).mockImplementation(async (id: string) => ({ id, label: "High Relative Strength", spec: HIGH_RS }));
+});
+
+it("Use in strategy opens a new draft from the screen and keeps it, not the strategy last open", async () => {
+  // A strategy was open before Screens (the e2e's "E2E screen to strategy").
+  writeLastStrategy("last-strategy");
+  // Its unsaved edit, kept in this browser when the person left it.
+  writeDraft("last-strategy", { doc: { ...EXAMPLE, name: "Edited" }, base: EXAMPLE, baseHash: "h1", savedAt: "2026-12-13T18:46:21Z" } as never);
+  window.history.replaceState(null, "", "/en/strategies/last-strategy?slot=settings");
+  render(
+    <BrowserRouter>
+      <SigmaRailApplication />
+    </BrowserRouter>,
+  );
+  expect(await screen.findByTestId("strategy-status", {}, { timeout: 5_000 })).toBeInTheDocument();
+  // The side rail's Screener link, in the same page.
+  await act(async () => {
+    window.history.pushState(null, "", "/en/screens");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() => expect(screen.queryByTestId("strategy-status")).toBeNull());
+  await act(async () => {
+    window.history.replaceState(null, "", "/en/screens?template=high_rs&view=list");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await screen.findByTestId("screen-query", {}, { timeout: 5_000 });
+  fireEvent.click(screen.getByRole("button", { name: "Use in strategy" }));
+  // The screen became a new draft, and stays: the strategy last open isn't reopened over it.
+  expect(await screen.findByText(/New draft from the screen “High Relative Strength”/, {}, { timeout: 5_000 })).toBeInTheDocument();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+  expect(`${window.location.pathname}${window.location.search}`).toBe("/en/strategies?new=blank&slot=universe");
+  expect(screen.queryByText(/New draft from the screen/)).toBeInTheDocument();
+  expect(fetchBacktestSpecDetail).toHaveBeenCalledTimes(1);
+  // The strategy left behind keeps its unsaved edit in this browser.
+  expect(readDraft("last-strategy")?.doc.name).toBe("Edited");
+}, 20_000);

@@ -165,7 +165,7 @@ export function stockChartPath(ticker: string, opts: { asOf?: string | null; fro
  */
 export function chartSearch(search: string, asOf: string | null | undefined, today: string): string {
   const params = new URLSearchParams(search);
-  for (const key of ["ticker", "template", "preset", "screen", "filters", "view", "universe", "deprecated"]) {
+  for (const key of ["ticker", "template", "preset", "screen", "filters", "view", "universe", "deprecated", "q"]) {
     params.delete(key);
   }
   const pinned = parseChartOrigin(params.get("from")) !== null;
