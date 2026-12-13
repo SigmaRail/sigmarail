@@ -1,5 +1,10 @@
 """Map screen_stocks L7 presets to universe_query_v1 documents.
 
+Only the presets whose screen doesn't convert to a version 3 query are left: each one that does
+is a built-in screen in ``sigmarail/templates/screens`` as its version 3 query, and its version 1
+body here is deleted (ADR 0113 rule 4, #1142). ``screen_stocks`` runs its SQL for those. Stage 4
+(#1144) deletes this module.
+
 Contract alignment: predicates mirror ``platform_tools._SCREEN_PRESETS`` so
 Studio compose/backtest can use the same criteria as MCP ``screen_stocks``.
 """
@@ -69,16 +74,8 @@ def _all(*items: dict[str, Any]) -> dict[str, Any]:
     return {"type": "all", "items": list(items)}
 
 
-def _any(*items: dict[str, Any]) -> dict[str, Any]:
-    return {"type": "any", "items": list(items)}
-
-
 def _not_eq(col: str, value: Any) -> dict[str, Any]:
     return {"type": "not", "item": _cmp("eq", col, value)}
-
-
-def _formula(op: str, *args: dict[str, Any]) -> dict[str, Any]:
-    return {"type": "formula", "op": op, "args": list(args)}
 
 
 def _spec(
@@ -105,23 +102,6 @@ def _spec(
 
 
 _PRESET_IR: dict[str, dict[str, Any]] = {
-    "leaders": _spec(
-        where=_all(
-            _cmp("gte", "rs_rating", 80),
-            _cmp("gte", "overall_score", 70),
-            _cmp("gte", "closeadj", 5.0),
-        ),
-        order_field="overall_score",
-        select=_EQUITY_SELECT,
-    ),
-    "minervini_tt": _spec(
-        where=_all(
-            _cmp("eq", "minervini_tt_all_conditions_full", 1),
-            _cmp("gte", "closeadj", 5.0),
-        ),
-        order_field="rs_rating",
-        select=_EQUITY_SELECT + ["minervini_tt_all_conditions_full"],
-    ),
     "canslim": _spec(
         where=_all(
             _cmp("eq", "screen_eps_quarterly", 1),
@@ -144,100 +124,9 @@ _PRESET_IR: dict[str, dict[str, Any]] = {
         order_field="overall_score",
         select=_EQUITY_SELECT + ["has_vcp_setup"],
     ),
-    "vcp_triad_coiling": _spec(
-        where=_all(
-            _cmp("lte", "vcp_atr_compression_5d_90d", 0.40),
-            _cmp("lte", "vcp_volume_dryup_5d_90d", 0.70),
-            _cmp("gte", "vcp_proximity_90d", 0.90),
-            _cmp("gte", "rs_rating", 70),
-            _cmp("eq", "is_stage_2_advancing", 1),
-            _cmp("gte", "closeadj", 5.0),
-        ),
-        order_field="setup_quality_rating",
-        select=_EQUITY_SELECT
-        + [
-            "setup_quality_rating",
-            "vcp_atr_compression_5d_90d",
-            "vcp_volume_dryup_5d_90d",
-            "vcp_proximity_90d",
-            "is_stage_2_advancing",
-        ],
-    ),
-    "setup_quality_leaders": _spec(
-        where=_all(
-            _cmp("gte", "setup_quality_rating", 70),
-            _cmp("gte", "rs_rating", 80),
-            _cmp("eq", "is_stage_2_advancing", 1),
-            _cmp("gte", "closeadj", 5.0),
-        ),
-        order_field="setup_quality_rating",
-        select=_EQUITY_SELECT + ["setup_quality_rating", "is_stage_2_advancing"],
-    ),
-    "high_rs": _spec(
-        where=_all(
-            _cmp("gte", "rs_rating", 90),
-            _cmp("gte", "closeadj", 5.0),
-        ),
-        order_field="rs_rating",
-        select=_EQUITY_SELECT,
-    ),
-    "julian_komar": _spec(
-        where=_all(
-            _cmp("gte", "close", 1.0),
-            _cmp("gte", "atr_14_pct", 4.5),
-            _cmp("eq", "price_70pct_above_52w_low", 1),
-            _cmp("gt", "perf_3m", 0.0),
-            _cmp("gt", "perf_6m", 0.0),
-            _cmp("gt", "close", _col("sma50d")),
-            _cmp("gte", "sma10d", _col("sma20d")),
-            _cmp("gte", _formula("*", _col("close"), _col("avg_vol_30d")), 10000000.0),
-        ),
-        order_field="perf_3m",
-        select=_EQUITY_SELECT
-        + [
-            "price_70pct_above_52w_low",
-            "perf_3m",
-            "perf_6m",
-            "sma10d",
-            "sma20d",
-            "avg_vol_30d",
-        ],
-    ),
-    "inst_accumulating": _spec(
-        where=_all(
-            _cmp("eq", "inst_calendardate_complete", 1),
-            _cmp("gte", "inst_shrholders_qoq_delta", 3),
-        ),
-        order_field="inst_shrholders_qoq_delta",
-        select=_OWNERSHIP_SELECT,
-    ),
-    "inst_accumulating_strong": _spec(
-        where=_all(
-            _cmp("eq", "inst_calendardate_complete", 1),
-            _cmp("gte", "inst_shrholders_qoq_delta", 10),
-        ),
-        order_field="inst_shrholders_qoq_delta",
-        select=_OWNERSHIP_SELECT,
-    ),
     "insider_cluster_buy": _spec(
         where=_all(_cmp("eq", "insider_cluster_buy_flag", 1)),
         order_field="insider_net_buy_value_90d",
-        select=_OWNERSHIP_SELECT,
-    ),
-    "insider_net_buy": _spec(
-        where=_all(
-            _cmp("eq", "insider_sentiment_90d", "net_buy"),
-            _cmp("gte", "insider_officer_buys_90d", 1),
-        ),
-        order_field="insider_net_buy_value_90d",
-        select=_OWNERSHIP_SELECT,
-    ),
-    "insider_selling": _spec(
-        where=_any(
-            _cmp("eq", "insider_sentiment_90d", "net_sell"),
-            _cmp("gte", "insider_open_sells_90d", 2),
-        ),
-        order_field="insider_open_sells_90d",
         select=_OWNERSHIP_SELECT,
     ),
     "capex_reinvesting": _spec(
