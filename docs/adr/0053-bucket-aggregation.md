@@ -1,6 +1,6 @@
 # 0053. Long ranges aggregate every session in a calendar bucket; no single day stands for a bucket
 
-- **Status:** Accepted (2026-12-02, #258), by the Lead (ADR 0048)
+- **Status:** Accepted (2026-12-02, #258), by the Lead (ADR 0048); the sector-range reader replaced by [0114](0114-condition-counts-every-session.md) ([0113](0113-one-v3-query-for-screener-and-universe.md) rule 7)
 - **Date:** 2026-12-02
 - **Context doc:** [strategy-expression-architecture.md §4.3 Metrics](../architecture/strategy-expression-architecture.md#43-metrics). Builds on 0003, 0051 and 0052. Issue #257.
 

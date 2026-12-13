@@ -1,6 +1,6 @@
 # 0071. The version 3 `screener` source reads the screener's sibling tables, so a built-in screen is a Universe query
 
-- **Status:** Accepted
+- **Status:** Accepted; rule 7 superseded by [0113](0113-one-v3-query-for-screener-and-universe.md)
 - **Date:** 2026-12-08
 - **Amended:** 2026-12-11 (#622, #983), rule 5, accepted by the Lead 2026-12-11 (ADR 0065 rule 8): a sibling table's columns join one by one, each when its own input lineage is known by the session's close, instead of the whole table or none. Cost: one lineage function and its package test in the Spec, and a point-in-time list in data-sources.md; no table, populate or backfill. The rest of the record is unchanged.
 - **Refined by:** [0106](0106-fundamental-ratings-read-point-in-time-inputs.md) (accepted 2026-12-11, #1013), rule 5's check: a list entry may name the transforms it holds for, and `ticker_classification_daily` is listed with 0047 as its rule.
