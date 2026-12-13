@@ -19,6 +19,7 @@
  *   checking          empty or malformed answer     check-failed      "…the check came back empty." Retry; Save off
  *   any               the opened text's check fails check-failed      why, and Retry, whatever the text; Save off
  *   editing           complete answers with names   suggesting        the list; diagnostics on that word hidden
+ *   suggesting        check faults only that word   suggesting        "Pick a name from the list, or keep typing."
  *   suggesting        a name chosen                 editing           its spelling in place of the word
  *   suggesting        a name with no spelling       editing           "Couldn't add that field…" Retry; text unchanged
  *   editing           Save (tree differs, clean)    closed            the node at this path replaced
@@ -89,6 +90,11 @@ export type V3ConditionDialogProps = {
   /** The document place the text is checked at, e.g. `universe.query.where` (ADR 0107 rule 5). */
   site: string;
   doc: V3Document;
+  /**
+   * A condition written for this site, shown as the empty text box's example. The caller that names
+   * the site names it too, so an example never uses a name the site can't read; none, no example.
+   */
+  example?: string;
   /** The condition's served sentence, shown when it opens read-only. */
   sentence?: ReactNode;
   onSave: (next: V3Expr) => void;
@@ -123,6 +129,7 @@ function ConditionBody({
   value,
   site,
   doc,
+  example,
   sentence,
   onSave,
   onClose,
@@ -149,6 +156,11 @@ function ConditionBody({
   // The latest text, for work that finishes after a round trip.
   const latestText = useRef(text);
   latestText.current = text;
+  const latestCaret = useRef(caret);
+  latestCaret.current = caret;
+  // A Retry for an unspelled name, stopped when it is retried again, the text changes or the dialog closes.
+  const retryAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => retryAbort.current?.abort(), []);
   // The stored condition by content: a new object for the same condition does not reopen it.
   const valueKey = useMemo(() => (value ? canonicalTree(value) : ""), [value]);
   const opened = typeof printed === "object" ? printed.text ?? "" : "";
@@ -316,9 +328,13 @@ function ConditionBody({
   const retryInsert = (s: ServedSuggestion) => {
     if (!offered) return;
     const asked = offered;
-    completeExpression(asked.text, asked.caret, site, doc).then(
+    retryAbort.current?.abort();
+    const abort = new AbortController();
+    retryAbort.current = abort;
+    completeExpression(asked.text, asked.caret, site, doc, abort.signal).then(
       (answer) => {
-        if (latestText.current !== asked.text) return;
+        // Only for the text and caret it asked about, like the completion each change asks for.
+        if (abort.signal.aborted || latestText.current !== asked.text || latestCaret.current !== asked.caret) return;
         setOffered({ ...asked, answer });
         const again = answer.suggestions.find((o) => o.ns === s.ns && o.name === s.name);
         if (again && typeof again.text === "string" && again.text && answer.word) {
@@ -422,11 +438,12 @@ function ConditionBody({
               aria-controls={acOpen ? "v3-condition-suggestions" : undefined}
               aria-expanded={acOpen}
               value={text}
-              placeholder="For example: px.close >= 10"
+              placeholder={example ? `For example: ${example}` : undefined}
               className="w-full resize-y rounded border border-line bg-surface px-2 py-1.5 font-mono text-[12px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
               onChange={(event) => {
                 const at = event.target.selectionStart ?? event.target.value.length;
                 setText(event.target.value);
+                retryAbort.current?.abort();
                 setUnspelled(null);
                 setCaret(at);
                 setTyped({ text: event.target.value, caret: at });
@@ -488,11 +505,12 @@ function ConditionBody({
                 </button>
               </p>
             ) : current && shown.length ? (
-              // Ink on the dialog's own surface, marked by a warning edge, reads in both themes.
+              // Ink on the dialog's own surface; the amber edge and underline are 5.0:1 on the light
+              // surface (amber-700) and 11.9:1 on the dark one (amber-400).
               <ul
                 role="alert"
                 data-testid="condition-diagnostics"
-                className="space-y-1 rounded border border-line border-l-4 border-l-warn bg-surface px-2 py-1.5 text-[12px] text-ink"
+                className="space-y-1 rounded border border-line border-l-4 border-l-amber-700 bg-surface dark:border-l-amber-400 px-2 py-1.5 text-[12px] text-ink"
               >
                 {shown.map((d, i) => (
                   <li key={`${d.code}-${i}`} data-diagnostic-path={d.path}>
@@ -504,7 +522,7 @@ function ConditionBody({
                         className="ml-1 font-mono text-ink hover:underline"
                         onClick={() => selectSpan(d)}
                       >
-                        <mark className="bg-transparent text-ink underline decoration-warn decoration-wavy underline-offset-2">
+                        <mark className="bg-transparent text-ink underline decoration-amber-700 decoration-wavy dark:decoration-amber-400 underline-offset-2">
                           {text.slice(d.span[0], d.span[1])}
                         </mark>
                       </button>
@@ -512,6 +530,11 @@ function ConditionBody({
                   </li>
                 ))}
               </ul>
+            ) : current && acOpen && diagnostics.length ? (
+              // Every diagnostic is about the word in the list: the list is the next step.
+              <p data-testid="condition-picking" className="text-ink-muted">
+                Pick a name from the list, or keep typing.
+              </p>
             ) : current && !diagnostics.length && current.result_type ? (
               <>
                 <p data-testid="condition-result-type" className="text-ink-muted">

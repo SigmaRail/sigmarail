@@ -692,6 +692,7 @@ function ScreenForEditor({
         title={dialog?.title ?? ""}
         value={dialog?.value ?? null}
         site="universe.query.where"
+        example="px.close >= 10"
         doc={doc}
         sentence={dialog?.value ? sentence(dialog.value, dialog.path) : null}
         onClose={closeEditors}

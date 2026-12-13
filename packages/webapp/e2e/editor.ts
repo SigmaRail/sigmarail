@@ -162,8 +162,23 @@ async function expectSuggestionsInView(page: Page, dialog: Locator, text: Locato
     }
     await text.press('Escape');
     await expect(list).toHaveCount(0);
+    if (width === 768) await expectTouchTargets(dialog, width);
   }
   if (original) await page.setViewportSize(original);
+}
+
+/** Close, Cancel and Save are at least 44px each way, measured in the browser. */
+async function expectTouchTargets(dialog: Locator, width: number): Promise<void> {
+  const targets = {
+    Close: dialog.getByRole('button', { name: 'Close', exact: true }).last(),
+    Cancel: dialog.getByRole('button', { name: 'Cancel', exact: true }),
+    Save: dialog.getByRole('button', { name: 'Save condition', exact: true }),
+  };
+  for (const [name, target] of Object.entries(targets)) {
+    const box = (await target.boundingBox())!;
+    expect(box.height, `${name} height at ${width}px`).toBeGreaterThanOrEqual(44);
+    expect(box.width, `${name} width at ${width}px`).toBeGreaterThanOrEqual(44);
+  }
 }
 
 async function fillConditionDialog(page: Page, item: Expr, existing: boolean): Promise<void> {
