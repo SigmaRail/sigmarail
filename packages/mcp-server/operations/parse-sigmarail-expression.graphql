@@ -4,8 +4,9 @@
 # with its table's prefix (px, fd, rt, st or ow); other values as param.<name>, def.<name> or pos.<field>. Operators are
 # and, or, not, in, > >= < <= == !=, + - * /; other nodes are calls, such as rank(px.close, desc) or lag(px.close, 5).
 # Returns tree (the expression as the document stores it, or null when the text does not read), result_type (bool,
-# number or string, or null) and diagnostics, each with span: the [start, end) characters of the text it is about.
-# No diagnostics means the expression passes the check a save runs at that place. PrintSigmaRailExpression is the reverse.
+# number or string, or null), diagnostics, each with span: the [start, end) characters of the text it is about, and
+# sentence: the expression in words, or null unless there are no diagnostics. No diagnostics means the expression
+# passes the check a save runs at that place. PrintSigmaRailExpression is the reverse.
 query ParseSigmaRailExpression($tenantId: ID!, $text: String!, $site: String!, $document: GenericScalar!) {
   sigmarailExpressionParse(tenantId: $tenantId, text: $text, site: $site, document: $document)
 }

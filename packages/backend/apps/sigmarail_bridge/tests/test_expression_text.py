@@ -20,6 +20,13 @@ PARSE_FALLBACK = """
     sigmarailExpressionParse(tenantId: $tenantId, text: $text, site: $site, document: $document)
   }
 """
+COMPLETE_QUERY = """
+  query CompleteSigmaRailExpression(
+    $tenantId: ID!, $text: String!, $caret: Int!, $site: String!, $document: GenericScalar!
+  ) {
+    sigmarailExpressionComplete(tenantId: $tenantId, text: $text, caret: $caret, site: $site, document: $document)
+  }
+"""
 PRINT_FALLBACK = """
   query PrintSigmaRailExpression($tenantId: ID!, $expression: GenericScalar!) {
     sigmarailExpressionPrint(tenantId: $tenantId, expression: $expression)
@@ -92,6 +99,8 @@ def test_parse_returns_the_stored_tree_and_its_type(member, tenant):
         },
         "result_type": "bool",
         "diagnostics": [],
+        # The sentence the strategy's rows show, with each field's served title.
+        "sentence": "Close, split-adjusted (price) is above 20 and Relative strength rating (percentile 0-100) is at least 80",
     }
 
 
@@ -108,6 +117,7 @@ def test_a_condition_checks_on_a_draft_whose_overflow_choice_is_still_empty(memb
         },
         "result_type": "bool",
         "diagnostics": [],
+        "sentence": "Close, split-adjusted (price) is above 20",
     }
 
 
@@ -125,6 +135,7 @@ def test_text_that_does_not_read_gives_no_tree_and_a_spanned_diagnostic(member, 
                 "span": [11, 11],
             }
         ],
+        "sentence": None,
     }
 
 
@@ -137,6 +148,8 @@ def test_a_check_diagnostic_carries_the_span_of_the_node_it_names(member, tenant
         "right": {"type": "ref", "ns": "foo", "field": "bar"},
     }
     assert answer["result_type"] is None
+    # A text with diagnostics has no sentence: it is not yet a condition the strategy could hold.
+    assert answer["sentence"] is None
     assert answer["diagnostics"] == [
         {
             "code": "namespace_not_allowed",
@@ -158,6 +171,7 @@ def test_a_rule_condition_is_checked_with_its_slot(member, tenant):
         },
         "result_type": "bool",
         "diagnostics": [],
+        "sentence": "Return since entry is at most -0.08",
     }
     # The same text in the Universe query reads a namespace that place does not have.
     where = _parse(tenant, member, "pos.return <= -0.08", "universe.query.where", document)
@@ -185,6 +199,7 @@ def test_a_place_the_document_lacks_is_refused_with_a_reason(member, tenant):
                 "span": None,
             }
         ],
+        "sentence": None,
     }
 
 
@@ -221,7 +236,7 @@ def test_print_keeps_an_expression_with_no_text_form_read_only(member, tenant):
 
 
 @pytest.mark.parametrize("signed_in", [False, True], ids=["signed out", "not a member"])
-def test_both_fields_need_tenant_membership(user, tenant, signed_in):
+def test_every_field_needs_tenant_membership(user, tenant, signed_in):
     who = user if signed_in else None
     parse = _post(
         tenant,
@@ -230,5 +245,38 @@ def test_both_fields_need_tenant_membership(user, tenant, signed_in):
         who,
     )
     printed = _post(tenant, PRINT_FALLBACK, {"expression": {"type": "lit", "value": 5}}, who)
+    complete = _post(
+        tenant,
+        COMPLETE_QUERY,
+        {"text": "px.c", "caret": 4, "site": "universe.query.where", "document": example("spy-buy-and-hold")},
+        who,
+    )
     assert parse["errors"] and parse["data"]["sigmarailExpressionParse"] is None
     assert printed["errors"] and printed["data"]["sigmarailExpressionPrint"] is None
+    assert complete["errors"] and complete["data"]["sigmarailExpressionComplete"] is None
+
+
+def _complete(tenant, user, text: str, caret: int, site: str, document: dict) -> dict:
+    body = _post(tenant, COMPLETE_QUERY, {"text": text, "caret": caret, "site": site, "document": document}, user)
+    assert "errors" not in body, body
+    return body["data"]["sigmarailExpressionComplete"]
+
+
+def test_complete_offers_the_names_for_the_word_with_their_spelling(member, tenant):
+    # "adv2" is characters 18 to 22 of "px.close > 20 and adv2"; the field is spelled with its table.
+    answer = _complete(tenant, member, "px.close > 20 and adv2", 22, "universe.query.where", example("spy-buy-and-hold"))
+    assert answer["word"] == [18, 22]
+    assert [(s["text"], s["ns"], s["name"], s["title"]) for s in answer["suggestions"]] == [
+        ("px.adv20_dollar", "row", "adv20_dollar", "Average daily dollar volume, 20 sessions (USD)"),
+    ]
+    assert answer["suggestions"][0]["meaning"]
+
+
+def test_complete_offers_nothing_inside_a_quoted_value(member, tenant):
+    answer = _complete(tenant, member, 'px.ticker == "SP', 16, "universe.query.where", example("spy-buy-and-hold"))
+    assert answer == {"word": None, "suggestions": []}
+
+
+def test_complete_at_a_place_the_document_lacks_offers_nothing(member, tenant):
+    answer = _complete(tenant, member, "px.c", 4, "universe.nowhere", example("spy-buy-and-hold"))
+    assert answer == {"word": None, "suggestions": []}
