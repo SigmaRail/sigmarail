@@ -398,8 +398,6 @@ function UniverseQueryEditor({
       <ScreenForEditor
         where={query.where ?? null}
         onChange={(where) => setQuery({ where })}
-        namespaces={namespaces}
-        authoring={authoring}
         doc={doc}
       />
       <SortRow keys={query.order_by} onChange={(order_by) => setQuery({ order_by })} namespaces={namespaces} authoring={authoring} doc={doc} />
@@ -491,14 +489,10 @@ function DoneButton({ path, label }: { path: string; label: string }) {
 function ScreenForEditor({
   where,
   onChange,
-  namespaces,
-  authoring,
   doc,
 }: {
   where: V3Expr | null;
   onChange: (where: V3Expr | null) => void;
-  namespaces: string[];
-  authoring: V3Authoring;
   doc: V3Document;
 }) {
   const sentence = useSentences();
@@ -698,9 +692,8 @@ function ScreenForEditor({
         title={dialog?.title ?? ""}
         value={dialog?.value ?? null}
         site="universe.query.where"
+        example="px.close >= 10"
         doc={doc}
-        authoring={authoring}
-        namespaces={namespaces}
         sentence={dialog?.value ? sentence(dialog.value, dialog.path) : null}
         onClose={closeEditors}
         onSave={(next) => {

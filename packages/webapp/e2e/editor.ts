@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import { PRINT_EXPRESSION_QUERY } from '../src/sigmaRail/api/expressionQueries';
 import { graphql, tenantId } from './support';
@@ -133,6 +133,54 @@ async function fillQueryFilter(page: Page, where: unknown): Promise<void> {
   }
 }
 
+// The suggestion list is checked once per run, on the first condition dialog.
+let suggestionsChecked = false;
+
+/**
+ * The whole suggestion list is in view and scrolls with the mouse at 1440, 1024 and 768 wide
+ * (#1130): its foot sits inside the dialog and the window, never clipped by the dialog's edge.
+ */
+async function expectSuggestionsInView(page: Page, dialog: Locator, text: Locator): Promise<void> {
+  const original = page.viewportSize();
+  for (const width of [1440, 1024, 768]) {
+    await page.setViewportSize({ width, height: original?.height ?? 900 });
+    await text.fill('');
+    await text.fill('px.');
+    const list = dialog.getByRole('listbox', { name: 'Suggestions' });
+    await expect(list).toBeVisible();
+    await list.scrollIntoViewIfNeeded();
+    const listBox = (await list.boundingBox())!;
+    const dialogBox = (await dialog.boundingBox())!;
+    const foot = listBox.y + listBox.height;
+    expect(foot, `list foot at ${width}px`).toBeLessThanOrEqual(dialogBox.y + dialogBox.height + 1);
+    expect(foot, `list foot at ${width}px`).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+    const scrolls = await list.evaluate((el) => el.scrollHeight > el.clientHeight);
+    if (scrolls) {
+      await list.hover();
+      await page.mouse.wheel(0, 120);
+      await expect.poll(() => list.evaluate((el) => el.scrollTop), { message: `list scrolls at ${width}px` }).toBeGreaterThan(0);
+    }
+    await text.press('Escape');
+    await expect(list).toHaveCount(0);
+    if (width === 768) await expectTouchTargets(dialog, width);
+  }
+  if (original) await page.setViewportSize(original);
+}
+
+/** Close, Cancel and Save are at least 44px each way, measured in the browser. */
+async function expectTouchTargets(dialog: Locator, width: number): Promise<void> {
+  const targets = {
+    Close: dialog.getByRole('button', { name: 'Close', exact: true }).last(),
+    Cancel: dialog.getByRole('button', { name: 'Cancel', exact: true }),
+    Save: dialog.getByRole('button', { name: 'Save condition', exact: true }),
+  };
+  for (const [name, target] of Object.entries(targets)) {
+    const box = (await target.boundingBox())!;
+    expect(box.height, `${name} height at ${width}px`).toBeGreaterThanOrEqual(44);
+    expect(box.width, `${name} width at ${width}px`).toBeGreaterThanOrEqual(44);
+  }
+}
+
 async function fillConditionDialog(page: Page, item: Expr, existing: boolean): Promise<void> {
   const tenant = await tenantId(page);
   const { sigmarailExpressionPrint: printed } = await graphql<{
@@ -146,6 +194,10 @@ async function fillConditionDialog(page: Page, item: Expr, existing: boolean): P
   const dialog = page.getByRole('dialog');
   const text = dialog.getByLabel('Condition', { exact: true });
   await expect(text).toBeVisible();
+  if (!suggestionsChecked) {
+    suggestionsChecked = true;
+    await expectSuggestionsInView(page, dialog, text);
+  }
   await text.fill(printed.text ?? '');
   await expect(dialog.getByTestId('condition-checking')).toHaveCount(0);
   // A clean check shows its result type; a diagnostic here is the failure, not a silent Cancel.

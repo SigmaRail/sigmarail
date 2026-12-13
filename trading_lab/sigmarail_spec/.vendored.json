@@ -8,6 +8,7 @@
     "evaluate.py": "98ac552fe0214de03692d6d60b32c6215f4be4d5dc6a34fcc994ef7dba1ad936",
     "expr.py": "2ee30682ffeb0ce1b623133bb38ff772f390aabd635d6a9625179705b0f8e896",
     "lang/__init__.py": "fe5413c9f717713e9c99a5a476c96e45efdcfea73d9057dc2bf5b19a070c3ba7",
+    "lang/complete.py": "fa0074a67fdc6ecd3a531813c6387b699fdb0efda2fdda18561563003265e74b",
     "lang/nodes.py": "83f17f8937a7162f35eb3f9d885af824f349a56efcbdf4c391ceea2ec7f6cf3f",
     "lang/point_in_time.py": "eeac08a9bd52849388a9acdfd8e52b592b607ce0a96cbbcf5df73906d3e1de1c",
     "lang/query.py": "c1bab829a2d828d02a6dff0e312e20c65ae7f06909b0c56884082663d4a57153",

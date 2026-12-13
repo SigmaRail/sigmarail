@@ -3101,7 +3101,9 @@ export type Query = {
   sigmarailCoreQuery?: Maybe<Scalars['GenericScalar']['output']>;
   /** Return the canonical DataQueryV1 JSON schema for authoring bounded queries. */
   sigmarailCoreQuerySchema?: Maybe<Scalars['GenericScalar']['output']>;
-  /** Read one version 3 expression written as text and check it at its place in a strategy document, without saving. site is the place: universe.query.where, universe.query.limit, universe.query.fields.<name>, universe.query.order_by[<i>].expr or <slot>.rules[<i>].when. Returns {tree, result_type, diagnostics}: tree is the expression as the document stores it, or null when the text does not read; result_type is bool, number or string, or null when it can't be typed; each diagnostic has code, path, message and span, the [start, end) characters of the text it is about. The check is the one a save runs at that place; no diagnostics means the expression passes it. */
+  /** The names the word at character caret of a version 3 expression's text could be, at its place in a strategy document, without saving. site is as sigmarailExpressionParse takes it. Returns {word, suggestions}: word is the [start, end) characters a suggestion replaces, or null when the caret is not on a name, such as inside a quoted value or on a number; each suggestion has text, its exact spelling to put in place of the word, and ns, name, title and meaning. At most 8, names whose spelling starts with the word first. */
+  sigmarailExpressionComplete?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read one version 3 expression written as text and check it at its place in a strategy document, without saving. site is the place: universe.query.where, universe.query.limit, universe.query.fields.<name>, universe.query.order_by[<i>].expr or <slot>.rules[<i>].when. Returns {tree, result_type, diagnostics, sentence}: tree is the expression as the document stores it, or null when the text does not read; result_type is bool, number or string, or null when it can't be typed; each diagnostic has code, path, message and span, the [start, end) characters of the text it is about; sentence is the expression in words, as the strategy's own rows describe it, or null unless there are no diagnostics. The check is the one a save runs at that place; no diagnostics means the expression passes it. */
   sigmarailExpressionParse?: Maybe<Scalars['GenericScalar']['output']>;
   /** Write one stored version 3 expression as text, without changing it. Returns {writable, text, reason}: when writable is true, text reads back as exactly the same expression; when it is false, the expression has no text form and reason says why. Show such an expression read-only and don't rewrite it. */
   sigmarailExpressionPrint?: Maybe<Scalars['GenericScalar']['output']>;
@@ -3583,6 +3585,15 @@ export type QuerySigmarailCoreQueryArgs = {
 
 export type QuerySigmarailCoreQuerySchemaArgs = {
   tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailExpressionCompleteArgs = {
+  caret: Scalars['Int']['input'];
+  document: Scalars['GenericScalar']['input'];
+  site: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+  text: Scalars['String']['input'];
 };
 
 

@@ -3,20 +3,28 @@
  *
  * The condition is edited as the Spec's text. Opening asks the server to print the stored node;
  * each pause in typing asks it to parse and check the text at the condition's place, and the
- * dialog shows the result type and the diagnostics, each with the part of the text it names.
- * Studio holds no parser or printer (rule 6).
+ * dialog shows the result type and the served sentence, or the diagnostics, each with the part of
+ * the text it names. Typing also asks the server for the word under the caret and the names it
+ * could be, each with its exact spelling. Studio holds no parser, printer or spelling rules (rule 6).
  *
- *   state             event                        next              the person sees
- *   opening           print answers, writable      editing           the text, then its check
- *   opening           print answers, not writable  read-only         the sentence and the reason; Close
- *   opening           print fails                  open-failed       why, and Retry
- *   editing           typing pauses                checking          "Checking…"
- *   checking          parse answers                editing           result type or diagnostics
- *   checking          parse fails or reads nothing check-failed      why, and Retry; Save off
- *   any               the opened text's check fails check-failed     why, and Retry, whatever the text; Save off
- *   suggestion chosen the server can't spell it    editing           why, and Retry; the text unchanged
- *   editing           Save (tree differs, clean)   closed            the node at this path replaced
- *   any               Cancel, Escape, backdrop     closed or asking  nothing written; asks first if the text changed
+ *   state             event                         next              the person sees
+ *   opening           print answers, writable       editing           the text, then its check
+ *   opening           print answers, not writable   read-only         the sentence and the reason; Close
+ *   opening           print fails                   open-failed       why, and Retry
+ *   editing           typing pauses                 checking          "Checking…"
+ *   checking          parse answers, clean          editing           result type and "Reads: <sentence>"
+ *   checking          parse answers, diagnostics    editing           each message and its marked word
+ *   checking          no answer in time, HTTP fails check-failed      "…the server didn't answer." Retry; Save off
+ *   checking          GraphQL error                 check-failed      "…the server returned an error." Retry; Save off
+ *   checking          empty or malformed answer     check-failed      "…the check came back empty." Retry; Save off
+ *   any               the opened text's check fails check-failed      why, and Retry, whatever the text; Save off
+ *   editing           complete answers with names   suggesting        the list; diagnostics on that word hidden
+ *   suggesting        check faults only that word   suggesting        "Pick a name from the list, or keep typing."
+ *   suggesting        a name chosen                 editing           its spelling in place of the word
+ *   suggesting        a name with no spelling       editing           "Couldn't add that field…" Retry; text unchanged
+ *   editing           Save (tree differs, clean)    closed            the node at this path replaced
+ *   any               Cancel, Escape, backdrop      closed or asking  nothing written; asks first if the text changed
+ *   asking            Keep editing                  editing           the text box focused again
  *
  * Save is on only when the text parses, with no diagnostics, to a tree different from the one
  * the dialog opened with. An unchanged or whitespace-only edit therefore writes nothing, and the
@@ -35,18 +43,37 @@ import {
 } from "@sb/webapp-core/components/ui/dialog";
 import {
   canonicalTree,
+  completeExpression,
+  failureKind,
   parseExpression,
   printExpression,
   sameTree,
+  type CompletedExpression,
   type ExpressionDiagnostic,
+  type ExpressionFailure,
   type ParsedExpression,
   type PrintedExpression,
+  type ServedSuggestion,
+  type TextSpan,
 } from "../../api/expressionText";
 import { cn } from "../../lib/utils";
-import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
+import { DescribedText } from "./V3ExprView";
+import type { V3Document, V3Expr } from "./v3Document";
 
 /** How long typing pauses before the text is checked. */
 export const PARSE_DEBOUNCE_MS = 300;
+/** How long typing pauses before the names for the word under the caret are asked. */
+export const COMPLETE_DEBOUNCE_MS = 100;
+
+const FAILURE_REASONS: Record<ExpressionFailure, string> = {
+  network: "the server didn't answer",
+  server_error: "the server returned an error",
+  empty: "the check came back empty",
+};
+
+// The shared corner close is 16px; here it is a 44px target (designer review, #1095).
+const CORNER_CLOSE =
+  "[&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:flex [&>button:last-child]:h-11 [&>button:last-child]:w-11 [&>button:last-child]:items-center [&>button:last-child]:justify-center";
 
 const RESULT_WORDS: Record<string, string> = {
   bool: "Result: true or false",
@@ -63,9 +90,11 @@ export type V3ConditionDialogProps = {
   /** The document place the text is checked at, e.g. `universe.query.where` (ADR 0107 rule 5). */
   site: string;
   doc: V3Document;
-  authoring: V3Authoring;
-  /** Namespaces the place may read; their fields, and the document's params and defs, are offered as you type. */
-  namespaces: string[];
+  /**
+   * A condition written for this site, shown as the empty text box's example. The caller that names
+   * the site names it too, so an example never uses a name the site can't read; none, no example.
+   */
+  example?: string;
   /** The condition's served sentence, shown when it opens read-only. */
   sentence?: ReactNode;
   onSave: (next: V3Expr) => void;
@@ -76,21 +105,13 @@ type Check =
   | { state: "idle" }
   | { state: "checking"; text: string }
   | { state: "done"; text: string; result: ParsedExpression }
-  | { state: "failed"; text: string };
+  | { state: "failed"; text: string; kind: ExpressionFailure };
 
-/** An answer with no tree and nothing said about why reads as no answer at all. */
+/** An answer with no tree and nothing said about why reads as an empty check. */
 const readsNothing = (result: ParsedExpression) => !result.tree && result.diagnostics.length === 0;
 
-type Suggestion = {
-  key: string;
-  /** What is shown: the served title, or the name. */
-  label: string;
-  /** The exact name shown beside the title. */
-  name: string;
-  meaning?: string;
-  /** Text to insert, or a row field whose spelling the server prints. */
-  insert: { text: string } | { rowField: string };
-};
+/** The names offered for the text and caret they were asked for. */
+type Offered = { text: string; caret: number; answer: CompletedExpression };
 
 export function V3ConditionDialog(props: V3ConditionDialogProps) {
   // The close button asks the body, which knows whether the text changed.
@@ -108,8 +129,7 @@ function ConditionBody({
   value,
   site,
   doc,
-  authoring,
-  namespaces,
+  example,
   sentence,
   onSave,
   onClose,
@@ -119,20 +139,28 @@ function ConditionBody({
   const [printTry, setPrintTry] = useState(0);
   const [text, setText] = useState("");
   // The check of the text the dialog opened with: its tree is the one Save compares against.
-  const [baseline, setBaseline] = useState<ParsedExpression | "failed" | null>(null);
+  const [baseline, setBaseline] = useState<ParsedExpression | { failed: ExpressionFailure } | null>(null);
   const [typedCheck, setCheck] = useState<Check>({ state: "idle" });
   const [checkTry, setCheckTry] = useState(0);
   const [baselineTry, setBaselineTry] = useState(0);
-  // A suggestion the server couldn't spell, kept so Retry can insert it.
-  const [unspelled, setUnspelled] = useState<Suggestion | null>(null);
+  // A suggestion the server didn't spell, kept so Retry can ask again and insert it.
+  const [unspelled, setUnspelled] = useState<ServedSuggestion | null>(null);
   const [asking, setAsking] = useState(false);
   const [caret, setCaret] = useState(0);
+  // What was typed and where the caret stood: each change asks for the names under the caret.
+  const [typed, setTyped] = useState<{ text: string; caret: number } | null>(null);
+  const [offered, setOffered] = useState<Offered | null>(null);
   const [acIndex, setAcIndex] = useState(0);
   const [acClosed, setAcClosed] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   // The latest text, for work that finishes after a round trip.
   const latestText = useRef(text);
   latestText.current = text;
+  const latestCaret = useRef(caret);
+  latestCaret.current = caret;
+  // A Retry for an unspelled name, stopped when it is retried again, the text changes or the dialog closes.
+  const retryAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => retryAbort.current?.abort(), []);
   // The stored condition by content: a new object for the same condition does not reopen it.
   const valueKey = useMemo(() => (value ? canonicalTree(value) : ""), [value]);
   const opened = typeof printed === "object" ? printed.text ?? "" : "";
@@ -164,8 +192,8 @@ function ConditionBody({
     const abort = new AbortController();
     setBaseline(null);
     parseExpression(opened, site, doc, abort.signal).then(
-      (result) => !abort.signal.aborted && setBaseline(readsNothing(result) ? "failed" : result),
-      () => !abort.signal.aborted && setBaseline("failed"),
+      (result) => !abort.signal.aborted && setBaseline(readsNothing(result) ? { failed: "empty" } : result),
+      (error) => !abort.signal.aborted && setBaseline({ failed: failureKind(error) }),
     );
     return () => abort.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -186,10 +214,10 @@ function ConditionBody({
       parseExpression(text, site, doc, abort.signal).then(
         (result) => {
           if (abort.signal.aborted) return;
-          setCheck(readsNothing(result) ? { state: "failed", text } : { state: "done", text, result });
+          setCheck(readsNothing(result) ? { state: "failed", text, kind: "empty" } : { state: "done", text, result });
         },
-        () => {
-          if (!abort.signal.aborted) setCheck({ state: "failed", text });
+        (error) => {
+          if (!abort.signal.aborted) setCheck({ state: "failed", text, kind: failureKind(error) });
         },
       );
     }, PARSE_DEBOUNCE_MS);
@@ -201,20 +229,40 @@ function ConditionBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, writable, opened, site, checkTry]);
 
+  // Each change asks the server for the word under the caret and the names it could be (rule 6).
+  // Only the newest answer counts; a failed ask offers nothing, and the check line still reports.
+  useEffect(() => {
+    if (!typed || !typed.text.trim()) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      completeExpression(typed.text, typed.caret, site, doc, abort.signal).then(
+        (answer) => !abort.signal.aborted && setOffered({ ...typed, answer }),
+        () => undefined,
+      );
+    }, COMPLETE_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed, site]);
+
   const check: Check =
     value && writable && text.trim() && text === opened
       ? baseline === null
         ? { state: "checking", text }
-        : baseline === "failed"
-          ? { state: "failed", text }
+        : "failed" in baseline
+          ? { state: "failed", text, kind: baseline.failed }
           : { state: "done", text, result: baseline }
       : typedCheck;
   const current = check.state === "done" && check.text === text ? check.result : null;
   const diagnostics = current?.diagnostics ?? [];
   const changed = text !== opened;
   // Without the opened text's check Save can't turn on, whatever is typed, so that failure shows throughout.
-  const baselineFailed = Boolean(value) && baseline === "failed";
+  const baselineFailure = value && baseline && "failed" in baseline ? baseline.failed : null;
+  const baselineFailed = baselineFailure !== null;
   const checkFailed = check.state === "failed" || (baselineFailed && check.state !== "checking");
+  const failure: ExpressionFailure = check.state === "failed" ? check.kind : (baselineFailure ?? "network");
   const retryCheck = () => {
     if (baselineFailed) setBaselineTry((n) => n + 1);
     if (check.state === "failed" && !(value && text === opened)) setCheckTry((n) => n + 1);
@@ -225,8 +273,9 @@ function ConditionBody({
       diagnostics.length === 0 &&
       (value
         ? // Different from the tree the dialog opened with, and from the stored node itself.
-          typeof baseline === "object" &&
-          baseline?.tree &&
+          baseline !== null &&
+          !("failed" in baseline) &&
+          baseline.tree &&
           !sameTree(current.tree, baseline.tree) &&
           !sameTree(current.tree, value)
         : true),
@@ -243,37 +292,27 @@ function ConditionBody({
     onSave(current.tree);
   };
 
-  // Autocomplete from the served authoring data and the document's own params and defs (rule 6).
-  const token = tokenAt(text, caret);
-  const word = token?.word ?? "";
-  const suggestions = useMemo(
-    () => (word ? suggestionsFor(word, authoring, doc, namespaces) : []),
-    [word, authoring, doc, namespaces],
-  );
-  const acOpen = !acClosed && suggestions.length > 0;
+  // The names for the word under the caret, as the server offered them for this very text (rule 6).
+  const here = offered && offered.text === text && offered.caret === caret ? offered.answer : null;
+  const word: TextSpan | null = here?.word ?? null;
+  const suggestions = here?.suggestions ?? [];
+  const acOpen = !acClosed && word !== null && suggestions.length > 0;
   const highlighted = acOpen ? suggestions[Math.min(acIndex, suggestions.length - 1)] : undefined;
+  // While the list is open for a word, a diagnostic about only that word waits: it is being typed.
+  const shown = acOpen
+    ? diagnostics.filter((d) => !(d.span && d.span[1] > d.span[0] && d.span[0] >= word[0] && d.span[1] <= word[1]))
+    : diagnostics;
 
   const insert = useCallback(
-    async (s: Suggestion) => {
-      if (!token) return;
-      const before = text;
+    (s: ServedSuggestion) => {
+      if (!word) return;
       setUnspelled(null);
-      let word: string;
-      if ("text" in s.insert) {
-        word = s.insert.text;
-      } else {
-        // The server writes a row field with its source table's prefix (ADR 0107 rule 9).
-        const answer = await printExpression({ type: "ref", ns: "row", field: s.insert.rowField }).catch(() => null);
-        // Typing during the round trip wins: the suggestion was for text that is gone.
-        if (latestText.current !== before) return;
-        if (!answer?.writable || !answer.text) {
-          setUnspelled(s);
-          return;
-        }
-        word = answer.text;
+      if (typeof s.text !== "string" || !s.text) {
+        setUnspelled(s);
+        return;
       }
-      const next = text.slice(0, token.start) + word + text.slice(token.end);
-      const at = token.start + word.length;
+      const next = text.slice(0, word[0]) + s.text + text.slice(word[1]);
+      const at = word[0] + s.text.length;
       setText(next);
       setCaret(at);
       setAcClosed(true);
@@ -282,8 +321,34 @@ function ConditionBody({
         textRef.current?.setSelectionRange(at, at);
       });
     },
-    [text, token],
+    [text, word],
   );
+
+  // Retry asks for the names again and adds the same one once the server spells it.
+  const retryInsert = (s: ServedSuggestion) => {
+    if (!offered) return;
+    const asked = offered;
+    retryAbort.current?.abort();
+    const abort = new AbortController();
+    retryAbort.current = abort;
+    completeExpression(asked.text, asked.caret, site, doc, abort.signal).then(
+      (answer) => {
+        // Only for the text and caret it asked about, like the completion each change asks for.
+        if (abort.signal.aborted || latestText.current !== asked.text || latestCaret.current !== asked.caret) return;
+        setOffered({ ...asked, answer });
+        const again = answer.suggestions.find((o) => o.ns === s.ns && o.name === s.name);
+        if (again && typeof again.text === "string" && again.text && answer.word) {
+          const next = asked.text.slice(0, answer.word[0]) + again.text + asked.text.slice(answer.word[1]);
+          const at = answer.word[0] + again.text.length;
+          setUnspelled(null);
+          setText(next);
+          setCaret(at);
+          setAcClosed(true);
+        }
+      },
+      () => undefined,
+    );
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (acOpen) {
@@ -295,7 +360,7 @@ function ConditionBody({
       }
       if ((event.key === "Enter" || event.key === "Tab") && highlighted) {
         event.preventDefault();
-        void insert(highlighted);
+        insert(highlighted);
         return;
       }
     }
@@ -304,6 +369,11 @@ function ConditionBody({
       event.preventDefault();
       save();
     }
+  };
+
+  const keepEditing = () => {
+    setAsking(false);
+    window.requestAnimationFrame(() => textRef.current?.focus());
   };
 
   const selectSpan = (d: ExpressionDiagnostic) => {
@@ -316,10 +386,11 @@ function ConditionBody({
     <DialogContent
       size="lg"
       data-testid="v3-condition-dialog"
+      className={CORNER_CLOSE}
       onEscapeKeyDown={(event) => {
         event.preventDefault();
         if (acOpen) setAcClosed(true);
-        else if (asking) setAsking(false);
+        else if (asking) keepEditing();
         else requestClose();
       }}
       onPointerDownOutside={(event) => {
@@ -336,7 +407,7 @@ function ConditionBody({
       {printed === "loading" ? (
         <p data-testid="condition-opening" className="text-[12px] text-ink-muted">Checking…</p>
       ) : printed === "failed" ? (
-        <p role="alert" className="text-[12px] text-warn">
+        <p role="alert" className="text-[12px] text-ink">
           Couldn't open this condition as text because the server didn't answer.{" "}
           <button type="button" className="text-accent hover:underline" onClick={() => setPrintTry((n) => n + 1)}>
             Retry
@@ -353,7 +424,7 @@ function ConditionBody({
           <label htmlFor="v3-condition-text" className="text-[11px] font-semibold text-ink-muted">
             Condition
           </label>
-          <div className="relative">
+          <div>
             <textarea
               id="v3-condition-text"
               ref={textRef}
@@ -367,11 +438,15 @@ function ConditionBody({
               aria-controls={acOpen ? "v3-condition-suggestions" : undefined}
               aria-expanded={acOpen}
               value={text}
+              placeholder={example ? `For example: ${example}` : undefined}
               className="w-full resize-y rounded border border-line bg-surface px-2 py-1.5 font-mono text-[12px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
               onChange={(event) => {
+                const at = event.target.selectionStart ?? event.target.value.length;
                 setText(event.target.value);
+                retryAbort.current?.abort();
                 setUnspelled(null);
-                setCaret(event.target.selectionStart ?? event.target.value.length);
+                setCaret(at);
+                setTyped({ text: event.target.value, caret: at });
                 setAcClosed(false);
                 setAcIndex(0);
               }}
@@ -379,26 +454,29 @@ function ConditionBody({
               onKeyDown={onKeyDown}
             />
             {acOpen ? (
+              // In the dialog's own flow, so it is never clipped by the dialog's edge (#1130); a
+              // long list scrolls inside its own height.
               <ul
                 id="v3-condition-suggestions"
                 role="listbox"
                 aria-label="Suggestions"
-                className="absolute left-0 right-0 z-10 mt-0.5 max-h-56 overflow-y-auto rounded border border-line bg-surface text-[12px] shadow"
+                data-testid="condition-suggestions"
+                className="mt-0.5 max-h-48 overflow-y-auto overscroll-contain rounded border border-line bg-surface text-[12px] shadow"
               >
                 {suggestions.map((s, i) => (
                   <li
-                    key={s.key}
+                    key={`${s.ns}.${s.name}`}
                     role="option"
                     aria-selected={s === highlighted}
                     className={cn("flex cursor-pointer items-baseline gap-2 px-2 py-1", s === highlighted && "bg-accent-soft")}
                     onMouseDown={(event) => {
                       event.preventDefault();
                       setAcIndex(i);
-                      void insert(s);
+                      insert(s);
                     }}
                   >
-                    <span className="min-w-0 flex-1 truncate text-ink">{s.label}</span>
-                    {s.label !== s.name ? <span className="shrink-0 font-mono text-[11px] text-ink-muted">{s.name}</span> : null}
+                    <span className="min-w-0 flex-1 truncate text-ink">{s.title ?? s.text ?? s.name}</span>
+                    {s.title && s.text ? <span className="shrink-0 font-mono text-[11px] text-ink-muted">{s.text}</span> : null}
                   </li>
                 ))}
                 {highlighted?.meaning ? (
@@ -411,43 +489,63 @@ function ConditionBody({
           </div>
           <div id="v3-condition-check" aria-live="polite" className="text-[12px]">
             {unspelled ? (
-              <p role="alert" data-testid="condition-insert-failed" className="text-warn">
-                Couldn't check this condition because the server didn't answer.{" "}
-                <button type="button" className="text-accent hover:underline" onClick={() => void insert(unspelled)}>
+              <p role="alert" data-testid="condition-insert-failed" className="text-ink">
+                Couldn't add that field because the server didn't say how to write it.{" "}
+                <button type="button" className="text-accent hover:underline" onClick={() => retryInsert(unspelled)}>
                   Retry
                 </button>
               </p>
             ) : check.state === "checking" ? (
               <p data-testid="condition-checking" className="text-ink-muted">Checking…</p>
             ) : checkFailed ? (
-              <p role="alert" className="text-warn">
-                Couldn't check this condition because the server didn't answer.{" "}
+              <p role="alert" data-testid="condition-check-failed" className="text-ink">
+                Couldn't check this condition because {FAILURE_REASONS[failure]}.{" "}
                 <button type="button" className="text-accent hover:underline" onClick={retryCheck}>
                   Retry
                 </button>
               </p>
-            ) : current && diagnostics.length ? (
-              <ul role="alert" data-testid="condition-diagnostics" className="space-y-1 rounded border border-warn/30 bg-warn-soft px-2 py-1.5 text-[11px] text-warn">
-                {diagnostics.map((d, i) => (
+            ) : current && shown.length ? (
+              // Ink on the dialog's own surface; the amber edge and underline are 5.0:1 on the light
+              // surface (amber-700) and 11.9:1 on the dark one (amber-400).
+              <ul
+                role="alert"
+                data-testid="condition-diagnostics"
+                className="space-y-1 rounded border border-line border-l-4 border-l-amber-700 bg-surface dark:border-l-amber-400 px-2 py-1.5 text-[12px] text-ink"
+              >
+                {shown.map((d, i) => (
                   <li key={`${d.code}-${i}`} data-diagnostic-path={d.path}>
-                    <span>{d.message}</span>
-                    {d.span ? (
+                    <DiagnosticMessage message={d.message} />
+                    {d.span && d.span[1] > d.span[0] ? (
                       <button
                         type="button"
                         data-testid="diagnostic-span"
                         className="ml-1 font-mono text-ink hover:underline"
                         onClick={() => selectSpan(d)}
                       >
-                        {spanExcerpt(text, d.span)}
+                        <mark className="bg-transparent text-ink underline decoration-amber-700 decoration-wavy dark:decoration-amber-400 underline-offset-2">
+                          {text.slice(d.span[0], d.span[1])}
+                        </mark>
                       </button>
                     ) : null}
                   </li>
                 ))}
               </ul>
-            ) : current?.result_type ? (
-              <p data-testid="condition-result-type" className="text-ink-muted">
-                {RESULT_WORDS[current.result_type] ?? null}
+            ) : current && acOpen && diagnostics.length ? (
+              // Every diagnostic is about the word in the list: the list is the next step.
+              <p data-testid="condition-picking" className="text-ink-muted">
+                Pick a name from the list, or keep typing.
               </p>
+            ) : current && !diagnostics.length && current.result_type ? (
+              <>
+                <p data-testid="condition-result-type" className="text-ink-muted">
+                  {RESULT_WORDS[current.result_type] ?? null}
+                </p>
+                {current.sentence ? (
+                  <p data-testid="condition-sentence" className="text-ink">
+                    Reads: <DescribedText text={current.sentence} params={doc.params} />
+                  </p>
+                ) : null}
+              </>
             ) : null}
           </div>
         </div>
@@ -456,10 +554,10 @@ function ConditionBody({
       {asking ? (
         <div role="alertdialog" aria-label="Discard your changes?" className="flex flex-wrap items-center gap-2 rounded border border-line px-2 py-1.5 text-[12px]">
           <span className="flex-1 text-ink">Discard your changes?</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => setAsking(false)}>
+          <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={keepEditing}>
             Keep editing
           </Button>
-          <Button type="button" variant="destructive" size="sm" onClick={onClose}>
+          <Button type="button" variant="destructive" size="sm" className="min-h-11" onClick={onClose}>
             Discard
           </Button>
         </div>
@@ -467,11 +565,11 @@ function ConditionBody({
 
       <DialogFooter>
         {typeof printed === "object" && !printed.writable ? (
-          <Button type="button" onClick={onClose}>Close</Button>
+          <Button type="button" className="min-h-11" onClick={onClose}>Close</Button>
         ) : (
           <>
-            <Button type="button" variant="outline" onClick={requestClose}>Cancel</Button>
-            <Button type="button" disabled={!canSave} onClick={save}>Save condition</Button>
+            <Button type="button" variant="outline" className="min-h-11" onClick={requestClose}>Cancel</Button>
+            <Button type="button" className="min-h-11" disabled={!canSave} onClick={save}>Save condition</Button>
           </>
         )}
       </DialogFooter>
@@ -479,74 +577,19 @@ function ConditionBody({
   );
 }
 
-/** The word being typed at the caret: letters, digits, `_` and `.`; none inside a string or after a digit start. */
-export function tokenAt(text: string, caret: number): { word: string; start: number; end: number } | null {
-  let start = caret;
-  while (start > 0 && /[A-Za-z0-9_.]/.test(text[start - 1]!)) start--;
-  let end = caret;
-  while (end < text.length && /[A-Za-z0-9_]/.test(text[end]!)) end++;
-  const word = text.slice(start, caret);
-  if (!word || /^[0-9.]/.test(word)) return null;
-  // Inside a quoted string nothing is offered: an odd count of unescaped quotes before the word.
-  const quotes = (text.slice(0, start).match(/(?<!\\)"/g) ?? []).length;
-  if (quotes % 2 === 1) return null;
-  return { word, start, end };
-}
-
-const MAX_SUGGESTIONS = 8;
-
-/**
- * Fields of the place's namespaces, and the document's params and defs, matching the word typed.
- * `param.` and `def.` name the document's own; any other prefix before a dot (a row field's source
- * table, `px.`) searches the row fields by the rest.
- */
-export function suggestionsFor(word: string, authoring: V3Authoring, doc: V3Document, namespaces: string[]): Suggestion[] {
-  const dot = word.indexOf(".");
-  const prefix = dot >= 0 ? word.slice(0, dot) : null;
-  const rest = (dot >= 0 ? word.slice(dot + 1) : word).toLowerCase();
-  const out: Suggestion[] = [];
-  const named = (ns: "param" | "def", names: string[]) => {
-    if (!namespaces.includes(ns) || (prefix !== null && prefix !== ns)) return;
-    for (const name of names) {
-      if (!name.toLowerCase().startsWith(rest) && !`${ns}.${name}`.startsWith(word)) continue;
-      out.push({ key: `${ns}.${name}`, label: `${ns}.${name}`, name: `${ns}.${name}`, insert: { text: `${ns}.${name}` } });
-    }
-  };
-  named("param", Object.keys(doc.params ?? {}));
-  named("def", Object.keys(doc.defs ?? {}));
-  for (const field of authoring.fields) {
-    if (!namespaces.includes(field.ns) || field.ns === "param" || field.ns === "def") continue;
-    if (field.ns === "row") {
-      if (prefix === "param" || prefix === "def" || (prefix !== null && namespaces.includes(prefix) && prefix !== "row")) continue;
-    } else if (prefix !== field.ns) continue;
-    const name = field.name.toLowerCase();
-    const title = (field.title ?? "").toLowerCase();
-    if (!name.startsWith(rest) && !(rest.length >= 2 && (name.includes(rest) || title.includes(rest)))) continue;
-    out.push({
-      key: `${field.ns}.${field.name}`,
-      label: field.title ?? field.name,
-      name: field.name,
-      meaning: field.meaning,
-      insert: field.ns === "row" ? { rowField: field.name } : { text: `${field.ns}.${field.name}` },
-    });
-  }
-  // Names that start with the word come first; the sort keeps the served order otherwise.
-  const starts = (s: Suggestion) => (s.name.toLowerCase().replace(/^(param|def)\./, "").startsWith(rest) ? 0 : 1);
-  return out.sort((a, b) => starts(a) - starts(b)).slice(0, MAX_SUGGESTIONS);
-}
-
-/** The diagnosed part of the text with a little around it; an empty span marks the place. */
-export function spanExcerpt(text: string, [start, end]: [number, number]): ReactNode {
-  const before = text.slice(Math.max(0, start - 16), start);
-  const part = text.slice(start, end);
-  const after = text.slice(end, end + 16);
+/** A diagnostic's message, its back-quoted names set in code type without the quotes. */
+export function DiagnosticMessage({ message }: { message: string }) {
   return (
-    <>
-      {start > 16 ? "…" : ""}
-      {before}
-      <mark className="rounded-sm bg-warn/20 px-0.5 text-warn underline decoration-wavy">{part || "‸"}</mark>
-      {after}
-      {end + 16 < text.length ? "…" : ""}
-    </>
+    <span>
+      {message.split("`").map((part, i) =>
+        i % 2 === 1 ? (
+          <code key={i} className="font-mono">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </span>
   );
 }
