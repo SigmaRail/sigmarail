@@ -5,6 +5,10 @@ import { setActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import {
   canonicalTree,
+  completeExpression,
+  COMPLETE_EXPRESSION_QUERY,
+  EXPRESSION_TIMEOUT_MS,
+  ExpressionCallError,
   parseExpression,
   PARSE_EXPRESSION_QUERY,
   printExpression,
@@ -41,7 +45,7 @@ describe("expressionText client (ADR 0107 rule 7)", () => {
   });
 
   it("asks the server to parse the text at its place in the document, with the active tenant", async () => {
-    const answer = { tree: RS80, result_type: "bool", diagnostics: [] };
+    const answer = { tree: RS80, result_type: "bool", diagnostics: [], sentence: "Relative strength rating (percentile 0-100) is at least 80" };
     fetchMock.mockResolvedValue(graphqlResponse({ data: { sigmarailExpressionParse: answer } }));
     const doc = { kind: "sigmarail.strategy", version: 3 } as never;
     await expect(parseExpression("px.rs_rating >= 80", "universe.query.where", doc)).resolves.toEqual(answer);
@@ -61,11 +65,60 @@ describe("expressionText client (ADR 0107 rule 7)", () => {
     expect(body.variables).toEqual({ tenantId: "tenant-1", expression: RS80 });
   });
 
-  it("fails, never answers empty, on a GraphQL error or a missing answer", async () => {
+  it("asks the server for the word under the caret and the names it could be", async () => {
+    const answer = {
+      word: [0, 5],
+      suggestions: [{ text: "px.adv20_dollar", ns: "row", name: "adv20_dollar", title: "Average daily dollar volume, 20 sessions (USD)", meaning: null }],
+    };
+    fetchMock.mockResolvedValue(graphqlResponse({ data: { sigmarailExpressionComplete: answer } }));
+    const doc = { kind: "sigmarail.strategy", version: 3 } as never;
+    await expect(completeExpression("adv20", 5, "universe.query.where", doc)).resolves.toEqual(answer);
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(body.query).toBe(COMPLETE_EXPRESSION_QUERY);
+    expect(body.variables).toEqual({ tenantId: "tenant-1", text: "adv20", caret: 5, site: "universe.query.where", document: doc });
+  });
+
+  it("names each failure: a GraphQL error, an empty or malformed answer, and no answer", async () => {
+    const kindOf = (call: Promise<unknown>) =>
+      call.then(
+        () => "answered",
+        (error: unknown) => (error instanceof ExpressionCallError ? error.kind : "other"),
+      );
+    const doc = {} as never;
     fetchMock.mockResolvedValueOnce(graphqlResponse({ errors: [{ message: "Not allowed" }] }));
-    await expect(printExpression(RS80)).rejects.toThrow("Not allowed");
+    await expect(kindOf(printExpression(RS80))).resolves.toBe("server_error");
     fetchMock.mockResolvedValueOnce(graphqlResponse({ data: { sigmarailExpressionPrint: null } }));
-    await expect(printExpression(RS80)).rejects.toThrow("The server returned no answer");
+    await expect(kindOf(printExpression(RS80))).resolves.toBe("empty");
+    // An answer without the field's shape, such as {}, is empty, never a stuck check.
+    fetchMock.mockResolvedValueOnce(graphqlResponse({ data: { sigmarailExpressionParse: {} } }));
+    await expect(kindOf(parseExpression("px.close > 1", "universe.query.where", doc))).resolves.toBe("empty");
+    fetchMock.mockResolvedValueOnce(graphqlResponse({ data: { sigmarailExpressionComplete: { word: "x", suggestions: [] } } }));
+    await expect(kindOf(completeExpression("x", 1, "universe.query.where", doc))).resolves.toBe("empty");
+    fetchMock.mockResolvedValueOnce(graphqlResponse({}, 502));
+    await expect(kindOf(printExpression(RS80))).resolves.toBe("network");
+    fetchMock.mockResolvedValueOnce(graphqlResponse({}, 500));
+    await expect(kindOf(printExpression(RS80))).resolves.toBe("server_error");
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(kindOf(printExpression(RS80))).resolves.toBe("network");
+  });
+
+  it("a server that never answers fails as no answer once the wait is over", async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(
+        (_path, init) =>
+          new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+          ),
+      );
+      const call = printExpression(RS80).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(EXPRESSION_TIMEOUT_MS);
+      const error = await call;
+      expect(error).toBeInstanceOf(ExpressionCallError);
+      expect((error as ExpressionCallError).kind).toBe("network");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("compares trees by content, whatever their key order", () => {
