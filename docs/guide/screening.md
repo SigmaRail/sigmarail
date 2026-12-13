@@ -2,7 +2,7 @@
 
 **Planned.** This page will cover:
 
-- **Screens:** choosing the stocks that meet your criteria on a date, and seeing how that list
+- **Screener:** choosing the stocks that meet your criteria on a date, and seeing how that list
   changed over time;
 - **Charts:** one stock's price history, moving averages and the facts a screen reads;
 - **Watchlists:** keeping the stocks you follow in one place;
