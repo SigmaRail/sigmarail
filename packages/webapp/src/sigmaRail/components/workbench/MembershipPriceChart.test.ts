@@ -52,3 +52,15 @@ test("the readout gives members and sector shares, largest first, on the date at
   expect(membershipReadout(summary, "2026-11-26T12")?.date).toBe("2026-11-26");
   expect(membershipReadout(summary, "2026-11-25")).toBeNull();
 });
+
+test("averages are rounded to the cent as the chart page's server rounds them (#1088)", () => {
+  const { cents } = jest.requireActual("./MembershipPriceChart");
+  // Stored just below the half cent: down, as Python's round(x, 2).
+  expect(cents(228.065)).toBe(228.06);
+  expect(cents(2.675)).toBe(2.67);
+  // Exact binary halves go to the even cent.
+  expect(cents(1.125)).toBe(1.12);
+  expect(cents(1.375)).toBe(1.38);
+  expect(cents(180.8361)).toBe(180.84);
+  expect(cents(null)).toBeNull();
+});

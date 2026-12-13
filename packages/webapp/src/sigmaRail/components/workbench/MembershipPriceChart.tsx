@@ -6,13 +6,15 @@ import { formatNumber, formatPercent } from "../../lib/format";
  * It is `StockChartEngine` (TradingView lightweight-charts) with two extra panes, the member
  * count and the 100% stacked sector mix, from the range summary the caller already loads. The
  * caller's range controls drive the visible dates; panes and the chart height stay resizable.
- * Display only: prices come from the existing ticker-candles query.
+ * Display only: prices come from the existing ticker-candles query, and the daily moving
+ * averages are the stored ones the ticker's chart page draws (#1088), from the data query.
  */
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { fetchTickerCandles } from "../../api/backtests";
+import { fetchDailyMovingAverages, type DailyMovingAverageRow } from "../../api/dailyMovingAverages";
 import { ownChartHeight } from "../../lib/chartHeight";
 import type { ChartCandlePoint, UniverseRangeSummary } from "../../types";
 import { compareSectorNames, sectorColor } from "./sectorColors";
@@ -29,6 +31,41 @@ function shiftDate(isoDate: string, days: number): string {
   const date = new Date(`${isoDate}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Two decimals, rounded as the chart page's server rounds them (Python's `round(x, 2)`): from
+ * the stored binary value, so 228.065 (stored just below) gives 228.06, and an exact half, such
+ * as 1.125, goes to the even cent.
+ */
+export function cents(value: number | null): number | null {
+  if (value === null) return null;
+  const scaled = value * 100;
+  const floor = Math.floor(scaled);
+  if (scaled - floor === 0.5 && Number.isInteger(value * 8)) return (floor % 2 === 0 ? floor : floor + 1) / 100;
+  return Number(value.toFixed(2));
+}
+
+/**
+ * The candles with each day's stored daily averages (#1088): `sma10d`, `ema21d`, `sma50d` and
+ * `sma200d` become the `sma10`, `ema21`, `sma50` and `sma200` fields the chart draws its daily
+ * lines from. A day without a stored value carries none, so no line is drawn there.
+ */
+export function withDailyAverages(
+  candles: ChartCandlePoint[],
+  averages: DailyMovingAverageRow[] | null,
+): ChartCandlePoint[] {
+  const byDate = new Map((averages ?? []).map((row) => [row.date, row]));
+  return candles.map((candle) => {
+    const row = byDate.get(candle.time);
+    return {
+      ...candle,
+      sma10: cents(row?.sma10d ?? null),
+      ema21: cents(row?.ema21d ?? null),
+      sma50: cents(row?.sma50d ?? null),
+      sma200: cents(row?.sma200d ?? null),
+    };
+  });
 }
 
 /** The member-count pane and the stacked sector-share pane for a range summary. */
@@ -144,8 +181,15 @@ export function MembershipPriceChart({
 }) {
   const startDate = useMemo(() => shiftDate(range.from, -LOOKBACK_DAYS), [range.from]);
   const candlesQuery = useQuery({
-    queryKey: ["membership-price-candles", ticker, startDate, range.to],
-    queryFn: () => fetchTickerCandles(ticker, startDate, range.to),
+    queryKey: ["membership-price-candles-averages", ticker, startDate, range.to],
+    // The averages load alongside the prices; if they can't load, the prices draw without them.
+    queryFn: async () => {
+      const [prices, averages] = await Promise.all([
+        fetchTickerCandles(ticker, startDate, range.to),
+        fetchDailyMovingAverages(ticker, startDate, range.to).catch(() => null),
+      ]);
+      return { ...prices, averages };
+    },
     enabled: Boolean(ticker && range.from && range.to),
     staleTime: 5 * 60_000,
     // The chart stays mounted while the next ticker or window loads, so its zoom, pan and
@@ -155,7 +199,7 @@ export function MembershipPriceChart({
   const shownTicker = candlesQuery.isPlaceholderData ? (candlesQuery.data?.ticker ?? ticker) : ticker;
   const candles = useMemo<ChartCandlePoint[]>(
     () =>
-      (candlesQuery.data?.candles ?? []).map((candle) => ({
+      withDailyAverages((candlesQuery.data?.candles ?? []).map((candle) => ({
         time: candle.date,
         open: candle.open,
         high: candle.high,
@@ -163,8 +207,8 @@ export function MembershipPriceChart({
         close: candle.close,
         volume: candle.volume,
         is_future: candle.date > range.to,
-      })),
-    [candlesQuery.data?.candles, range.to],
+      })), candlesQuery.data?.averages ?? null),
+    [candlesQuery.data?.candles, candlesQuery.data?.averages, range.to],
   );
   const { panes, sectors } = useMemo(() => membershipPanes(summary), [summary]);
   const visibleRange = useMemo(() => ({ from: range.from, to: range.to }), [range.from, range.to]);
