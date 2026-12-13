@@ -1165,7 +1165,8 @@ function SigmaRailAppContent() {
           }}
           initialViewMode={urlState.view}
           onViewModeChange={setScreenerView}
-          initialQuery={urlState.query ?? null}
+          // The page's own copy: a return from another tab has no q in its address.
+          initialQuery={screenQuery}
           userId={screensUserId}
           onTemplateChange={(id) => {
             setScreenQuery(null);

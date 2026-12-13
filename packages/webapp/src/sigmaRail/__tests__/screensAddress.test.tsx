@@ -114,3 +114,35 @@ it("keeps an edited screen's query in the address after its template arrives (#1
   expect(screen.getByTestId("screen-edited")).toHaveTextContent("Edited from the template, not saved");
   expect(`${window.location.pathname}${window.location.search}`).toBe(shared);
 });
+
+it("keeps an edited screen when you leave Screens and come back (#1142 review)", async () => {
+  (fetchTemplate as jest.Mock).mockImplementation(async (id: string) => ({ id, label: id, spec: HIGH_RS }));
+  const edited = { ...HIGH_RS, where: { type: "all", items: [...HIGH_RS.where.items, HIGH_RS.where.items[0]] } };
+  const shared = `/en/screens?template=high_rs&q=${encodeURIComponent(JSON.stringify(edited))}&view=list`;
+  window.history.replaceState(null, "", shared);
+
+  render(
+    <BrowserRouter>
+      <SigmaRailApplication />
+    </BrowserRouter>,
+  );
+  expect(await screen.findByTestId("screen-query", {}, { timeout: 5_000 })).toBeInTheDocument();
+  expect(conditionCount()).toBe(2);
+
+  // The side rail's links go to /charts and to /screens with no address of their own.
+  const go = (path: string) =>
+    act(async () => {
+      window.history.pushState(null, "", path);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+  await go("/en/charts");
+  await waitFor(() => expect(screen.queryByTestId("screen-query")).toBeNull());
+  await go("/en/screens");
+
+  expect(await screen.findByTestId("screen-query", {}, { timeout: 5_000 })).toBeInTheDocument();
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+  // The two conditions are still the screen, marked edited, and the address carries them.
+  expect(conditionCount()).toBe(2);
+  expect(screen.getByTestId("screen-edited")).toHaveTextContent("Edited from the template, not saved");
+  expect(`${window.location.pathname}${window.location.search}`).toBe(shared);
+});
