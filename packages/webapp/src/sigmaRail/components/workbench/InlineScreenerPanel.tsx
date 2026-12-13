@@ -169,7 +169,9 @@ function ScreenerBody({
   const asOfChange = useRef(onAsOfChange);
   asOfChange.current = onAsOfChange;
   const pickDate = useCallback((date: string | null) => asOfChange.current(date), []);
-  const session = useMemo(() => ({ value: shownDate, pick: pickDate }), [shownDate, pickDate]);
+  // The latest session is not a picked date: the results say "(picked)" only for another one.
+  const pickedDate = asOf && asOf !== latest ? asOf : null;
+  const session = useMemo(() => ({ value: pickedDate, pick: pickDate }), [pickedDate, pickDate]);
   const loading = Boolean(loadingScreen);
   // A new screen nobody loaded doesn't run over the whole market: it waits for a condition (#416).
   const hasCondition = Boolean(query?.where);
@@ -271,6 +273,7 @@ function ScreenerBody({
               membershipStorageKey={MEMBERSHIP_STORAGE_KEY}
               emptyText={noStocksPass}
               stockReview
+              sectorTable={false}
               grid={
                 viewMode === "grid"
                   ? (rows, session, open) => (
@@ -336,7 +339,7 @@ function StartScreen({
       {presets.length > 0 ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" data-testid="screen-start-examples">
           <span className="font-medium text-ink">See results now with an example:</span>
-          {presets.slice(0, 3).map((preset) => (
+          {[...presets.filter((p) => p.status !== "deprecated"), ...presets.filter((p) => p.status === "deprecated")].slice(0, 3).map((preset) => (
             <Button key={preset.id} type="button" variant="outline" size="sm" className="h-8 px-2 text-xs" onClick={() => onSelectPreset(preset.id)}>
               {preset.label}
             </Button>

@@ -90,7 +90,10 @@ export function V3UniverseResults({
   grid = null,
   emptyText = null,
   stockReview = false,
+  sectorTable = true,
 }: {
+  /** The sector table for the session; the Screener shows the sector mix in membership history instead. */
+  sectorTable?: boolean;
   /**
    * The page's one date control (the Screener, #1142): it picks the session the rows, the counts
    * and the chart show, and this section shows no date input of its own. Null: the section's own.
@@ -407,7 +410,7 @@ export function V3UniverseResults({
       ) : null}
 
 
-      {sectors.length > 0 && members?.sectors ? (
+      {sectorTable && sectors.length > 0 && members?.sectors ? (
         <UniverseSectorSummaryTable
           title="Sectors"
           sectors={sectors}
