@@ -1,6 +1,6 @@
 # 0114. One reader counts each condition's rows left and rows removed alone on every session of a range, computed in ClickHouse
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-13, #1140), by the Lead (ADR 0065 rule 8); removals approved by the owner (#1139 outcomes 4–5)
 - **Date:** 2026-12-13
 - **Context doc:** [slot-authoring.md §3](../architecture/slot-authoring.md#3-condition-evaluation-adr-0054-rule-3). Builds on 0003, 0051 rule 4, 0054 rule 3, 0071 rule 2, 0104 and 0113. Issue #1140, part of #1139.
 - **Need:** the owner's request of 2026-12-13 ([#1139](https://github.com/SigmaRail/sigmarail/issues/1139)), outcome 2: "Each condition row shows left and alone for the selected date, and a chart of both over every session of the backtest period, on both screens." It lifts the part of 0064's deferral named in rule 3.

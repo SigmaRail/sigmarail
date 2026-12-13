@@ -1,6 +1,6 @@
 # 0113. Screener and Strategy → Universe edit one version 3 query; screen versions 1 and 2 and runs of older versions are retired
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-13, #1140), by the Lead (ADR 0065 rule 8); removals approved by the owner (#1139 outcomes 4–5)
 - **Date:** 2026-12-13
 - **Context doc:** [strategy-expression-architecture.md §4.4 Queries](../architecture/strategy-expression-architecture.md#44-queries); [slot-authoring.md §2](../architecture/slot-authoring.md#2-screen-layout). Builds on 0025, 0026, 0051 rule 1, 0071, 0104 and 0107. Issue #1140, part of #1139.
 - **Need:** the owner's request of 2026-12-13 ([#1139](https://github.com/SigmaRail/sigmarail/issues/1139)): "Deliver one version 3 implementation used by both, then remove everything older." Its outcomes 4–5 are the owner's yes to the removals below (ADR 0066): "Only version 3 templates remain for screens and strategies. Runs of earlier versions are removed, so no comparison mixes versions." and "The version 1 and 2 readers, writers and editors are deleted."
