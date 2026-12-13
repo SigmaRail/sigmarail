@@ -213,6 +213,7 @@ class Query(graphene.ObjectType):
         bucket=graphene.String(),
         base=GenericScalar(),
         group_by=graphene.String(),
+        defs=GenericScalar(),
         tenant_id=graphene.ID(required=True),
         description=(
             "Count a version 3 query's conditions on every session from start to end. For each condition: left, "
@@ -220,7 +221,8 @@ class Query(graphene.ObjectType):
             "rows where it can't be judged. For the query: scanned, matched, members (matched, capped by its "
             "limit) and cut (the rows the limit removes). The answer opens with a summary over the range, then a "
             "series in bucket (session to year; by default the finest with at most 260 points), each point with "
-            "its mean, least and most and its sessions. Give base, another query, to count it on the same "
+            "its mean, least and most and its sessions. Give params and defs, a strategy's parameter values and "
+            "definitions, when the query reads them. Give base, another query, to count it on the same "
             "sessions. With groupBy sector, matched and members are also counted per sector on each session. A "
             "range that can't be counted within the time or memory limit is refused, and nothing partial is "
             "returned: choose a shorter range."
@@ -978,7 +980,7 @@ class Query(graphene.ObjectType):
 
     @staticmethod
     def resolve_sigmarail_query_condition_counts(root, info, query, start, end, tenant_id, params=None, bucket=None,
-                                                 base=None, group_by=None):
+                                                 base=None, group_by=None, defs=None):
         _authorize_tenant(info, tenant_id)
         try:
             start_date, end_date = date.fromisoformat(str(start)), date.fromisoformat(str(end))
@@ -990,6 +992,7 @@ class Query(graphene.ObjectType):
             _json_object(query, "query"), start_date, end_date,
             params=_json_object(params, "params") if params is not None else None, bucket=bucket,
             base=_json_object(base, "base") if base is not None else None, group_by=group_by,
+            defs=_json_object(defs, "defs") if defs is not None else None,
         )
 
     @staticmethod

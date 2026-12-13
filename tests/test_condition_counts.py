@@ -428,3 +428,24 @@ def test_matched_and_members_use_the_whole_querys_warm_up_as_the_preview_does():
         for entry in s["sectors"]:
             assert entry["members"]["mean"][k] <= entry["matched"]["mean"][k], (day, entry["sector"])
     assert halt_days > 0, "HALT passes on a session it is back from its halt, so the case is tested"
+
+
+@_needs_local
+def test_a_universe_query_with_the_strategys_params_and_defs_is_counted():
+    """A strategy's Universe query reads its params (values) and defs: the defs are inlined as the
+    funnel inlines them, the params bound as the preview binds them. Same tiny fixture and counts as
+    the hand-worked test: A is a def (close > param floor = 10), B is close < 30."""
+    defs = {"above_floor": gt(ref("close"), ref("floor", "param"))}
+    query = _query(where={"type": "all", "items": [{"type": "ref", "ns": "def", "field": "above_floor"},
+                                                    {"type": "lt", "left": ref("close"), "right": lit(30)}]},
+                   order_by=[{"expr": ref("close"), "direction": "desc"}], limit=lit(1))
+    out = condition_counts(query, start="2031-01-06", end="2031-01-13", client=LocalClient(TINY_FIXTURE),
+                           bucket="session", params={"floor": 10}, defs=defs, base=query)
+    a, b = out["series"]["lines"]
+    assert a["text"] == "close is above parameter floor"
+    assert a["left"]["most"] == [1, 3, None, 2] and b["alone"]["most"] == [0, 1, None, 1]
+    assert out["base"]["series"]["lines"][0]["left"]["most"] == [1, 3, None, 2]
+    with pytest.raises(UniverseQueryError) as raised:
+        condition_counts(query, start="2031-01-06", end="2031-01-13", client=LocalClient(TINY_FIXTURE),
+                         params={"floor": 10}, defs={})
+    assert raised.value.diagnostics[0]["code"] == "unknown_def"

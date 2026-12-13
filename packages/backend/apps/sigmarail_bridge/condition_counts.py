@@ -29,7 +29,7 @@ def _day(value: date) -> str:
 def query_condition_counts(
     query: dict[str, Any], start: date, end: date, *, params: dict[str, Any] | None = None,
     bucket: str | None = None, base: dict[str, Any] | None = None, group_by: str | None = None,
-    client: Any | None = None,
+    defs: dict[str, Any] | None = None, client: Any | None = None,
 ) -> dict[str, Any]:
     """The counts of ``query`` on every session of ``[start, end]``, or ``{error, code, ...}``."""
     from sigmarail.condition_counts import condition_counts
@@ -45,6 +45,7 @@ def query_condition_counts(
     try:
         return condition_counts(
             query, start=start, end=end, client=client, params=params, bucket=bucket, base=base, group_by=group_by,
+            defs=defs,
             settings=settings,
         )
     except UniverseQueryError as exc:

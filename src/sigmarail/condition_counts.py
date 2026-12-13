@@ -30,6 +30,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
+from sigmarail_spec.document import DocumentError, inline_defs
 from sigmarail_spec.lang import Query, parse_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE
 
@@ -55,7 +56,18 @@ _SECTOR = "sector"
 class Prepared:
     """A checked query with its lines, the derived query that computes them and its limit."""
 
-    def __init__(self, query_json: Mapping[str, Any], params: dict[str, Any], *, path: str = "") -> None:
+    def __init__(self, query_json: Mapping[str, Any], params: dict[str, Any], *, path: str = "",
+                 defs: Mapping[str, Any] | None = None) -> None:
+        if defs is not None and not isinstance(defs, Mapping):
+            raise UniverseQueryError([{"code": "invalid_defs", "path": "defs",
+                                       "message": "defs must be an object (use {} for none)"}])
+        try:
+            # A strategy's definitions are inlined as its Universe funnel inlines them.
+            query_json = inline_defs(dict(query_json), dict(defs or {}))
+        except DocumentError as exc:
+            raise UniverseQueryError([
+                {"code": d.code, "path": (path or "$") if d.path in ("", "$") else d.path, "message": d.message}
+                for d in exc.diagnostics] or [{"code": "invalid_defs", "path": "defs", "message": str(exc)}]) from exc
         try:
             self.query: Query = _checked_query(dict(query_json), params)
         except UniverseQueryError as exc:
@@ -300,9 +312,13 @@ def series(prepared: Prepared, by_day: dict[date, dict[str, Any] | None], bucket
 def condition_counts(
     query: Mapping[str, Any], *, start: Any, end: Any, client: Any, params: dict[str, Any] | None = None,
     bucket: str | None = None, base: Mapping[str, Any] | None = None, group_by: str | None = None,
-    settings: dict[str, Any] | None = None, chunk_sessions: int = CHUNK_SESSIONS,
+    defs: Mapping[str, Any] | None = None, settings: dict[str, Any] | None = None,
+    chunk_sessions: int = CHUNK_SESSIONS,
 ) -> dict[str, Any]:
     """The counts of ``query`` (and ``base``) on every session of ``[start, end]`` (ADR 0114).
+
+    ``params`` are the parameter values a ``param`` reference reads, and ``defs`` the definitions a
+    ``def`` reference reads (a strategy's ``params`` values and ``defs``), for both queries.
 
     Raises :class:`UniverseQueryError` with diagnostics before reading ClickHouse when a query,
     the range, the bucket or ``group_by`` is not valid. ``settings`` go with every statement.
@@ -322,8 +338,8 @@ def condition_counts(
         problems.append({"code": "invalid_group_by", "path": "groupBy", "message": "groupBy must be sector"})
     if problems:
         raise UniverseQueryError(problems)
-    prepared = Prepared(query, params)
-    compared = Prepared(base, params, path="base") if base is not None else None
+    prepared = Prepared(query, params, defs=defs)
+    compared = Prepared(base, params, path="base", defs=defs) if base is not None else None
     sector = group_by == "sector"
     # Lower both before reading ClickHouse, so a query that can't be lowered is refused up front.
     counts_sql(prepared, first, last, sector=sector)

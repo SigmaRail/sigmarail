@@ -220,3 +220,18 @@ def test_a_reader_that_may_not_change_settings_counts_without_the_memory_cap():
     out = query_condition_counts(QUERY, _d("2031-01-06"), _d("2031-01-08"), params={"floor": 10}, client=client)
     assert out["summary"]["query"]["members"] == {"mean": 1.0, "least": 1, "most": 1}
     assert client.settings and all(x == {} for x in client.settings)
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None and not os.environ.get("GITHUB_ACTIONS"),
+                    reason="clickhouse binary not installed")
+def test_the_tool_counts_a_universe_query_that_reads_the_strategys_params_and_defs(
+        user, tenant, tenant_membership_factory):
+    """The same counts as the first test, with the floor condition a def that reads param floor."""
+    tenant_membership_factory(user=user, tenant=tenant)
+    floor = QUERY["where"]["items"][0]
+    query = {**QUERY, "where": {"type": "all", "items": [{"type": "ref", "ns": "def", "field": "above_floor"},
+                                                         QUERY["where"]["items"][1]]}}
+    out = _call(user, tenant, {"query": query, "defs": {"above_floor": floor}, "params": {"floor": 10},
+                               "start": "2031-01-06", "end": "2031-01-08", "bucket": "session"}, _Local())
+    above, below = out["series"]["lines"]
+    assert above["left"]["most"] == [1, 3, None] and below["alone"]["most"] == [0, 1, None]
