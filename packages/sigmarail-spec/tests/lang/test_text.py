@@ -438,3 +438,91 @@ def test_spans_are_keyed_by_tree_path():
     assert spans == {"": (0, 32), "items[0]": (0, 12), "items[0].left": (0, 8), "items[0].right": (11, 12),
                      "items[1]": (17, 32), "items[1].item": (21, 32), "items[1].item.left": (21, 28),
                      "items[1].item.right": (31, 32)}
+
+
+# --- depth: text nested past MAX_DEPTH is one diagnostic, never a RecursionError -------------------
+
+TOO_DEEP = ("This expression is more than 100 levels deep. Write it with fewer brackets, calls or operators "
+            "inside one another.")
+
+
+def _added(terms: int) -> Node:
+    """``1 + 1 + ... + 1``: a left-nested tree ``terms`` levels deep, built without the parser."""
+    node = parse_expr(lit(1))
+    for _ in range(terms - 1):
+        node = parse_expr({"type": "add", "left": dump_expr(node), "right": lit(1)})
+    return node
+
+
+def test_the_depth_limit_is_100_levels():
+    from sigmarail_spec.lang.text import MAX_DEPTH
+    assert MAX_DEPTH == 100
+
+
+def test_thousands_of_open_brackets_are_one_diagnostic_on_the_first_bracket_past_the_limit():
+    text = "(" * 5000 + "1" + ")" * 5000
+    assert refused(text) == Diagnostic("too_deep", "$", TOO_DEEP, span=(100, 101))
+    checked = check_text(text, "universe.query.where", _document())
+    assert (checked.tree, checked.result_type) == (None, None)
+    assert checked.diagnostics == [Diagnostic("too_deep", "$", TOO_DEEP, span=(100, 101))]
+
+
+def test_brackets_100_deep_read_and_101_deep_are_refused():
+    assert tree("(" * 100 + "1" + ")" * 100) == lit(1)
+    assert refused("(" * 101 + "1" + ")" * 101).span == (100, 101)
+    # A call's brackets count: abs( 99 times holds a tree 100 levels deep; 100 times is 101 levels.
+    assert tree("abs(" * 99 + "1" + ")" * 99)["type"] == "abs"
+    assert refused("abs(" * 100 + "1" + ")" * 100) == Diagnostic("too_deep", "$", TOO_DEEP, span=(0, 501))
+
+
+def test_a_tree_more_than_100_levels_deep_is_refused_without_brackets():
+    # 100 terms: 99 additions over a literal, 100 levels.
+    assert tree(" + ".join(["1"] * 100)) == dump_expr(_added(100))
+    text = " + ".join(["1"] * 101)
+    assert refused(text) == Diagnostic("too_deep", "$", TOO_DEEP, span=(0, 401))
+    # 101 nots over a literal: the innermost not past the limit is spanned.
+    text = "not " * 5000 + "true"
+    assert refused(text) == Diagnostic("too_deep", "$", TOO_DEEP, span=(4 * 4900, 20004))
+
+
+def test_a_tree_too_deep_for_text_is_unwritable():
+    reason = "This expression is more than 100 levels deep, so it has no text form. It opens read-only."
+    printed = print_text(_added(100))
+    assert printed.writable and printed.text == " + ".join(["1"] * 100)
+    assert print_text(_added(101)).reason == reason
+    deep: dict[str, Any] = lit(1)
+    for _ in range(5000):
+        deep = {"type": "not", "item": deep}
+    assert print_text(deep).reason == reason
+
+
+def test_check_text_refuses_a_condition_its_defs_make_too_deep():
+    # "deep" is 60 levels: 58 nots over a comparison (2 levels). "deeper" is 40 nots over it: 100
+    # levels. Under the "and", written in, the condition is 101 levels deep.
+    deep: dict[str, Any] = {"type": "gt", "left": row("close"), "right": lit(1)}
+    for _ in range(58):
+        deep = {"type": "not", "item": deep}
+    deeper: dict[str, Any] = ref("def", "deep")
+    for _ in range(40):
+        deeper = {"type": "not", "item": deeper}
+    doc = _document(defs={"deep": deep, "deeper": deeper})
+    text = "px.volume > 1 and def.deeper"
+    checked = check_text(text, "universe.query.where", doc)
+    message = ("With its definitions written in, this expression is more than 100 levels deep. Use fewer "
+               "definitions inside one another, or shorten them.")
+    assert (checked.tree is not None, checked.result_type) == (True, None)
+    assert checked.diagnostics == [Diagnostic("too_deep", "universe.query.where.items[1]", message, span=(18, 28))]
+    assert text[18:28] == "def.deeper"
+    # Without the "and" it is 100 levels, and checks clean.
+    checked = check_text("def.deeper", "universe.query.where", doc)
+    assert (checked.result_type, checked.diagnostics) == ("bool", [])
+
+
+def test_check_text_leaves_out_a_query_field_too_deep_to_read():
+    deep: dict[str, Any] = row("close")
+    for _ in range(5000):
+        deep = {"type": "abs", "arg": deep}
+    doc = _document()
+    doc["universe"]["query"]["fields"]["deep"] = deep
+    checked = check_text("px.close > 1", "universe.query.where", doc)
+    assert (checked.result_type, checked.diagnostics) == ("bool", [])

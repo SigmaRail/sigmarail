@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any
@@ -71,6 +71,19 @@ Span = tuple[int, int]
 """``(start, end)`` character offsets into the text, end exclusive."""
 
 _ADAPTER: TypeAdapter[Expr] = TypeAdapter(Expr)
+
+MAX_DEPTH = 100
+"""The most levels an expression may nest: brackets open at once, or levels of its tree.
+
+Far above any real condition, and low enough that every walk of the tree (printing, checking,
+validating and dumping it) stays well inside Python's recursion limit and pydantic's depth limit
+(about 255 levels).
+"""
+_TOO_DEEP = (f"This expression is more than {MAX_DEPTH} levels deep. Write it with fewer brackets, calls or "
+             "operators inside one another.")
+_TOO_DEEP_WITH_DEFS = (f"With its definitions written in, this expression is more than {MAX_DEPTH} levels deep. "
+                       "Use fewer definitions inside one another, or shorten them.")
+_TOO_DEEP_TO_PRINT = f"This expression is more than {MAX_DEPTH} levels deep, so it has no text form. It opens read-only."
 
 
 # --- field prefixes (rule 9) ----------------------------------------------------------------
@@ -188,12 +201,19 @@ def _build(cls: type[Node], span: Span, **data: Any) -> Node:
                         f"{' at ' + where if where else ''}: {first.get('msg', 'invalid')}.", span) from None
 
 
+_Rule = Generator[Callable[[], Any], Node, Node]
+"""A grammar rule. It yields the rule it descends into and receives that rule's node back, so
+:meth:`_Parser.parse` runs the descent on its own stack: nesting costs no Python stack."""
+
+
 class _Parser:
     def __init__(self, text: str) -> None:
         self.text = text
         self.toks = _tokens(text)
         self.i = 0
         self.spans: dict[int, Span] = {}
+        self.depths: dict[int, int] = {}
+        self.open = 0
 
     # helpers
     @property
@@ -222,8 +242,24 @@ class _Parser:
             raise self._unexpected()
         return self._next()
 
+    def _open(self) -> _Tok:
+        t = self._expect("(")
+        self.open += 1
+        if self.open > MAX_DEPTH:
+            raise TextError("too_deep", _TOO_DEEP, (t.start, t.end))
+        return t
+
+    def _close(self) -> _Tok:
+        t = self._expect(")")
+        self.open -= 1
+        return t
+
     def _mark(self, node: Node, start: int, end: int) -> Node:
+        depth = 1 + max((self.depths.get(id(child), 1) for _, child in node.children()), default=0)
+        if depth > MAX_DEPTH:
+            raise TextError("too_deep", _TOO_DEEP, (start, end))
         self.spans[id(node)] = (start, end)
+        self.depths[id(node)] = depth
         return node
 
     def _start(self, node: Node) -> int:
@@ -234,51 +270,68 @@ class _Parser:
 
     # grammar
     def parse(self) -> Node:
-        node = self.or_()
+        node = self._run(self.or_)
         if self.tok.kind != "end":
             t = self.tok
             raise TextError("unexpected", f"{t.text} can't follow a complete expression. Join it with an operator, "
                             "or remove it.", (t.start, t.end))
         return node
 
-    def _chain(self, word: str, sub: Callable[[], Node], cls: type[Node]) -> Node:
-        first = sub()
+    @staticmethod
+    def _run(rule: Callable[[], _Rule]) -> Node:
+        """Run ``rule`` and the rules it yields on a list, not the Python stack."""
+        stack = [rule()]
+        value: Any = None
+        while True:
+            try:
+                sub = stack[-1].send(value)
+            except StopIteration as done:
+                stack.pop()
+                if not stack:
+                    return done.value
+                value = done.value
+                continue
+            stack.append(sub())
+            value = None
+
+    def _chain(self, word: str, sub: Callable[[], _Rule], cls: type[Node]) -> _Rule:
+        first = yield sub
         items = [first]
         while self._is("name", word):
             self._next()
-            items.append(sub())
+            items.append((yield sub))
         if len(items) == 1:
             return first
         span = (self._start(items[0]), self._end(items[-1]))
         return self._mark(_build(cls, span, type=cls.model_fields["type"].default, items=items), *span)
 
-    def or_(self) -> Node:
+    def or_(self) -> _Rule:
         return self._chain("or", self.and_, Any_)
 
-    def and_(self) -> Node:
+    def and_(self) -> _Rule:
         return self._chain("and", self.not_, All)
 
-    def not_(self) -> Node:
+    def not_(self) -> _Rule:
         if self._is("name", "not"):
             start = self._next().start
-            item = self.not_()
+            item = yield self.not_
             return self._mark(Not(item=item), start, self._end(item))
-        return self.compare()
+        return (yield self.compare)
 
-    def compare(self) -> Node:
-        left = self.additive()
+    def compare(self) -> _Rule:
+        left = yield self.additive
         if self._is("op") and self.tok.text in _COMPARE:
             cls = _COMPARE[self._next().text]
-            right = self.additive()
+            right = yield self.additive
             node = self._mark(cls(left=left, right=right), self._start(left), self._end(right))
         elif self._is("name", "in"):
             self._next()
-            self._expect("(")
+            self._open()
             items = [self._literal_item()]
             while self._is("op", ","):
                 self._next()
                 items.append(self._literal_item())
-            end = self._expect(")").end
+            end = self._close().end
             node = self._mark(_build(In, (self._start(left), end), type="in", value=left, items=items),
                               self._start(left), end)
         else:
@@ -316,40 +369,40 @@ class _Parser:
             return self._mark(Lit(value=t.text == "true"), t.start, t.end)
         return None
 
-    def _binary(self, sub: Callable[[], Node], ops: Mapping[str, type[Node]]) -> Node:
-        left = sub()
+    def _binary(self, sub: Callable[[], _Rule], ops: Mapping[str, type[Node]]) -> _Rule:
+        left = yield sub
         while self._is("op") and self.tok.text in ops:
             cls = ops[self._next().text]
-            right = sub()
+            right = yield sub
             left = self._mark(cls(left=left, right=right), self._start(left), self._end(right))
         return left
 
-    def additive(self) -> Node:
+    def additive(self) -> _Rule:
         return self._binary(self.multiplicative, {"+": Add, "-": Sub})
 
-    def multiplicative(self) -> Node:
+    def multiplicative(self) -> _Rule:
         return self._binary(self.atom, {"*": Mul, "/": Div})
 
-    def atom(self) -> Node:
+    def atom(self) -> _Rule:
         t = self.tok
         lit = self._number_or_literal()
         if lit is not None:
             return lit
         if t.kind == "op" and t.text == "-":
             self._next()
-            operand = self.atom()
+            operand = yield self.atom
             shown = self.text[self._start(operand):self._end(operand)]
             raise TextError("unary_minus", f"A minus sign can't stand alone before {shown}: write 0 - {shown}.",
                             (t.start, self._end(operand)))
         if t.kind == "op" and t.text == "(":
-            self._next()
-            node = self.or_()
-            self._expect(")")
+            self._open()
+            node = yield self.or_
+            self._close()
             return node
         if t.kind == "name" and t.text not in _KEYWORDS:
             self._next()
             if self._is("op", "("):
-                return self.call(t)
+                return (yield lambda: self.call(t))
             if self._is("op", "."):
                 self._next()
                 f = self.tok
@@ -379,15 +432,15 @@ class _Parser:
             return self._mark(_build(Ref, span, type="ref", ns="row", field=f.text), *span)
         return self._mark(_build(Ref, span, type="ref", ns=ns.text, field=f.text), *span)
 
-    def _args(self) -> tuple[list[Node], int]:
-        self._expect("(")
+    def _args(self) -> Generator[Callable[[], Any], Node, tuple[list[Node], int]]:
+        self._open()
         args: list[Node] = []
         if not self._is("op", ")"):
-            args.append(self.or_())
+            args.append((yield self.or_))
             while self._is("op", ","):
                 self._next()
-                args.append(self.or_())
-        end = self._expect(")").end
+                args.append((yield self.or_))
+        end = self._close().end
         return args, end
 
     def _word(self, allowed: tuple[str, ...], what: str) -> str:
@@ -397,22 +450,22 @@ class _Parser:
         self._next()
         return t.text
 
-    def call(self, name: _Tok) -> Node:
+    def call(self, name: _Tok) -> _Rule:
         fn = name.text
         start = name.start
         if fn == "window":
-            self._expect("(")
+            self._open()
             word = self._word(WINDOW_FUNCTIONS, "The first input of window")
             self._expect(",")
-            of = self.or_()
+            of = yield self.or_
             self._expect(",")
-            sessions = self.or_()
-            end = self._expect(")").end
+            sessions = yield self.or_
+            end = self._close().end
             return self._mark(_build(Window, (start, end), type="window", fn=word, of=of, sessions=sessions),
                               start, end)
         if fn == "rank":
-            self._expect("(")
-            of = self.or_()
+            self._open()
+            of = yield self.or_
             self._expect(",")
             direction = self._word(("asc", "desc"), "The second input of rank")
             within = None
@@ -422,16 +475,16 @@ class _Parser:
                     raise self._unexpected()
                 self._next()
                 self._expect("=")
-                within = self.atom()
+                within = yield self.atom
                 if not isinstance(within, Ref):
                     raise TextError("bad_argument", "within is a field, such as within=px.sector.",
                                     (self._start(within), self._end(within)))
-            end = self._expect(")").end
+            end = self._close().end
             return self._mark(_build(Rank, (start, end), type="rank", of=of, direction=direction, within=within),
                               start, end)
         if fn not in _FUNCTIONS:
             raise TextError("unknown_function", f"{fn} is not a function. Check its name.", (name.start, name.end))
-        args, end = self._args()
+        args, end = yield self._args
         span = (start, end)
         if fn in ("all", "any"):
             if len(args) != 1:
@@ -485,6 +538,44 @@ def text_spans(text: str) -> tuple[Node, dict[str, Span]]:
 
     walk(node, "")
     return node, out
+
+
+# --- depth (MAX_DEPTH) ----------------------------------------------------------------------
+
+
+def too_deep(node: Node) -> bool:
+    """Whether ``node``'s tree is more than :data:`MAX_DEPTH` levels deep. Walks on a list, not the stack."""
+    stack = [(node, 1)]
+    while stack:
+        n, depth = stack.pop()
+        if depth > MAX_DEPTH:
+            return True
+        stack.extend((child, depth + 1) for _, child in n.children())
+    return False
+
+
+def _first_too_deep_def(data: Any, defs: Mapping[str, Any]) -> str | None:
+    """The path of the first ``def`` reference through which ``data``, with its defs written in,
+    is more than :data:`MAX_DEPTH` levels deep; ``""`` when it is that deep without one; None when
+    it is not. Each JSON object is a level. A def the document lacks, or a cycle, is left to
+    ``inline_defs`` to report. Walks on a list, not the stack."""
+    stack: list[tuple[Any, int, tuple[str, ...], str, str | None]] = [(data, 1, (), "", None)]
+    while stack:
+        item, depth, seen, path, via = stack.pop()
+        if isinstance(item, list):
+            stack.extend((v, depth, seen, f"{path}[{i}]", via) for i, v in reversed(list(enumerate(item))))
+            continue
+        if not isinstance(item, Mapping):
+            continue
+        if item.get("type") == "ref" and item.get("ns") == "def":
+            name = item.get("field")
+            if isinstance(name, str) and name in defs and name not in seen:
+                stack.append((defs[name], depth, (*seen, name), path, path if via is None else via))
+            continue
+        if depth > MAX_DEPTH:
+            return "" if via is None else via
+        stack.extend((v, depth + 1, seen, _join(path, str(k)), via) for k, v in reversed(list(item.items())))
+    return None
 
 
 # --- printer --------------------------------------------------------------------------------
@@ -594,10 +685,14 @@ def print_text(tree: Node | Mapping[str, Any]) -> Printed:
     ``writable=False`` and a reason; the tree is never changed.
     """
     if not isinstance(tree, Node):
+        if _first_too_deep_def(tree, {}) is not None:
+            return Printed(False, reason=_TOO_DEEP_TO_PRINT)
         try:
             tree = _ADAPTER.validate_python(tree)
         except (ValidationError, TypeError, ValueError):
             return Printed(False, reason="This value is not a valid expression, so it opens read-only.")
+    if too_deep(tree):
+        return Printed(False, reason=_TOO_DEEP_TO_PRINT)
     try:
         text = _write(tree)
     except _Unwritable as exc:
@@ -680,6 +775,9 @@ def check_text(text: str, site: str, document: Mapping[str, Any]) -> Checked:
         return out
 
     doc = _context(document)
+    deep = _first_too_deep_def(tree.model_dump(mode="json"), doc.defs)
+    if deep is not None:
+        return Checked(tree, None, spanned([Diagnostic("too_deep", _join(site, deep) if deep else site, _TOO_DEEP_WITH_DEFS)]))
     try:
         expanded = _ADAPTER.validate_python(inline_defs(tree.model_dump(mode="json"), doc.defs))
     except DocumentError as exc:
@@ -725,6 +823,8 @@ def _context(document: Mapping[str, Any]) -> Any:
               if isinstance(spec, Mapping) and spec.get("type") in ("number", "bool", "string")}
     fields: dict[str, Node] = {}
     for name, raw in mapping("universe", "query", "fields").items():
+        if _first_too_deep_def(raw, defs) is not None:
+            continue
         try:
             fields[name] = _ADAPTER.validate_python(inline_defs(raw, defs))
         except (DocumentError, ValidationError):
@@ -799,6 +899,7 @@ def _check_rule_site(tree, expanded, doc, site, m, spanned) -> Checked:
 
 
 __all__ = [
+    "MAX_DEPTH",
     "Checked",
     "Printed",
     "Span",
@@ -808,5 +909,6 @@ __all__ = [
     "parse_text",
     "print_text",
     "text_spans",
+    "too_deep",
     "tree_key",
 ]
