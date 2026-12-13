@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -164,6 +164,12 @@ function ScreenerBody({
   const dates = datesQuery.data ?? [];
   const latest = dates[0] ?? null;
   const shownDate = asOf ?? latest;
+  // One stable picker: the results publish it to the counts, and a new function each render
+  // would publish again and render again.
+  const asOfChange = useRef(onAsOfChange);
+  asOfChange.current = onAsOfChange;
+  const pickDate = useCallback((date: string | null) => asOfChange.current(date), []);
+  const session = useMemo(() => ({ value: shownDate, pick: pickDate }), [shownDate, pickDate]);
   const loading = Boolean(loadingScreen);
   // A new screen nobody loaded doesn't run over the whole market: it waits for a condition (#416).
   const hasCondition = Boolean(query?.where);
@@ -212,7 +218,7 @@ function ScreenerBody({
         ) : null}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {dates.length > 0 && shownDate ? (
-            <DateNavigator currentDate={shownDate} availableDates={dates} compact onChangeDate={(d) => onAsOfChange(d)} />
+            <DateNavigator currentDate={shownDate} availableDates={dates} compact onChangeDate={pickDate} />
           ) : null}
           <Button type="button" variant="outline" size="sm" className="h-8 px-2.5 text-xs" onClick={() => setPickerOpen(true)}>
             Load screen
@@ -260,7 +266,7 @@ function ScreenerBody({
               authoring={authoring}
               onFieldsChange={(fields) => onQueryChange({ ...query, fields })}
               chartOrigin={chartOrigin}
-              session={{ value: shownDate, pick: (d) => onAsOfChange(d) }}
+              session={session}
               afterRules={false}
               membershipStorageKey={MEMBERSHIP_STORAGE_KEY}
               emptyText={noStocksPass}

@@ -91,7 +91,8 @@ export function ScreensView({
   const templateQuery = isScreenQuery(templateDetail.data?.spec) ? (templateDetail.data!.spec as unknown as V3Query) : null;
   const savedQuery = activeSaved && isScreenQuery(activeSaved.spec) ? (activeSaved.spec as unknown as V3Query) : null;
   /** The query as loaded: the saved screen's, the template's, or a new screen's. */
-  const base: V3Query | null = activeSaved ? savedQuery : templateId ? templateQuery : newScreenQuery();
+  const blank = useMemo(() => newScreenQuery(), []);
+  const base: V3Query | null = activeSaved ? savedQuery : templateId ? templateQuery : blank;
   const baseKey = activeSaved ? `s:${activeSaved.id}` : templateId ? `t:${templateId}` : "new";
 
   // The query the person edits. The address's query is the screen until another is chosen.

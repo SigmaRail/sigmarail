@@ -160,7 +160,7 @@ test("the Screener reads a query exactly as Strategy → Universe does, from the
     "412 left · none alone",
     "412 left · −7 alone",
   ]);
-  expect(onScreener.keep).toBe("Keeptop 50 of 412");
+  expect(onScreener.keep).toBe("Keep top 50 of 412");
   expect(onScreener.rows[1]!.sentence).toBe("Relative strength rating (percentile 0-100) is at least 80");
   expect(onScreener).toEqual(onUniverse);
   // One call shape on both screens: the same query, counted on the same session.
