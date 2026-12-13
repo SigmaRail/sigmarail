@@ -35,6 +35,7 @@ import argparse
 import json
 import logging
 import math
+import re
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -131,6 +132,8 @@ def is_retryable_read_error(error: Exception) -> bool:
         or "Code: 373" in text
     )
 
+NUMBERED_KEY = "numbered_key"
+
 APPLIED = "applied"
 REFUSED = "refused"
 NOTHING_TO_MOVE = "nothing_to_move"
@@ -170,8 +173,19 @@ class Rename:
     # is applied once.
     name: str = field(default="", compare=False)
     contraname: str = field(default="", compare=False)
+    # "tickerchangefrom" (an ACTIONS rename, rule 3) or NUMBERED_KEY (rule 4:
+    # a reused symbol's earlier company, which ACTIONS does not record).
+    kind: str = field(default="tickerchangefrom", compare=False)
+    # Price tables the move applies to; empty means both.
+    tables: Tuple[str, ...] = field(default=(), compare=False)
 
     def actions_row(self) -> str:
+        if self.kind == NUMBERED_KEY:
+            # No ACTIONS row exists; the log records the TICKERS-derived move.
+            return json.dumps({
+                "date": self.date.isoformat(), "action": NUMBERED_KEY, "rule": "ADR 0024 rule 4",
+                "ticker": self.new, "contraticker": self.old,
+            }, sort_keys=True)
         return json.dumps({
             "date": self.date.isoformat(), "action": "tickerchangefrom",
             "ticker": self.new, "contraticker": self.old,
@@ -486,6 +500,47 @@ class RenameTables:
         return {"sep": self.sep, "sfp": self.sfp}[table]
 
 
+def numbered_key_moves(
+    listings_by_table: Mapping[str, Mapping[str, Sequence[Listing]]],
+    first_stored_by_table: Mapping[str, Mapping[str, date]],
+) -> Tuple[List[Rename], List[Tuple[str, str, date, date]]]:
+    """Rule 4 moves: a reused symbol's earlier company to the vendor's numbered key.
+
+    For a stored symbol S whose current holder (S's TICKERS row with the
+    latest ``firstpricedate``, F) starts after S's first stored row, every
+    numbered key ``S<digits>`` whose TICKERS span ends before F is the
+    earlier company that Sharadar refiled: its move is dated at that span's
+    last price date, so ``plan_rename`` takes S's rows inside the key's span
+    and runs rule 3's checks, backup and log. Returns the moves and, for
+    symbols with rows before F and no such key, (table, S, first stored
+    date, F): those rows stay and are reported.
+    """
+    moves: Dict[Rename, Set[str]] = {}
+    uncovered: List[Tuple[str, str, date, date]] = []
+    for table, first_stored in first_stored_by_table.items():
+        listings = listings_by_table.get(table, {})
+        for symbol, first in sorted(first_stored.items()):
+            firsts = [l.first for l in listings.get(symbol, []) if l.first]
+            if not firsts or first is None or first >= max(firsts):
+                continue
+            holder_first = max(firsts)
+            key = re.compile(re.escape(symbol) + r"\d+")
+            found = False
+            for numbered in sorted(k for k in listings if key.fullmatch(k)):
+                for listing in listings[numbered]:
+                    if listing.first and listing.last and listing.last < holder_first:
+                        move = Rename(listing.last, symbol, numbered, kind=NUMBERED_KEY)
+                        moves.setdefault(move, set()).add(table)
+                        found = True
+            if not found:
+                uncovered.append((table, symbol, first, holder_first))
+    out = [
+        Rename(m.date, m.old, m.new, kind=NUMBERED_KEY, tables=tuple(sorted(tables)))
+        for m, tables in moves.items()
+    ]
+    return sorted(out, key=lambda r: (r.date, r.old, r.new)), uncovered
+
+
 def chain_symbols(renames: Sequence[Rename], symbols: Set[str]) -> Set[str]:
     """The named symbols plus every symbol linked to them by a rename.
 
@@ -555,6 +610,9 @@ class PriceRenamer:
         self.settings = settings or {}
         self._bars: Dict[Tuple[str, str], List[Bar]] = {}
         self._stored: Dict[str, Set[str]] = {}
+        self._first_stored: Dict[str, Dict[str, date]] = {}
+        # Rule 4: symbols with rows before their current holder and no numbered key.
+        self.uncovered: List[Tuple[str, str, date, date]] = []
         self._listings: Dict[str, Dict[str, List[Listing]]] = {}
         self._splits: Dict[str, List[Tuple[date, Optional[float]]]] = defaultdict(list)
         self._applied: Set[Tuple[str, date, str, str]] = set()
@@ -589,9 +647,11 @@ class PriceRenamer:
 
     def _load_reference(self) -> None:
         for table in PRICE_TABLES:
-            self._stored[table] = {
-                r[0] for r in self._query(f"SELECT DISTINCT ticker FROM {self.tables.price(table)}")
+            self._first_stored[table] = {
+                str(r[0]): _as_date(r[1])
+                for r in self._query(f"SELECT ticker, min(date) FROM {self.tables.price(table)} GROUP BY ticker")
             }
+            self._stored[table] = set(self._first_stored[table])
             labels = TABLE_LABELS[table]
             by_ticker: Dict[str, List[Listing]] = defaultdict(list)
             for ticker, permaticker, first, last in self._query(
@@ -711,10 +771,13 @@ class PriceRenamer:
             # An earlier run's DELETE may still be removing rows.
             self.wait_for_deletes()
         self._load_reference()
-        all_renames = sorted(
-            renames if renames is not None else self.distinct_renames(),
-            key=lambda r: (r.date, r.old, r.new),
-        )
+        chosen = list(renames) if renames is not None else self.distinct_renames()
+        if renames is None:
+            # A full run also applies rule 4 (numbered keys); an explicit
+            # list (the daily load's recent renames) applies only that list.
+            moves, self.uncovered = numbered_key_moves(self._listings, self._first_stored)
+            chosen += moves
+        all_renames = sorted(chosen, key=lambda r: (r.date, r.old, r.new))
         self._renames_from = defaultdict(list)
         for rename in all_renames:
             self._renames_from[rename.old].append(rename)
@@ -729,6 +792,8 @@ class PriceRenamer:
             if tickers and not ({rename.old, rename.new} & tickers):
                 continue
             for table in PRICE_TABLES:
+                if rename.tables and table not in rename.tables:
+                    continue
                 if rename.old in reachable[table]:
                     self._work.append((len(self._work), table, rename))
                     reachable[table].add(rename.new)
@@ -1018,7 +1083,13 @@ class PriceRenamer:
 # --- report ---------------------------------------------------------------------
 
 
-def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -> str:
+def report(
+    results: Sequence[RenameResult],
+    *,
+    applied: bool,
+    limit: int = 25,
+    uncovered: Sequence[Tuple[str, str, date, date]] = (),
+) -> str:
     counts = Counter(r.status for r in results)
     checks = Counter(r.check for r in results if r.status == REFUSED)
     done = [r for r in results if r.status == APPLIED]
@@ -1030,6 +1101,11 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
         "  moved with a rescale (px or tr factor not 1): "
         f"{sum(1 for r in done if r.moved and (abs(r.px_factor - 1) > 1e-6 or abs(r.tr_factor - 1) > 1e-6))}",
     ]
+    numbered = Counter(r.status for r in results if r.rename.kind == NUMBERED_KEY)
+    if numbered:
+        lines.append(
+            "  numbered-key moves (ADR 0024 rule 4): " + ", ".join(f"{k}={v}" for k, v in sorted(numbered.items()))
+        )
     disagree = [r for r in done if r.factor_disagrees]
     lines.append(
         f"  rescales whose earliest and latest overlap factors differ by more than "
@@ -1068,6 +1144,15 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
 
     warn("kept_newer", "the loader wrote a newer row after the backup", "Pause the daily load and run again.")
     warn("kept_unknown", "the rename did not back them up", "Check them before any further delete.")
+    if uncovered:
+        lines.append(
+            f"Rows before the current holder's first price date, with no numbered key to move to "
+            f"(rule 4: they stay): {len(uncovered)} symbol(s)"
+        )
+        for table, symbol, first, holder in list(uncovered)[:limit]:
+            lines.append(f"  {table} {symbol}: stored from {first}, current holder from {holder}")
+        if len(uncovered) > limit:
+            lines.append(f"  ... {len(uncovered) - limit} more")
     if checks:
         lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
         refused = [r for r in results if r.status == REFUSED]
@@ -1135,7 +1220,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         renamer = PriceRenamer(client, apply=args.apply)
         tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
         results = renamer.run(tickers=tickers or None)
-        print(report(results, applied=args.apply, limit=args.limit), flush=True)
+        print(report(results, applied=args.apply, limit=args.limit, uncovered=renamer.uncovered), flush=True)
         if args.report:
             with args.report.open("w", encoding="utf-8") as fh:
                 for r in results:
