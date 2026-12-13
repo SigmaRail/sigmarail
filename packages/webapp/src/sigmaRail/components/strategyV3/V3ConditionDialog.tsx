@@ -12,7 +12,9 @@
  *   opening           print fails                  open-failed       why, and Retry
  *   editing           typing pauses                checking          "Checking…"
  *   checking          parse answers                editing           result type or diagnostics
- *   checking          parse fails                  check-failed      why, and Retry; Save off
+ *   checking          parse fails or reads nothing check-failed      why, and Retry; Save off
+ *   any               the opened text's check fails check-failed     why, and Retry, whatever the text; Save off
+ *   suggestion chosen the server can't spell it    editing           why, and Retry; the text unchanged
  *   editing           Save (tree differs, clean)   closed            the node at this path replaced
  *   any               Cancel, Escape, backdrop     closed or asking  nothing written; asks first if the text changed
  *
@@ -32,6 +34,7 @@ import {
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
 import {
+  canonicalTree,
   parseExpression,
   printExpression,
   sameTree,
@@ -75,6 +78,9 @@ type Check =
   | { state: "done"; text: string; result: ParsedExpression }
   | { state: "failed"; text: string };
 
+/** An answer with no tree and nothing said about why reads as no answer at all. */
+const readsNothing = (result: ParsedExpression) => !result.tree && result.diagnostics.length === 0;
+
 type Suggestion = {
   key: string;
   /** What is shown: the served title, or the name. */
@@ -114,13 +120,21 @@ function ConditionBody({
   const [text, setText] = useState("");
   // The check of the text the dialog opened with: its tree is the one Save compares against.
   const [baseline, setBaseline] = useState<ParsedExpression | "failed" | null>(null);
-  const [check, setCheck] = useState<Check>({ state: "idle" });
+  const [typedCheck, setCheck] = useState<Check>({ state: "idle" });
   const [checkTry, setCheckTry] = useState(0);
+  const [baselineTry, setBaselineTry] = useState(0);
+  // A suggestion the server couldn't spell, kept so Retry can insert it.
+  const [unspelled, setUnspelled] = useState<Suggestion | null>(null);
   const [asking, setAsking] = useState(false);
   const [caret, setCaret] = useState(0);
   const [acIndex, setAcIndex] = useState(0);
   const [acClosed, setAcClosed] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  // The latest text, for work that finishes after a round trip.
+  const latestText = useRef(text);
+  latestText.current = text;
+  // The stored condition by content: a new object for the same condition does not reopen it.
+  const valueKey = useMemo(() => (value ? canonicalTree(value) : ""), [value]);
   const opened = typeof printed === "object" ? printed.text ?? "" : "";
   const writable = typeof printed === "object" && printed.writable;
 
@@ -129,19 +143,11 @@ function ConditionBody({
     if (!value) return;
     const abort = new AbortController();
     setPrinted("loading");
-    setBaseline(null);
     printExpression(value, abort.signal).then(
       (answer) => {
         if (abort.signal.aborted) return;
         setPrinted(answer);
-        if (!answer.writable) return;
-        const opening = answer.text ?? "";
-        setText(opening);
-        // Checked at once and not cancelled by typing, so Save always has the opened tree to compare.
-        parseExpression(opening, site, doc, abort.signal).then(
-          (result) => !abort.signal.aborted && setBaseline(result),
-          () => !abort.signal.aborted && setBaseline("failed"),
-        );
+        if (answer.writable) setText(answer.text ?? "");
       },
       () => {
         if (!abort.signal.aborted) setPrinted("failed");
@@ -149,7 +155,21 @@ function ConditionBody({
     );
     return () => abort.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, printTry]);
+  }, [valueKey, printTry]);
+
+  // The opened text is checked at once and not cancelled by typing, so Save always has the opened
+  // tree to compare. Retry asks again without touching what has been typed since.
+  useEffect(() => {
+    if (!value || !writable) return;
+    const abort = new AbortController();
+    setBaseline(null);
+    parseExpression(opened, site, doc, abort.signal).then(
+      (result) => !abort.signal.aborted && setBaseline(readsNothing(result) ? "failed" : result),
+      () => !abort.signal.aborted && setBaseline("failed"),
+    );
+    return () => abort.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printed, baselineTry]);
 
   // Typing pauses, then the text is checked at its place. Only the newest answer counts.
   useEffect(() => {
@@ -159,23 +179,14 @@ function ConditionBody({
       return;
     }
     // The opened text's own check is the baseline, asked once when the dialog opens.
-    if (value && text === opened) {
-      setCheck(
-        baseline === null
-          ? { state: "checking", text }
-          : baseline === "failed"
-            ? { state: "failed", text }
-            : { state: "done", text, result: baseline },
-      );
-      return;
-    }
+    if (value && text === opened) return;
     const abort = new AbortController();
     setCheck({ state: "checking", text });
     const timer = window.setTimeout(() => {
       parseExpression(text, site, doc, abort.signal).then(
         (result) => {
           if (abort.signal.aborted) return;
-          setCheck({ state: "done", text, result });
+          setCheck(readsNothing(result) ? { state: "failed", text } : { state: "done", text, result });
         },
         () => {
           if (!abort.signal.aborted) setCheck({ state: "failed", text });
@@ -188,11 +199,26 @@ function ConditionBody({
     };
     // `doc` is read at the moment of the check; a document change while the dialog is open does not re-check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, writable, opened, site, checkTry, baseline]);
+  }, [text, writable, opened, site, checkTry]);
 
+  const check: Check =
+    value && writable && text.trim() && text === opened
+      ? baseline === null
+        ? { state: "checking", text }
+        : baseline === "failed"
+          ? { state: "failed", text }
+          : { state: "done", text, result: baseline }
+      : typedCheck;
   const current = check.state === "done" && check.text === text ? check.result : null;
   const diagnostics = current?.diagnostics ?? [];
   const changed = text !== opened;
+  // Without the opened text's check Save can't turn on, whatever is typed, so that failure shows throughout.
+  const baselineFailed = Boolean(value) && baseline === "failed";
+  const checkFailed = check.state === "failed" || (baselineFailed && check.state !== "checking");
+  const retryCheck = () => {
+    if (baselineFailed) setBaselineTry((n) => n + 1);
+    if (check.state === "failed" && !(value && text === opened)) setCheckTry((n) => n + 1);
+  };
   const canSave = Boolean(
     writable &&
       current?.tree &&
@@ -230,13 +256,20 @@ function ConditionBody({
   const insert = useCallback(
     async (s: Suggestion) => {
       if (!token) return;
+      const before = text;
+      setUnspelled(null);
       let word: string;
       if ("text" in s.insert) {
         word = s.insert.text;
       } else {
         // The server writes a row field with its source table's prefix (ADR 0107 rule 9).
         const answer = await printExpression({ type: "ref", ns: "row", field: s.insert.rowField }).catch(() => null);
-        if (!answer?.writable || !answer.text) return;
+        // Typing during the round trip wins: the suggestion was for text that is gone.
+        if (latestText.current !== before) return;
+        if (!answer?.writable || !answer.text) {
+          setUnspelled(s);
+          return;
+        }
         word = answer.text;
       }
       const next = text.slice(0, token.start) + word + text.slice(token.end);
@@ -337,6 +370,7 @@ function ConditionBody({
               className="w-full resize-y rounded border border-line bg-surface px-2 py-1.5 font-mono text-[12px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
               onChange={(event) => {
                 setText(event.target.value);
+                setUnspelled(null);
                 setCaret(event.target.selectionStart ?? event.target.value.length);
                 setAcClosed(false);
                 setAcIndex(0);
@@ -376,16 +410,19 @@ function ConditionBody({
             ) : null}
           </div>
           <div id="v3-condition-check" aria-live="polite" className="text-[12px]">
-            {check.state === "checking" ? (
+            {unspelled ? (
+              <p role="alert" data-testid="condition-insert-failed" className="text-warn">
+                Couldn't check this condition because the server didn't answer.{" "}
+                <button type="button" className="text-accent hover:underline" onClick={() => void insert(unspelled)}>
+                  Retry
+                </button>
+              </p>
+            ) : check.state === "checking" ? (
               <p data-testid="condition-checking" className="text-ink-muted">Checking…</p>
-            ) : check.state === "failed" ? (
+            ) : checkFailed ? (
               <p role="alert" className="text-warn">
                 Couldn't check this condition because the server didn't answer.{" "}
-                <button type="button" className="text-accent hover:underline" onClick={() =>
-                    // The opened text's check is asked with the print; anything else is asked again.
-                    value && text === opened ? setPrintTry((n) => n + 1) : setCheckTry((n) => n + 1)
-                  }
-                >
+                <button type="button" className="text-accent hover:underline" onClick={retryCheck}>
                   Retry
                 </button>
               </p>

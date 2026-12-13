@@ -264,6 +264,112 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     expect(print).toHaveBeenCalledWith({ type: "ref", ns: "row", field: "adv20_dollar" });
     expect(screen.queryByRole("listbox")).toBeNull();
   });
+
+  test("if the opened text's check fails, the failure and Retry stay up after editing, and Retry turns Save on", async () => {
+    parse.mockRejectedValueOnce(new Error("502"));
+    const { onSave } = open(STORED);
+    await screen.findByRole("alert");
+    type("px.rs_rating >= 85");
+    await waitFor(() => expect(parse).toHaveBeenCalledWith("px.rs_rating >= 85", "universe.query.where", doc, expect.anything()));
+    // The edited text checks clean, but without the opened tree Save can't compare, so the failure stays.
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't check this condition because the server didn't answer. Retry");
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(textBox().value).toBe("px.rs_rating >= 85");
+    // Retry asks for the opened text's check only; the edited text is not asked again.
+    expect(parse.mock.calls.map(([text]) => text)).toEqual(["px.rs_rating >= 80", "px.rs_rating >= 85", "px.rs_rating >= 80"]);
+    fireEvent.click(saveButton());
+    expect(onSave).toHaveBeenCalledWith(CHANGED);
+  });
+
+  test("an answer with no tree and nothing said says the check failed, never an empty area", async () => {
+    parse.mockImplementation(async () => ({ tree: null, result_type: null, diagnostics: [] }));
+    open(null);
+    type("px.rs_rating >= 85");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't check this condition because the server didn't answer. Retry");
+    expect(screen.queryByTestId("condition-result-type")).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  test("a new object for the same stored condition keeps what was typed", async () => {
+    const props = {
+      open: true,
+      title: "Edit condition 2",
+      site: "universe.query.where",
+      doc,
+      authoring,
+      namespaces: ["row"],
+      onSave: jest.fn(),
+      onClose: jest.fn(),
+    };
+    const { rerender } = render(<V3ConditionDialog {...props} value={STORED} />);
+    await waitFor(() => expect(textBox().value).toBe("px.rs_rating >= 80"));
+    type("px.rs_rating >= 85");
+    rerender(<V3ConditionDialog {...props} value={structuredClone(STORED)} />);
+    await act(async () => {});
+    expect(textBox().value).toBe("px.rs_rating >= 85");
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  test("typing while a suggestion's spelling is fetched keeps the typing and drops the suggestion", async () => {
+    let answer!: (printed: { writable: boolean; text: string; reason: null }) => void;
+    print.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    open(null);
+    type("adv20");
+    fireEvent.keyDown(textBox(), { key: "Enter" });
+    expect(print).toHaveBeenCalledWith({ type: "ref", ns: "row", field: "adv20_dollar" });
+    type("adv20_d");
+    await act(async () => answer({ writable: true, text: "px.adv20_dollar", reason: null }));
+    expect(textBox().value).toBe("adv20_d");
+  });
+
+  test("a suggestion the server couldn't spell says so with Retry and leaves the text", async () => {
+    print.mockRejectedValueOnce(new Error("502"));
+    open(null);
+    type("adv20");
+    fireEvent.keyDown(textBox(), { key: "Enter" });
+    const alert = await screen.findByTestId("condition-insert-failed");
+    expect(alert).toHaveTextContent("Couldn't check this condition because the server didn't answer. Retry");
+    expect(textBox().value).toBe("adv20");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(textBox().value).toBe("px.adv20_dollar"));
+    expect(screen.queryByTestId("condition-insert-failed")).toBeNull();
+  });
+
+  test("an older check answering after a newer one is ignored", async () => {
+    let lateAnswer!: (result: ParsedExpression) => void;
+    parse.mockImplementation((text) =>
+      text === "px.rs_rating >= "
+        ? new Promise((resolve) => (lateAnswer = resolve))
+        : Promise.resolve(answers[text]),
+    );
+    open(null);
+    type("px.rs_rating >= ");
+    await waitFor(() => expect(parse).toHaveBeenCalledWith("px.rs_rating >= ", "universe.query.where", doc, expect.anything()));
+    type("px.rs_rating >= 85");
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await act(async () => lateAnswer(answers["px.rs_rating >= "]));
+    expect(screen.queryByTestId("condition-diagnostics")).toBeNull();
+    expect(screen.getByTestId("condition-result-type")).toHaveTextContent("Result: true or false");
+    expect(saveButton().disabled).toBe(false);
+  });
+
+  test("a click outside the dialog goes through the same close: unchanged closes, changed asks", async () => {
+    const { onClose } = open(STORED);
+    await waitFor(() => expect(textBox().value).toBe("px.rs_rating >= 80"));
+    type("px.rs_rating >= 85");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.pointerDown(document.body);
+    expect(screen.getByRole("alertdialog", { name: "Discard your changes?" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    type("px.rs_rating >= 80");
+    fireEvent.pointerDown(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("autocomplete words", () => {

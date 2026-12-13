@@ -10,13 +10,9 @@ import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse } from "./httpErrors";
 
-export const PARSE_EXPRESSION_QUERY = `query ParseSigmaRailExpression($tenantId: ID!, $text: String!, $site: String!, $document: GenericScalar!) {
-  sigmarailExpressionParse(tenantId: $tenantId, text: $text, site: $site, document: $document)
-}`;
+import { PARSE_EXPRESSION_QUERY, PRINT_EXPRESSION_QUERY } from "./expressionQueries";
 
-export const PRINT_EXPRESSION_QUERY = `query PrintSigmaRailExpression($tenantId: ID!, $expression: GenericScalar!) {
-  sigmarailExpressionPrint(tenantId: $tenantId, expression: $expression)
-}`;
+export { PARSE_EXPRESSION_QUERY, PRINT_EXPRESSION_QUERY };
 
 /** `[start, end)` character offsets into the text a diagnostic is about. */
 export type TextSpan = [number, number];

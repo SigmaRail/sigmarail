@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
+import { PRINT_EXPRESSION_QUERY } from '../src/sigmaRail/api/expressionQueries';
 import { graphql, tenantId } from './support';
 
 /**
@@ -138,9 +139,7 @@ async function fillConditionDialog(page: Page, item: Expr, existing: boolean): P
     sigmarailExpressionPrint: { writable: boolean; text: string | null; reason: string | null };
   }>(
     page,
-    `query PrintSigmaRailExpression($tenantId: ID!, $expression: GenericScalar!) {
-       sigmarailExpressionPrint(tenantId: $tenantId, expression: $expression)
-     }`,
+    PRINT_EXPRESSION_QUERY,
     { tenantId: tenant, expression: item }
   );
   expect(printed.writable, printed.reason ?? '').toBe(true);
