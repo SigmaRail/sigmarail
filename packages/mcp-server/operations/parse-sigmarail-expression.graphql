@@ -1,0 +1,11 @@
+# Read one version 3 expression written as text, such as px.close > 20 and px.rs_rating >= 80, and check it where it
+# would sit in a strategy document, without saving. site is the place: universe.query.where, universe.query.limit,
+# universe.query.fields.<name>, universe.query.order_by[<i>].expr or <slot>.rules[<i>].when. A screener field is written
+# with its table's prefix (px, fd, rt, st or ow); other values as param.<name>, def.<name> or pos.<field>. Operators are
+# and, or, not, in, > >= < <= == !=, + - * /; other nodes are calls, such as rank(px.close, desc) or lag(px.close, 5).
+# Returns tree (the expression as the document stores it, or null when the text does not read), result_type (bool,
+# number or string, or null) and diagnostics, each with span: the [start, end) characters of the text it is about.
+# No diagnostics means the expression passes the check a save runs at that place. PrintSigmaRailExpression is the reverse.
+query ParseSigmaRailExpression($tenantId: ID!, $text: String!, $site: String!, $document: GenericScalar!) {
+  sigmarailExpressionParse(tenantId: $tenantId, text: $text, site: $site, document: $document)
+}

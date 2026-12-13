@@ -3101,6 +3101,10 @@ export type Query = {
   sigmarailCoreQuery?: Maybe<Scalars['GenericScalar']['output']>;
   /** Return the canonical DataQueryV1 JSON schema for authoring bounded queries. */
   sigmarailCoreQuerySchema?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read one version 3 expression written as text and check it at its place in a strategy document, without saving. site is the place: universe.query.where, universe.query.limit, universe.query.fields.<name>, universe.query.order_by[<i>].expr or <slot>.rules[<i>].when. Returns {tree, result_type, diagnostics}: tree is the expression as the document stores it, or null when the text does not read; result_type is bool, number or string, or null when it can't be typed; each diagnostic has code, path, message and span, the [start, end) characters of the text it is about. The check is the one a save runs at that place; no diagnostics means the expression passes it. */
+  sigmarailExpressionParse?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Write one stored version 3 expression as text, without changing it. Returns {writable, text, reason}: when writable is true, text reads back as exactly the same expression; when it is false, the expression has no text form and reason says why. Show such an expression read-only and don't rewrite it. */
+  sigmarailExpressionPrint?: Maybe<Scalars['GenericScalar']['output']>;
   /** The glossary of strategy concepts (ADR 0083): {entries: [{id, term, definition, records, fields, see_also, example?}]}. Each entry defines one concept, such as insight, target, R, data date or a run-result word, in plain sentences, with the accepted records that decide it, the fields and actions that express it, and related entry ids. */
   sigmarailGlossary?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read one tenant-owned deployment and its latest analytical account snapshot. The snapshot may lag the broker/runtime mark; its timestamp is returned separately. A paper deployment also returns its newest 50 alerts ({at, source, kind, message, ticker, session}, from the engine and the paper runner) and skipped sessions ({session, reason}), newest first, read from its monitor folder; paper_record says whether that folder was available, not_started or unavailable. It also returns sessions ({session, skipped, reason, record}; record holds the runFacts run, from and to that open the session's record), open_positions, next_session and clock_skew_seconds (host minus broker), each null when not yet reported. ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no engine runs; a start opens it again); holds a slot; holds its paper account, until the runner reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, but the runner carries on with the same sale), so check sale_pending before offering a sale. Read them; never rebuild them from runner_status. version_check is null, or {code, message} for a deployment holding a slot whose version a new start would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing (the start gate's version checks, read only; an owner override clears a rejection, a later accept doesn't). It keeps running until stopped. strategy_content_saved_at is when the deployment's version was first saved, in UTC (ISO 8601), or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7). */
@@ -3578,6 +3582,20 @@ export type QuerySigmarailCoreQueryArgs = {
 
 
 export type QuerySigmarailCoreQuerySchemaArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailExpressionParseArgs = {
+  document: Scalars['GenericScalar']['input'];
+  site: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+  text: Scalars['String']['input'];
+};
+
+
+export type QuerySigmarailExpressionPrintArgs = {
+  expression: Scalars['GenericScalar']['input'];
   tenantId: Scalars['ID']['input'];
 };
 

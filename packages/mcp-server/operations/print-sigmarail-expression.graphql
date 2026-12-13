@@ -1,0 +1,7 @@
+# Write one stored version 3 expression, such as a rule's when or the Universe where, as text, without changing it.
+# Returns writable and text when the text reads back as exactly the same expression. When writable is false, the
+# expression has no text form and reason says why: show it as read-only and don't rewrite it. Edit the text, check it
+# with ParseSigmaRailExpression, then put its tree in the document with EditSigmaRailStrategy.
+query PrintSigmaRailExpression($tenantId: ID!, $expression: GenericScalar!) {
+  sigmarailExpressionPrint(tenantId: $tenantId, expression: $expression)
+}
