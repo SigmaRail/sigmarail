@@ -5,13 +5,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchBacktestRuns } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
+import { parseExpression, printExpression } from "../../api/expressionText";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
 import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
 import { LearnProvider, useLearn } from "../../learn/LearnProvider";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "../../learn/specContent";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { V3UniverseResults } from "./V3UniverseResults";
-import { documentForEditing, type V3Authoring, type V3Document } from "./v3Document";
+import { documentForEditing, type V3Authoring, type V3Document, type V3Expr } from "./v3Document";
 
 jest.mock("../../api/screens", () => ({
   fetchAsOfRange: jest.fn(),
@@ -25,6 +26,12 @@ jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
 jest.mock("../../api/universeFunnel", () => ({
   fetchUniverseFunnel: jest.fn(),
   UniverseFunnelError: class UniverseFunnelError extends Error {},
+}));
+// The Expression editor dialog's print and parse are the server's (ADR 0107 rule 7): only the network is mocked.
+jest.mock("../../api/expressionText", () => ({
+  ...jest.requireActual("../../api/expressionText"),
+  parseExpression: jest.fn(),
+  printExpression: jest.fn(),
 }));
 jest.mock("../workbench/StockChartEngine", () => ({ StockChartEngine: () => null }));
 jest.mock("../workbench/StockIntrospectionPanel", () => ({ StockIntrospectionPanel: () => null }));
@@ -95,6 +102,15 @@ function renderPage() {
 beforeEach(() => {
   current = doc;
   opened = null;
+  // The Spec's own answers (sigmarail_spec.lang.text) for the texts these tests type.
+  jest.mocked(printExpression).mockReset();
+  jest.mocked(parseExpression).mockReset();
+  jest.mocked(printExpression).mockResolvedValue({ writable: true, text: "px.rs_rating >= 80", reason: null });
+  jest.mocked(parseExpression).mockImplementation(async (text) => {
+    if (text === "px.rs_rating >= 85") return { tree: RS85, result_type: "bool", diagnostics: [] };
+    if (text.replace(/\s+/g, " ") === "px.rs_rating >= 80") return { tree: docItems[1] as V3Expr, result_type: "bool", diagnostics: [] };
+    throw new Error(`no answer for ${JSON.stringify(text)}`);
+  });
   jest.mocked(fetchAsOfRange).mockResolvedValue(["2026-11-27", "2026-11-26"]);
   jest.mocked(fetchBacktestRuns).mockResolvedValue([]);
   jest.mocked(fetchV3UniverseMembers).mockResolvedValue({
@@ -191,12 +207,13 @@ describe("funnel counts on each query condition (#833)", () => {
     expect(screen.queryByLabelText("Query filter")).toBeNull();
     // The last removal can still be undone from the empty state.
     expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 1.");
-    // + Condition opens a new condition; choosing its kind makes the filter an all again.
+    // + Condition opens a new condition as text; saving it makes the filter an all again.
     fireEvent.click(screen.getByRole("button", { name: "+ Condition" }));
-    const kind = screen.getByLabelText("New condition") as HTMLSelectElement;
-    const first = Array.from(kind.options).find((o) => o.value)!.value;
-    fireEvent.change(kind, { target: { value: first } });
-    expect(current.universe.query!.where).toMatchObject({ type: "all", items: [{ type: first }] });
+    const dialog = screen.getByRole("dialog", { name: "New condition" });
+    fireEvent.change(within(dialog).getByLabelText("Condition"), { target: { value: "px.rs_rating >= 85" } });
+    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Save condition" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save condition" }));
+    expect(current.universe.query!.where).toEqual({ type: "all", items: [RS85] });
     expect(screen.queryByTestId("query-conditions-empty")).toBeNull();
   });
 
@@ -219,6 +236,7 @@ describe("funnel counts on each query condition (#833)", () => {
 type Where = { type: string; items: unknown[] };
 const whereItems = () => (current.universe.query!.where as unknown as Where).items;
 const docItems = (doc.universe.query!.where as unknown as Where).items;
+const RS85 = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 85 } };
 const sentences = () => lines().map((line) => within(line).getByTestId("query-condition-text").textContent);
 
 describe("one readable row per condition (#1091)", () => {
@@ -298,22 +316,85 @@ describe("one readable row per condition (#1091)", () => {
     expect((within(screen.getByRole("dialog", { name: "Counts date" })).getByLabelText("Counts date") as HTMLInputElement).value).toBe("2026-11-27");
   });
 
-  test("Edit opens the editor for that condition only, and Done closes it", () => {
+  test("Edit opens that condition as text in the Expression editor dialog, with no form on the page", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit condition 2" }));
-    expect(document.querySelector('[data-path="universe.query.where.items[1]"]')).not.toBeNull();
-    expect(document.querySelector('[data-path="universe.query.where.items[0]"]')).toBeNull();
-    fireEvent.click(document.querySelector('[data-path="universe.query.where.items[1]:close"]')!);
+    const dialog = screen.getByRole("dialog", { name: "Edit condition 2" });
+    expect(jest.mocked(printExpression)).toHaveBeenCalledWith(docItems[1], expect.anything());
+    await waitFor(() => expect((within(dialog).getByLabelText("Condition") as HTMLTextAreaElement).value).toBe("px.rs_rating >= 80"));
     expect(document.querySelector('[data-path="universe.query.where.items[1]"]')).toBeNull();
+    expect(document.querySelectorAll("[data-condition-path] select")).toHaveLength(0);
   });
 
-  test("Cancel after + Condition adds nothing", () => {
+  test("Save with an unchanged tree is off, and the document stays byte-identical", async () => {
+    renderPage();
+    const before = JSON.stringify(current);
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition 2" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit condition 2" });
+    await waitFor(() => expect(within(dialog).getByTestId("condition-result-type")).toHaveTextContent("Result: true or false"));
+    // Only spacing changed: the same tree, so nothing is written.
+    fireEvent.change(within(dialog).getByLabelText("Condition"), { target: { value: "px.rs_rating  >=   80" } });
+    await waitFor(() => expect(jest.mocked(parseExpression)).toHaveBeenCalledWith("px.rs_rating  >=   80", "universe.query.where", expect.anything(), expect.anything()));
+    await waitFor(() => expect(within(dialog).getByTestId("condition-result-type")).toBeTruthy());
+    const save = within(dialog).getByRole("button", { name: "Save condition" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("dialog", { name: "Edit condition 2" })).toBeNull();
+    expect(JSON.stringify(current)).toBe(before);
+  });
+
+  test("Save with a changed tree replaces only that condition's node", async () => {
+    renderPage();
+    const before = current;
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition 2" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit condition 2" });
+    await waitFor(() => expect(within(dialog).getByTestId("condition-result-type")).toBeTruthy());
+    fireEvent.change(within(dialog).getByLabelText("Condition"), { target: { value: "px.rs_rating >= 85" } });
+    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Save condition" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save condition" }));
+    expect(screen.queryByRole("dialog", { name: "Edit condition 2" })).toBeNull();
+    expect(whereItems()).toEqual([docItems[0], RS85, docItems[2], docItems[3], docItems[4]]);
+    // Every other key, in its order, is the same: sort, limit, fields and the other slots.
+    const replaced = JSON.parse(JSON.stringify(before)) as V3Document;
+    (replaced.universe.query!.where as unknown as Where).items[1] = RS85;
+    expect(JSON.stringify(current)).toBe(JSON.stringify(replaced));
+  });
+
+  test("+ Condition saves a new condition last; Cancel adds nothing", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "+ Condition" }));
-    expect(screen.getByLabelText("New condition")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByLabelText("New condition")).toBeNull();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "New condition" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "New condition" })).toBeNull();
     expect(whereItems()).toEqual(docItems);
+    fireEvent.click(screen.getByRole("button", { name: "+ Condition" }));
+    const dialog = screen.getByRole("dialog", { name: "New condition" });
+    fireEvent.change(within(dialog).getByLabelText("Condition"), { target: { value: "px.rs_rating >= 85" } });
+    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Save condition" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save condition" }));
+    expect(whereItems()).toEqual([...docItems, RS85]);
+    expect(lines()).toHaveLength(6);
+  });
+
+  test("a condition with no text form opens read-only with the reason, and writes nothing", async () => {
+    jest.mocked(printExpression).mockResolvedValueOnce({
+      writable: false,
+      text: null,
+      reason: "Its text would read back as a different expression, so it opens read-only.",
+    });
+    renderPage();
+    const before = JSON.stringify(current);
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition 1" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit condition 1" });
+    expect(await within(dialog).findByTestId("condition-read-only-reason")).toHaveTextContent(
+      /^Its text would read back as a different expression, so it opens read-only\.$/,
+    );
+    expect(within(dialog).getByTestId("condition-read-only")).toHaveTextContent("Trend Template, all 8 conditions met (yes/no)");
+    expect(within(dialog).queryByRole("button", { name: "Save condition" })).toBeNull();
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(JSON.stringify(current)).toBe(before);
   });
 
   test("Sort by and Keep each read as one row with an Edit button", async () => {
@@ -359,6 +440,11 @@ describe("one readable row per condition (#1091)", () => {
     expect(screen.queryByRole("button", { name: /^Move condition/ })).toBeNull();
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent(/^412 matched$/));
     expect(screen.getByRole("button", { name: "Edit condition 1" }).getAttribute("data-path")).toBe("universe.query.where:open");
+    // Its Edit opens the whole filter in the dialog.
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition 1" }));
+    expect(screen.getByRole("dialog", { name: "Edit condition 1" })).toBeTruthy();
+    expect(jest.mocked(printExpression)).toHaveBeenLastCalledWith(anyDoc.universe.query!.where, expect.anything());
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
     expect(current.universe.query!.where).toBeNull();
   });

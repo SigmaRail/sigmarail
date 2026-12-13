@@ -19,6 +19,7 @@ import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNa
 import { ConditionCounts, FunnelScannedLine, LimitCounts, MatchedCounts, UniverseFunnelProvider } from "./V3UniverseFunnel";
 import { DescribedText, fallbackDescription, nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
 import { V3RuleListEditor } from "./V3RuleListEditor";
+import { V3ConditionDialog } from "./V3ConditionDialog";
 import { V3SlotTitle } from "./V3SlotTitle";
 import { problemCount,
   blankV3Document,
@@ -500,10 +501,10 @@ function ScreenForEditor({
   authoring: V3Authoring;
   doc: V3Document;
 }) {
-  const view = useExprView();
-  const learn = useLearn();
   const sentence = useSentences();
-  const [adding, setAdding] = useState(false);
+  // The Expression editor dialog edits one condition as text (ADR 0107 rule 7): a row's, a new
+  // one's, or the whole filter's when it isn't one `all`.
+  const [editing, setEditing] = useState<{ kind: "item"; i: number } | { kind: "new" } | { kind: "where" } | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   // A removed condition can be put back for about 8 seconds (#833 review).
   // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
@@ -522,8 +523,15 @@ function ScreenForEditor({
     where == null ? [] : where.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : null;
   const setItems = (next: V3Expr[]) =>
     onChange(where?.type === "all" ? { ...where, items: next } : { type: "all", items: next });
-  // An editor open on a line belongs to the condition there: one that moves or goes closes them.
-  const closeEditors = () => items?.forEach((_, i) => view?.setOpen(conditionPath(i), false));
+  const closeEditors = () => setEditing(null);
+  const dialog =
+    editing?.kind === "item" && items?.[editing.i]
+      ? { title: `Edit condition ${editing.i + 1}`, value: items[editing.i]!, path: conditionPath(editing.i) }
+      : editing?.kind === "new"
+        ? { title: "New condition", value: null, path: conditionPath(items?.length ?? 0) }
+        : editing?.kind === "where" && where
+          ? { title: "Edit condition 1", value: where, path: "universe.query.where" }
+          : null;
   const removeItem = (i: number) => {
     const rest = items!.filter((_, j) => j !== i);
     // An `all` needs at least one condition: removing the last clears the filter (#834 review).
@@ -541,11 +549,6 @@ function ScreenForEditor({
     // Only the order of the `where` items changes; every other key of the `all` stays (#1091).
     onChange({ ...where!, items: next });
   };
-  const toured = (path: string) => {
-    const target = learn?.enabled ? learn.activeStep?.target : undefined;
-    return Boolean(target && (target === path || target.startsWith(`${path}.`)));
-  };
-  const editorOpen = (path: string) => Boolean(view?.isOpen(path) || toured(path) || !view);
 
   const undoLine = undo ? (
     <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
@@ -638,64 +641,26 @@ function ScreenForEditor({
                         ) : (
                           <span aria-hidden="true" className={cn(rowButton, "invisible")} />
                         )}
-                        <EditButton path={path} label={`Edit condition ${n}`} />
+                        <DialogEditButton path={path} label={`Edit condition ${n}`} onClick={() => setEditing({ kind: "item", i })} />
                         <button type="button" data-learn-pass="" aria-label={`Remove condition ${n}`} title={`Remove condition ${n}`}
                           className={cn(rowButton, "hover:text-danger")} onClick={() => removeItem(i)}>
                           <X aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
                       </span>
                     </div>
-                    {editorOpen(path) ? (
-                      <div className="pb-1 pl-5">
-                        <V3ExprEditor
-                          label={`Condition ${n}`}
-                          path={path}
-                          value={item}
-                          onChange={(next) =>
-                            next ? setItems(items.map((it, j) => (j === i ? next : it))) : removeItem(i)
-                          }
-                          expect="bool"
-                          namespaces={namespaces}
-                          authoring={authoring}
-                          doc={doc}
-                        />
-                      </div>
-                    ) : null}
                   </li>
                 );
               })}
             </ol>
             {undoLine}
-            {adding ? (
-              <span className="flex flex-wrap items-center gap-2 pl-5">
-                <V3ExprEditor
-                  label="New condition"
-                  // The path the condition takes once added, so its editor stays open there.
-                  path={conditionPath(items.length)}
-                  value={null}
-                  onChange={(next) => {
-                    if (next) setItems([...items, next]);
-                    setAdding(false);
-                  }}
-                  expect="bool"
-                  namespaces={namespaces}
-                  authoring={authoring}
-                  doc={doc}
-                />
-                <button type="button" data-learn-pass="" className="text-[11px] text-accent hover:underline" onClick={() => setAdding(false)}>
-                  Cancel
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                data-path="universe.query.where.items:add"
-                className="text-[11px] text-accent hover:underline"
-                onClick={() => setAdding(true)}
-              >
-                + Condition
-              </button>
-            )}
+            <button
+              type="button"
+              data-path="universe.query.where.items:add"
+              className="text-[11px] text-accent hover:underline"
+              onClick={() => setEditing({ kind: "new" })}
+            >
+              + Condition
+            </button>
           </>
         ) : (
           // A filter that isn't one top-level `all` (#1091 item 9): one row, its total, Edit and Remove.
@@ -711,11 +676,11 @@ function ScreenForEditor({
                   </span>
                 </div>
                 <span className="flex shrink-0 items-start">
-                  <EditButton path="universe.query.where" label="Edit condition 1" />
+                  <DialogEditButton path="universe.query.where" label="Edit condition 1" onClick={() => setEditing({ kind: "where" })} />
                   <button type="button" data-learn-pass="" aria-label="Remove condition 1" title="Remove condition 1"
                     className={cn(rowButton, "hover:text-danger")}
                     onClick={() => {
-                      view?.setOpen("universe.query.where", false);
+                      closeEditors();
                       setUndo({ before: where!, after: null, n: 1 });
                       onChange(null);
                     }}>
@@ -723,26 +688,39 @@ function ScreenForEditor({
                   </button>
                 </span>
               </div>
-              {editorOpen("universe.query.where") ? (
-                <div className="pb-1">
-                  <V3ExprEditor
-                    label="Query filter"
-                    path="universe.query.where"
-                    value={where}
-                    onChange={onChange}
-                    expect="bool"
-                    namespaces={namespaces}
-                    authoring={authoring}
-                    doc={doc}
-                  />
-                </div>
-              ) : null}
             </div>
             {undoLine}
           </>
         )}
       </div>
+      <V3ConditionDialog
+        open={dialog !== null}
+        title={dialog?.title ?? ""}
+        value={dialog?.value ?? null}
+        site="universe.query.where"
+        doc={doc}
+        authoring={authoring}
+        namespaces={namespaces}
+        sentence={dialog?.value ? sentence(dialog.value, dialog.path) : null}
+        onClose={closeEditors}
+        onSave={(next) => {
+          // Only the node at the condition's path is replaced; every other key and item stays.
+          if (editing?.kind === "item" && items) setItems(items.map((it, j) => (j === editing.i ? next : it)));
+          else if (editing?.kind === "new") setItems([...(items ?? []), next]);
+          else if (editing?.kind === "where") onChange(next);
+          closeEditors();
+        }}
+      />
     </div>
+  );
+}
+
+/** An Edit button that opens the Expression editor dialog; `data-path` keeps `<path>:open` for drivers. */
+function DialogEditButton({ path, label, onClick }: { path: string; label: string; onClick: () => void }) {
+  return (
+    <button type="button" data-learn-pass="" data-path={`${path}:open`} aria-label={label} title={label} className={rowButton} onClick={onClick}>
+      <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+    </button>
   );
 }
 
