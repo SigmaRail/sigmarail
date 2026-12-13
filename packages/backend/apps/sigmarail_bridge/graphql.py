@@ -397,6 +397,30 @@ class Query(graphene.ObjectType):
             "or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version."
         ),
     )
+    sigmarail_expression_parse = GenericScalar(
+        text=graphene.String(required=True),
+        site=graphene.String(required=True),
+        document=GenericScalar(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Read one version 3 expression written as text and check it at its place in a strategy document, "
+            "without saving. site is the place: universe.query.where, universe.query.limit, "
+            "universe.query.fields.<name>, universe.query.order_by[<i>].expr or <slot>.rules[<i>].when. "
+            "Returns {tree, result_type, diagnostics}: tree is the expression as the document stores it, or null "
+            "when the text does not read; result_type is bool, number or string, or null when it can't be typed; "
+            "each diagnostic has code, path, message and span, the [start, end) characters of the text it is "
+            "about. The check is the one a save runs at that place; no diagnostics means the expression passes it."
+        ),
+    )
+    sigmarail_expression_print = GenericScalar(
+        expression=GenericScalar(required=True),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Write one stored version 3 expression as text, without changing it. Returns {writable, text, reason}: "
+            "when writable is true, text reads back as exactly the same expression; when it is false, the "
+            "expression has no text form and reason says why. Show such an expression read-only and don't rewrite it."
+        ),
+    )
     sigmarail_strategy_diff = GenericScalar(
         spec_a=GenericScalar(required=True),
         spec_b=GenericScalar(required=True),
@@ -1250,6 +1274,20 @@ class Query(graphene.ObjectType):
         from . import strategy_store
 
         return strategy_store.validate_document(document)
+
+    @staticmethod
+    def resolve_sigmarail_expression_parse(root, info, tenant_id, text, site, document):
+        _authorize_tenant(info, tenant_id)
+        from .expression_text import parse_expression
+
+        return parse_expression(text, site, _json_object(document, "document"))
+
+    @staticmethod
+    def resolve_sigmarail_expression_print(root, info, tenant_id, expression):
+        _authorize_tenant(info, tenant_id)
+        from .expression_text import print_expression
+
+        return print_expression(expression)
 
     @staticmethod
     def resolve_sigmarail_strategy_position_fields(root, info, tenant_id):

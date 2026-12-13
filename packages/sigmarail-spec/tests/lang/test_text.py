@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 import pytest
 
-from sigmarail_spec.document import prefixed
+from sigmarail_spec.document import DocumentError, parse_document, prefixed
 from sigmarail_spec.lang import (
     NODE_TYPES,
     SCREENER_TABLE,
@@ -384,6 +384,41 @@ def test_check_text_spans_a_problem_inside_a_def_on_its_reference():
     checked = check_text("px.volume > 1 and def.nope", "universe.query.where", doc)
     assert [(d.code, d.path, d.span) for d in checked.diagnostics] == [
         ("unknown_def", "universe.query.where.items[1]", (18, 26))]
+
+
+def _draft() -> dict[str, Any]:
+    # A new strategy before the author has chosen what happens to money that doesn't fit, and with a
+    # risk rule whose action isn't picked yet: the whole document doesn't parse, each condition does.
+    doc = _document()
+    doc["portfolio"]["allocation"]["overflow"] = None
+    doc["risk"]["rules"][0]["then"] = []
+    return doc
+
+
+def test_check_text_reads_an_unfinished_draft_only_for_the_sites_context():
+    with pytest.raises(DocumentError):
+        parse_document(_draft())
+    checked = check_text("def.cheap and px.close > param.pullback", "universe.query.where", _draft())
+    assert dump_expr(checked.tree) == {"type": "all", "items": [
+        ref("def", "cheap"), {"type": "gt", "left": row("close"), "right": ref("param", "pullback")}]}
+    assert (checked.result_type, checked.diagnostics) == ("bool", [])
+    checked = check_text("px.atr_14_pct > pos.entry_price", "risk.rules[0].when", _draft())
+    assert (checked.result_type, checked.diagnostics) == ("bool", [])
+
+
+def test_check_text_still_reports_the_sites_own_problems_on_an_unfinished_draft():
+    text = "def.nope and px.close > param.missing"
+    checked = check_text(text, "universe.query.where", _draft())
+    assert [(d.code, d.path, d.span) for d in checked.diagnostics] == [
+        ("unknown_def", "universe.query.where.items[0]", (0, 8))]
+    checked = check_text("px.close > param.missing", "universe.query.where", _draft())
+    assert [(d.code, d.path, d.span) for d in checked.diagnostics] == [
+        ("unknown_field", "universe.query.where.right", (11, 24))]
+    assert "px.close > param.missing"[11:24] == "param.missing"
+    # A rule reads only the fields the query returns, whatever else the draft lacks.
+    checked = check_text("px.close > 1", "risk.rules[0].when", _draft())
+    assert [(d.code, d.path, d.span) for d in checked.diagnostics] == [
+        ("unknown_field", "risk.rules[0].when.left", (0, 8))]
 
 
 def test_check_text_gives_a_parse_error_with_its_span():
