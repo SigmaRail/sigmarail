@@ -1,6 +1,6 @@
 # 0108. The user guide is Markdown in `docs/guide/`, and its glossary is generated from the Spec
 
-- **Status:** Proposed
+- **Status:** Accepted, 2026-12-12 (#1117; the owner accepted it over the scope critic's LATER: "Accept and merge")
 - **Date:** 2026-12-12
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Generated and copied files"; follows [0083](0083-served-glossary.md) (the served glossary). Issue #1116.
 - **Need:** the owner, 2026-12-12 (#1116): "I want to start a user guide on a separate track, but I'm not convinced of using Docusaurus if we have github available." The repository documents the code but has no page that shows a person how to use SigmaRail.
