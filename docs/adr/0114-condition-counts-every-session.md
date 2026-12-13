@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-13, #1140), by the Lead (ADR 0065 rule 8); removals approved by the owner (#1139 outcomes 4–5)
 - **Date:** 2026-12-13
-- **Amended:** 2026-12-13 (#1143), rule 4: the operation also takes `defs`, a strategy's definitions, inlined as the `document` funnel inlines them; `params` stays parameter values. Same Need (#1139 outcome 2): a Universe query on the strategy screen reads the document's `defs`, and without them it is refused as invalid. Proposed; the Lead accepts it (ADR 0065 rule 8).
+- **Amended:** 2026-12-13 (#1143), rule 4: the operation also takes `defs`, a strategy's definitions, inlined as the `document` funnel inlines them; `params` stays parameter values. Same Need (#1139 outcome 2): a Universe query on the strategy screen reads the document's `defs`, and without them it is refused as invalid. Accepted by the Lead (ADR 0065 rule 8).
 - **Context doc:** [slot-authoring.md §3](../architecture/slot-authoring.md#3-condition-evaluation-adr-0054-rule-3). Builds on 0003, 0051 rule 4, 0054 rule 3, 0071 rule 2, 0104 and 0113. Issue #1140, part of #1139.
 - **Need:** the owner's request of 2026-12-13 ([#1139](https://github.com/SigmaRail/sigmarail/issues/1139)), outcome 2: "Each condition row shows left and alone for the selected date, and a chart of both over every session of the backtest period, on both screens." It lifts the part of 0064's deferral named in rule 3.
 - **Cost:** no table, column, backfill or populate step; nothing stored. One core function, one GraphQL field and one MCP tool. History range lowering in `query_range_sql.py`, with its range-equals-per-date tests. A chart request scans the range's screener rows, in chunks.
