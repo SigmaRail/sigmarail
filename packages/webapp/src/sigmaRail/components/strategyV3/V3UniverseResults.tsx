@@ -17,6 +17,8 @@ import { cn } from "../../lib/utils";
 import type { ChartOrigin } from "../../routes";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
+import { fetchConditionCounts, membershipFromCounts } from "../../api/conditionCounts";
+import { paramValues, useConditionPeriod } from "./V3ConditionCharts";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import type { OrderDirection } from "../../types";
 import { MembershipAsOfTable, MembershipTickerInspect } from "../MembershipWorkbench";
@@ -121,6 +123,7 @@ export function V3UniverseResults({
   savedRevision?: SavedRevision | null;
 }) {
   // Only the query and the parameters change the results; edits elsewhere don't refetch.
+  const chartsPeriod = useConditionPeriod();
   const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params, defs: doc.defs }), 500);
   // The document as of the debounced key, so a request always matches its key.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -336,8 +339,27 @@ export function V3UniverseResults({
         const chart = latest ? (
           <MembershipOverTime
             asOf={latest}
-            fetchRange={(window) => fetchV3UniverseHistory(requestDoc, window)}
-            rangeKey={queryKey}
+            fetchRange={(window) =>
+              // On a page with a charts period, Membership history is that period's members from the
+              // condition counts, every session counted (#1143 task 5, #881).
+              chartsPeriod && requestDoc.universe.query
+                ? fetchConditionCounts(
+                    requestDoc.universe.query,
+                    { start: window.start_date, end: window.end_date },
+                    { params: paramValues(requestDoc.params), defs: requestDoc.defs, groupBy: "sector" },
+                  ).then(membershipFromCounts)
+                : fetchV3UniverseHistory(requestDoc, window)
+            }
+            rangeKey={chartsPeriod ? ["condition-counts", queryKey] : queryKey}
+            // Until the page's period is known, nothing is asked for (no window of its own first).
+            window={
+              chartsPeriod
+                ? chartsPeriod.period
+                  ? { from: chartsPeriod.period.start, to: chartsPeriod.period.end }
+                  : { from: "", to: "" }
+                : null
+            }
+            onWindowChoose={chartsPeriod ? (w) => chartsPeriod.choose({ start: w.from, end: w.to }) : undefined}
             height={160}
             showSectorComposition
             onPickDate={(date) => setPinnedDate(date)}

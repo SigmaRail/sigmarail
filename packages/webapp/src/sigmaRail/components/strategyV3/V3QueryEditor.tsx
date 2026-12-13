@@ -68,6 +68,8 @@ export type V3QueryEditorProps = {
    * full width, about 40px tall. Nothing is reserved when absent.
    */
   conditionChart?: (path: string, condition: V3Expr) => ReactNode;
+  /** The charts' period line (#1143): after "counts for …", on the line above the rows. */
+  chartPeriod?: ReactNode;
 };
 
 const selectClass =
@@ -75,9 +77,12 @@ const selectClass =
 
 /** The query's labels column: "Screen for", "Sort by", "Keep". */
 const rowLabel = "w-20 shrink-0 pt-1 text-[11px] font-semibold text-ink-muted";
-/** Row buttons: at least 44px square below 1024px wide, where they are tapped (#1091). */
+/**
+ * Row buttons: at least 44px square below 1024px wide, where they are tapped (#1091); 24px with a
+ * mouse, so five charted conditions and the result heading fit in 768px (#1143).
+ */
 const rowButton =
-  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-surface-raised hover:text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-accent lg:h-7 lg:w-7";
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-surface-raised hover:text-ink focus:outline-none focus-visible:ring-1 focus-visible:ring-accent lg:h-6 lg:w-6";
 
 /** Where each part of the query is, under its document path. */
 function queryPaths(path: string) {
@@ -131,10 +136,11 @@ export function V3QueryEditor({
   countsTopic,
   keepNote,
   conditionChart,
+  chartPeriod,
 }: V3QueryEditorProps) {
   const paths = queryPaths(path);
   const setQuery = (next: Partial<V3Query>) => onChange({ ...query, ...next });
-  const shown = { counts, topic: countsTopic };
+  const shown = { counts, topic: countsTopic, period: chartPeriod };
   return (
     <>
       <ScreenForEditor
@@ -169,7 +175,7 @@ export function V3QueryEditor({
 }
 
 /** The counts and the topic that explains them, as each row reads them. */
-type Shown = { counts: QueryCounts | null; topic: string | undefined };
+type Shown = { counts: QueryCounts | null; topic: string | undefined; period?: ReactNode };
 
 const count = (n: number) => formatNumber(n);
 
@@ -223,7 +229,7 @@ function longDay(iso: string): string {
  * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
  * recount runs, or "Couldn't count; retry" on an error. The date is the date picker (#1091).
  */
-function ScannedLine({ shown: { counts, topic } }: { shown: Shown }) {
+function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (!counts) return null;
   const { funnel, fetching, whereChanged } = counts;
   if (counts.failed) {
@@ -245,6 +251,7 @@ function ScannedLine({ shown: { counts, topic } }: { shown: Shown }) {
       {funnel ? " · " : null}
       <CountsDate asOf={counts.asOf} picker={counts.picker} />
       {fetching || whereChanged ? <span className="text-ink-faint"> · Counting…</span> : null}
+      {period ? <> · {period}</> : null}
     </div>
   );
 }
@@ -422,7 +429,18 @@ function DialogEditButton({ path, label, onClick }: { path: string; label: strin
  * A condition's sentence and its counts: beside each other from 1280px wide, the counts under the
  * sentence on a tablet or beside the sidecar. With a chart, the chart sits between them.
  */
-function ConditionBody({ sentence, counts, chart }: { sentence: ReactNode; counts: ReactNode; chart?: ReactNode }) {
+function ConditionBody({
+  sentence,
+  counts,
+  chart,
+  actions,
+}: {
+  sentence: ReactNode;
+  counts: ReactNode;
+  chart?: ReactNode;
+  /** Move, Edit and Remove. */
+  actions: ReactNode;
+}) {
   const text = (
     <span data-testid="query-condition-text" className="min-w-0 flex-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
       {sentence}
@@ -430,21 +448,30 @@ function ConditionBody({ sentence, counts, chart }: { sentence: ReactNode; count
   );
   if (chart != null) {
     return (
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1">
-        {text}
-        <div data-testid="query-condition-chart" className="h-10 w-full min-w-0">
+      // The actions sit beside the sentence only, so the chart and counts take the row's whole
+      // width under them (#1143 layout: at least 300 px at 1024 with Learn open), and the counts
+      // keep their own line height so five conditions and the result heading fit in 768 px.
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-start gap-1">
+          <span className="min-w-0 flex-1 pt-1 text-[12px] leading-snug">{text}</span>
+          {actions}
+        </div>
+        <div data-testid="query-condition-chart" className="min-h-10 w-full min-w-0">
           {chart}
         </div>
-        <span className="shrink-0">{counts}</span>
+        <span className="shrink-0 text-[11px] leading-tight">{counts}</span>
       </div>
     );
   }
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
-      {text}
-      {/* The counts' own size, not the page's 24 px line: a five-condition screen keeps a result row in view (#1142). */}
-      <span className="shrink-0 text-[11px] leading-tight xl:text-right">{counts}</span>
-    </div>
+    <>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
+        {text}
+        {/* The counts' own size, not the page's 24 px line: a five-condition screen keeps a result row in view (#1142). */}
+        <span className="shrink-0 text-[11px] leading-tight xl:text-right">{counts}</span>
+      </div>
+      {actions}
+    </>
   );
 }
 
@@ -558,7 +585,7 @@ function ScreenForEditor({
                 No conditions yet. Every scanned symbol passes the filter.
               </p>
             ) : null}
-            <ol data-testid="query-conditions" className="space-y-1">
+            <ol data-testid="query-conditions" className="space-y-0.5">
               {items.map((item, i) => {
                 const path = paths.condition(i);
                 const n = i + 1;
@@ -599,30 +626,32 @@ function ScreenForEditor({
                         sentence={sentence(item, path)}
                         chart={conditionChart?.(path, item)}
                         counts={<ConditionCounts path={path} shown={shown} />}
+                        actions={
+                        <span className="flex shrink-0 items-start">
+                          {i > 0 ? (
+                            <button type="button" data-learn-pass="" aria-label={`Move condition ${n} up`} title={`Move condition ${n} up`}
+                              className={rowButton} onClick={() => moveTo(i, i - 1)}>
+                              <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <span aria-hidden="true" className={cn(rowButton, "invisible")} />
+                          )}
+                          {i < items.length - 1 ? (
+                            <button type="button" data-learn-pass="" aria-label={`Move condition ${n} down`} title={`Move condition ${n} down`}
+                              className={rowButton} onClick={() => moveTo(i, i + 1)}>
+                              <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <span aria-hidden="true" className={cn(rowButton, "invisible")} />
+                          )}
+                          <DialogEditButton path={path} label={`Edit condition ${n}`} onClick={() => setEditing({ kind: "item", i })} />
+                          <button type="button" data-learn-pass="" aria-label={`Remove condition ${n}`} title={`Remove condition ${n}`}
+                            className={cn(rowButton, "hover:text-danger")} onClick={() => removeItem(i)}>
+                            <X aria-hidden="true" className="h-3.5 w-3.5" />
+                          </button>
+                        </span>
+                        }
                       />
-                      <span className="flex shrink-0 items-start">
-                        {i > 0 ? (
-                          <button type="button" data-learn-pass="" aria-label={`Move condition ${n} up`} title={`Move condition ${n} up`}
-                            className={rowButton} onClick={() => moveTo(i, i - 1)}>
-                            <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-                          </button>
-                        ) : (
-                          <span aria-hidden="true" className={cn(rowButton, "invisible")} />
-                        )}
-                        {i < items.length - 1 ? (
-                          <button type="button" data-learn-pass="" aria-label={`Move condition ${n} down`} title={`Move condition ${n} down`}
-                            className={rowButton} onClick={() => moveTo(i, i + 1)}>
-                            <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-                          </button>
-                        ) : (
-                          <span aria-hidden="true" className={cn(rowButton, "invisible")} />
-                        )}
-                        <DialogEditButton path={path} label={`Edit condition ${n}`} onClick={() => setEditing({ kind: "item", i })} />
-                        <button type="button" data-learn-pass="" aria-label={`Remove condition ${n}`} title={`Remove condition ${n}`}
-                          className={cn(rowButton, "hover:text-danger")} onClick={() => removeItem(i)}>
-                          <X aria-hidden="true" className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
                     </div>
                   </li>
                 );
@@ -647,19 +676,21 @@ function ScreenForEditor({
                   sentence={sentence(where, paths.where)}
                   chart={where ? conditionChart?.(paths.where, where) : undefined}
                   counts={<MatchedCounts shown={shown} />}
+                  actions={
+                  <span className="flex shrink-0 items-start">
+                    <DialogEditButton path={paths.where} label="Edit condition 1" onClick={() => setEditing({ kind: "where" })} />
+                    <button type="button" data-learn-pass="" aria-label="Remove condition 1" title="Remove condition 1"
+                      className={cn(rowButton, "hover:text-danger")}
+                      onClick={() => {
+                        closeEditors();
+                        setUndo({ before: where!, after: null, n: 1 });
+                        onChange(null);
+                      }}>
+                      <X aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
+                  }
                 />
-                <span className="flex shrink-0 items-start">
-                  <DialogEditButton path={paths.where} label="Edit condition 1" onClick={() => setEditing({ kind: "where" })} />
-                  <button type="button" data-learn-pass="" aria-label="Remove condition 1" title="Remove condition 1"
-                    className={cn(rowButton, "hover:text-danger")}
-                    onClick={() => {
-                      closeEditors();
-                      setUndo({ before: where!, after: null, n: 1 });
-                      onChange(null);
-                    }}>
-                    <X aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </span>
               </div>
             </div>
             {undoLine}

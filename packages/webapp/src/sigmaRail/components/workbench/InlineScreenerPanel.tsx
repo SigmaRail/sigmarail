@@ -11,6 +11,7 @@ import { formatDate } from "../../lib/format";
 import { validateV3Document } from "../../api/strategyV3";
 import { fetchScreenSparklines, type UnlistedScreen } from "../../api/screens";
 import type { RankedRow, SavedScreen, ScreenTemplateSummary } from "../../types";
+import { ConditionPeriodProvider, paramValues, useConditionCharts, type ChartPeriod } from "../strategyV3/V3ConditionCharts";
 import { V3QueryEditor, withQuerySentences } from "../strategyV3/V3QueryEditor";
 import { nodeWordsOf, useExprView, V3ExprViewProvider } from "../strategyV3/V3ExprView";
 import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "../strategyV3/V3UniverseFunnel";
@@ -67,6 +68,9 @@ export interface InlineScreenerPanelProps {
   loadingScreen?: string | null;
   /** The person's id, so the unlisted notice is shown once per person in this browser. */
   userId?: string | null;
+  /** The charts period the person chose, kept in the address (#1143); null: 252 sessions to the date. */
+  chartsPeriod?: ChartPeriod | null;
+  onChartsPeriodChange?: (period: ChartPeriod) => void;
 }
 
 /**
@@ -103,6 +107,12 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
   return (
     <UniverseFunnelProvider doc={doc}>
       <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} nodeWords={nodeWords}>
+        <ConditionPeriodProvider
+          defaultEnd={props.asOf}
+          source={false}
+          chosen={props.chartsPeriod ?? null}
+          onChoose={props.onChartsPeriodChange}
+        >
         <ScreenerBody
           {...props}
           doc={doc}
@@ -110,6 +120,7 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
           authoringStatus={authoringQuery}
           diagnostics={diagnosticsUnder(checkQuery.data?.diagnostics ?? [], QUERY_PATH)}
         />
+        </ConditionPeriodProvider>
       </V3ExprViewProvider>
     </UniverseFunnelProvider>
   );
@@ -176,6 +187,18 @@ function ScreenerBody({
   // A new screen nobody loaded doesn't run over the whole market: it waits for a condition (#416).
   const hasCondition = Boolean(query?.where);
   const canRun = !loading && Boolean(query) && (loaded || hasCondition);
+  // Each condition's chart over 252 sessions ending on the page's date (#1143); none for a query
+  // that doesn't check.
+  const params = useMemo(() => paramValues(doc.params), [doc.params]);
+  const charts = useConditionCharts({
+    query,
+    params,
+    defs: doc.defs,
+    enabled: canRun && diagnostics.length === 0,
+    date: shownDate ?? "",
+    onPickDate: pickDate,
+    queryPath: QUERY_PATH,
+  });
 
   const priceField = fieldReading(query, "close");
   const ratingField = fieldReading(query, "rs_rating");
@@ -250,7 +273,7 @@ function ScreenerBody({
         <PanelState size="inline" className="mx-3 my-4" testId="screen-authoring" status={panelStatus(authoringStatus, { what: "the field titles" })} />
       ) : query ? (
         <div className="min-w-0 space-y-2 px-3 py-2">
-          <section aria-label="Screen query" data-testid="screen-query" className="space-y-3">
+          <section aria-label="Screen query" data-testid="screen-query" className="space-y-2">
             <V3QueryEditor
               query={query}
               onChange={onQueryChange}
@@ -260,6 +283,8 @@ function ScreenerBody({
               diagnostics={diagnostics}
               counts={counts}
               countsTopic={UNIVERSE_COUNTS_TOPIC}
+              conditionChart={charts.conditionChart}
+              chartPeriod={charts.chartPeriod}
             />
           </section>
           {canRun ? (

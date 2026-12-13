@@ -186,3 +186,16 @@ describe("reference + defaults", () => {
     expect(s.where).toBeNull();
   });
 });
+
+describe("the condition charts' period (#1143)", () => {
+  test("a chosen period is kept in the address and read back", () => {
+    const search = buildScreenerSearch({ template: "canslim_template", charts: { start: "2020-01-02", end: "2026-12-10" } });
+    expect(search).toBe("template=canslim_template&charts=2020-01-02..2026-12-10");
+    expect(readScreenerState(search).charts).toEqual({ start: "2020-01-02", end: "2026-12-10" });
+  });
+  test("anything else is no period", () => {
+    expect(readScreenerState("charts=2026-12-10..2020-01-02").charts).toBeNull();
+    expect(readScreenerState("charts=1Y").charts).toBeNull();
+    expect(readScreenerState("template=x").charts).toBeNull();
+  });
+});

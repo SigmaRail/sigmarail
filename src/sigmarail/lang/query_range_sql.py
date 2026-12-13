@@ -14,9 +14,16 @@ returns for that ``as_of``.
 * A sibling table the query reads is joined to the inner statement on ``(ticker, date)``
   over the range, as the per-date statement joins it on its session (ADR 0071 rule 2).
 
-Queries with history nodes (ADR 0039) are not lowered yet: their per-date warm-up window
-(``history_from``) differs on every date, and the range form of that rule is the next
-stage of #257. :func:`range_supported` says whether a query can be lowered.
+History nodes (ADR 0039, lifted from ADR 0064's deferral by ADR 0114 rule 3). The per-date
+statement reads each ticker's sessions from ``history_from(as_of)`` and numbers them from
+there, so a value depends on the date only through that warm-up window. The range statement
+reads each ticker's sessions once, from ``history_from(start)`` through ``end``, and computes
+every history node on every row with a sliding frame of the ``n`` rows ending at it. Where
+the frames hold the same rows, the values are equal. They hold the same rows exactly when the
+ticker has at least ``rows(node)`` sessions in ``[history_from(date), date]``, the sessions
+the per-date statement needs for the node to be known; so each history node the query reads
+outside another history node is unknown on a row where that window holds fewer sessions. A
+nested node needs no check of its own: the node around it needs its sessions too.
 """
 
 from __future__ import annotations
@@ -24,22 +31,170 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sigmarail_spec.lang import HISTORY_TYPES, Query
+from sigmarail_spec.lang import HISTORY_TYPES, Node, Query
 from sqlglot import exp
 
 from .query_sql import (
-    SOURCE_TABLES, TABLE_ALIAS, _basis_resolver, _is_ticker, _placeholder, _roots, _walk, join_siblings, resolve_limit,
-    sibling_column, sibling_reads, with_join_nulls,
+    SESSION_COLUMN,
+    SOURCE_TABLES,
+    TABLE_ALIAS,
+    _basis_resolver,
+    _History,
+    _is_ticker,
+    _placeholder,
+    _refuse_history_siblings,
+    _roots,
+    _select_from,
+    _subquery,
+    _walk,
+    history_column,
+    history_days,
+    history_from,
+    history_layers,
+    history_names,
+    history_reach_of,
+    join_siblings,
+    resolve_limit,
+    sibling_column,
+    sibling_reads,
+    with_join_nulls,
 )
-from .sql import SqlLoweringError, SqlParams, lower
+from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
 
 KEY_COLUMN = "_key_{}"
 POSITION_COLUMN = "position"
+GUARD_COLUMN = "_guarded_{}"
 
 
-def range_supported(query: Query) -> bool:
-    """Whether :func:`query_range_to_sql` can lower ``query`` (no history nodes yet)."""
-    return not any(isinstance(node, HISTORY_TYPES) for root in _roots(query) for node in _walk(root))
+def has_history(query: Query) -> bool:
+    """Whether ``query`` reads history nodes (ADR 0039)."""
+    return any(isinstance(node, HISTORY_TYPES) for root in _roots(query) for node in _walk(root))
+
+
+def _outer_history(roots: list[Node]) -> dict[str, Node]:
+    """History nodes reached from ``roots`` without passing through another history node."""
+    found: dict[str, Node] = {}
+
+    def visit(node: Node) -> None:
+        if isinstance(node, HISTORY_TYPES):
+            found.setdefault(history_key(node), node)
+            return
+        for _, child in node.children():
+            visit(child)
+
+    for root in roots:
+        visit(root)
+    return found
+
+
+def _range_history_source(
+    query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams, basis: Any, reach: int,
+) -> tuple[exp.Expression, HistorySeries]:
+    """Each ticker's sessions in the range and its warm-up, every history node computed, aliased ``s``.
+
+    The series' ``computed`` maps each outer history node to its checked column.
+    """
+    names = history_names(query, basis)
+    col = history_column
+    ticker, day = col("ticker"), col("date")
+    number = exp.Window(
+        this=exp.Anonymous(this="row_number"), partition_by=[ticker.copy()],
+        order=exp.Order(expressions=[exp.Ordered(this=day.copy(), desc=False)]),
+    )
+    window = exp.and_(
+        exp.GTE(this=day.copy(), expression=_placeholder("history_from", "Date")),
+        exp.LTE(this=day.copy(), expression=_placeholder("range_end", "Date")),
+    )
+    base = _select_from([*(col(n) for n in names), exp.alias_(number, SESSION_COLUMN, quoted=True)], table)
+    names.append(SESSION_COLUMN)
+    source = _subquery(base.where(window))
+    # Every node is computed on every row with a sliding frame (none is "latest"), so the
+    # series' total is never read; the session number stands in for it.
+    series = HistorySeries(ticker=ticker, date=day, session=col(SESSION_COLUMN), total=col(SESSION_COLUMN),
+                           sessions=history.sessions, latest=set())
+    source = history_layers(history, source, names, series, column, bag, basis)
+
+    days = bag.add_count(history_days(reach))
+    projections: list[exp.Expression] = [col(n) for n in names]
+    for i, (key, node) in enumerate(_outer_history(_roots(query)).items()):
+        rows = history.rows(node)
+        # The earliest of the node's last ``rows`` sessions is inside this date's warm-up window.
+        earliest = exp.Window(
+            this=exp.Anonymous(this="min", expressions=[day.copy()]), partition_by=[ticker.copy()],
+            order=exp.Order(expressions=[exp.Ordered(this=day.copy(), desc=False)]),
+            spec=exp.WindowSpec(kind="ROWS", start=bag.add_count(rows - 1), start_side="PRECEDING",
+                                end="CURRENT ROW"),
+        )
+        held = exp.and_(
+            exp.GTE(this=col(SESSION_COLUMN), expression=bag.add_count(rows)),
+            exp.GTE(this=earliest, expression=exp.Anonymous(this="subtractDays", expressions=[day.copy(), days.copy()])),
+        )
+        name = GUARD_COLUMN.format(i)
+        projections.append(exp.alias_(
+            exp.Case(ifs=[exp.If(this=held, true=series.computed[key].copy())], default=exp.Null()), name, quoted=True))
+        series.computed[key] = col(name)
+    return _subquery(_select_from(projections, source)), series
+
+
+class _RangeLowering:
+    """The source and expression lowering of a query over ``[range_start, range_end]``."""
+
+    def __init__(self, query: Query, params: dict[str, Any] | None, warm_up_sessions: int = 0) -> None:
+        self.query = query
+        self.params = dict(params or {})
+        table = SOURCE_TABLES.get(query.from_)
+        if table is None:
+            raise SqlLoweringError(f"unsupported query source {query.from_!r}")
+        self.bag = SqlParams()
+        self.basis = _basis_resolver(self.params)
+        self.history = _History(query, self.params)
+        self.reach = max(warm_up_sessions, history_reach_of(self.history))
+        _refuse_history_siblings(self.history, sibling_reads(query))
+        self.source: exp.Expression = exp.Final(this=exp.Table(
+            this=exp.to_identifier(table), alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
+        self.series: HistorySeries | None = None
+        if self.history.nodes:
+            self.source, self.series = _range_history_source(
+                query, self.history, self.source, self._column, self.bag, self.basis, self.reach)
+        self.day = exp.column("date", table=TABLE_ALIAS)
+
+    def _column(self, ref) -> exp.Expression:
+        if ref.ns == "row":
+            return sibling_column(ref.field)
+        if ref.ns == "param":
+            if ref.field not in self.params:
+                raise SqlLoweringError(f"parameter {ref.field!r} was not supplied")
+            return self.bag.add(self.params[ref.field])
+        raise SqlLoweringError(f"{ref.ns}.{ref.field} cannot be resolved in a query")
+
+    def lower(self, node: Any) -> exp.Expression:
+        return lower(node, column=self._column, params=self.bag, basis=self.basis, series=self.series,
+                     rank_partition=(self.day.copy(),))[0]
+
+    def in_range(self) -> exp.Expression:
+        return exp.Between(this=self.day.copy(), low=_placeholder("range_start", "Date"),
+                           high=_placeholder("range_end", "Date"))
+
+    def where(self) -> exp.Expression:
+        if self.query.where is None:
+            return self.in_range()
+        return exp.and_(self.in_range(), exp.Paren(this=self.lower(self.query.where)))
+
+    def join(self, select: exp.Select, roots: list[Node]) -> tuple[exp.Select, bool]:
+        reads = sibling_reads(self.query, roots)
+        return join_siblings(select, reads, lambda d: exp.Between(
+            this=d, low=_placeholder("range_start", "Date"), high=_placeholder("range_end", "Date"))), bool(reads)
+
+    def values(self, start: date, end: date) -> dict[str, Any]:
+        values = {**self.bag.values, "range_start": start.isoformat(), "range_end": end.isoformat()}
+        if self.series is not None:
+            values["history_from"] = history_from(start, self.reach).isoformat()
+        return values
+
+
+def _check_range(start: date, end: date) -> None:
+    if end < start:
+        raise SqlLoweringError(f"range end {end} is before its start {start}")
 
 
 def query_range_to_sql(
@@ -51,52 +206,21 @@ def query_range_to_sql(
     rows after ``limit`` are not returned. The query should pass ``check_query``; ``param``
     references are bound from ``params``. Fields are not computed: membership needs none.
     """
-    if not range_supported(query):
-        raise SqlLoweringError("range lowering of queries with history nodes is not implemented yet (#257)")
-    if end < start:
-        raise SqlLoweringError(f"range end {end} is before its start {start}")
-    params = dict(params or {})
-    table = SOURCE_TABLES.get(query.from_)
-    if table is None:
-        raise SqlLoweringError(f"unsupported query source {query.from_!r}")
-    bag = SqlParams()
-    basis = _basis_resolver(params)
-
-    def column(ref) -> exp.Expression:
-        if ref.ns == "row":
-            return sibling_column(ref.field)
-        if ref.ns == "param":
-            if ref.field not in params:
-                raise SqlLoweringError(f"parameter {ref.field!r} was not supplied")
-            return bag.add(params[ref.field])
-        raise SqlLoweringError(f"{ref.ns}.{ref.field} cannot be resolved in a query")
-
-    day = exp.column("date", table=TABLE_ALIAS)
-    by_date = (day.copy(),)
-
-    def lo(node: Any) -> exp.Expression:
-        return lower(node, column=column, params=bag, basis=basis, rank_partition=by_date)[0]
-
-    source = exp.Final(this=exp.Table(this=exp.to_identifier(table),
-                                      alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
-    in_range = exp.Between(this=day.copy(), low=_placeholder("range_start", "Date"),
-                           high=_placeholder("range_end", "Date"))
-    where: exp.Expression = in_range
-    if query.where is not None:
-        where = exp.and_(in_range, exp.Paren(this=lo(query.where)))
-
-    keys = [(lo(k.expr), k.direction == "desc") for k in query.order_by]
+    _check_range(start, end)
+    lo = _RangeLowering(query, params)
+    # ``where`` is lowered before the keys, so the parameters keep their names and the
+    # statement text, the ``sql_hash`` of a stored mask, stays (ADR 0051 rule 5).
+    where = lo.where()
+    keys = [(lo.lower(k.expr), k.direction == "desc") for k in query.order_by]
     if not (query.order_by and _is_ticker(query.order_by[-1].expr)):
         keys.append((exp.column("ticker", table=TABLE_ALIAS), False))
     inner = exp.Select(expressions=[
-        exp.alias_(day.copy(), "date", quoted=True),
+        exp.alias_(lo.day.copy(), "date", quoted=True),
         exp.alias_(exp.column("ticker", table=TABLE_ALIAS), "ticker", quoted=True),
         *(exp.alias_(key, KEY_COLUMN.format(i), quoted=True) for i, (key, _) in enumerate(keys)),
-    ]).from_(source).where(where)
+    ]).from_(lo.source).where(where)
     membership = [*([query.where] if query.where is not None else []), *(k.expr for k in query.order_by)]
-    reads = sibling_reads(query, membership)
-    inner = join_siblings(inner, reads, lambda d: exp.Between(
-        this=d, low=_placeholder("range_start", "Date"), high=_placeholder("range_end", "Date")))
+    inner, joined = lo.join(inner, membership)
 
     order = exp.Order(expressions=[
         exp.Ordered(this=exp.column(KEY_COLUMN.format(i), quoted=True), desc=desc, nulls_first=False)
@@ -112,17 +236,41 @@ def query_range_to_sql(
     outer = exp.Select(expressions=[
         exp.column("date", quoted=True), exp.column("ticker", quoted=True), exp.column(POSITION_COLUMN, quoted=True),
     ]).from_(exp.Subquery(this=ranked, alias=exp.TableAlias(this=exp.to_identifier("r"))))
-    values = {**bag.values, "range_start": start.isoformat(), "range_end": end.isoformat()}
-    limit = resolve_limit(query, params)
+    values = lo.values(start, end)
+    limit = resolve_limit(query, lo.params)
     if limit is not None:
         outer = outer.where(exp.LTE(this=exp.column(POSITION_COLUMN, quoted=True),
                                     expression=_placeholder("row_limit", "UInt64")))
         values["row_limit"] = limit
     outer = outer.order_by(exp.Ordered(this=exp.column("date", quoted=True)),
                            exp.Ordered(this=exp.column(POSITION_COLUMN, quoted=True)))
-    if reads:
+    if joined:
         outer = with_join_nulls(outer)
     return outer.sql(dialect="clickhouse"), values
 
 
-__all__ = ["POSITION_COLUMN", "query_range_to_sql", "range_supported"]
+def query_range_columns_sql(
+    query: Query, columns: dict[str, Node], *, start: date, end: date, params: dict[str, Any] | None = None,
+    warm_up_sessions: int = 0,
+) -> tuple[str, dict[str, Any]]:
+    """SQL returning ``date``, ``ticker`` and each of ``columns`` for every row of every session in the range.
+
+    The rows are those that pass the query's ``where`` (every screener row when it has none);
+    ``order_by`` and ``limit`` don't apply and the rows are not ordered. On every date, a
+    column's value on a row equals the value ``query_to_sql`` gives a field of the same
+    expression on that ``as_of``, history nodes included. ``columns`` may read only what the
+    query reads: its expressions decide the history sources and sibling joins.
+    ``warm_up_sessions`` is as in ``query_to_sql``: the larger query's ``history_reach``.
+    """
+    _check_range(start, end)
+    lo = _RangeLowering(query, params, warm_up_sessions)
+    select = exp.Select(expressions=[
+        exp.alias_(lo.day.copy(), "date", quoted=True),
+        exp.alias_(exp.column("ticker", table=TABLE_ALIAS), "ticker", quoted=True),
+        *(exp.alias_(lo.lower(node), name, quoted=True) for name, node in columns.items()),
+    ]).from_(lo.source).where(lo.where())
+    select, _ = lo.join(select, [*([query.where] if query.where is not None else []), *columns.values()])
+    return select.sql(dialect="clickhouse"), lo.values(start, end)
+
+
+__all__ = ["POSITION_COLUMN", "has_history", "query_range_columns_sql", "query_range_to_sql"]

@@ -35,6 +35,9 @@ interface ScreensViewProps {
   savedScreenPending?: boolean;
   /** The person's id, for the unlisted-screens notice. */
   userId?: string | null;
+  /** The condition charts' period the person chose, kept in the address (#1143). */
+  chartsPeriod?: { start: string; end: string } | null;
+  onChartsPeriodChange?: (period: { start: string; end: string }) => void;
   /** Kept for the address's chart links; a ticker opens its quick look first (#516). */
   onNavigateToChart?: (ticker: string, asOfDate: string, from?: ChartOrigin | null) => void;
 }
@@ -59,6 +62,8 @@ export function ScreensView({
   loadedScreen = null,
   savedScreenPending = false,
   userId = null,
+  chartsPeriod = null,
+  onChartsPeriodChange,
 }: ScreensViewProps) {
   const [templateId, setTemplateId] = useState(initialTemplateId);
   useEffect(() => {
@@ -237,6 +242,8 @@ export function ScreensView({
         screenKind={screenKind}
         editedFrom={isEdited ? (activeSaved ? "saved screen" : templateId ? "template" : null) : null}
         loadingScreen={loadingScreen}
+        chartsPeriod={chartsPeriod}
+        onChartsPeriodChange={onChartsPeriodChange}
       />
       <SaveScreenDialog
         open={saveOpen}

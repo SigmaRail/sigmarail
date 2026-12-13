@@ -1,4 +1,5 @@
 import { useMemo, useRef, type ReactNode } from "react";
+import { paramValues, useConditionCharts } from "./V3ConditionCharts";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -270,6 +271,18 @@ function UniverseQueryEditor({
   const view = useExprView();
   const counts = useUniverseQueryCounts();
   const query = doc.universe.query;
+  const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
+  // Each condition's chart over the page's charts period (#1143): V3StrategyPanel sets it.
+  const params = useMemo(() => paramValues(doc.params), [doc.params]);
+  const charts = useConditionCharts({
+    query: query ?? null,
+    params,
+    defs: doc.defs,
+    enabled: Boolean(query && counts) && queryDiagnostics.length === 0,
+    date: counts?.asOf ?? "",
+    onPickDate: (date) => counts?.picker?.pick(date),
+    queryPath: QUERY_SECTION,
+  });
   if (!query) {
     return (
       <section aria-label="Universe query" className="space-y-2">
@@ -289,7 +302,6 @@ function UniverseQueryEditor({
       </section>
     );
   }
-  const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
   // The whole query folds away so the rules below it show (issue #152); it starts open, and
   // its expressions are already one line each.
   const hidden = view ? view.isOpen(`${QUERY_SECTION}:hidden`) : false;
@@ -329,6 +341,8 @@ function UniverseQueryEditor({
         counts={counts}
         countsTopic={UNIVERSE_COUNTS_TOPIC}
         keepNote={<BeforeRulesNote authoring={authoring} />}
+        conditionChart={charts.conditionChart}
+        chartPeriod={charts.chartPeriod}
       />
       )}
     </section>

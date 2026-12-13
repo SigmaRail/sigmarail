@@ -467,9 +467,10 @@ export type UniverseRangeSummary = {
   member_counts: number[];
   summary: {
     trading_days: number;
-    avg_members_per_day: number;
-    min_members_per_day: number;
-    max_members_per_day: number;
+    /** Null when no session of the window was counted (#1143): unknown, never 0. */
+    avg_members_per_day: number | null;
+    min_members_per_day: number | null;
+    max_members_per_day: number | null;
     /** Sessions charted; fewer than `trading_days` when a long window is sampled (v3, #193). */
     points?: number;
     sampled?: boolean;

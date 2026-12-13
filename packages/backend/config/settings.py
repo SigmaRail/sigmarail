@@ -358,6 +358,9 @@ SIGMARAIL_CLICKHOUSE_SECURE = env.bool("SIGMARAIL_CLICKHOUSE_SECURE", default=Fa
 # clear error (#420). Keep it well under the frontend proxy's 60 s read timeout:
 # a preview can run its query and a tenure query back to back.
 SIGMARAIL_SCREEN_QUERY_TIME_LIMIT_SECONDS = env.int("SIGMARAIL_SCREEN_QUERY_TIME_LIMIT_SECONDS", default=25)
+# Each statement of the condition counts over a range (ADR 0114 rule 2) may use at most this
+# many bytes of ClickHouse memory; a statement past it is refused with query_memory_limit.
+SIGMARAIL_SCREEN_QUERY_MAX_MEMORY_BYTES = env.int("SIGMARAIL_SCREEN_QUERY_MAX_MEMORY_BYTES", default=3_000_000_000)
 
 AUTHENTICATION_BACKENDS = (
     "social_core.backends.google.GoogleOAuth2",

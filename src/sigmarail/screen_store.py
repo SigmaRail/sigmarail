@@ -22,8 +22,9 @@
   other masks still run.
 * :func:`bucket_rows` reads a mask's rollup in calendar buckets (ADR 0053).
 
-Masks with history nodes (ADR 0039) are registered but not built yet: their range lowering
-is the next stage of #257, and :meth:`ScreenStore.refresh` logs each one it skips.
+Masks with history nodes (ADR 0039) are registered but not built: ADR 0114 rule 3 lowers them
+over a range for counting, but stored membership still skips them, so no backfill starts, and
+:meth:`ScreenStore.refresh` logs each one it skips.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ from sigmarail_spec.lang import parse_query
 from sigmarail_spec.lang.screen_mask import canonical_mask, mask_query, screen_hash, screen_mask
 
 from sigmarail import ch_deletes
-from sigmarail.lang.query_range_sql import query_range_to_sql, range_supported
+from sigmarail.lang.query_range_sql import has_history, query_range_to_sql
 from sigmarail.lang.query_sql import sibling_reads
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ class Registered:
 def sql_hash(mask: dict) -> str:
     """sha256 of the mask's range statement text (parameters are placeholders)."""
     query = parse_query(mask_query(mask))
-    if not range_supported(query):
+    if has_history(query):
         return ""
     text, _ = query_range_to_sql(query, start=_PROBE[0], end=_PROBE[1])
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -360,8 +361,8 @@ class ScreenStore:
         if known is None:
             raise KeyError(f"screen {screen_hash_} is not registered")
         query = parse_query(mask_query(known.mask))
-        if not range_supported(query):
-            raise NotImplementedError("masks with history nodes are not built yet (#257)")
+        if has_history(query):
+            raise NotImplementedError("stored membership skips masks with history nodes (ADR 0114 rule 3)")
         valid_first, valid_last = known.first_session, known.last_session
         if valid_last is not None and start > valid_last + timedelta(days=1):
             logger.info("Screen %s: rebuild widened to start %s, after the valid span", screen_hash_, valid_last + timedelta(days=1))
@@ -440,8 +441,8 @@ class ScreenStore:
 
     def _refresh_one(self, r: Registered, first: Optional[date], latest: date) -> str:
         query = parse_query(mask_query(r.mask))
-        if not range_supported(query):
-            logger.warning("Screen %s has history nodes; its range lowering is not built yet (#257)", r.screen_hash)
+        if has_history(query):
+            logger.warning("Screen %s has history nodes; stored membership skips them (ADR 0114 rule 3)", r.screen_hash)
             return "skipped: history nodes"
         if r.first_session is None or r.last_session is None:
             start = first

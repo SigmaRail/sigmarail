@@ -205,6 +205,29 @@ class Query(graphene.ObjectType):
             "sigmarailScreenPreview's spec, read-only (ADR 0025)."
         ),
     )
+    sigmarail_query_condition_counts = GenericScalar(
+        query=GenericScalar(required=True),
+        start=graphene.String(required=True),
+        end=graphene.String(required=True),
+        params=GenericScalar(),
+        bucket=graphene.String(),
+        base=GenericScalar(),
+        group_by=graphene.String(),
+        defs=GenericScalar(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Count a version 3 query's conditions on every session from start to end. For each condition: left, "
+            "the rows that pass it and every condition before it; alone, the rows only it removes; unknown, the "
+            "rows where it can't be judged. For the query: scanned, matched, members (matched, capped by its "
+            "limit) and cut (the rows the limit removes). The answer opens with a summary over the range, then a "
+            "series in bucket (session to year; by default the finest with at most 260 points), each point with "
+            "its mean, least and most and its sessions. Give params and defs, a strategy's parameter values and "
+            "definitions, when the query reads them. Give base, another query, to count it on the same "
+            "sessions. With groupBy sector, matched and members are also counted per sector on each session. A "
+            "range that can't be counted within the time or memory limit is refused, and nothing partial is "
+            "returned: choose a shorter range."
+        ),
+    )
     sigmarail_screen_sector_range = GenericScalar(
         spec=GenericScalar(required=True),
         start_date=graphene.String(required=True),
@@ -953,6 +976,23 @@ class Query(graphene.ObjectType):
 
         return query_preview(
             _json_object(query, "query"), as_of_date, _json_object(params, "params") if params is not None else None,
+        )
+
+    @staticmethod
+    def resolve_sigmarail_query_condition_counts(root, info, query, start, end, tenant_id, params=None, bucket=None,
+                                                 base=None, group_by=None, defs=None):
+        _authorize_tenant(info, tenant_id)
+        try:
+            start_date, end_date = date.fromisoformat(str(start)), date.fromisoformat(str(end))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("start and end must be ISO dates (YYYY-MM-DD).") from exc
+        from .condition_counts import query_condition_counts
+
+        return query_condition_counts(
+            _json_object(query, "query"), start_date, end_date,
+            params=_json_object(params, "params") if params is not None else None, bucket=bucket,
+            base=_json_object(base, "base") if base is not None else None, group_by=group_by,
+            defs=_json_object(defs, "defs") if defs is not None else None,
         )
 
     @staticmethod

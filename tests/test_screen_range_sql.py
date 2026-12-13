@@ -15,7 +15,7 @@ import pytest
 from sigmarail_spec.lang import parse_query
 
 from sigmarail.lang import SqlLoweringError
-from sigmarail.lang.query_range_sql import query_range_to_sql, range_supported
+from sigmarail.lang.query_range_sql import has_history, query_range_to_sql
 from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
 
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(14) if (date(2024, 1, 1) + timedelta(days=i)).weekday() < 5]
@@ -229,12 +229,14 @@ def test_a_history_query_reading_a_sibling_field_is_refused_for_now():
         query_to_sql(query, as_of=DATES[0])
 
 
-def test_queries_with_history_nodes_are_not_lowered_yet():
+def test_queries_with_history_nodes_are_lowered_from_the_start_of_their_warm_up():
+    """ADR 0114 rule 3; tests/test_condition_counts.py compares them with the per-date statement."""
     query = parse_query(_query(where={"type": "gt", "left": ref("closeunadj"),
                                       "right": {"type": "lag", "of": ref("closeunadj"), "sessions": lit(5)}}))
-    assert not range_supported(query)
-    with pytest.raises(SqlLoweringError, match="history nodes"):
-        query_range_to_sql(query, start=DATES[0], end=DATES[-1])
+    assert has_history(query) and not has_history(parse_query(QUERIES["filter_order_limit"][0]))
+    _, values = query_range_to_sql(query, start=DATES[0], end=DATES[-1])
+    # lag 5 needs 6 sessions: history_from reads (6 * 3 + 1) // 2 + 30 = 39 days before the start.
+    assert values["history_from"] == "2023-11-23" and values["range_start"] == "2024-01-01"
 
 
 def test_the_range_statement_binds_every_value():

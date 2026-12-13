@@ -163,6 +163,31 @@ def is_query_time_limit_error(exc: BaseException | None) -> bool:
     return False
 
 
+_CLICKHOUSE_MEMORY_LIMIT = "MEMORY_LIMIT_EXCEEDED"
+_CLICKHOUSE_MEMORY_CODE = re.compile(r"\bcode:\s*241\b", re.IGNORECASE)
+
+
+def screen_query_max_memory() -> int:
+    """Bytes of ClickHouse memory one statement of a range count may use (ADR 0114 rule 2)."""
+    return max(1, int(settings.SIGMARAIL_SCREEN_QUERY_MAX_MEMORY_BYTES))
+
+
+def is_query_memory_limit_error(exc: BaseException | None) -> bool:
+    """True when ``exc`` (or anything it wraps) is ClickHouse's memory limit (code 241)."""
+    from clickhouse_connect.driver.exceptions import DatabaseError
+
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        message = str(exc)
+        if isinstance(exc, DatabaseError) and (
+            _CLICKHOUSE_MEMORY_CODE.search(message) or _CLICKHOUSE_MEMORY_LIMIT in message
+        ):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def query_time_limit_response(what: str = "screen query") -> Response:
     """The clear error a heavy query returns when it runs past its time limit."""
     limit = screen_query_time_limit()

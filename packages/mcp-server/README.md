@@ -69,6 +69,12 @@ session date: a weekend or holiday returns no rows and `total` 0, and is not mov
 (the rows that pass `where` before the limit, to compare member counts across sessions) and `sql_hash`, or
 `invalid_universe_query` with `diagnostics` ([#973](https://github.com/SigmaRail/sigmarail/issues/973)).
 
+To count a version 3 query's conditions on every session of a range, call `GetSigmaRailQueryConditionCounts`
+with the query, `start`, `end` and any `params`, `bucket`, `base` or `groupBy: sector`. Every session is
+counted in ClickHouse, in chunks; a session with no screener rows is `null`, never 0. A range past the time or
+memory limit answers `query_time_limit` or `query_memory_limit` and returns nothing partial
+([ADR 0114](../../docs/adr/0114-condition-counts-every-session.md)).
+
 The schema 1 and 2 screen tools below are legacy and read-only ([ADR 0025](../../docs/adr/0025-v3-only.md)).
 Fetch `GetSigmaRailScreenSchema` before authoring a `UniverseQueryV1` AST. Use catalog field
 IDs, call `CompileSigmaRailScreen` to validate/compile without execution, then call

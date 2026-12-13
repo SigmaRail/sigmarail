@@ -285,6 +285,8 @@ function SigmaRailAppContent() {
   const screensUserId = (screensCommon?.currentUser as { id?: string } | null | undefined)?.id ?? null;
   // An edited screen's version 3 query, carried by the address (#1142).
   const [screenQuery, setScreenQuery] = useState<V3Query | null>(urlState.query ?? null);
+  // The condition charts' period the person chose on the Screener, carried by the address (#1143).
+  const [screenCharts, setScreenCharts] = useState<{ start: string; end: string } | null>(urlState.charts ?? null);
   const [filterRows, setFilterRows] = useState<AppliedFilterRow[]>([]);
   const [asOf, setAsOf] = useState(initialParams.date);
   const rangeQuery = useQuery({
@@ -364,6 +366,10 @@ function SigmaRailAppContent() {
       selectPreset(urlState.preset);
     }
     if (urlState.view && urlState.view !== screenerView) setScreenerView(urlState.view);
+    // Back to an address without a chosen period returns the charts to the page's default.
+    if (urlState.charts?.start !== screenCharts?.start || urlState.charts?.end !== screenCharts?.end) {
+      setScreenCharts(urlState.charts ?? null);
+    }
     // Chips present means the sharer had altered the screen: keep it that way so the
     // address keeps carrying them (and the tree shows them).
     if (addressTree) setScreenEdited(true);
@@ -417,6 +423,7 @@ function SigmaRailAppContent() {
           ...(screenQuery ? { where: null, query: screenQuery } : {}),
           asOf,
           view: screenerView,
+          charts: screenCharts,
         },
         { today: defaultAsOf ?? todayIso },
       );
@@ -439,6 +446,7 @@ function SigmaRailAppContent() {
     savedScreenId,
     pendingScreenId,
     screenerView,
+    screenCharts,
     spec,
     screenQuery,
     screenEdited,
@@ -1165,6 +1173,8 @@ function SigmaRailAppContent() {
           }}
           initialViewMode={urlState.view}
           onViewModeChange={setScreenerView}
+          chartsPeriod={screenCharts}
+          onChartsPeriodChange={setScreenCharts}
           // The page's own copy: a return from another tab has no q in its address.
           initialQuery={screenQuery}
           userId={screensUserId}
