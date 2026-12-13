@@ -442,7 +442,8 @@ function ConditionBody({ sentence, counts, chart }: { sentence: ReactNode; count
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1 xl:flex-row xl:items-baseline xl:gap-3">
       {text}
-      <span className="shrink-0 xl:text-right">{counts}</span>
+      {/* The counts' own size, not the page's 24 px line: a five-condition screen keeps a result row in view (#1142). */}
+      <span className="shrink-0 text-[11px] leading-tight xl:text-right">{counts}</span>
     </div>
   );
 }

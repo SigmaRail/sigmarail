@@ -249,7 +249,7 @@ function ScreenerBody({
       ) : !authoring ? (
         <PanelState size="inline" className="mx-3 my-4" testId="screen-authoring" status={panelStatus(authoringStatus, { what: "the field titles" })} />
       ) : query ? (
-        <div className="min-w-0 space-y-3 px-3 py-3">
+        <div className="min-w-0 space-y-2 px-3 py-2">
           <section aria-label="Screen query" data-testid="screen-query" className="space-y-3">
             <V3QueryEditor
               query={query}

@@ -13,6 +13,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
+import { cn } from "../../lib/utils";
 import type { ChartOrigin } from "../../routes";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
@@ -323,8 +324,14 @@ export function V3UniverseResults({
   const shown = sectorRows.slice(0, visible);
   const shownSession = session || (noSession ? null : asOf);
 
+  const sessionHeading = (
+    <h3 data-testid="v3-universe-session" className={cn("text-xs font-semibold text-ink", !pageSession && "mr-auto")}>
+      {shownSession ? `Query rows on ${longDate(shownSession)}` : "Query rows"}
+      {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
+    </h3>
+  );
   return (
-    <section aria-label="Universe results" className="min-w-0 space-y-4" data-testid="v3-universe-results">
+    <section aria-label="Universe results" className={cn("min-w-0", pageSession ? "space-y-2" : "space-y-4")} data-testid="v3-universe-results">
       {(() => {
         const chart = latest ? (
           <MembershipOverTime
@@ -368,12 +375,10 @@ export function V3UniverseResults({
         );
       })()}
 
+      {pageSession ? null : (
       <div id={SESSION_PICKER_ID} className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <h3 data-testid="v3-universe-session" className="mr-auto text-xs font-semibold text-ink">
-          {shownSession ? `Query rows on ${longDate(shownSession)}` : "Query rows"}
-          {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
-        </h3>
-        {pageSession ? null : (
+        {sessionHeading}
+        {(
         <label className="inline-flex items-center gap-1.5">
           <span className="sr-only sm:not-sr-only">Session</span>
           <input
@@ -398,6 +403,7 @@ export function V3UniverseResults({
           </Button>
         ) : null}
       </div>
+      )}
       {noSession ? (
         <p data-testid="v3-universe-funnel-no-session" className="text-[11px] text-muted-foreground">
           No screener session on or before {asOf}.
@@ -425,8 +431,13 @@ export function V3UniverseResults({
       ) : null}
 
       <section aria-label="Result table" className="min-w-0 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-[11px] text-muted-foreground">
-          <span>
+        <div
+          id={pageSession ? SESSION_PICKER_ID : undefined}
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-[11px] text-muted-foreground"
+        >
+          {/* With the page's date, the heading shares the count's line, so a row shows sooner (#1142). */}
+          {pageSession ? sessionHeading : null}
+          <span className={pageSession ? "mr-auto" : undefined}>
             {shownFunnelDate && !noSession ? (
               <>
                 <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
