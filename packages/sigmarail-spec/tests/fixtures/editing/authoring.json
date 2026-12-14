@@ -1494,7 +1494,10 @@
           "required": true,
           "kind": "literal"
         }
-      ]
+      ],
+      "title": "A value",
+      "meaning": "A number, text or yes/no value written into the rule. It is always known and has no price basis.",
+      "group": "values"
     },
     {
       "type": "ref",
@@ -1510,7 +1513,10 @@
           "required": true,
           "kind": "string"
         }
-      ]
+      ],
+      "title": "A field",
+      "meaning": "A value the strategy reads, such as a stock's close or a position's entry price. It keeps the field's own price basis and is unknown when the field has no value.",
+      "group": "values"
     },
     {
       "type": "gt",
@@ -1527,7 +1533,11 @@
           "kind": "expr"
         }
       ],
-      "label": "is above"
+      "label": "is above",
+      "title": "Is above",
+      "meaning": "True when the left number is greater than the right one. Both sides are numbers on the same price basis, and the result is unknown when either side is unknown.",
+      "group": "compare",
+      "example": "“close is above sma50d” is true when the close on the data date is greater than its 50-day moving average."
     },
     {
       "type": "gte",
@@ -1544,7 +1554,11 @@
           "kind": "expr"
         }
       ],
-      "label": "is at least"
+      "label": "is at least",
+      "title": "Is at least",
+      "meaning": "True when the left number is greater than or equal to the right one. Both sides are numbers on the same price basis, and the result is unknown when either side is unknown.",
+      "group": "compare",
+      "example": "“rs_rating is at least 80” is true when the relative strength rating on the data date is 80 or more."
     },
     {
       "type": "lt",
@@ -1561,7 +1575,11 @@
           "kind": "expr"
         }
       ],
-      "label": "is below"
+      "label": "is below",
+      "title": "Is below",
+      "meaning": "True when the left number is less than the right one. Both sides are numbers on the same price basis, and the result is unknown when either side is unknown.",
+      "group": "compare",
+      "example": "“close is below sma200d” is true when the close on the data date is less than its 200-day moving average."
     },
     {
       "type": "lte",
@@ -1578,7 +1596,11 @@
           "kind": "expr"
         }
       ],
-      "label": "is at most"
+      "label": "is at most",
+      "title": "Is at most",
+      "meaning": "True when the left number is less than or equal to the right one. Both sides are numbers on the same price basis, and the result is unknown when either side is unknown.",
+      "group": "compare",
+      "example": "“sma200d_trend is at most 0.25” is true when the close is no more than 25% above its 200-day moving average."
     },
     {
       "type": "eq",
@@ -1595,7 +1617,11 @@
           "kind": "expr"
         }
       ],
-      "label": "equals"
+      "label": "equals",
+      "title": "Equals",
+      "meaning": "True when both sides are the same value. Both sides are the same kind of value, numbers on the same price basis, and the result is unknown when either side is unknown.",
+      "group": "compare",
+      "example": "“sector equals \"Technology\"” is true for a stock whose sector on the data date is Technology."
     },
     {
       "type": "neq",
@@ -1612,7 +1638,11 @@
           "kind": "expr"
         }
       ],
-      "label": "does not equal"
+      "label": "does not equal",
+      "title": "Does not equal",
+      "meaning": "True when the two sides are different values. Both sides are the same kind of value, numbers on the same price basis, and the result is unknown when either side is unknown.",
+      "group": "compare",
+      "example": "“sector does not equal \"Utilities\"” is true for a stock in any sector other than Utilities."
     },
     {
       "type": "in",
@@ -1629,7 +1659,11 @@
           "kind": "literal_list",
           "min_items": 1
         }
-      ]
+      ],
+      "title": "Is one of",
+      "meaning": "True when the value equals one of the listed values, which are all the same kind as the value. The result is unknown when the value is unknown.",
+      "group": "compare",
+      "example": "“sector is one of \"Technology\", \"Healthcare\"” is true for a stock in either sector."
     },
     {
       "type": "all",
@@ -1641,7 +1675,11 @@
           "kind": "expr_list",
           "min_items": 1
         }
-      ]
+      ],
+      "title": "All of",
+      "meaning": "True when every condition is true. One false condition makes it false even when others are unknown; otherwise any unknown condition makes it unknown.",
+      "group": "combine",
+      "example": "“close is above sma50d and rs_rating is at least 80” is true only when both hold on the data date."
     },
     {
       "type": "any",
@@ -1653,7 +1691,11 @@
           "kind": "expr_list",
           "min_items": 1
         }
-      ]
+      ],
+      "title": "Any of",
+      "meaning": "True when at least one condition is true, even when others are unknown. It is false when every condition is false and unknown otherwise.",
+      "group": "combine",
+      "example": "“rs_rating is at least 90 or close is above sma50d” is true when either holds on the data date."
     },
     {
       "type": "not",
@@ -1664,7 +1706,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Not",
+      "meaning": "True when the condition is false and false when it is true. An unknown condition stays unknown.",
+      "group": "combine",
+      "example": "“not (close is above sma50d)” is true when the close is at or below its 50-day moving average."
     },
     {
       "type": "add",
@@ -1681,7 +1727,11 @@
           "kind": "expr"
         }
       ],
-      "label": "+"
+      "label": "+",
+      "title": "Plus",
+      "meaning": "The sum of two numbers. Both are on the same price basis, or one has none, and the result keeps that basis; it is unknown when either side is unknown.",
+      "group": "arithmetic",
+      "example": "“high + atr_14” is the high plus one average true range, a split-adjusted price."
     },
     {
       "type": "sub",
@@ -1698,7 +1748,11 @@
           "kind": "expr"
         }
       ],
-      "label": "-"
+      "label": "-",
+      "title": "Minus",
+      "meaning": "The first number minus the second. Both are on the same price basis, or one has none, and the result keeps that basis; it is unknown when either side is unknown.",
+      "group": "arithmetic",
+      "example": "“close - sma50d” is how far the close is above its 50-day moving average, a split-adjusted price."
     },
     {
       "type": "mul",
@@ -1715,7 +1769,11 @@
           "kind": "expr"
         }
       ],
-      "label": "×"
+      "label": "×",
+      "title": "Times",
+      "meaning": "The product of two numbers. At most one side is a price, the result keeps that side's price basis, and it is unknown when either side is unknown.",
+      "group": "arithmetic",
+      "example": "“atr_14 × 2” is twice the average true range, a split-adjusted price."
     },
     {
       "type": "div",
@@ -1732,7 +1790,11 @@
           "kind": "expr"
         }
       ],
-      "label": "/"
+      "label": "/",
+      "title": "Divided by",
+      "meaning": "The first number divided by the second. Two prices on the same basis give a ratio with no price basis, and a price divided by a plain number stays a price; the result is unknown when either side is unknown or the second is zero.",
+      "group": "arithmetic",
+      "example": "“close / sma200d” is the close as a ratio of its 200-day moving average, with no price basis."
     },
     {
       "type": "min",
@@ -1744,7 +1806,11 @@
           "kind": "expr_list",
           "min_items": 2
         }
-      ]
+      ],
+      "title": "Smaller of",
+      "meaning": "The smallest of two or more numbers on one price basis, which the result keeps. It is unknown when any of them is unknown.",
+      "group": "math",
+      "example": "“the smaller of low, sma20d” is the low or the 20-day moving average, whichever is lower."
     },
     {
       "type": "max",
@@ -1756,7 +1822,11 @@
           "kind": "expr_list",
           "min_items": 2
         }
-      ]
+      ],
+      "title": "Larger of",
+      "meaning": "The largest of two or more numbers on one price basis, which the result keeps. It is unknown when any of them is unknown.",
+      "group": "math",
+      "example": "“the larger of high, sma20d” is the high or the 20-day moving average, whichever is higher."
     },
     {
       "type": "abs",
@@ -1767,7 +1837,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Absolute value",
+      "meaning": "The number without its sign, so a negative number becomes positive. It keeps the price basis and is unknown when the number is unknown.",
+      "group": "math",
+      "example": "“the absolute value of sma200d_slope_20d” is how much the 200-day moving average changed over 20 sessions, up or down."
     },
     {
       "type": "pow",
@@ -1783,7 +1857,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Power",
+      "meaning": "The first number raised to the power of the second, with no price basis. It is unknown when either is unknown, when a negative number is raised to a fractional power, when zero is raised to a negative power, or when the result is too large.",
+      "group": "math",
+      "example": "“adv20_dollar to the power 0.5” is the square root of the average daily dollar volume over 20 sessions."
     },
     {
       "type": "is_known",
@@ -1794,7 +1872,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Is known",
+      "meaning": "True when the value is known and false when it is unknown, so it is never unknown itself.",
+      "group": "unknown",
+      "example": "“position stop is known” is false until a stop has been set on the position."
     },
     {
       "type": "coalesce",
@@ -1806,7 +1888,11 @@
           "kind": "expr_list",
           "min_items": 2
         }
-      ]
+      ],
+      "title": "First known",
+      "meaning": "The first of its values, read in order, that is known. The values are all the same kind, prices on one basis, and the result is unknown only when every value is unknown.",
+      "group": "unknown",
+      "example": "“rs_rating_1m, or else rs_rating” is the 1-month relative strength rating, or the overall rating when the 1-month one is unknown."
     },
     {
       "type": "if",
@@ -1827,7 +1913,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "If, then, otherwise",
+      "meaning": "The first value when the condition is true and the second when it is false. Both values are the same kind, prices on one basis, and the result is unknown when the condition is unknown.",
+      "group": "unknown",
+      "example": "“if close is above sma50d then 1 otherwise 0.5” is 1 when the close is above its 50-day moving average and 0.5 when it is not."
     },
     {
       "type": "rank",
@@ -1852,7 +1942,11 @@
           "required": false,
           "kind": "literal"
         }
-      ]
+      ],
+      "title": "Percentile rank",
+      "meaning": "Where a stock's number stands among the stocks the Universe query passes on the data date, as a fraction up to 1 for the top stock, optionally within each group such as each sector. Ties share their average rank, a stock whose number is unknown gets an unknown rank, and only the Universe query computes it.",
+      "group": "rank",
+      "example": "“the percentile rank of rs_rating (highest = 1)” gives 1 to the stock with the highest relative strength rating among those the query passes."
     },
     {
       "type": "as_raw",
@@ -1863,7 +1957,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "In traded share terms",
+      "meaning": "A split-adjusted or total-return price converted to the price as traded on the data date, by the ratio of that date's raw close to its adjusted close. The result is a raw price, unknown when the price is unknown or the close is zero, and only the Universe query computes it.",
+      "group": "values",
+      "example": "“sma50d in the data date's traded share terms” is the 50-day moving average on the same share terms as the raw close, so it can be compared with a stop or an entry price."
     },
     {
       "type": "lag",
@@ -1879,7 +1977,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Value some sessions ago",
+      "meaning": "A value as it was a given number of the stock's sessions before the data date, keeping its price basis; a raw price can't be used. It is unknown when the stock has too few earlier sessions or the value was unknown then, and only the Universe query computes it.",
+      "group": "history",
+      "example": "“close 5 sessions ago” reads the close 5 sessions before the data date."
     },
     {
       "type": "window",
@@ -1907,7 +2009,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Over the last sessions",
+      "meaning": "The average, highest, lowest, total or standard deviation of a number over the stock's last sessions up to and including the data date, keeping its price basis; a raw price can't be used. It is unknown when the stock has too few sessions or the number is unknown on any of them, and only the Universe query computes it.",
+      "group": "history",
+      "example": "“the highest of high over the last 20 sessions” is the highest split-adjusted high of the 20 sessions ending at the data date."
     },
     {
       "type": "count",
@@ -1923,7 +2029,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Sessions where true",
+      "meaning": "How many of the stock's last sessions, up to and including the data date, a condition was true on. It is unknown when the stock has too few sessions or the condition is unknown on any of them, and only the Universe query computes it.",
+      "group": "history",
+      "example": "“the number of the last 10 sessions where close is above sma20d” counts the sessions out of the last 10 on which the close ended above its 20-day moving average."
     },
     {
       "type": "since",
@@ -1939,7 +2049,11 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Sessions since true",
+      "meaning": "How many sessions ago a condition was last true, counting the data date as 0, within a given number of the stock's sessions. It is unknown when the condition was not true in that span, the stock has too few sessions or the condition is unknown on any of them, and only the Universe query computes it.",
+      "group": "history",
+      "example": "“sessions since sma20d_crossover_up was last true, within 30” is how many sessions ago the close last crossed above its 20-day average, looking back 30 sessions."
     },
     {
       "type": "value_at",
@@ -1960,7 +2074,53 @@
           "required": true,
           "kind": "expr"
         }
-      ]
+      ],
+      "title": "Value when last true",
+      "meaning": "A value on the latest session, within a given number of the stock's sessions up to the data date, on which a condition was true, keeping its price basis; a raw price can't be used. It is unknown when the condition was not true in that span, the stock has too few sessions or the condition or value is unknown on any of them, and only the Universe query computes it.",
+      "group": "history",
+      "example": "“low on the latest of the last 20 sessions where sma20d_crossover_up” is the low of the most recent of the last 20 sessions on which the close crossed above its 20-day average."
+    }
+  ],
+  "node_groups": [
+    {
+      "id": "compare",
+      "title": "Compare",
+      "meaning": "Tests that compare two values, or a value with a list, and give true or false."
+    },
+    {
+      "id": "combine",
+      "title": "Combine conditions",
+      "meaning": "Join true-or-false conditions: all must hold, any one may hold, or one must not hold."
+    },
+    {
+      "id": "arithmetic",
+      "title": "Arithmetic",
+      "meaning": "Add, subtract, multiply and divide numbers, keeping track of their price basis."
+    },
+    {
+      "id": "math",
+      "title": "Math",
+      "meaning": "The smaller or larger of several numbers, a number without its sign, and powers."
+    },
+    {
+      "id": "unknown",
+      "title": "Unknown values",
+      "meaning": "Test whether a value is known, take the first known value, or choose a value by a condition."
+    },
+    {
+      "id": "history",
+      "title": "History",
+      "meaning": "Read a stock's own earlier sessions: a value some sessions ago, a figure over recent sessions, or when a condition last held."
+    },
+    {
+      "id": "rank",
+      "title": "Rank",
+      "meaning": "Place a stock's value among the other stocks the Universe query passes on the same date."
+    },
+    {
+      "id": "values",
+      "title": "Values",
+      "meaning": "The building blocks: a value you write, a field, and an adjusted price in traded share terms."
     }
   ],
   "namespaces": [
