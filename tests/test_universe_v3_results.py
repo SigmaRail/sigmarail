@@ -159,6 +159,11 @@ def test_members_are_the_capture_rows_with_a_complete_sector_summary(seeded):
         "Technology": 2, "Energy": 1, "Unknown / unclassified": 1}
     assert by_sector["Technology"]["rs_rating"]["mean"] == pytest.approx(92.5)
     assert by_sector["Unknown / unclassified"]["atr_14_pct"] is None
+    # The query returns no sector, yet each sector names its members, so a filter by sector
+    # on these rows keeps exactly the count shown (#1207).
+    assert {k: v["tickers"] for k, v in by_sector.items()} == {
+        "Technology": ["V3RA", "V3RB"], "Energy": ["V3RC"], "Unknown / unclassified": ["V3RD"]}
+    assert "tickers" not in summary["universe"]
 
 
 @pytest.mark.integration

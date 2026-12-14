@@ -26,9 +26,9 @@ import { ScreenerMembershipHistory } from "../workbench/ScreenerMembershipHistor
 import { cardFields, ResultsViewSwitch, ScreenCards, type ResultsView } from "../workbench/ScreenCards";
 import { MembershipOverTime } from "../workbench/MembershipOverTime";
 import {
+  UNKNOWN_SECTOR,
   UniverseSectorSummaryTable,
   formatRating,
-  rowSector,
   sectorSummariesFromServer,
 } from "../workbench/UniverseSectorSummaryTable";
 import { errorText as plainErrorText } from "../RequestState";
@@ -306,19 +306,28 @@ export function V3UniverseResults({
 
   const [sector, setSector] = useState<string | null>(null);
   useEffect(() => setSector(null), [asOf, queryKey]);
+  // Each row's sector is the sector table's own: the server's summary names every sector's members
+  // (#1207). A row's `sector` field is not read, since the query need not return one.
+  const sectorOf = useMemo(() => {
+    const by = new Map<string, string>();
+    for (const s of members?.sectors?.sectors ?? []) {
+      for (const ticker of s.tickers) by.set(ticker.trim().toUpperCase(), s.sector);
+    }
+    return (r: Record<string, unknown>) => by.get(String(r.ticker ?? "").trim().toUpperCase()) ?? UNKNOWN_SECTOR;
+  }, [members]);
   const sectorRows = useMemo(
-    () => (sector ? rows.filter((r) => rowSector(r) === sector) : rows),
-    [rows, sector],
+    () => (sector ? rows.filter((r) => sectorOf(r) === sector) : rows),
+    [rows, sector, sectorOf],
   );
   const membersOf = useMemo(() => {
     const by = new Map<string, string[]>();
     for (const r of rows) {
-      const key = rowSector(r);
+      const key = sectorOf(r);
       const ticker = String(r.ticker ?? "").trim().toUpperCase();
       if (ticker) by.set(key, [...(by.get(key) ?? []), ticker]);
     }
     return (name: string) => by.get(name) ?? [];
-  }, [rows]);
+  }, [rows, sectorOf]);
 
   const resultTickers = useMemo(
     () => sectorRows.map((r) => String(r.ticker ?? "").trim().toUpperCase()).filter(Boolean),
