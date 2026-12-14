@@ -1192,6 +1192,7 @@ export function TradeCandlestickModal({
             ticker={trade.symbol}
             asOfDate={decisionAsOfDate}
             compact
+            fit
             decisionEvents={v3 ? undefined : reviewEvents}
             decisions={v3 && runId ? (
               <TradeDecisions
