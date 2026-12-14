@@ -6,7 +6,9 @@ import { MiniSparklineCard } from "../workbench/MiniSparklineCard";
 /*
  * The Screener's chart card with the backtest verdict (#1197, item 5): Included, Excluded (dimmed)
  * and no verdict, which is how the Screener's grid shows every card. The words are the results
- * table's Included column. Tickers, prices and price lines are made up for the story.
+ * table's Included column. An excluded card dims its body only; the header and its chip stay readable.
+ * AllStates sets the grid's narrowest column (180 px) with a five-letter ticker on the excluded card.
+ * Prices and price lines are made up for the story.
  */
 
 const SESSION = "2025-03-31";
@@ -34,7 +36,7 @@ const CARDS = [
   {
     state: "Excluded",
     verdict: false,
-    row: { ticker: "INTC", company_name: "Intel Corp", close: 22.71, rs_rating: 31, stage_code: "4" },
+    row: { ticker: "GOOGL", company_name: "Alphabet Inc Class A", close: 154.33, rs_rating: 31, stage_code: "4" },
     sparkline: weekly(31, DOWN),
   },
   {
@@ -60,10 +62,10 @@ function Card({ index }: { index: number }) {
   );
 }
 
-function Frame({ children, width }: { children: React.ReactNode; width?: number }) {
+function Frame({ children, width, dark = false }: { children: React.ReactNode; width?: number; dark?: boolean }) {
   return (
     <MemoryRouter>
-      <div className="bg-surface p-4 text-ink" style={width ? { width } : undefined}>
+      <div className={`${dark ? "dark " : ""}bg-surface p-4 text-ink`} style={width ? { width } : undefined}>
         {children}
       </div>
     </MemoryRouter>
@@ -75,19 +77,30 @@ export default {
   parameters: { layout: "fullscreen" },
 };
 
-/** The three states side by side, in the Screener's own grid. */
-export const AllStates = () => (
-  <Frame>
-    <div data-testid="screen-cards" className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 180px), 1fr))", maxWidth: 640 }}>
-      {CARDS.map((card, index) => (
-        <div key={card.state} className="flex flex-col gap-1">
-          <span className="text-[11px] font-semibold text-ink-muted">{card.state}</span>
-          <Card index={index} />
-        </div>
-      ))}
-    </div>
-  </Frame>
-);
+/** Three 180 px columns and two 8 px gaps: the Screener's grid at its narrowest column. */
+const NARROWEST = 3 * 180 + 2 * 8;
+
+function States({ dark = false }: { dark?: boolean }) {
+  return (
+    <Frame dark={dark}>
+      <div data-testid="screen-cards" className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 180px), 1fr))", width: NARROWEST }}>
+        {CARDS.map((card, index) => (
+          <div key={card.state} className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-ink-muted">{card.state}</span>
+            <Card index={index} />
+          </div>
+        ))}
+      </div>
+    </Frame>
+  );
+}
+
+/** The three states side by side, in the Screener's own grid at its narrowest column. */
+export const AllStates = () => <States />;
+
+/** The same, in the dark theme. */
+export const AllStatesDark = () => <States dark />;
+AllStatesDark.globals = { theme: "dark" };
 
 export const Included = () => (
   <Frame width={220}>

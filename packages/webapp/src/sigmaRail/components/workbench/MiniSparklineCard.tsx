@@ -100,10 +100,7 @@ export function MiniSparklineCard({
       onClick={onClick}
       data-testid="screen-card"
       data-verdict={verdict === true ? "included" : verdict === false ? "excluded" : undefined}
-      className={cn(
-        "group relative flex flex-col rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-surface-raised transition-all cursor-pointer overflow-hidden",
-        verdict === false && "opacity-50",
-      )}
+      className="group relative flex flex-col rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-surface-raised transition-all cursor-pointer overflow-hidden"
     >
       {/* Header: rank + ticker + bookmark */}
       <div className="flex items-start justify-between px-3 pt-2.5 pb-1">
@@ -144,22 +141,28 @@ export function MiniSparklineCard({
             <p className="text-[10px] text-ink-muted truncate max-w-[120px] leading-tight">{companyName}</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {verdict === true || verdict === false ? (
+        {verdict === true || verdict === false ? (
+          // The verdict sits under the bookmark, on the name's line: at the grid's 180 px column
+          // there is no room for it beside the ticker and the rating (#1197).
+          <div className="flex shrink-0 flex-col items-end gap-0.5">
+            <BookmarkButton ticker={ticker} />
             <span
               data-testid="card-verdict"
               className={cn(
                 "rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none",
-                verdict ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-surface-sunk text-ink-muted",
+                verdict ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-surface-sunk text-ink",
               )}
             >
               {verdict ? "Included" : "Excluded"}
             </span>
-          ) : null}
+          </div>
+        ) : (
           <BookmarkButton ticker={ticker} />
-        </div>
+        )}
       </div>
 
+      {/* The body: an excluded card dims here, keeping its header and verdict readable (#1197). */}
+      <div data-testid="card-body" className={cn("flex flex-col", verdict === false && "opacity-50")}>
       {/* Sparkline */}
       <div className="px-0 py-0 bg-surface-sunk/40 mx-0">
         {sparklineLoading ? (
@@ -249,6 +252,7 @@ export function MiniSparklineCard({
           {valStatus}
         </div>
       )}
+      </div>
 
       {/* Hover overlay: Chart ↗ button */}
       <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">

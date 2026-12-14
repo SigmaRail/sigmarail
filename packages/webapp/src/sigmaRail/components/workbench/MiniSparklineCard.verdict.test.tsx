@@ -15,14 +15,28 @@ describe("a screen card's backtest verdict (#1197)", () => {
     const root = screen.getByTestId("screen-card");
     expect(root).toHaveAttribute("data-verdict", "included");
     expect(root.className).not.toMatch(/opacity-/);
+    expect(screen.getByTestId("card-body").className).not.toMatch(/opacity-/);
   });
 
-  it("says Excluded and dims the card", () => {
+  it("says Excluded and dims only the body: the header and its chip stay at full strength", () => {
     card(false);
-    expect(screen.getByTestId("card-verdict")).toHaveTextContent(/^Excluded$/);
+    const chip = screen.getByTestId("card-verdict");
+    expect(chip).toHaveTextContent(/^Excluded$/);
+    expect(chip.className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-surface-sunk", "text-ink"]));
     const root = screen.getByTestId("screen-card");
     expect(root).toHaveAttribute("data-verdict", "excluded");
-    expect(root.className.split(/\s+/)).toContain("opacity-50");
+    // The price line and the KPI row are in the dimmed body.
+    const body = screen.getByTestId("card-body");
+    expect(body.className.split(/\s+/)).toContain("opacity-50");
+    expect(body).toHaveTextContent("$131.26");
+    expect(body.querySelector("svg polyline")).not.toBeNull();
+    // Nothing between the card and the header's ticker, name or chip is dimmed.
+    for (const el of [chip, screen.getByText("NVDA"), screen.getByText("NVIDIA Corp")]) {
+      expect(body.contains(el)).toBe(false);
+      for (let node: HTMLElement | null = el; node && node !== root.parentElement; node = node.parentElement) {
+        expect(node.className).not.toMatch(/opacity-/);
+      }
+    }
   });
 
   it.each([undefined, null])("shows no mark and no dimming without a verdict (%p), as the Screener's grid does", (verdict) => {
@@ -32,6 +46,7 @@ describe("a screen card's backtest verdict (#1197)", () => {
     const root = screen.getByTestId("screen-card");
     expect(root).not.toHaveAttribute("data-verdict");
     expect(root.className).not.toMatch(/opacity-/);
+    expect(screen.getByTestId("card-body").className).not.toMatch(/opacity-/);
     // The rest of the card reads as before: rank, ticker, rating badge and price.
     expect(root).toHaveTextContent("3");
     expect(screen.getByText("NVDA")).toBeInTheDocument();
