@@ -1,9 +1,154 @@
 # Backtests
 
-**Planned.** This page will cover:
+A [backtest](glossary.md#backtest) replays the past one trading day at a time and shows what your
+strategy's rules would have done. Each day the strategy makes one decision, using only the data it
+would have had at that moment. Its orders fill against stored daily prices by fixed rules, and the
+costs you enter are taken from every fill. It's a model of trading, not a record of it.
 
-- running a backtest from a strategy, and finding it again on the **Runs** page: dates, starting cash and costs;
-- reading the results: return, drawdown, trades and orders;
-- finding out why a trade happened, or why one didn't;
-- comparing two runs;
-- what a backtest can and cannot tell you about trading the strategy live.
+Backtests live under **Backtests** in Studio's left menu: **Strategies** holds what you've written,
+and **Runs** holds every backtest of it.
+
+## Run a backtest
+
+A backtest always runs a saved version of a strategy. In the strategy editor, save your edits,
+then press **Run backtest**. You can also press **New backtest** on the **Runs** page and choose
+a saved strategy there.
+
+The **New backtest** form asks for:
+
+- **Start date** and **End date**: the period to replay.
+- **Initial capital**: the cash the account starts with.
+- **Benchmark**: the fund the results are compared with, such as SPY for the S&P 500. The
+  benchmark never trades; it is only a yardstick.
+- **Trading costs**: a commission per share, a minimum commission per order, and slippage in
+  basis points (5 bps is 0.05%). Every cost is required: enter 0 to leave one out.
+
+If the strategy has been run before, the form fills in that run's settings, and says so. Change
+what you need, then press **Queue backtest**. The run waits its turn, then runs. **Explain this
+form** opens the Learn panel on the form.
+
+The [glossary](glossary.md#run_backtest) has the same steps in short form.
+
+## Find a run
+
+The **Runs** page lists every backtest, newest first. Each card shows the strategy's name, the
+period, whether it traded at the open or the close, and its total return, Sharpe ratio and
+maximum drawdown. **⚠ older version** on a card means the strategy has been saved again since
+that run, so the run doesn't show what the strategy does now.
+
+To narrow the list, search by strategy name or run ID, pick one strategy, or show only runs that
+are done, still running or failed. **More filters** narrows it by Sharpe ratio, total return or
+worst drawdown, or to runs that placed orders.
+
+**Run details** shows the list beside the open run; **Table** shows every run as one wide table.
+
+A run that didn't finish says why on its card, with a link to its log. For example, the backtest
+ran out of memory, the strategy stopped with an error, or the run was cancelled.
+
+## Read the results
+
+Open a run to see its results. Across the top are its total return, Sharpe ratio and maximum
+drawdown, with **Open in the editor** to go back to the version it ran.
+
+A bar shows where this strategy version stands on the way to live trading: written, backtested,
+approved for paper, and live. Beside it, Studio says what the next step is.
+
+### Overview
+
+The overview starts with how the run did against its benchmark over the same sessions, for
+example "Returned −2.8% against −3.5% for SPY over the same sessions (+0.8 points)." Below it:
+
+- [Max drawdown](glossary.md#max_drawdown): the largest fall of the account from a previous high,
+  measured on each day's ending equity.
+- **Trades**: how many [trades](glossary.md#trade) closed. A trade is one buy and the sale that
+  closes it.
+- [Win rate](glossary.md#win_rate): the share of closing sales that made money after fees.
+- **Trading costs**: the fees and slippage the run paid. Slippage is already in the returns: buys
+  filled a little higher and sells a little lower than the price before costs.
+
+A line under the tiles repeats the run's settings: period, starting equity, costs and benchmark.
+
+Further down, **Benchmark comparison & active risk** charts the growth of $100 in the strategy and
+the benchmark, with beta, correlation, up- and down-market capture, alpha and information ratio.
+You can add other benchmarks to the chart. **Drawdowns and recoveries** lists the worst falls,
+when each started, bottomed and recovered, and whether it is still going. **Where the result
+comes from** shows, per session on average, how many stocks each step of the strategy passed
+along: rows the Universe read, its members, the Alpha picks, the targets and the positions held.
+
+### Trades
+
+The **Trades** tab measures the closed trades: expectancy, average win and loss, largest win and
+loss, average time held, the longest winning and losing streaks, and how far trades went against
+you and for you while they were open. A chart plots each trade's worst point against its best.
+
+The trades table lists each closed trade with its entry and exit, profit or loss, return, worst
+and best while open, and days held. Filter it to wins or losses, or switch to the lots still open
+at the end. Profit on a trade is before commission; slippage is already in its prices.
+
+Click a trade to open it: its price chart with the buys and sells marked, every fill, and what the
+whole position in that stock made. Under **Strategy decisions** it lists the decisions the run
+recorded for those dates, when it recorded any.
+
+The **Orders** table under the trades lists every order the run placed, its fill price and how it
+ended.
+
+### Attribution
+
+The **Attribution** tab groups closed trades two ways. **Results by market regime** splits them by
+how broad the market was in the week each was bought: the share of S&P 500 stocks above their
+40-week average. **Results by sector** shows the net profit and the share of winning trades in
+each sector, with the tickers that made it.
+
+## Why a trade happened
+
+Under **Strategy slots**, a tab for each of the five steps shows what that step decided on each
+session of the run. Pick a session to see it stock by stock.
+
+- **Universe**: the members each session, and which entered and left.
+- **Alpha**: for each stock, which rule gave a signal, or "No rule matched".
+- **Portfolio**: the candidates, what each was given, and the account after the session closed.
+- **Risk**: what each Risk rule did over the run, and for each position: its stop in force, and
+  any exit or stop a rule set.
+- **Execution**: each order, what it was for (open, add, trim or close), its type, how it filled,
+  its fees and slippage, and the rule that placed it.
+
+To trace one trade, take the session it was bought in and read across the tabs: the Alpha rule
+that picked the stock, the size Portfolio gave it, and the Execution order that bought it. The
+session it was sold in shows which Risk rule ended it. This is [why a trade
+happened](glossary.md#why).
+
+When a rule stops the others for a stock, the trace names the rule it was [stopped
+by](glossary.md#stopped_by), and the later rules that were [also true](glossary.md#also_true).
+
+## Compare runs
+
+On the **Runs** page, tick **Select for comparison** on two or more runs, then press
+**Compare**. The comparison charts each run's equity from the same start and lists their results
+side by side: total and annual return, Sharpe and Sortino ratios, maximum drawdown, win rate,
+profit factor, trades, fees and streaks.
+
+**What differs** lists every setting that isn't the same across the runs. When the runs cover
+different periods, start with different capital or have different costs, Studio says they can't
+be ranked against each other and marks no result best. To see what an
+edit to the strategy did, compare two [revisions](glossary.md#revision) over the same period,
+costs and starting capital.
+
+## What a backtest can and can't tell you
+
+A backtest shows what your rules would have done on history, under the fills and costs you set.
+It can't show what the market will do next, and its fills are a model:
+
+- Orders fill against each session's open, high, low and close by [fixed
+  rules](glossary.md#daily_bar_fill). A market order fills at the open, or at the close when the
+  strategy trades at the close. Your orders never move the price.
+- Under Trade at the close, a backtest decides on the session's official close and trades at it.
+  Live trading can't see that close in time; [the 15:45 stand-in](glossary.md#close_stand_in)
+  explains the difference.
+- Slippage is the fixed amount you entered, on every fill.
+
+A good backtest is also not enough to trade a strategy on paper. [Promotion to
+paper](glossary.md#promotion) needs Risk to sign off the version's limits before its run is made,
+and the Validator to accept the version. A run made before Risk's sign-off doesn't count: run a new
+backtest once Risk has signed off.
+
+Next: [Paper trading](paper-trading.md).

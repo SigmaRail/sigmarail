@@ -12,7 +12,7 @@ Studio's Learn panel explains each screen and term in place.
 1. [Getting started](getting-started.md): what SigmaRail does and the path from idea to paper trading.
 2. [Screening stocks](screening.md): Screener, Charts, Watchlists and Market.
 3. [Writing a strategy](writing-a-strategy/README.md): the five steps every strategy has, one page each.
-4. [Backtests](backtests.md): running a backtest and reading its results. **Planned**
+4. [Backtests](backtests.md): running a backtest and reading its results.
 5. [Paper trading](paper-trading.md): deploying a strategy to a paper account and watching it. **Planned**
 6. [Working with an AI agent](agents-and-mcp.md): using SigmaRail MCP from an assistant. **Planned**
 
