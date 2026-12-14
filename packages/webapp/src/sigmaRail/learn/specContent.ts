@@ -266,7 +266,7 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
       unit: f.unit,
       meaning: f.meaning ?? f.description,
     })),
-    nodes: authoring.nodes.map((n) => ({ type: n.type, title: n.title, meaning: n.meaning, example: n.example, group: n.group })),
+    nodes: (authoring.nodes ?? []).map((n) => ({ type: n.type, title: n.title, meaning: n.meaning, example: n.example, group: n.group })),
     nodeGroups: authoring.node_groups,
     actions: authoring.actions.map((a) => ({
       type: a.type,

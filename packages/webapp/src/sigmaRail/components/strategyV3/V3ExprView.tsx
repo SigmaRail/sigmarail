@@ -98,11 +98,15 @@ function isExpr(value: unknown): value is V3Expr {
   return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
 }
 
-/** Each node's served title, else the Spec's word for it; a node with neither is left out. */
+/**
+ * The word a stand-in sentence uses for each node: the Spec's own word ("equals"), as the served
+ * description will read it, else its served title; a node with neither is left out. The title is a
+ * name ("Equals"), so it would read wrong mid-sentence where a word exists (#730).
+ */
 export function nodeWordsOf(nodes: { type: string; title?: string; label?: string }[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const node of nodes) {
-    const word = node.title || node.label;
+    const word = node.label || node.title;
     if (word) out[node.type] = word;
   }
   return out;
