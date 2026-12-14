@@ -11,7 +11,7 @@
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { cn } from "../../lib/utils";
 import type { ChartOrigin } from "../../routes";
@@ -23,6 +23,7 @@ import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import type { OrderDirection } from "../../types";
 import { MembershipAsOfTable, MembershipTickerInspect } from "../MembershipWorkbench";
 import { ScreenerMembershipHistory } from "../workbench/ScreenerMembershipHistory";
+import { cardFields, ResultsViewSwitch, ScreenCards, type ResultsView } from "../workbench/ScreenCards";
 import { MembershipOverTime } from "../workbench/MembershipOverTime";
 import {
   UniverseSectorSummaryTable,
@@ -90,7 +91,8 @@ export function V3UniverseResults({
   session: pageSession = null,
   afterRules: showAfterRules = true,
   membershipStorageKey = null,
-  grid = null,
+  view: resultsView = "list",
+  onViewChange = null,
   emptyText = null,
   stockReview = false,
   sectorTable = true,
@@ -106,8 +108,10 @@ export function V3UniverseResults({
   afterRules?: boolean;
   /** Membership over time folds away, closed at first, and the person's choice is kept under this key. */
   membershipStorageKey?: string | null;
-  /** Shown instead of the table, e.g. the Screener's cards; the same rows in the same order. */
-  grid?: ((rows: Record<string, unknown>[], asOf: string, open: (ticker: string) => void) => ReactNode) | null;
+  /** The rows as a list or as the Screener's chart cards: the same rows in the same order (#1142, #1197). */
+  view?: ResultsView;
+  /** With it, the List / Chart grid switch ends the results heading line (Universe, #1197); the Screener has its own. */
+  onViewChange?: ((view: ResultsView) => void) | null;
   /** Said when the query keeps no rows on the session, e.g. which counts to read. */
   emptyText?: ((session: string) => string) | null;
   /** The picked row's price under the membership chart, with its stock review. */
@@ -424,6 +428,11 @@ export function V3UniverseResults({
             Back to latest
           </Button>
         ) : null}
+        {onViewChange ? (
+          <span className="ml-auto">
+            <ResultsViewSwitch view={resultsView} onChange={onViewChange} />
+          </span>
+        ) : null}
       </div>
       )}
       {noSession ? (
@@ -492,15 +501,28 @@ export function V3UniverseResults({
             {emptyText(members.as_of)}
           </p>
         ) : null}
-        {grid ? (
+        {resultsView === "grid" ? (
           membersStatus.kind !== "ready" ? (
             <PanelState size="row" testId="v3-universe-rows-state" status={membersStatus} />
+          ) : shown.length === 0 ? (
+            // No rows: the list's words, never an empty grid (#1197 item 7).
+            <p data-testid="v3-universe-no-cards" className="px-1 py-2 text-[12px] text-ink-faint">
+              No members for this date.
+            </p>
           ) : (
-            grid(shown, members?.as_of ?? asOf, (picked) => {
-              const ticker = picked.trim().toUpperCase();
-              setSelectedTicker(ticker);
-              setReviewTicker(ticker);
-            })
+            <ScreenCards
+              rows={shown}
+              asOf={members?.as_of ?? asOf}
+              chartOrigin={chartOrigin}
+              fields={cardFields(doc.universe.query, authoring)}
+              verdictOf={verdicts ? (row) => verdictOf(row)?.included ?? null : undefined}
+              selectedTicker={selectedTicker}
+              open={(picked) => {
+                const ticker = picked.trim().toUpperCase();
+                setSelectedTicker(ticker);
+                setReviewTicker(ticker);
+              }}
+            />
           )
         ) : (
         <div data-testid="v3-universe-rows" className="min-w-0">
@@ -564,6 +586,11 @@ export function V3UniverseResults({
           tickers={resultTickers}
           row={sectorRows.find((r) => String(r.ticker ?? "").trim().toUpperCase() === reviewTicker) ?? null}
           fields={members?.fields ?? []}
+          verdict={(() => {
+            if (!verdicts) return null;
+            const found = verdicts.get(reviewTicker);
+            return found ? { included: found.included, outcome: outcomeWords(found.matched, ruleLabel) } : null;
+          })()}
           chartOrigin={chartOrigin}
           onStep={(next) => {
             setReviewTicker(next);

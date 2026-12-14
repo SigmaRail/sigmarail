@@ -7,7 +7,7 @@ import { formatMoney, formatPercent } from "../../lib/format";
  */
 import type { ChartOrigin } from "../../routes";
 import { TickerLink } from "../TickerLink";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ScreenSparklinePoint } from "../../api/screens";
 import { BookmarkButton } from "./BookmarkButton";
 import { cn } from "../../lib/utils";
@@ -37,6 +37,30 @@ interface MiniSparklineCardProps {
    * table's Included column. Absent or null, the card shows no mark, as in the Screener's grid.
    */
   verdict?: boolean | null;
+  /** The card last opened in the quick look: marked, so the person sees where they were (#1197). */
+  selected?: boolean;
+}
+
+/**
+ * The empty spot of a field the query doesn't return. Its hint shows on hover, and on a tap or
+ * focus as a line in the card, so a tablet can read it (#1197).
+ */
+function AbsentSlot({ hint, testId, className, onShow }: { hint: string; testId: string; className: string; onShow: (hint: string | null) => void }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      title={hint}
+      aria-label={hint}
+      className={cn("inline-block rounded border border-dashed border-line focus:outline-none focus-visible:ring-2 focus-visible:ring-accent", className)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onShow(hint);
+      }}
+      onFocus={() => onShow(hint)}
+      onBlur={() => onShow(null)}
+    />
+  );
 }
 
 /**
@@ -68,7 +92,9 @@ export function MiniSparklineCard({
   tickerLink,
   absent,
   verdict = null,
+  selected = false,
 }: MiniSparklineCardProps) {
+  const [shownHint, setShownHint] = useState<string | null>(null);
   const ticker = String(row.ticker ?? "");
 
   const closes = useMemo(() => {
@@ -100,7 +126,12 @@ export function MiniSparklineCard({
       onClick={onClick}
       data-testid="screen-card"
       data-verdict={verdict === true ? "included" : verdict === false ? "excluded" : undefined}
-      className="group relative flex flex-col rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-surface-raised transition-all cursor-pointer overflow-hidden"
+      data-selected={selected ? "true" : undefined}
+      aria-current={selected ? "true" : undefined}
+      className={cn(
+        "group relative flex flex-col rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-surface-raised transition-all cursor-pointer overflow-hidden",
+        selected && "border-accent ring-1 ring-accent",
+      )}
     >
       {/* Header: rank + ticker + bookmark */}
       <div className="flex items-start justify-between px-3 pt-2.5 pb-1">
@@ -121,7 +152,7 @@ export function MiniSparklineCard({
                 <span className="font-bold text-sm text-accent group-hover:underline font-mono">{ticker}</span>
               )}
               {absent?.rating ? (
-                <span data-testid="card-rating-absent" title={absent.rating} className="inline-block h-4 w-5 rounded border border-dashed border-line" />
+                <AbsentSlot testId="card-rating-absent" hint={absent.rating} className="h-4 w-5" onShow={setShownHint} />
               ) : absent && rs === null ? (
                 <span data-testid="card-rating-unknown" className="text-[9px] text-ink-muted">unknown</span>
               ) : null}
@@ -210,7 +241,7 @@ export function MiniSparklineCard({
       <div className="flex items-center justify-between px-3 py-1.5 text-xs font-mono">
         {/* Price */}
         {absent?.price ? (
-          <span data-testid="card-price-absent" title={absent.price} className="inline-block h-4 w-12 rounded border border-dashed border-line" />
+          <AbsentSlot testId="card-price-absent" hint={absent.price} className="h-4 w-12" onShow={setShownHint} />
         ) : absent && close === null ? (
           <span data-testid="card-price-unknown" className="text-ink-muted">unknown</span>
         ) : (
@@ -253,6 +284,12 @@ export function MiniSparklineCard({
         </div>
       )}
       </div>
+
+      {shownHint ? (
+        <p data-testid="card-absent-hint" role="status" className="px-3 pb-1.5 text-[10px] leading-snug text-ink">
+          {shownHint}
+        </p>
+      ) : null}
 
       {/* Hover overlay: Chart ↗ button */}
       <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">

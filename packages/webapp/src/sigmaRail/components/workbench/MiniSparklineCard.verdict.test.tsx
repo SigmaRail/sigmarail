@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MiniSparklineCard } from "./MiniSparklineCard";
 
 const ROW = { ticker: "NVDA", company_name: "NVIDIA Corp", close: 131.26, rs_rating: 94.4 };
@@ -52,5 +52,29 @@ describe("a screen card's backtest verdict (#1197)", () => {
     expect(screen.getByText("NVDA")).toBeInTheDocument();
     expect(screen.getByText("94")).toBeInTheDocument();
     expect(screen.getByText("$131.26")).toBeInTheDocument();
+  });
+});
+
+describe("a screen card's selection and empty slots (#1197)", () => {
+  it("marks the card last opened in the quick look", () => {
+    render(<MiniSparklineCard row={ROW} rank={1} sparkline={SPARK} onClick={() => undefined} selected />);
+    const root = screen.getByTestId("screen-card");
+    expect(root).toHaveAttribute("data-selected", "true");
+    expect(root).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows an empty slot's hint on a tap or on focus, without opening the card", () => {
+    const onClick = jest.fn();
+    const hint = "Add the Close price column in the list view to show it here.";
+    render(<MiniSparklineCard row={ROW} rank={1} sparkline={SPARK} onClick={onClick} absent={{ price: hint, rating: null }} />);
+    expect(screen.queryByTestId("card-absent-hint")).toBeNull();
+    const slot = screen.getByRole("button", { name: hint });
+    fireEvent.click(slot);
+    expect(screen.getByTestId("card-absent-hint")).toHaveTextContent(/^Add the Close price column in the list view to show it here\.$/);
+    expect(onClick).not.toHaveBeenCalled();
+    fireEvent.blur(slot);
+    expect(screen.queryByTestId("card-absent-hint")).toBeNull();
+    fireEvent.focus(slot);
+    expect(screen.getByTestId("card-absent-hint")).toHaveTextContent(hint);
   });
 });

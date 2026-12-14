@@ -95,6 +95,7 @@ export function V3TickerQuickLook({
   row,
   fields,
   chartOrigin = null,
+  verdict = null,
   onStep,
   onClose,
 }: {
@@ -108,6 +109,8 @@ export function V3TickerQuickLook({
   /** The query's fields, in declared order. */
   fields: string[];
   chartOrigin?: ChartOrigin | null;
+  /** The row's verdict after the rules on `asOf`, in the results table's Included and Outcome words (#1197). */
+  verdict?: { included: boolean; outcome: string } | null;
   onStep: (ticker: string) => void;
   onClose: () => void;
 }) {
@@ -256,6 +259,20 @@ export function V3TickerQuickLook({
                     <dd className="font-mono text-ink">{formatValue(row?.[field])}</dd>
                   </div>
                 ))}
+              </dl>
+            ) : null}
+            {verdict && index >= 0 ? (
+              <dl data-testid="v3-quick-look-verdict" className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">
+                <div className="flex gap-1">
+                  <dt className="text-ink-muted">Included</dt>
+                  <dd className="font-semibold text-ink">{verdict.included ? "Included" : "Excluded"}</dd>
+                </div>
+                {verdict.outcome ? (
+                  <div className="flex gap-1">
+                    <dt className="text-ink-muted">Outcome</dt>
+                    <dd className="text-ink">{verdict.outcome}</dd>
+                  </div>
+                ) : null}
               </dl>
             ) : null}
           </section>

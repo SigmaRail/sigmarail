@@ -9,17 +9,17 @@ import { useAuthoringQuery } from "../../lib/useAuthoring";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { formatDate } from "../../lib/format";
 import { validateV3Document } from "../../api/strategyV3";
-import { fetchScreenSparklines, type UnlistedScreen } from "../../api/screens";
-import type { RankedRow, SavedScreen, ScreenTemplateSummary } from "../../types";
+import type { UnlistedScreen } from "../../api/screens";
+import type { SavedScreen, ScreenTemplateSummary } from "../../types";
 import { ConditionPeriodProvider, paramValues, useConditionCharts, type ChartPeriod } from "../strategyV3/V3ConditionCharts";
 import { V3QueryEditor, withQuerySentences } from "../strategyV3/V3QueryEditor";
 import { nodeWordsOf, useExprView, V3ExprViewProvider } from "../strategyV3/V3ExprView";
 import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "../strategyV3/V3UniverseFunnel";
 import { V3UniverseResults } from "../strategyV3/V3UniverseResults";
 import { diagnosticsUnder, type V3Authoring, type V3Document, type V3Query } from "../strategyV3/v3Document";
-import { fieldReading, screenDocument } from "../strategyV3/screenDocument";
+import { screenDocument } from "../strategyV3/screenDocument";
 import { DateNavigator } from "./DateNavigator";
-import { MiniSparklineCard } from "./MiniSparklineCard";
+import { ResultsViewSwitch } from "./ScreenCards";
 import { ScreenPickerDialog } from "./ScreenPickerDialog";
 
 /** The query's document path in the screen's document: the same place as a strategy's Universe query. */
@@ -200,14 +200,6 @@ function ScreenerBody({
     queryPath: QUERY_PATH,
   });
 
-  const priceField = fieldReading(query, "close");
-  const ratingField = fieldReading(query, "rs_rating");
-  const titleOf = (name: string) => authoring?.fields.find((f) => f.ns === "row" && f.name === name)?.title ?? name;
-  const absent = {
-    price: priceField ? null : `Add the ${titleOf("close")} column to show it here.`,
-    rating: ratingField ? null : `Add the ${titleOf("rs_rating")} column to show it here.`,
-  };
-
   return (
     <div className="min-w-0 w-full flex flex-col bg-card text-card-foreground">
       {/* Name, kind and actions, then the date and the view: at most two lines at 1024px (#1142). */}
@@ -248,16 +240,7 @@ function ScreenerBody({
           <Button type="button" variant="outline" size="sm" className="h-8 px-2.5 text-xs" onClick={() => setPickerOpen(true)}>
             Load screen
           </Button>
-          <div className="flex items-center overflow-hidden rounded border border-line bg-surface-sunk">
-            <Button type="button" onClick={() => setViewMode("list")} variant={viewMode === "list" ? "secondary" : "ghost"} size="icon"
-              className="h-8 w-8 rounded-none" aria-label="List view" aria-pressed={viewMode === "list"} title="List view">
-              ☰
-            </Button>
-            <Button type="button" onClick={() => setViewMode("grid")} variant={viewMode === "grid" ? "secondary" : "ghost"} size="icon"
-              className="h-8 w-8 rounded-none" aria-label="Chart grid view" aria-pressed={viewMode === "grid"} title="Chart grid view">
-              ⊞
-            </Button>
-          </div>
+          <ResultsViewSwitch view={viewMode} onChange={setViewMode} />
         </div>
       </div>
 
@@ -299,14 +282,7 @@ function ScreenerBody({
               emptyText={noStocksPass}
               stockReview
               sectorTable={false}
-              grid={
-                viewMode === "grid"
-                  ? (rows, session, open) => (
-                      <ScreenCards rows={rows} asOf={session} chartOrigin={chartOrigin} open={open}
-                        priceField={priceField} ratingField={ratingField} absent={absent} />
-                    )
-                  : null
-              }
+              view={viewMode}
             />
           ) : (
             <StartScreen
@@ -401,62 +377,5 @@ function StartScreen({
         .
       </p>
     </section>
-  );
-}
-
-/** The grid view (#1142 item 7): a card per stock, in the query's order, reading the query's own fields. */
-function ScreenCards({
-  rows,
-  asOf,
-  chartOrigin,
-  open,
-  priceField,
-  ratingField,
-  absent,
-  verdictOf,
-}: {
-  rows: Record<string, unknown>[];
-  asOf: string;
-  chartOrigin: ChartOrigin | null;
-  open: (ticker: string) => void;
-  priceField: string | null;
-  ratingField: string | null;
-  absent: { price: string | null; rating: string | null };
-  /** A row's backtest verdict (#1197); without it, cards carry no Included/Excluded mark. */
-  verdictOf?: (row: Record<string, unknown>) => boolean | null;
-}) {
-  const tickers = [...new Set(rows.map((row) => String(row.ticker ?? "").trim().toUpperCase()).filter(Boolean))];
-  const sparklines = useQuery({
-    queryKey: ["screen-sparklines", asOf, tickers],
-    queryFn: () => fetchScreenSparklines(tickers, asOf),
-    enabled: Boolean(asOf) && tickers.length > 0,
-    staleTime: 600_000,
-  });
-  return (
-    <div data-testid="screen-cards" className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 180px), 1fr))" }}>
-      {rows.map((row, idx) => {
-        const ticker = String(row.ticker ?? "").trim().toUpperCase();
-        const card: RankedRow = {
-          ...(row as RankedRow),
-          ticker,
-          close: priceField ? ((row[priceField] as number | null | undefined) ?? null) : null,
-          rs_rating: ratingField ? ((row[ratingField] as number | null | undefined) ?? null) : null,
-        };
-        return (
-          <MiniSparklineCard
-            key={`${ticker}-${idx}`}
-            row={card}
-            rank={idx + 1}
-            sparkline={sparklines.data?.series[ticker] ?? []}
-            sparklineLoading={sparklines.isLoading}
-            sparklineError={sparklines.error instanceof Error ? sparklines.error.message : null}
-            onClick={() => open(ticker)}
-            tickerLink={{ asOf, from: chartOrigin, title: `${ticker} summary for ${asOf}; open in a new tab for the full chart`, onOpen: open }}
-            absent={absent}
-            verdict={verdictOf ? verdictOf(row) : null}
-          />
-        );
-      })}
-    </div>
   );
 }
