@@ -10,7 +10,7 @@ import {
   type AllocationDecision,
   type SlotRow,
 } from "./runSlotModel";
-import { limitWords, reasonWords, statusWords } from "./portfolioWords";
+import { OUTCOME_WORDS, limitWords, reasonWords, statusWords } from "./portfolioWords";
 import { useRunFactsPages } from "./useRunFactsPages";
 import { formatDate, formatMoney, formatPercent } from "../../lib/format";
 import { skipReasonWords } from "../../lib/skipReasonWords";
@@ -19,8 +19,6 @@ const cell = "px-2 py-1 text-right tabular-nums";
 const pct = (v: number | null | undefined) => formatPercent(v);
 const money = (v: number | null | undefined) =>
   formatMoney(v);
-
-const OUTCOME_WORDS = { taken: "Taken", held: "Held", scaled: "Scaled", skipped: "Skipped", exited: "Exited" } as const;
 
 function PortfolioSession({ row }: { row: SlotRow }) {
   const allocation = (row.allocation ?? null) as {

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 
 import { PanelState } from "../PanelState";
 import { NotRecorded, RunFactsProgress } from "./RunFactsProgress";
-import { alphaSessionSummary, alphaTickerOutcome, ruleIds, type RuleTrace, type SlotRow } from "./runSlotModel";
+import { alphaSessionSummary, alphaTickerOutcome, insightSessions, ruleIds, type RuleTrace, type SlotRow } from "./runSlotModel";
 import { useRuleName } from "./ruleNames";
 import { useRunFactsPages } from "./useRunFactsPages";
 import { formatDate, plural } from "../../lib/format";
@@ -16,7 +16,7 @@ function AlphaTicker({ trace }: { trace: RuleTrace }) {
   const ruleName = useRuleName("alpha");
   const details: string[] = [];
   if (outcome.insight?.direction) details.push(outcome.insight.direction);
-  if (outcome.insight?.period_days != null) details.push(plural(outcome.insight.period_days, "day"));
+  if (outcome.insight?.period_days != null) details.push(plural(insightSessions(outcome.insight.period_days), "session"));
   if (outcome.insight?.setup) details.push(`setup ${outcome.insight.setup}`);
   return (
     <li data-alpha-ticker={trace.symbol} className="space-y-0.5 py-1.5">

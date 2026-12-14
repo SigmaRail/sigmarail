@@ -124,11 +124,13 @@ export const overviewPanelQueries = (runId: string): AnyRunQuery[] => [
  * Before #604 the panels mounted only once the report arrived, so every detail request queued
  * behind it.
  */
-export function prefetchRunDetails(queryClient: QueryClient, runId: string, overview: boolean): void {
+export function prefetchRunDetails(queryClient: QueryClient, runId: string, overview: boolean, v3 = false): void {
   const queries = overview
     ? [...reportPanelQueries(runId), ...overviewPanelQueries(runId)]
     : reportPanelQueries(runId);
-  for (const query of queries) {
+  // A version 3 run's decisions are read from its record (#1212); it has no day snapshots to read.
+  const daySnapshots = runDaySnapshotsQuery(runId).queryKey[0];
+  for (const query of v3 ? queries.filter((q) => q.queryKey[0] !== daySnapshots) : queries) {
     void queryClient.prefetchQuery(query);
   }
 }
