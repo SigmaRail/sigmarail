@@ -113,8 +113,8 @@ def fred_url(series_id: str, start: Optional[date]) -> str:
 
 
 def fetch_csv(url: str) -> str:
-    # urllib's own User-Agent, as macro.fetch_fred_series sends: FRED held a custom one
-    # until the read timed out (checked 2026-12-14).
+    """The one FRED download; ``macro.fetch_fred_series`` uses it too."""
+    # urllib's own User-Agent: FRED held a custom one until the read timed out (checked 2026-12-14).
     with urllib.request.urlopen(url, timeout=60) as response:
         return response.read().decode("utf-8")
 
@@ -144,6 +144,11 @@ def load_series(
     latest = latest_stored_date(client, series_id)
     start = latest - timedelta(days=REFETCH_DAYS) if latest else None
     observations = parse_fred_csv(fetch(fred_url(series_id, start)), series_id)
+    if not observations.values and not observations.missing:
+        # The restart window always covers stored days, so an empty answer means FRED did not
+        # serve the series: report it rather than load nothing and call the run a success.
+        since = f" from {start.isoformat()}" if start else ""
+        raise ValueError(f"FRED returned no observations for {series_id}{since}")
     loaded_at = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     rows = build_rows(observations, loaded_at)
     if write and rows:

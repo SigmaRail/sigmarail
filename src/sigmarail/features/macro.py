@@ -8,31 +8,22 @@ so the All Weather regime overlay can be driven by real macro data in backtests.
 
 from __future__ import annotations
 
-import csv
-import io
-import urllib.request
 from datetime import date, timedelta
 from typing import Any
 
-FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"
+from sigmarail.features import fred_rates
 
 CPI_SERIES = "CPIAUCSL"  # CPI-U, seasonally adjusted, monthly
 GDP_SERIES = "GDPC1"     # Real GDP, chained 2017 dollars, quarterly
 
 
 def fetch_fred_series(series_id: str) -> dict[date, float]:
-    """Fetch a FRED series as {date: value} via the public CSV endpoint."""
-    url = FRED_CSV.format(series=series_id)
-    with urllib.request.urlopen(url, timeout=30) as resp:
-        text = resp.read().decode("utf-8")
-    out: dict[date, float] = {}
-    for r in csv.DictReader(io.StringIO(text)):
-        try:
-            d = date.fromisoformat(r["observation_date"])
-            out[d] = float(r[series_id])
-        except (KeyError, ValueError, TypeError):
-            continue
-    return out
+    """Fetch a FRED series' full history as {date: value}, with the rate loader's fetch and parse rule.
+
+    Rows FRED lists without a value are left out; any other value that is not a number is an error.
+    """
+    url = fred_rates.fred_url(series_id, None)
+    return fred_rates.parse_fred_csv(fred_rates.fetch_csv(url), series_id).values
 
 
 def yoy(series: dict[date, float]) -> dict[date, float]:
@@ -159,8 +150,6 @@ def main(argv: list[str] | None = None) -> int:
 
     args = list(sys.argv[1:] if argv is None else argv)
     if args[:1] == ["rates"]:
-        from sigmarail.features import fred_rates
-
         return fred_rates.main(args[1:])
 
     from sigmarail.features.ch_settings import connect_clickhouse, resolve_clickhouse_settings_unified

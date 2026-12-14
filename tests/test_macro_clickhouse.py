@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import io
+import urllib.error
+import urllib.request
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
+import pytest
+
 from sigmarail.config import get_schema_files
-from sigmarail.database import _split_sql_statements
+from sigmarail.database import _split_sql_statements, get_client
 from sigmarail.features import fred_rates, macro
 from sigmarail.query import query_dataset
 
@@ -172,3 +177,145 @@ def test_economic_load_run_twice_keeps_one_row_per_day(global_client, monkeypatc
     assert rows == [
         (date(2023, 4, day), 4.0604, 3.0, "reflation") for day in range(1, 6)
     ]
+
+
+def _series() -> str:
+    return f"ZZ{uuid4().hex[:10].upper()}"
+
+
+def _fake_fred(monkeypatch, bodies: dict[str, str | None]) -> list[tuple[str, float]]:
+    """Replace the network: each series answers its body, or fails when its body is None."""
+    calls: list[tuple[str, float]] = []
+
+    def urlopen(url: str, timeout: float):
+        calls.append((url, timeout))
+        body = bodies[url.split("id=", 1)[1].split("&", 1)[0]]
+        if body is None:
+            raise urllib.error.URLError("network down")
+        return io.BytesIO(body.encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.delenv(fred_rates.SERIES_ENV, raising=False)
+    return calls
+
+
+def _lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.startswith("series=")]
+
+
+def _values(client, series: str) -> list[tuple]:
+    return client.query(
+        "SELECT date, value, available_date FROM ext_macro_rates_daily FINAL "
+        "WHERE series_id = {s:String} ORDER BY date",
+        parameters={"s": series},
+    ).result_rows
+
+
+FIRST_FILE_ROWS = [
+    (date(2025, 7, 2), 3.80, date(2025, 7, 3)),
+    (date(2025, 7, 3), 3.85, date(2025, 7, 7)),
+    (date(2025, 7, 7), 3.90, date(2025, 7, 9)),
+    (date(2025, 7, 9), 3.95, date(2025, 7, 10)),
+    (date(2025, 7, 10), 4.00, date(2025, 7, 11)),
+    (date(2025, 7, 11), 4.05, date(2025, 7, 14)),
+]
+
+
+def test_rates_entry_point_reports_a_failed_series_and_still_loads_the_next(
+    global_client, monkeypatch, capsys,
+) -> None:
+    _apply_macro_schema(global_client)
+    failing, loading = _series(), _series()
+    calls = _fake_fred(monkeypatch, {failing: None, loading: FIRST_FILE.format(series=loading)})
+
+    code = macro.main(["rates", "--mode", "test", "--series", failing, "--series", loading, "--write"])
+
+    out = capsys.readouterr()
+    assert code == 1
+    assert _lines(out.err) == [f"series={failing} error=<urlopen error network down>"]
+    assert _lines(out.out) == [
+        f"series={loading} mode=inserted fetched_from=full rows_fetched=8 rows_missing=2 "
+        "rows_written=6 latest_date=2025-07-11"
+    ]
+    assert calls == [
+        (f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={failing}", 60),
+        (f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={loading}", 60),
+    ]
+    assert _values(global_client, failing) == []
+    assert _values(global_client, loading) == FIRST_FILE_ROWS
+
+
+def test_rates_entry_point_loads_then_restarts_near_the_latest_date(global_client, monkeypatch, capsys) -> None:
+    _apply_macro_schema(global_client)
+    series = _series()
+    bodies = {series: FIRST_FILE.format(series=series)}
+    _fake_fred(monkeypatch, bodies)
+    argv = ["rates", "--mode", "test", "--series", series.lower(), "--write"]
+
+    assert macro.main(argv) == 0
+    assert _lines(capsys.readouterr().out) == [
+        f"series={series} mode=inserted fetched_from=full rows_fetched=8 rows_missing=2 "
+        "rows_written=6 latest_date=2025-07-11"
+    ]
+
+    bodies[series] = SECOND_FILE.format(series=series)
+    assert macro.main(argv) == 0
+    assert _lines(capsys.readouterr().out) == [
+        f"series={series} mode=inserted fetched_from=2025-07-01 rows_fetched=10 rows_missing=3 "
+        "rows_written=7 latest_date=2025-07-15"
+    ]
+    assert _values(global_client, series) == FIRST_FILE_ROWS[:-1] + [
+        (date(2025, 7, 11), 4.05, date(2025, 7, 15)),
+        (date(2025, 7, 15), 4.10, date(2025, 7, 16)),
+    ]
+
+
+def test_rates_dry_run_writes_nothing(global_client, monkeypatch, capsys) -> None:
+    _apply_macro_schema(global_client)
+    series = _series()
+    _fake_fred(monkeypatch, {series: FIRST_FILE.format(series=series)})
+
+    assert macro.main(["rates", "--mode", "test", "--series", series]) == 0
+
+    assert _lines(capsys.readouterr().out) == [
+        f"series={series} mode=dry-run fetched_from=full rows_fetched=8 rows_missing=2 "
+        "rows_written=0 latest_date=2025-07-11"
+    ]
+    assert _values(global_client, series) == []
+
+
+def test_rates_entry_point_refuses_an_empty_or_header_only_answer(global_client, monkeypatch, capsys) -> None:
+    _apply_macro_schema(global_client)
+    empty, header_only = _series(), _series()
+    _fake_fred(monkeypatch, {empty: "", header_only: f"observation_date,{header_only}\n"})
+
+    code = macro.main(["rates", "--mode", "test", "--series", empty, "--series", header_only, "--write"])
+
+    out = capsys.readouterr()
+    assert code == 1
+    assert _lines(out.err) == [
+        f"series={empty} error=expected header observation_date,{empty}; got an empty file",
+        f"series={header_only} error=FRED returned no observations for {header_only}",
+    ]
+    assert _lines(out.out) == []
+    assert _values(global_client, empty) == []
+    assert _values(global_client, header_only) == []
+
+
+def test_rates_load_refuses_a_database_without_the_rates_table(global_client) -> None:
+    database = f"sigmarail_test_no_macro_{uuid4().hex[:8]}"
+    global_client.command(f"CREATE DATABASE {database}")
+    client = get_client(database=database)
+    fetched: list[str] = []
+    try:
+        with pytest.raises(RuntimeError) as refused:
+            fred_rates.load_series(client, "ZZRATE", write=True, fetch=fetched.append)
+    finally:
+        client.close()
+        global_client.command(f"DROP DATABASE IF EXISTS {database}")
+
+    assert str(refused.value) == (
+        "ext_macro_rates_daily does not exist in the selected database; "
+        "apply the macro module schema first (sigmarail-schema --module macro --apply)"
+    )
+    assert fetched == []
