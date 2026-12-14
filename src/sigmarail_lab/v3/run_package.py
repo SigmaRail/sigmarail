@@ -53,8 +53,9 @@ class RunPackageError(ValueError):
 
 _CANONICAL = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
-#: Containers this deep are encoded in one piece; shallower ones are walked (issue #1234). A
-#: capture's depth 3 is one decision date's rows, so a piece stays small however many dates the run has.
+#: Containers this deep are encoded in one piece; shallower ones are walked (issue #1234). Depth
+#: counts from the value being hashed: in a whole package, depth 3 is one decision date's rows
+#: (package, capture, members, date); a capture hashed on its own is walked to one row.
 _CANONICAL_PIECE_DEPTH = 3
 
 

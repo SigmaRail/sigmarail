@@ -29,6 +29,7 @@ from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_SHA256,
     PAPER_MODE,
     build_run_package,
+    write_run_package,
 )
 
 RUN_PACKAGE_FILE = "sigmarail-run-package.json"
@@ -134,7 +135,7 @@ def stage(folder: DeploymentFolder, *, repo_root: Path, package: Mapping[str, An
                                   LEAN_PARAMETER_SHA256: package["hashes"]["package"],
                                   "deployment-id": deployment_id}})
     (tmp / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    (tmp / RUN_PACKAGE_FILE).write_text(json.dumps(dict(package), indent=2, sort_keys=True), encoding="utf-8")
+    write_run_package(tmp / RUN_PACKAGE_FILE, package)
     (tmp / "capture").mkdir(exist_ok=True)
     folder.output.mkdir(parents=True, exist_ok=True)
     folder.storage.mkdir(parents=True, exist_ok=True)
