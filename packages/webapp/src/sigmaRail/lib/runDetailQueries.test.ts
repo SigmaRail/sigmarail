@@ -58,6 +58,15 @@ describe("run detail queries (#604)", () => {
     expect(mocked.fetchRunBenchmarkComparison).not.toHaveBeenCalled();
   });
 
+  it("reads no day snapshots for a version 3 run, whose decisions come from its record (#1212)", async () => {
+    const client = new QueryClient();
+    prefetchRunDetails(client, "run-1", true, true);
+    await client.getQueryCache().getAll()[0]?.promise;
+    expect(mocked.fetchRunDaySnapshots).not.toHaveBeenCalled();
+    expect(mocked.fetchRunOrders).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchRunClosedTrades).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for a run's orders once, however many panels want them", async () => {
     const client = new QueryClient();
     await Promise.all([

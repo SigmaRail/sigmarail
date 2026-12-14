@@ -28,7 +28,7 @@ const price = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
  * One Risk effect in words, by its action's served title as the rule editor heads it
  * ("Set the stop ($38.50), by Initial stop"); only the sentence around it is Studio's (#1004).
  */
-function describeAction(a: RiskAction, ruleName: RuleName, authoring: Pick<V3Authoring, "actions">): string {
+export function describeAction(a: RiskAction, ruleName: RuleName, authoring: Pick<V3Authoring, "actions"> | null | undefined): string {
   const by = `by ${ruleName(a.rule)}`;
   const title = (type: string) => actionName(authoring, type).text;
   if (a.kind === "exit") {

@@ -31,6 +31,7 @@ import {
 } from "@sb/webapp-core/components/ui/dialog";
 import { runOrdersQuery } from "../lib/runDetailQueries";
 import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
+import { TradeDecisions } from "./workbench/TradeDecisions";
 import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 
 /** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
@@ -86,12 +87,15 @@ export function TradeCandlestickModal({
   runId,
   decisionEvents = [],
   strategyHash,
+  v3 = false,
   onClose,
 }: {
   trade: ClosedTradeItem;
   runId?: string | null;
   decisionEvents?: StrategyDecisionEvent[];
   strategyHash?: string | null;
+  /** A version 3 run: its decisions are read from the run's record (#1212), not day snapshots. */
+  v3?: boolean;
   onClose: () => void;
 }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
@@ -1198,7 +1202,16 @@ export function TradeCandlestickModal({
             ticker={trade.symbol}
             asOfDate={decisionAsOfDate}
             compact
-            decisionEvents={reviewEvents}
+            decisionEvents={v3 ? undefined : reviewEvents}
+            decisions={v3 && runId ? (
+              <TradeDecisions
+                runId={runId}
+                ticker={trade.symbol}
+                firstFill={ordersQuery.isPending ? null : campaignStart}
+                end={isOpen ? null : campaignEnd}
+                strategyHash={strategyHash}
+              />
+            ) : undefined}
             decisionStart={decisionAsOfDate}
             decisionEnd={latestBound}
             strategyHash={strategyHash}

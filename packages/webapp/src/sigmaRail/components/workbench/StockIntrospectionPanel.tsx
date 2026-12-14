@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchStockIntrospection } from "../../api/screens";
 import { loadFundamentalsRailOpen, saveFundamentalsRailOpen } from "../../lib/fundamentalsRailStorage";
@@ -20,6 +20,7 @@ export function StockIntrospectionPanel({
   compact = false,
   showOverview = true,
   decisionEvents,
+  decisions,
   strategyHash,
   sourceLabel,
   markContext,
@@ -34,6 +35,8 @@ export function StockIntrospectionPanel({
   compact?: boolean;
   showOverview?: boolean;
   decisionEvents?: StrategyDecisionEvent[];
+  /** A decision list drawn by the caller (a version 3 trade's, #1212), in the timeline's place. */
+  decisions?: ReactNode;
   strategyHash?: string | null;
   sourceLabel?: string;
   markContext?: { label: string; value: string; timestamp: string };
@@ -91,7 +94,8 @@ export function StockIntrospectionPanel({
             <time className="text-right font-mono text-ink-muted" dateTime={markContext.timestamp}>{markContext.timestamp}</time>
           </div>
         ) : null}
-        {decisionEvents ? (
+        {decisions ?? null}
+        {!decisions && decisionEvents ? (
           <StrategyDecisionTimeline
             events={decisionEvents}
             asOf={inspectedDate}

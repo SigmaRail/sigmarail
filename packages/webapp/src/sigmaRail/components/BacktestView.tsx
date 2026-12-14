@@ -451,7 +451,8 @@ function ReportPanel({
 
   const snapshotsQuery = useQuery({
     ...runDaySnapshotsQuery(report.run_id),
-    enabled: Boolean(report.run_id),
+    // A version 3 run's trade window reads its decisions from the run's record (#1212).
+    enabled: Boolean(report.run_id) && !isV3,
   });
 
   const snapshots = snapshotsQuery.data?.snapshots ?? [];
@@ -1011,13 +1012,16 @@ function ReportPanel({
       ) : null}
 
       {selectedTradeModal ? (
-        <TradeCandlestickModal
-          trade={selectedTradeModal}
-          runId={report.run_id}
-          decisionEvents={snapshotsQuery.data?.decision_events ?? []}
-          strategyHash={report.provenance?.ir_content_hash}
-          onClose={() => handleSelectTrade(null)}
-        />
+        <RunRuleNames irId={report.ir_id} runHash={report.provenance?.ir_content_hash}>
+          <TradeCandlestickModal
+            trade={selectedTradeModal}
+            runId={report.run_id}
+            decisionEvents={snapshotsQuery.data?.decision_events ?? []}
+            strategyHash={report.provenance?.ir_content_hash}
+            v3={isV3}
+            onClose={() => handleSelectTrade(null)}
+          />
+        </RunRuleNames>
       ) : null}
     </div>
   );
@@ -1288,8 +1292,8 @@ function RunsTab({
   const runUnfinished = !selectedRunStatus || runHasNoReport;
   useEffect(() => {
     if (!reportEnabled || !selectedRunId || runUnfinished) return;
-    prefetchRunDetails(queryClient, selectedRunId, section === "overview");
-  }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished]);
+    prefetchRunDetails(queryClient, selectedRunId, section === "overview", selectedRun?.ir_schema_version === 3);
+  }, [queryClient, reportEnabled, selectedRunId, section, runUnfinished, selectedRun?.ir_schema_version]);
   // When the open run finishes, anything read for it while it ran is dropped and read again.
   const seenLive = useRef<{ runId: string | null; live: boolean }>({ runId: null, live: false });
   useEffect(() => {

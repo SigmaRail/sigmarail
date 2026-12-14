@@ -5,7 +5,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 
 import { fetchBacktestSpecDetail } from "../../api/backtests";
 import type { V3Document } from "../strategyV3/v3Document";
-import { RunRuleNames, useRuleName, useRuleNameFrom, type RuleSlot } from "./ruleNames";
+import { RunRuleNames, useRuleName, useRuleNameFrom, useRuleNamesStatus, type RuleSlot } from "./ruleNames";
 
 jest.mock("../../api/backtests", () => ({ fetchBacktestSpecDetail: jest.fn() }));
 
@@ -19,6 +19,10 @@ function Name({ id, slot = "alpha" }: { id: string; slot?: RuleSlot }) {
 
 function StopName({ id }: { id: string }) {
   return <span data-testid={`stop-${id}`}>{useRuleNameFrom(["risk", "execution"])(id)}</span>;
+}
+
+function Status() {
+  return <span data-testid="names-status">{String(useRuleNamesStatus())}</span>;
 }
 
 function renderWith(runHash: string, extra: React.ReactNode = null) {
@@ -82,5 +86,26 @@ describe("Rule names on the run's slot tabs (#536)", () => {
     expect(await screen.findByText("Trailing stop")).toBeTruthy();
     expect(screen.getByTestId("stop-e2")).toHaveTextContent("Limit entry");
     expect(screen.getByTestId("stop-e1")).toHaveTextContent("rule e1");
+  });
+
+  it("says whether rules can be named: by labels, changed since the run, or unreadable (#1212)", async () => {
+    renderWith("h1", <Status />);
+    await waitFor(() => expect(screen.getByTestId("names-status")).toHaveTextContent("labels"));
+  });
+
+  it("reports a changed strategy when the readable version isn't the run's (#1212)", async () => {
+    renderWith("h0", <Status />);
+    await waitFor(() => expect(screen.getByTestId("names-status")).toHaveTextContent("changed"));
+  });
+
+  it("reports unreadable when the run recorded no version or it couldn't be read (#1212)", async () => {
+    renderWith("", <Status />);
+    expect(screen.getByTestId("names-status")).toHaveTextContent("unreadable");
+  });
+
+  it("reports unreadable when reading the version fails (#1212)", async () => {
+    detail.mockRejectedValue(new Error("down"));
+    renderWith("h1", <Status />);
+    await waitFor(() => expect(screen.getByTestId("names-status")).toHaveTextContent("unreadable"));
   });
 });
