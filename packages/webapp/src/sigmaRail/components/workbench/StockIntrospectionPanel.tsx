@@ -18,6 +18,7 @@ export function StockIntrospectionPanel({
   onClose,
   className = "",
   compact = false,
+  fit = false,
   showOverview = true,
   decisionEvents,
   decisions,
@@ -33,6 +34,8 @@ export function StockIntrospectionPanel({
   onClose?: () => void;
   className?: string;
   compact?: boolean;
+  /** Fill the caller's bounded box and scroll inside it, with no minimum body height (the trade window's column, #1212). */
+  fit?: boolean;
   showOverview?: boolean;
   decisionEvents?: StrategyDecisionEvent[];
   /** A decision list drawn by the caller (a version 3 trade's, #1212), in the timeline's place. */
@@ -65,7 +68,7 @@ export function StockIntrospectionPanel({
   const data = overviewQuery.data;
 
   return (
-    <div className={`flex min-h-0 flex-col overflow-hidden bg-surface ${className}`}>
+    <div className={`flex min-h-0 flex-col overflow-hidden bg-surface ${fit ? "h-full" : ""} ${className}`}>
       <QuoteHeader
         ticker={activeTicker}
         asOfDate={inspectedDate}
@@ -85,7 +88,7 @@ export function StockIntrospectionPanel({
         }
       />
 
-      <div className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${compact ? "min-h-[360px]" : "min-h-[420px]"}`}>
+      <div className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${fit ? "" : compact ? "min-h-[360px]" : "min-h-[420px]"}`}>
         {markContext ? (
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 border-b border-line bg-surface-raised px-3 py-2 text-[10px] sm:px-4">
             <span className="text-ink-muted">{markContext.label}</span>
