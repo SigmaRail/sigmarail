@@ -77,6 +77,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0086](0086-coverage-requirements-served.md) | Coverage requirements are Spec data, returned beside diagnostics and never blocking | Accepted (2026-12-08, #697) | — (#667) | `sigmarail_spec.requirements`, `requirements` on Validate and Save, coverage items, editor notes about stops, cooldowns and holdings sizing |
 | [0088](0088-expression-node-text.md) | Every expression node carries a title, a meaning and an example in the Spec | Accepted (2026-12-08); amended 2026-12-14 (#1214, node groups) | no (#728; #729, #730) | node text, `nodes` in authoring, the expression picker, Learn `node:` topics, `EXPRESSIONS.md` |
 | [0107](0107-expression-text-form.md) | Version 3 expressions have one exact text form, parsed and printed in the Spec; the Expression editor edits conditions as that text | Accepted (2026-12-12, #1091); amended 2026-12-14 (#1214, `words` on the parse answer) | no | expression text, `lang/text.py`, `sigmarailExpressionParse`/`Print`, the Expression editor dialog, `UniverseTreeEditor` |
+| [0119](0119-signal-bench-symbol-regimes-and-volatility-sizing.md) | A signal test bench, regimes per symbol, and volatility as a size | Proposed | — | testing regime, exit or sizing recipes, walk-forward and bootstrap results, `regimes` `scope`, `sym.*` regime fields, volatility fields and sizing recipes, leading `mkt` components |
 
 ### Expressions and queries
 
