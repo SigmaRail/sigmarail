@@ -120,8 +120,14 @@ export function TopicBody({ entry }: { entry: LearnEntry }) {
         </section>
       ) : null}
       {related.length ? (
-        <section aria-label={topic.ownTopics ? "Topics" : "Related"} className="space-y-1">
-          <h3 className="text-[12px] font-semibold text-ink-muted">{topic.ownTopics ? "Topics" : "Related"}</h3>
+        <section aria-label={topic.group?.title ?? (topic.ownTopics ? "Topics" : "Related")} className="space-y-1">
+          {/* A node's siblings sit under its served group's title and meaning (ADR 0088, #730). */}
+          <h3 className="text-[12px] font-semibold text-ink-muted">{topic.group?.title ?? (topic.ownTopics ? "Topics" : "Related")}</h3>
+          {topic.group?.meaning ? (
+            <p data-testid="learn-group" className="text-[11px] text-ink-muted">
+              {topic.group.meaning}
+            </p>
+          ) : null}
           <ul className={topic.ownTopics ? "space-y-1" : "flex flex-wrap gap-1.5"}>
             {related.map((r) => (
               <li key={r.id}>

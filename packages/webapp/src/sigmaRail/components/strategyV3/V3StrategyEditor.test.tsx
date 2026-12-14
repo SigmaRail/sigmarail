@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
 import { printExpression } from "../../api/expressionText";
 import { V3ConflictPanel } from "./V3ConflictPanel";
-import { fieldChoices, V3ExprEditor } from "./V3ExprEditor";
+import { fieldChoices, nodeChoiceLabel, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { blankV3Document, documentForEditing, documentForSave, problemCount, type V3Authoring, type V3Document } from "./v3Document";
 import { V3DiagnosticList } from "./V3DiagnosticList";
@@ -297,6 +297,38 @@ describe("the caption under a field picker (#715 C4)", () => {
   });
 });
 
+describe("the node picker's served text (ADR 0088 rule 3, #730)", () => {
+  const doc = example("liquid-rs-leaders");
+  const node = (type: string) => authoring.nodes.find((n) => n.type === type)!;
+
+  it("lists each node by its title, with the Spec's symbol after it only where that reads differently", () => {
+    expect(nodeChoiceLabel(node("gte"))).toBe(node("gte").title);
+    expect(nodeChoiceLabel(node("add"))).toBe(`${node("add").title} (${node("add").label})`);
+    expect(nodeChoiceLabel(node("lag"))).toBe(node("lag").title);
+    // An older server: its word, else the exact name marked (#1004).
+    expect(nodeChoiceLabel({ ...node("add"), title: undefined })).toBe(node("add").label);
+  });
+
+  it("reads the chosen node's meaning on one line under the picker, with the whole meaning and its example on hover", () => {
+    const { container } = render(
+      <V3ExprEditor
+        value={{ type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 80 } }}
+        onChange={() => undefined}
+        expect="bool"
+        namespaces={["row"]}
+        authoring={authoring}
+        doc={doc}
+      />,
+    );
+    const caption = screen.getByTestId("node-description");
+    expect(caption.textContent).toBe(node("gte").meaning);
+    expect(caption.getAttribute("title")).toBe(`${node("gte").meaning}\n${node("gte").example}`);
+    expect(caption.className).toContain("truncate");
+    const option = [...container.querySelectorAll("option")].find((o) => o.value === "gte")!;
+    expect(option.getAttribute("title")).toBe(`${node("gte").meaning}\n${node("gte").example}\nExact name: gte`);
+  });
+});
+
 describe("V3ConflictPanel (design section 6.3)", () => {
   it("lists each conflict with Keep mine and Take theirs", () => {
     const onResolve = jest.fn();
@@ -525,8 +557,8 @@ describe("served names, never raw identifiers (#1004)", () => {
       />,
     );
     const nodes = optionTexts(at(container, "universe.query.where.items[1]"));
-    expect(nodes).toContain("is at least");
-    expect(nodes).toContain("lag (no plain name yet)");
+    expect(nodes).toContain("Is at least");
+    expect(nodes).toContain("Value some sessions ago");
     expect(nodes).not.toContain("gte");
     const ns = optionTexts(at(container, "universe.query.where.items[1].left:ns"));
     expect(ns).toEqual(["ns…", "Row", "Parameter", "Definition"]);

@@ -186,8 +186,23 @@ export type V3Authoring = {
     title?: string;
     meaning?: string;
   }[];
-  /** `label` is the Spec's word ("is at least"); `title`, `meaning` and `example` are ADR 0088 rule 3 text, absent until served (#730). */
-  nodes: { type: string; returns: "bool" | "number" | "any"; fields: V3FieldMeta[]; label?: string; title?: string; meaning?: string; example?: string }[];
+  /**
+   * `label` is the Spec's word ("is at least"); `title`, `meaning`, `example` and `group` are ADR 0088
+   * rule 3 text (#728), absent from older servers.
+   */
+  nodes: {
+    type: string;
+    returns: "bool" | "number" | "any";
+    fields: V3FieldMeta[];
+    label?: string;
+    title?: string;
+    meaning?: string;
+    example?: string;
+    /** The id of the node's group in `node_groups`, e.g. `compare`. */
+    group?: string;
+  }[];
+  /** The groups nodes are taught in, in order (ADR 0088 amendment, #1214); absent from older servers. */
+  node_groups?: { id: string; title: string; meaning: string }[];
   fields: {
     ns: string;
     name: string;
