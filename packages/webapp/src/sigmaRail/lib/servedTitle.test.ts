@@ -56,19 +56,14 @@ describe("one lookup for the name a person reads (#1004)", () => {
 
 /**
  * The #1004 gap list: against the Spec's own authoring fixture, the names a person could meet with
- * no served title or word. The test fails when the list grows; shrink it as the Spec serves titles.
+ * no served title or word. Every node has served a title since #728, so the list is empty.
  */
-const NODES_WITH_NO_PLAIN_NAME = [
-  "abs", "all", "any", "as_raw", "coalesce", "count", "if", "in", "is_known", "lag",
-  "lit", "max", "min", "not", "pow", "rank", "ref", "since", "value_at", "window",
-];
-
 describe("the gap list against the Spec's authoring fixture (#1004)", () => {
   const authoring = JSON.parse(
     readFileSync(join(__dirname, "../../../../sigmarail-spec/tests/fixtures/editing/authoring.json"), "utf8"),
   ) as V3Authoring;
 
-  it("has a title for every action, action field, namespace and field, and names the nodes that still have none", () => {
+  it("has a title for every action, action field, namespace, field and node", () => {
     for (const action of authoring.actions) {
       actionName(authoring, action.type);
       for (const field of action.fields) actionFieldName(authoring, action.type, field.name);
@@ -76,7 +71,7 @@ describe("the gap list against the Spec's authoring fixture (#1004)", () => {
     for (const ns of authoring.namespaces ?? []) namespaceName(authoring, ns.ns);
     for (const field of authoring.fields) fieldName(authoring, field.ns, field.name);
     for (const node of authoring.nodes) nodeName(authoring, node.type);
-    expect(missingTitles()).toEqual(NODES_WITH_NO_PLAIN_NAME.map((name) => ({ kind: "node", name })));
+    expect(missingTitles()).toEqual([]);
   });
 });
 

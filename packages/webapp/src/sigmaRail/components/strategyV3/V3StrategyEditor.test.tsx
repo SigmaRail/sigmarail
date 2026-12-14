@@ -525,8 +525,8 @@ describe("served names, never raw identifiers (#1004)", () => {
       />,
     );
     const nodes = optionTexts(at(container, "universe.query.where.items[1]"));
-    expect(nodes).toContain("is at least");
-    expect(nodes).toContain("lag (no plain name yet)");
+    expect(nodes).toContain("Is at least");
+    expect(nodes).toContain("Value some sessions ago");
     expect(nodes).not.toContain("gte");
     const ns = optionTexts(at(container, "universe.query.where.items[1].left:ns"));
     expect(ns).toEqual(["ns…", "Row", "Parameter", "Definition"]);

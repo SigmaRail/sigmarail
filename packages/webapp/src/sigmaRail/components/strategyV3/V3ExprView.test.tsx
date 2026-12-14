@@ -56,8 +56,9 @@ describe("rules read as sentences (#671)", () => {
 
   it("before the description arrives, a node reads by its served word and never by its type (#1004)", () => {
     const titles = { "row.rs_rating": "Relative strength rating" };
-    const words = nodeWordsOf([{ type: "gte", label: "is at least" }, { type: "lag" }, { type: "not", title: "Not" }]);
-    expect(words).toEqual({ gte: "is at least", not: "Not" });
+    const words = nodeWordsOf([{ type: "gte", label: "is at least" }, { type: "lag" }, { type: "not", title: "Not" }, { type: "eq", label: "equals", title: "Equals" }]);
+    // The Spec's word reads mid-sentence; a title is a name and comes only where there is no word (#730).
+    expect(words).toEqual({ gte: "is at least", not: "Not", eq: "equals" });
     const gte = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 80 } } as never;
     expect(fallbackDescription(gte, titles, words)).toBe("Relative strength rating is at least 80");
     expect(fallbackDescription({ type: "not", item: gte } as never, titles, words)).toBe("Not …");
