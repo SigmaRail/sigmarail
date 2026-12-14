@@ -32,8 +32,10 @@ column); column names, types and comments come from the module's generated `cont
 Its dataset ID is `sigmarail.<module>.<table>` and a query names `module_id`
 `sigmarail.<module>`. `list_datasets` lists core and module datasets, each row with its own
 `module_id`. A query reads the datasets of its own module only; module datasets declare no
-joins. The macro module offers `sigmarail.macro.ext_macro_rates_daily`, for example
-`date` and `value` for `series_id = 'DGS2'` over a date range.
+joins. The macro module offers `sigmarail.macro.ext_macro_rates_daily`, for example `date` and
+`value` for `series_id = 'DGS2'` over a date range. Its values are published after the close
+of their `available_date`, so the API refuses `as_of_date` on this dataset. A point-in-time
+read for session D adds `available_date` before D to its filter.
 
 ClickHouse grants remain the read/write security boundary. Configure the Studio/core
 query connection with a read-only ClickHouse account. `sigmarail-load`, `sigmarail-populate`,

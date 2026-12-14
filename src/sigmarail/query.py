@@ -27,6 +27,11 @@ _EXTENSIONS_DIR = Path(__file__).resolve().parent / "sql" / "extensions"
 CORE_MODULE_ID = "sigmarail.core"
 _IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 _MAX_QUERY_LIMIT = 1000
+_PUBLISHED_AFTER_DATE = (
+    "This dataset's values are published after the date they are for, so an as-of date would return values"
+    " not known on that date. Use start_date and end_date, and filter available_date to dates before your"
+    " decision date."
+)
 
 
 # #604: the lineage manifest is about 1 MB and one screen compile looked it up hundreds of times,
@@ -65,7 +70,8 @@ def _extension_catalogs() -> dict[str, dict[str, Any]]:
     A module offers a table to the query API only by listing it under ``datasets`` in its
     manifest, with the time key, as-of semantics, source IDs and a classification for every
     column; names and types come from the module's generated contract. Module datasets have
-    no declared joins.
+    no declared joins. A dataset whose values are published after the date they are for
+    names the column holding the publication date as ``available_key`` (ADR 0120).
     """
     modules = _read_json("modules.json", _EXTENSIONS_DIR)["modules"]
     catalogs: dict[str, dict[str, Any]] = {}
@@ -82,6 +88,11 @@ def _extension_catalogs() -> dict[str, dict[str, Any]]:
             table = contract.get(item["table"])
             if table is None:
                 raise RuntimeError(f"module {module!r} declares dataset table {item['table']!r} missing from its contract")
+            available_key = item.get("available_key")
+            if available_key is not None and all(column["name"] != available_key for column in table["columns"]):
+                raise RuntimeError(
+                    f"module {module!r} gives available_key {available_key!r}, which is not a column of {item['table']}"
+                )
             classification = item["classification"]
             roots = list(item["source_ids"])
             columns = []
@@ -179,7 +190,7 @@ def describe_dataset(dataset_id: str) -> dict[str, Any]:
         }
         for column in table["columns"]
     ]
-    return {
+    described = {
         "module_id": module_id,
         "dataset_id": dataset_id,
         "table": table["name"],
@@ -187,6 +198,11 @@ def describe_dataset(dataset_id: str) -> dict[str, Any]:
         "entity_grain": item["entity_grain"],
         "time_key": item["time_key"],
         "as_of_semantics": item["as_of_semantics"],
+    }
+    if "available_key" in item:
+        described["available_key"] = item["available_key"]
+    return {
+        **described,
         "direct_inputs": table["direct_inputs"],
         "lineage_roots": _table_roots(table),
         "fields": fields,
@@ -441,6 +457,9 @@ def compile_query(
         )
 
     predicates: list[str] = []
+    if query.as_of_date and first.get("available_key"):
+        # ADR 0120: the value for a date is published after the close of its available_date.
+        raise ValueError(_PUBLISHED_AFTER_DATE)
     if query.as_of_date or query.start_date:
         time_key = first.get("time_key")
         if not time_key or first.get("as_of_semantics") == "unspecified":

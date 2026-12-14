@@ -84,10 +84,12 @@ FRED lists a weekday on which the bond market published nothing (a holiday) with
 value. Those rows are not stored. `available_date` is the first weekday after `date` that
 the series lists with a value, so a Friday value before a Monday holiday is available on
 Tuesday. For the newest row the following weekday is not published yet; it gets the next
-weekday, and the next run re-derives it. Join on `available_date`, not `date`, for a
-point-in-time read. The Federal Reserve posts these values in the afternoon of the next
-business day, so a rule that acts at the close of `available_date` sees a value published
-that same afternoon.
+weekday, and the next run re-derives it.
+
+The Federal Reserve has posted each value by 4:15 pm ET on its `available_date`, after the
+close. A rule that decides on a session reads only rows whose `available_date` is before that
+session, whether it acts at the close or before the open. The query API refuses `as_of_date`
+on this dataset; read a date range on `date` and filter `available_date`.
 
 `sigmarail.features.macro.load()` (the CPI and GDP table) rebuilds the whole daily history
 on each run and swaps it in, so running it twice leaves one row per day.

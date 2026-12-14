@@ -15,6 +15,7 @@
       ],
       "time_key": "date",
       "as_of_semantics": "observation_time",
+      "available_key": "available_date",
       "completion": "completed",
       "source_ids": [
         "fred"
