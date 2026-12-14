@@ -110,6 +110,17 @@ export function alphaTickerOutcome(trace: RuleTrace): AlphaTickerOutcome {
   };
 }
 
+/**
+ * How many decisions an insight stays live: `period_days` rounded half to even, at least 1, counting
+ * the decision that made it, as the runtime keeps it (sigmarail_lab.v3.runtime, #1215). 2.5 is 2.
+ */
+export function insightSessions(periodDays: number): number {
+  const floor = Math.floor(periodDays);
+  const rest = periodDays - floor;
+  const rounded = rest > 0.5 ? floor + 1 : rest < 0.5 ? floor : floor % 2 === 0 ? floor : floor + 1;
+  return Math.max(rounded, 1);
+}
+
 /** An allocation decision as recorded (sigmarail_lab.v3.allocation.Decision). */
 export type AllocationDecision = {
   symbol: string;
