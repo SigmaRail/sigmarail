@@ -162,3 +162,108 @@ def test_read_json_parses_once_and_reloads_when_the_file_changes(tmp_path, monke
     stat = target.stat()
     os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     assert query._read_json("doc.json") == {"v": 2}
+
+
+_RATES = "sigmarail.field.ext_macro_rates_daily"
+
+
+def test_list_and_describe_serve_the_macro_rates_dataset_beside_core() -> None:
+    from sigmarail.query import describe_dataset, list_datasets
+
+    listing = list_datasets()
+    macro_rows = [row for row in listing["datasets"] if row["module_id"] == "sigmarail.macro"]
+    assert macro_rows == [
+        {
+            "module_id": "sigmarail.macro",
+            "dataset_id": "sigmarail.macro.ext_macro_rates_daily",
+            "table": "ext_macro_rates_daily",
+            "kind": "external_extension",
+            "frequency": "daily",
+            "entity_grain": ["series_id", "date"],
+            "column_count": 5,
+            "lineage_roots": ["fred"],
+        }
+    ]
+    assert listing["count"] == len(listing["datasets"])
+    assert listing["module_id"] == "sigmarail.core"
+
+    assert describe_dataset("sigmarail.macro.ext_macro_rates_daily") == {
+        "module_id": "sigmarail.macro",
+        "dataset_id": "sigmarail.macro.ext_macro_rates_daily",
+        "table": "ext_macro_rates_daily",
+        "frequency": "daily",
+        "entity_grain": ["series_id", "date"],
+        "time_key": "date",
+        "as_of_semantics": "observation_time",
+        "direct_inputs": [],
+        "lineage_roots": ["fred"],
+        "fields": [
+            {"field_id": f"{_RATES}.date.date", "name": "date", "type": "Date32", "description": "",
+             "classification": "fred_source", "lineage_roots": ["fred"]},
+            {"field_id": f"{_RATES}.series_id.series_id", "name": "series_id", "type": "LowCardinality(String)",
+             "description": "FRED series id, e.g. DGS2", "classification": "fred_source", "lineage_roots": ["fred"]},
+            {"field_id": f"{_RATES}.value.value", "name": "value", "type": "Float64",
+             "description": "Percent, as published by FRED", "classification": "fred_source", "lineage_roots": ["fred"]},
+            {"field_id": f"{_RATES}.available_date.available_date", "name": "available_date", "type": "Date32",
+             "description": "First session the value is usable: next business day after date",
+             "classification": "fred_derived", "lineage_roots": ["fred"]},
+            {"field_id": f"{_RATES}.loaded_at.loaded_at", "name": "loaded_at", "type": "DateTime",
+             "description": "Load time; ReplacingMergeTree version", "classification": "operational_metadata",
+             "lineage_roots": []},
+        ],
+    }
+
+
+def test_compile_macro_rates_query_reads_one_series_over_a_date_range() -> None:
+    from sigmarail.query import compile_query
+
+    sql, parameters = compile_query(
+        DataQueryV1(
+            module_id="sigmarail.macro",
+            dataset_id="sigmarail.macro.ext_macro_rates_daily",
+            select=[{"field_id": f"{_RATES}.date.date"}, {"field_id": f"{_RATES}.value.value"}],
+            start_date=date(2025, 7, 3),
+            end_date=date(2025, 7, 10),
+            where=QueryPredicate(op="eq", field_id=f"{_RATES}.series_id.series_id", value="DGS2"),
+            order_by=[{"field_id": f"{_RATES}.date.date"}],
+        )
+    )
+
+    assert sql == (
+        "SELECT d0.`date` AS `date`, d0.`value` AS `value` FROM `ext_macro_rates_daily` AS d0 FINAL"
+        " WHERE d0.`date` BETWEEN toDate(%(start_date)s) AND toDate(%(end_date)s)"
+        " AND (d0.`series_id` = %(p2)s) ORDER BY d0.`date` ASC LIMIT 100"
+    )
+    assert parameters == {"start_date": "2025-07-03", "end_date": "2025-07-10", "p2": "DGS2"}
+
+
+def test_compile_query_keeps_each_module_to_its_own_datasets() -> None:
+    from sigmarail.query import compile_query
+
+    with pytest.raises(ValueError, match=r"^unknown dataset 'sigmarail.core.market_context_daily' in module 'sigmarail.macro'$"):
+        compile_query(
+            DataQueryV1(
+                module_id="sigmarail.macro",
+                dataset_id="sigmarail.core.market_context_daily",
+                select=[{"field_id": "sigmarail.field.market_context_daily.date.date"}],
+                as_of_date=date(2025, 7, 3),
+            )
+        )
+    with pytest.raises(ValueError, match=r"is not available in the selected dataset scope"):
+        compile_query(
+            DataQueryV1(
+                module_id="sigmarail.macro",
+                dataset_id="sigmarail.macro.ext_macro_rates_daily",
+                select=[{"field_id": "sigmarail.field.market_context_daily.date.date"}],
+                as_of_date=date(2025, 7, 3),
+            )
+        )
+    with pytest.raises(ValueError, match=r"^unknown query module 'sigmarail.nosuch'$"):
+        compile_query(
+            DataQueryV1(
+                module_id="sigmarail.nosuch",
+                dataset_id="sigmarail.nosuch.anything",
+                select=[{"field_id": f"{_RATES}.date.date"}],
+                as_of_date=date(2025, 7, 3),
+            )
+        )

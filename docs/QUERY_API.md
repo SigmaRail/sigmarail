@@ -26,6 +26,15 @@ as-of meaning remain `unspecified` unless separately reviewed. The API rejects
 `as_of_date` queries for those tables; callers can still specify explicit predicates
 on declared columns. No cross-frequency or provider-module joins are inferred.
 
+An optional data module offers a table to this API by listing it under `datasets` in its
+`manifest.json` (time key, as-of semantics, source IDs and a classification for each
+column); column names, types and comments come from the module's generated `contract.json`.
+Its dataset ID is `sigmarail.<module>.<table>` and a query names `module_id`
+`sigmarail.<module>`. `list_datasets` lists core and module datasets, each row with its own
+`module_id`. A query reads the datasets of its own module only; module datasets declare no
+joins. The macro module offers `sigmarail.macro.ext_macro_rates_daily`, for example
+`date` and `value` for `series_id = 'DGS2'` over a date range.
+
 ClickHouse grants remain the read/write security boundary. Configure the Studio/core
 query connection with a read-only ClickHouse account. `sigmarail-load`, `sigmarail-populate`,
 and schema reconciliation remain separate core operations and are not invoked by this API.
