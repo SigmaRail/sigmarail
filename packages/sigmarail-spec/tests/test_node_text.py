@@ -1,8 +1,10 @@
-"""Every expression node has plain text and a group (ADR 0088 rules 1, 3 and 5, amended 2026-12-14).
+"""Every expression node and node field has plain text, and every node a group (ADR 0088 rules 1
+to 3 and 5, amended 2026-12-14).
 
-The test fails when a node has no ``title``, ``meaning`` or ``group``, or when a node other than
-``lit`` and ``ref`` has no ``example``, so a new node can't be added without text a person can read.
-Each example opens with the node's own ``describe()`` wording, which the test rebuilds.
+The test fails when a node has no ``title``, ``meaning`` or ``group``, when a node other than
+``lit`` and ``ref`` has no ``example``, or when a node field has no ``title`` or ``meaning``, so a new
+node or field can't be added without text a person can read. Each example opens with the node's own
+``describe()`` wording, which the test rebuilds.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import re
 import pytest
 from sigmarail_spec.authoring_v3 import v3_authoring
 from sigmarail_spec.lang.nodes import NODE_GROUPS, NODE_TYPES, Node
+from sigmarail_spec.lang.schema import UNITS
 
 #: Record numbers and code-only words a person shouldn't meet in a node's text.
 _DEVELOPER_TEXT = re.compile(r"\bADR\b|#\d+|\bNone\b|\bUNKNOWN\b|\bNULL\b|\bSQL\b|\b(?:ns|ref|lit)\b")
@@ -30,6 +33,21 @@ def node_problems(cls: type[Node]) -> list[str]:
         problems.append(f"{name}: no example")
     if cls.group and cls.group not in {g.id for g in NODE_GROUPS}:
         problems.append(f"{name}: unknown group {cls.group}")
+    return problems + field_problems(cls)
+
+
+def field_problems(cls: type[Node]) -> list[str]:
+    """What is missing in the text of one node's fields (ADR 0088 rule 2)."""
+    name = _type(cls)
+    problems: list[str] = []
+    for field_name, info in cls.model_fields.items():
+        if field_name == "type":
+            continue
+        extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
+        problems += [f"{name}.{field_name}: no {attr}" for attr, text in (("title", info.title),
+                                                                           ("meaning", info.description)) if not text]
+        if extra.get("unit") is not None and extra["unit"] not in UNITS:
+            problems.append(f"{name}.{field_name}: unit {extra['unit']} is not a unit")
     return problems
 
 
@@ -87,10 +105,23 @@ def test_the_check_catches_a_node_without_text():
     assert node_problems(Bare) == ["bare: no title", "bare: no meaning", "bare: no group", "bare: no example"]
 
 
+def test_the_check_catches_a_node_field_without_text():
+    from typing import Literal
+
+    from sigmarail_spec.lang.nodes import Expr
+
+    class Bare(Node):
+        type: Literal["bare"] = "bare"
+        arg: Expr
+
+    assert field_problems(Bare) == ["bare.arg: no title", "bare.arg: no meaning"]
+
+
 @pytest.mark.parametrize("cls", NODE_TYPES, ids=_type)
 def test_every_node_has_a_title_meaning_group_and_example(cls):
     assert node_problems(cls) == []
-    for text in (cls.title, cls.meaning, cls.example):
+    fields = [(info.title or "", info.description or "") for n, info in cls.model_fields.items() if n != "type"]
+    for text in (cls.title, cls.meaning, cls.example, *(t for pair in fields for t in pair)):
         assert not _DEVELOPER_TEXT.search(text), text
 
 
@@ -121,3 +152,15 @@ def test_authoring_serves_node_text_and_groups():
     assert by_group["compare"] == ["gt", "gte", "lt", "lte", "eq", "neq", "in"]
     assert by_group["combine"] == ["all", "any", "not"]
     assert by_group["history"] == ["lag", "window", "count", "since", "value_at"]
+
+
+def test_authoring_serves_node_field_text_with_units_only_where_one_kind_of_quantity():
+    """Enum and expression fields have no unit; a history node's ``sessions`` counts sessions (rule 2)."""
+    for node in v3_authoring()["nodes"]:
+        for field in node["fields"]:
+            key = f"{node['type']}.{field['name']}"
+            assert field["title"] and field["meaning"], key
+            if field["name"] == "sessions":
+                assert field["unit"] == "sessions", key
+            elif field["kind"] in ("enum", "expr", "expr_list"):
+                assert "unit" not in field, key

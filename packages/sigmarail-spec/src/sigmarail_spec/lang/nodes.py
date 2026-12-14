@@ -25,7 +25,7 @@ from pydantic import (
     field_validator,
 )
 
-from .schema import CheckContext, Typed
+from .schema import CheckContext, Typed, Unit
 from .values import UNKNOWN, Basis, ResultType, Value, type_words
 
 _NAME = r"^[a-z][a-z0-9_]{0,62}$"
@@ -55,6 +55,20 @@ class EvalContext:
     """
 
     values: Mapping[tuple[str, str], Any]
+
+
+def _text(title: str, meaning: str, unit: Unit | None = None,
+          values: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
+    """A node field's plain text for a person (ADR 0088 rule 2): its title and meaning, as Pydantic
+    ``title`` and ``description``, and a unit where the field holds one kind of quantity. Enum and
+    expression fields have none. ``values`` gives each choice of an enum its own title (ADR 0096).
+    """
+    extra: dict[str, Any] = {}
+    if unit:
+        extra["unit"] = unit
+    if values:
+        extra["values"] = values
+    return {"title": title, "description": meaning, **({"json_schema_extra": extra} if extra else {})}
 
 
 class Node(BaseModel):
@@ -150,7 +164,8 @@ class Lit(Node):
     title: ClassVar[str] = "A value"
     meaning: ClassVar[str] = (
         "A number, text or yes/no value written into the rule. It is always known and has no price basis.")
-    value: StrictBool | StrictInt | StrictFloat | StrictStr
+    value: StrictBool | StrictInt | StrictFloat | StrictStr = Field(**_text(
+        "Value", "The number, text or yes/no value, as written."))
 
     @field_validator("value")
     @classmethod
@@ -190,8 +205,11 @@ class Ref(Node):
     meaning: ClassVar[str] = (
         "A value the strategy reads, such as a stock's close or a position's entry price. It keeps the "
         "field's own price basis and is unknown when the field has no value.")
-    ns: str = Field(pattern=_NAME)
-    field: str = Field(pattern=_NAME)
+    ns: str = Field(pattern=_NAME, **_text(
+        "Namespace", "Which part of the strategy the field belongs to, such as the stock's row, its "
+        "position, the account or a parameter. Each slot reads only some of them.", "text"))
+    field: str = Field(pattern=_NAME, **_text(
+        "Field", "The field's name within its namespace, such as close or entry_price.", "text"))
 
     def check(self, cx: CheckContext, path: str = "") -> Typed | None:
         if self.ns not in cx.namespaces:
@@ -233,8 +251,12 @@ def _not_numbers(symbol: str, left: ResultType, right: ResultType) -> str:
 
 
 class _Compare(Node):
-    left: Expr
-    right: Expr
+    left: Expr = Field(**_text(
+        "Left side", "The first value compared, written on the left. Is above, is at least, is below "
+        "and is at most take numbers; equals and does not equal also take text or yes/no values."))
+    right: Expr = Field(**_text(
+        "Right side", "The value the left side is compared with: the same kind of value, and on the "
+        "same price basis when both are prices."))
     word: ClassVar[str]
     symbol: ClassVar[str]
     numeric_only: ClassVar[bool] = True
@@ -385,8 +407,10 @@ class In(Node):
         "True when the value equals one of the listed values, which are all the same kind as the value. "
         "The result is unknown when the value is unknown.")
     example: ClassVar[str] = "“sector is one of \"Technology\", \"Healthcare\"” is true for a stock in either sector."
-    value: Expr
-    items: list[StrictBool | StrictInt | StrictFloat | StrictStr] = Field(min_length=1, max_length=1000)
+    value: Expr = Field(**_text("Value", "The value looked for in the list."))
+    items: list[StrictBool | StrictInt | StrictFloat | StrictStr] = Field(min_length=1, max_length=1000, **_text(
+        "Listed values", "The values it may equal, from 1 to 1,000, all the same kind as the value: "
+        "numbers, text or yes/no values."))
 
     def children(self):
         return (("value", self.value),)
@@ -416,7 +440,8 @@ class In(Node):
 
 
 class _BoolList(Node):
-    items: list[Expr] = Field(min_length=1, max_length=200)
+    items: list[Expr] = Field(min_length=1, max_length=200, **_text(
+        "Conditions", "The true-or-false conditions it joins, from 1 to 200."))
 
     def children(self):
         return tuple((f"items[{i}]", n) for i, n in enumerate(self.items))
@@ -494,7 +519,7 @@ class Not(Node):
         "True when the condition is false and false when it is true. An unknown condition stays unknown.")
     example: ClassVar[str] = (
         "“not (close is above sma50d)” is true when the close is at or below its 50-day moving average.")
-    item: Expr
+    item: Expr = Field(**_text("Condition", "The true-or-false condition it turns around."))
 
     def children(self):
         return (("item", self.item),)
@@ -520,8 +545,11 @@ class Not(Node):
 
 
 class _Arith(Node):
-    left: Expr
-    right: Expr
+    left: Expr = Field(**_text("First number", "The first number, written on the left."))
+    right: Expr = Field(**_text(
+        "Second number", "The second number, written on the right. With plus and minus the two numbers "
+        "are on one price basis or one has none; with times at most one is a price; with divided by "
+        "the second is a plain number or a price on the first number's basis."))
     symbol: ClassVar[str]
 
     def children(self):
@@ -645,7 +673,9 @@ class Div(_Arith):
 
 
 class _NumberList(Node):
-    args: list[Expr] = Field(min_length=2, max_length=50)
+    args: list[Expr] = Field(min_length=2, max_length=50, **_text(
+        "Values", "The values, from 2 to 50, in order. They are all the same kind, and the prices "
+        "among them are on one price basis."))
 
     def children(self):
         return tuple((f"args[{i}]", n) for i, n in enumerate(self.args))
@@ -725,7 +755,7 @@ class Abs(Node):
     example: ClassVar[str] = (
         "“the absolute value of sma200d_slope_20d” is how much the 200-day moving average changed over 20 "
         "sessions, up or down.")
-    arg: Expr
+    arg: Expr = Field(**_text("Number", "The number whose sign is dropped."))
 
     def children(self):
         return (("arg", self.arg),)
@@ -763,8 +793,10 @@ class Pow(Node):
     example: ClassVar[str] = (
         "“adv20_dollar to the power 0.5” is the square root of the average daily dollar volume over 20 "
         "sessions.")
-    base: Expr
-    exponent: Expr
+    base: Expr = Field(**_text(
+        "Base", "The number raised to a power. It may be a price, and the result has no price basis."))
+    exponent: Expr = Field(**_text(
+        "Exponent", "The power to raise the base to, such as 2 to square it or 0.5 for its square root."))
 
     def children(self):
         return (("base", self.base), ("exponent", self.exponent))
@@ -808,7 +840,7 @@ class IsKnown(Node):
     title: ClassVar[str] = "Is known"
     meaning: ClassVar[str] = "True when the value is known and false when it is unknown, so it is never unknown itself."
     example: ClassVar[str] = "“position stop is known” is false until a stop has been set on the position."
-    arg: Expr
+    arg: Expr = Field(**_text("Value", "The value tested, of any kind."))
 
     def children(self):
         return (("arg", self.arg),)
@@ -862,9 +894,11 @@ class If(Node):
     example: ClassVar[str] = (
         "“if close is above sma50d then 1 otherwise 0.5” is 1 when the close is above its 50-day moving "
         "average and 0.5 when it is not.")
-    when: Expr
-    then: Expr
-    otherwise: Expr
+    when: Expr = Field(**_text("Condition", "The true-or-false condition that chooses the value."))
+    then: Expr = Field(**_text(
+        "Value if true", "The value when the condition is true: the same kind as the value if false, and "
+        "on the same price basis when both are prices."))
+    otherwise: Expr = Field(**_text("Value if false", "The value when the condition is false."))
 
     def children(self):
         return (("when", self.when), ("then", self.then), ("otherwise", self.otherwise))
@@ -919,9 +953,14 @@ class Rank(Node):
     example: ClassVar[str] = (
         "“the percentile rank of rs_rating (highest = 1)” gives 1 to the stock with the highest relative "
         "strength rating among those the query passes.")
-    of: Expr
-    direction: Literal["asc", "desc"]
-    within: Ref | None = None
+    of: Expr = Field(**_text(
+        "Number ranked", "The number each stock is ranked by. It can't contain another percentile rank."))
+    direction: Literal["asc", "desc"] = Field(**_text(
+        "Direction", "Which end ranks 1: desc gives 1 to the highest number, asc to the lowest.",
+        values={"desc": {"title": "Highest = 1"}, "asc": {"title": "Lowest = 1"}}))
+    within: Ref | None = Field(None, **_text(
+        "Within each group", "Optionally, a field of the stock's row, such as its sector, whose groups are "
+        "each ranked on their own. Left empty, every stock the query passes is ranked together."))
 
     def children(self):
         out: tuple[tuple[str, Node], ...] = (("of", self.of),)
@@ -987,7 +1026,9 @@ class AsRaw(Node):
     example: ClassVar[str] = (
         "“sma50d in the data date's traded share terms” is the 50-day moving average on the same share "
         "terms as the raw close, so it can be compared with a stop or an entry price.")
-    of: Expr
+    of: Expr = Field(**_text(
+        "Adjusted price", "A split-adjusted or total-return price to convert. A raw price, or a number "
+        "with no price basis, can't be used."))
 
     def children(self):
         return (("of", self.of),)
@@ -1027,6 +1068,13 @@ def _contains(node: Node, cls: type[Node] | tuple[type[Node], ...]) -> bool:
 
 MAX_HISTORY_SESSIONS = 504
 """Largest ``sessions`` of one history node, and of the sum along any nesting path (ADR 0039)."""
+
+
+#: The text of every history node's ``sessions`` (ADR 0088 rule 2).
+_SESSIONS_TEXT = _text(
+    "Sessions", "How far back to look, in the stock's own sessions ending at the data date: a whole number "
+    "from 1 to 504, or a number parameter. History inside history looks back at most 504 sessions in all.",
+    "sessions")
 
 
 def literal_sessions(node: Node) -> int | None:
@@ -1167,8 +1215,9 @@ class Lag(_History):
         "basis; a raw price can't be used. It is unknown when the stock has too few earlier sessions or "
         "the value was unknown then, and only the Universe query computes it.")
     example: ClassVar[str] = "“close 5 sessions ago” reads the close 5 sessions before the data date."
-    of: Expr
-    sessions: Expr
+    of: Expr = Field(**_text(
+        "Value", "The value to read as it was before. A raw price can't be used, since a split in between would change it."))
+    sessions: Expr = Field(**_SESSIONS_TEXT)
     inputs: ClassVar[tuple[str, ...]] = ("of",)
 
     def check(self, cx, path=""):
@@ -1204,9 +1253,12 @@ class Window(_History):
     example: ClassVar[str] = (
         "“the highest of high over the last 20 sessions” is the highest split-adjusted high of the 20 "
         "sessions ending at the data date.")
-    fn: Literal["mean", "max", "min", "sum", "std"]
-    of: Expr
-    sessions: Expr
+    fn: Literal["mean", "max", "min", "sum", "std"] = Field(**_text(
+        "Function", "What to take over the sessions: mean, max, min, sum or std (population).",
+        values={fn: {"title": word[0].upper() + word[1:]} for fn, word in _WINDOW_WORDS.items()}))
+    of: Expr = Field(**_text(
+        "Number", "The number taken over the sessions. A raw price can't be used, since a split inside them would change it."))
+    sessions: Expr = Field(**_SESSIONS_TEXT)
     inputs: ClassVar[tuple[str, ...]] = ("of",)
 
     def check(self, cx, path=""):
@@ -1235,8 +1287,8 @@ class Count(_History):
     example: ClassVar[str] = (
         "“the number of the last 10 sessions where close is above sma20d” counts the sessions out of the "
         "last 10 on which the close ended above its 20-day moving average.")
-    when: Expr
-    sessions: Expr
+    when: Expr = Field(**_text("Condition", "The true-or-false condition counted on each session."))
+    sessions: Expr = Field(**_SESSIONS_TEXT)
     inputs: ClassVar[tuple[str, ...]] = ("when",)
 
     def check(self, cx, path=""):
@@ -1264,8 +1316,9 @@ class Since(_History):
     example: ClassVar[str] = (
         "“sessions since sma20d_crossover_up was last true, within 30” is how many sessions ago the close "
         "last crossed above its 20-day average, looking back 30 sessions.")
-    when: Expr
-    sessions: Expr
+    when: Expr = Field(**_text(
+        "Condition", "The true-or-false condition looked for, from the data date back."))
+    sessions: Expr = Field(**_SESSIONS_TEXT)
     inputs: ClassVar[tuple[str, ...]] = ("when",)
 
     def check(self, cx, path=""):
@@ -1293,9 +1346,10 @@ class ValueAt(_History):
     example: ClassVar[str] = (
         "“low on the latest of the last 20 sessions where sma20d_crossover_up” is the low of the most "
         "recent of the last 20 sessions on which the close crossed above its 20-day average.")
-    when: Expr
-    of: Expr
-    sessions: Expr
+    when: Expr = Field(**_text("Condition", "The true-or-false condition that picks the session."))
+    of: Expr = Field(**_text(
+        "Value", "The value read on that session. A raw price can't be used, since a split since then would change it."))
+    sessions: Expr = Field(**_SESSIONS_TEXT)
     inputs: ClassVar[tuple[str, ...]] = ("when", "of")
 
     def check(self, cx, path=""):

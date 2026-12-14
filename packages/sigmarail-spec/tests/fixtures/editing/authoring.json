@@ -1492,6 +1492,8 @@
         {
           "name": "value",
           "required": true,
+          "title": "Value",
+          "meaning": "The number, text or yes/no value, as written.",
           "kind": "literal"
         }
       ],
@@ -1506,11 +1508,17 @@
         {
           "name": "ns",
           "required": true,
+          "title": "Namespace",
+          "unit": "text",
+          "meaning": "Which part of the strategy the field belongs to, such as the stock's row, its position, the account or a parameter. Each slot reads only some of them.",
           "kind": "string"
         },
         {
           "name": "field",
           "required": true,
+          "title": "Field",
+          "unit": "text",
+          "meaning": "The field's name within its namespace, such as close or entry_price.",
           "kind": "string"
         }
       ],
@@ -1525,11 +1533,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "Left side",
+          "meaning": "The first value compared, written on the left. Is above, is at least, is below and is at most take numbers; equals and does not equal also take text or yes/no values.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Right side",
+          "meaning": "The value the left side is compared with: the same kind of value, and on the same price basis when both are prices.",
           "kind": "expr"
         }
       ],
@@ -1546,11 +1558,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "Left side",
+          "meaning": "The first value compared, written on the left. Is above, is at least, is below and is at most take numbers; equals and does not equal also take text or yes/no values.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Right side",
+          "meaning": "The value the left side is compared with: the same kind of value, and on the same price basis when both are prices.",
           "kind": "expr"
         }
       ],
@@ -1567,11 +1583,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "Left side",
+          "meaning": "The first value compared, written on the left. Is above, is at least, is below and is at most take numbers; equals and does not equal also take text or yes/no values.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Right side",
+          "meaning": "The value the left side is compared with: the same kind of value, and on the same price basis when both are prices.",
           "kind": "expr"
         }
       ],
@@ -1588,11 +1608,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "Left side",
+          "meaning": "The first value compared, written on the left. Is above, is at least, is below and is at most take numbers; equals and does not equal also take text or yes/no values.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Right side",
+          "meaning": "The value the left side is compared with: the same kind of value, and on the same price basis when both are prices.",
           "kind": "expr"
         }
       ],
@@ -1609,11 +1633,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "Left side",
+          "meaning": "The first value compared, written on the left. Is above, is at least, is below and is at most take numbers; equals and does not equal also take text or yes/no values.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Right side",
+          "meaning": "The value the left side is compared with: the same kind of value, and on the same price basis when both are prices.",
           "kind": "expr"
         }
       ],
@@ -1630,11 +1658,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "Left side",
+          "meaning": "The first value compared, written on the left. Is above, is at least, is below and is at most take numbers; equals and does not equal also take text or yes/no values.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Right side",
+          "meaning": "The value the left side is compared with: the same kind of value, and on the same price basis when both are prices.",
           "kind": "expr"
         }
       ],
@@ -1651,11 +1683,15 @@
         {
           "name": "value",
           "required": true,
+          "title": "Value",
+          "meaning": "The value looked for in the list.",
           "kind": "expr"
         },
         {
           "name": "items",
           "required": true,
+          "title": "Listed values",
+          "meaning": "The values it may equal, from 1 to 1,000, all the same kind as the value: numbers, text or yes/no values.",
           "kind": "literal_list",
           "min_items": 1
         }
@@ -1672,6 +1708,8 @@
         {
           "name": "items",
           "required": true,
+          "title": "Conditions",
+          "meaning": "The true-or-false conditions it joins, from 1 to 200.",
           "kind": "expr_list",
           "min_items": 1
         }
@@ -1688,6 +1726,8 @@
         {
           "name": "items",
           "required": true,
+          "title": "Conditions",
+          "meaning": "The true-or-false conditions it joins, from 1 to 200.",
           "kind": "expr_list",
           "min_items": 1
         }
@@ -1704,6 +1744,8 @@
         {
           "name": "item",
           "required": true,
+          "title": "Condition",
+          "meaning": "The true-or-false condition it turns around.",
           "kind": "expr"
         }
       ],
@@ -1719,11 +1761,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "First number",
+          "meaning": "The first number, written on the left.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Second number",
+          "meaning": "The second number, written on the right. With plus and minus the two numbers are on one price basis or one has none; with times at most one is a price; with divided by the second is a plain number or a price on the first number's basis.",
           "kind": "expr"
         }
       ],
@@ -1740,11 +1786,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "First number",
+          "meaning": "The first number, written on the left.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Second number",
+          "meaning": "The second number, written on the right. With plus and minus the two numbers are on one price basis or one has none; with times at most one is a price; with divided by the second is a plain number or a price on the first number's basis.",
           "kind": "expr"
         }
       ],
@@ -1761,11 +1811,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "First number",
+          "meaning": "The first number, written on the left.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Second number",
+          "meaning": "The second number, written on the right. With plus and minus the two numbers are on one price basis or one has none; with times at most one is a price; with divided by the second is a plain number or a price on the first number's basis.",
           "kind": "expr"
         }
       ],
@@ -1782,11 +1836,15 @@
         {
           "name": "left",
           "required": true,
+          "title": "First number",
+          "meaning": "The first number, written on the left.",
           "kind": "expr"
         },
         {
           "name": "right",
           "required": true,
+          "title": "Second number",
+          "meaning": "The second number, written on the right. With plus and minus the two numbers are on one price basis or one has none; with times at most one is a price; with divided by the second is a plain number or a price on the first number's basis.",
           "kind": "expr"
         }
       ],
@@ -1803,6 +1861,8 @@
         {
           "name": "args",
           "required": true,
+          "title": "Values",
+          "meaning": "The values, from 2 to 50, in order. They are all the same kind, and the prices among them are on one price basis.",
           "kind": "expr_list",
           "min_items": 2
         }
@@ -1819,6 +1879,8 @@
         {
           "name": "args",
           "required": true,
+          "title": "Values",
+          "meaning": "The values, from 2 to 50, in order. They are all the same kind, and the prices among them are on one price basis.",
           "kind": "expr_list",
           "min_items": 2
         }
@@ -1835,6 +1897,8 @@
         {
           "name": "arg",
           "required": true,
+          "title": "Number",
+          "meaning": "The number whose sign is dropped.",
           "kind": "expr"
         }
       ],
@@ -1850,11 +1914,15 @@
         {
           "name": "base",
           "required": true,
+          "title": "Base",
+          "meaning": "The number raised to a power. It may be a price, and the result has no price basis.",
           "kind": "expr"
         },
         {
           "name": "exponent",
           "required": true,
+          "title": "Exponent",
+          "meaning": "The power to raise the base to, such as 2 to square it or 0.5 for its square root.",
           "kind": "expr"
         }
       ],
@@ -1870,6 +1938,8 @@
         {
           "name": "arg",
           "required": true,
+          "title": "Value",
+          "meaning": "The value tested, of any kind.",
           "kind": "expr"
         }
       ],
@@ -1885,6 +1955,8 @@
         {
           "name": "args",
           "required": true,
+          "title": "Values",
+          "meaning": "The values, from 2 to 50, in order. They are all the same kind, and the prices among them are on one price basis.",
           "kind": "expr_list",
           "min_items": 2
         }
@@ -1901,16 +1973,22 @@
         {
           "name": "when",
           "required": true,
+          "title": "Condition",
+          "meaning": "The true-or-false condition that chooses the value.",
           "kind": "expr"
         },
         {
           "name": "then",
           "required": true,
+          "title": "Value if true",
+          "meaning": "The value when the condition is true: the same kind as the value if false, and on the same price basis when both are prices.",
           "kind": "expr"
         },
         {
           "name": "otherwise",
           "required": true,
+          "title": "Value if false",
+          "meaning": "The value when the condition is false.",
           "kind": "expr"
         }
       ],
@@ -1926,11 +2004,25 @@
         {
           "name": "of",
           "required": true,
+          "title": "Number ranked",
+          "meaning": "The number each stock is ranked by. It can't contain another percentile rank.",
           "kind": "expr"
         },
         {
           "name": "direction",
           "required": true,
+          "title": "Direction",
+          "meaning": "Which end ranks 1: desc gives 1 to the highest number, asc to the lowest.",
+          "value_text": [
+            {
+              "value": "desc",
+              "title": "Highest = 1"
+            },
+            {
+              "value": "asc",
+              "title": "Lowest = 1"
+            }
+          ],
           "kind": "enum",
           "values": [
             "asc",
@@ -1940,6 +2032,8 @@
         {
           "name": "within",
           "required": false,
+          "title": "Within each group",
+          "meaning": "Optionally, a field of the stock's row, such as its sector, whose groups are each ranked on their own. Left empty, every stock the query passes is ranked together.",
           "kind": "literal"
         }
       ],
@@ -1955,6 +2049,8 @@
         {
           "name": "of",
           "required": true,
+          "title": "Adjusted price",
+          "meaning": "A split-adjusted or total-return price to convert. A raw price, or a number with no price basis, can't be used.",
           "kind": "expr"
         }
       ],
@@ -1970,11 +2066,16 @@
         {
           "name": "of",
           "required": true,
+          "title": "Value",
+          "meaning": "The value to read as it was before. A raw price can't be used, since a split in between would change it.",
           "kind": "expr"
         },
         {
           "name": "sessions",
           "required": true,
+          "title": "Sessions",
+          "unit": "sessions",
+          "meaning": "How far back to look, in the stock's own sessions ending at the data date: a whole number from 1 to 504, or a number parameter. History inside history looks back at most 504 sessions in all.",
           "kind": "expr"
         }
       ],
@@ -1990,6 +2091,30 @@
         {
           "name": "fn",
           "required": true,
+          "title": "Function",
+          "meaning": "What to take over the sessions: mean, max, min, sum or std (population).",
+          "value_text": [
+            {
+              "value": "mean",
+              "title": "Average"
+            },
+            {
+              "value": "max",
+              "title": "Highest"
+            },
+            {
+              "value": "min",
+              "title": "Lowest"
+            },
+            {
+              "value": "sum",
+              "title": "Total"
+            },
+            {
+              "value": "std",
+              "title": "Standard deviation"
+            }
+          ],
           "kind": "enum",
           "values": [
             "mean",
@@ -2002,11 +2127,16 @@
         {
           "name": "of",
           "required": true,
+          "title": "Number",
+          "meaning": "The number taken over the sessions. A raw price can't be used, since a split inside them would change it.",
           "kind": "expr"
         },
         {
           "name": "sessions",
           "required": true,
+          "title": "Sessions",
+          "unit": "sessions",
+          "meaning": "How far back to look, in the stock's own sessions ending at the data date: a whole number from 1 to 504, or a number parameter. History inside history looks back at most 504 sessions in all.",
           "kind": "expr"
         }
       ],
@@ -2022,11 +2152,16 @@
         {
           "name": "when",
           "required": true,
+          "title": "Condition",
+          "meaning": "The true-or-false condition counted on each session.",
           "kind": "expr"
         },
         {
           "name": "sessions",
           "required": true,
+          "title": "Sessions",
+          "unit": "sessions",
+          "meaning": "How far back to look, in the stock's own sessions ending at the data date: a whole number from 1 to 504, or a number parameter. History inside history looks back at most 504 sessions in all.",
           "kind": "expr"
         }
       ],
@@ -2042,11 +2177,16 @@
         {
           "name": "when",
           "required": true,
+          "title": "Condition",
+          "meaning": "The true-or-false condition looked for, from the data date back.",
           "kind": "expr"
         },
         {
           "name": "sessions",
           "required": true,
+          "title": "Sessions",
+          "unit": "sessions",
+          "meaning": "How far back to look, in the stock's own sessions ending at the data date: a whole number from 1 to 504, or a number parameter. History inside history looks back at most 504 sessions in all.",
           "kind": "expr"
         }
       ],
@@ -2062,16 +2202,23 @@
         {
           "name": "when",
           "required": true,
+          "title": "Condition",
+          "meaning": "The true-or-false condition that picks the session.",
           "kind": "expr"
         },
         {
           "name": "of",
           "required": true,
+          "title": "Value",
+          "meaning": "The value read on that session. A raw price can't be used, since a split since then would change it.",
           "kind": "expr"
         },
         {
           "name": "sessions",
           "required": true,
+          "title": "Sessions",
+          "unit": "sessions",
+          "meaning": "How far back to look, in the stock's own sessions ending at the data date: a whole number from 1 to 504, or a number parameter. History inside history looks back at most 504 sessions in all.",
           "kind": "expr"
         }
       ],
