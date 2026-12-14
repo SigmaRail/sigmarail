@@ -46,7 +46,10 @@ def on(*names: str) -> dict[str, bool]:
       "src/sigmarail/sql/extensions/etf/contract.json"], on("python", "lean", "e2e", "e2e_lean")),
     # What a LEAN run loads.
     (["packages/sigmarail-spec/src/sigmarail_spec/lang/nodes.py"], on("python", "lean", "e2e", "e2e_lean")),
-    (["packages/sigmarail-spec/examples/v3/liquid-rs-leaders.json"], on("python", "lean", "e2e", "e2e_lean")),
+    # A LEAN run loads the examples, and the Studio tests render with them (#730).
+    (["packages/sigmarail-spec/examples/v3/liquid-rs-leaders.json"], on("python", "webapp", "lean", "e2e", "e2e_lean")),
+    # The Studio tests read the Spec's editing fixtures, such as the served authoring (#730).
+    (["packages/sigmarail-spec/tests/fixtures/editing/authoring.json"], on("python", "webapp", "e2e")),
     (["src/sigmarail/v3_capture.py"], on("python", "lean", "e2e", "e2e_lean")),
     (["src/sigmarail_lab/v3/runtime.py"], on("python", "lean", "e2e", "e2e_lean")),
     (["studio/sigmarail_studio_mcp/backtest_runner/runner.py"], on("python", "lean", "e2e", "e2e_lean")),
