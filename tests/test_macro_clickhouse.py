@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from sigmarail.config import get_schema_files
+from sigmarail.config import app_config, get_schema_files
 from sigmarail.database import _split_sql_statements, get_client
 from sigmarail.features import fred_rates, macro
 from sigmarail.query import query_dataset
@@ -183,6 +183,18 @@ def _series() -> str:
     return f"ZZ{uuid4().hex[:10].upper()}"
 
 
+@pytest.fixture
+def test_mode_config(tmp_path, monkeypatch) -> None:
+    """Make ``--mode test`` an accepted choice for the entry point on a machine with no test config.
+
+    The run keeps the connection the test session already holds: the mode does not change. The file
+    is empty, so if it were ever read, test mode would refuse its default database, ``sigmarail``.
+    """
+    assert app_config.mode == "test"
+    (tmp_path / "config-test.yaml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("SIGMARAIL_HOME", str(tmp_path))
+
+
 def _fake_fred(monkeypatch, bodies: dict[str, str | None]) -> list[tuple[str, float]]:
     """Replace the network: each series answers its body, or fails when its body is None."""
     calls: list[tuple[str, float]] = []
@@ -222,7 +234,7 @@ FIRST_FILE_ROWS = [
 
 
 def test_rates_entry_point_reports_a_failed_series_and_still_loads_the_next(
-    global_client, monkeypatch, capsys,
+    global_client, monkeypatch, capsys, test_mode_config,
 ) -> None:
     _apply_macro_schema(global_client)
     failing, loading = _series(), _series()
@@ -245,7 +257,9 @@ def test_rates_entry_point_reports_a_failed_series_and_still_loads_the_next(
     assert _values(global_client, loading) == FIRST_FILE_ROWS
 
 
-def test_rates_entry_point_loads_then_restarts_near_the_latest_date(global_client, monkeypatch, capsys) -> None:
+def test_rates_entry_point_loads_then_restarts_near_the_latest_date(
+    global_client, monkeypatch, capsys, test_mode_config,
+) -> None:
     _apply_macro_schema(global_client)
     series = _series()
     bodies = {series: FIRST_FILE.format(series=series)}
@@ -270,7 +284,9 @@ def test_rates_entry_point_loads_then_restarts_near_the_latest_date(global_clien
     ]
 
 
-def test_rates_dry_run_writes_nothing(global_client, monkeypatch, capsys) -> None:
+def test_rates_dry_run_writes_nothing(
+    global_client, monkeypatch, capsys, test_mode_config,
+) -> None:
     _apply_macro_schema(global_client)
     series = _series()
     _fake_fred(monkeypatch, {series: FIRST_FILE.format(series=series)})
@@ -284,7 +300,9 @@ def test_rates_dry_run_writes_nothing(global_client, monkeypatch, capsys) -> Non
     assert _values(global_client, series) == []
 
 
-def test_rates_entry_point_refuses_an_empty_or_header_only_answer(global_client, monkeypatch, capsys) -> None:
+def test_rates_entry_point_refuses_an_empty_or_header_only_answer(
+    global_client, monkeypatch, capsys, test_mode_config,
+) -> None:
     _apply_macro_schema(global_client)
     empty, header_only = _series(), _series()
     _fake_fred(monkeypatch, {empty: "", header_only: f"observation_date,{header_only}\n"})
