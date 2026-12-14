@@ -4,7 +4,8 @@ Every function here runs the document's query through :func:`compile_universe_qu
 statement a run's capture executes (``sigmarail.v3_capture.build_capture``), so the members
 shown are the members a run would capture on that session. The sector figures join each
 member's ``sector``, ``rs_rating`` and ``atr_14_pct`` from the screener row of the same
-session; the query itself is not changed. Read-only.
+session; the query itself is not changed. Each sector lists its members' tickers, so a client
+can filter the query's rows by sector without the query returning ``sector`` (#1207). Read-only.
 """
 
 from __future__ import annotations
@@ -174,7 +175,11 @@ def sector_counts(query_json: dict[str, Any], as_of: str, params: dict[str, Any]
 
 
 def sector_summary(query_json: dict[str, Any], as_of: str, params: dict[str, Any], *, client: Any) -> dict[str, Any]:
-    """Every member of one session by sector: count, and mean and quartiles of each metric."""
+    """Every member of one session by sector: count, tickers, and mean and quartiles of each metric.
+
+    ``tickers`` (sorted) is the sector's members by the same screener join that counts them, so a
+    filter by sector on the query's rows matches the count the summary shows (#1207).
+    """
     _, sql, values = compile_universe_query(query_json, as_of, params)
     metric_sql = ",\n".join(
         f"avgIf(toFloat64(m.{name}), isFinite(toFloat64(m.{name}))) AS {name}_mean, "
@@ -185,7 +190,8 @@ def sector_summary(query_json: dict[str, Any], as_of: str, params: dict[str, Any
     result = client.query(
         _joined(
             sql,
-            f"{_SECTOR} AS sector, grouping(sector) AS is_total, count() AS members, {metric_sql}",
+            f"{_SECTOR} AS sector, grouping(sector) AS is_total, count() AS members, "
+            f"arraySort(groupArray(toString(q.ticker))) AS tickers, {metric_sql}",
             "GROUP BY ROLLUP(sector) ORDER BY is_total DESC, members DESC, sector",
         ),
         parameters=values,
@@ -199,7 +205,7 @@ def sector_summary(query_json: dict[str, Any], as_of: str, params: dict[str, Any
         if int(row.get("is_total") or 0):
             total = entry
         else:
-            sectors.append({"sector": str(row["sector"]), **entry})
+            sectors.append({"sector": str(row["sector"]), "tickers": [str(t) for t in row["tickers"]], **entry})
     return {"as_of": as_of, "count": total["count"], "universe": total, "sectors": sectors}
 
 

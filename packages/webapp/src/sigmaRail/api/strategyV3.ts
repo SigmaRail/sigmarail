@@ -50,7 +50,11 @@ export type V3UniverseMembers = {
     as_of: string;
     count: number;
     universe: V3SectorMetrics;
-    sectors: Array<V3SectorMetrics & { sector: string }>;
+    /**
+     * Each sector with its members' tickers, by the screener row of the session: the rows filter
+     * by sector through these, so the query need not return `sector` (#1207).
+     */
+    sectors: Array<V3SectorMetrics & { sector: string; tickers: string[] }>;
   } | null;
 };
 

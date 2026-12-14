@@ -73,8 +73,8 @@ const MEMBERS: V3UniverseMembers = {
     count: 3,
     universe: { count: 3, rs_rating: metric(97), atr_14_pct: metric(4) },
     sectors: [
-      { sector: "Technology", count: 2, rs_rating: metric(98), atr_14_pct: metric(5) },
-      { sector: "Energy", count: 1, rs_rating: metric(95), atr_14_pct: null },
+      { sector: "Technology", count: 2, tickers: ["AAA", "BBB"], rs_rating: metric(98), atr_14_pct: metric(5) },
+      { sector: "Energy", count: 1, tickers: ["CCC"], rs_rating: metric(95), atr_14_pct: null },
     ],
   },
 };
@@ -199,6 +199,22 @@ test("a sector filters the rows; its members expand inline (#750)", async () => 
 
   fireEvent.click(within(sectorTable).getByRole("button", { name: "Show Technology members" }));
   expect(sectorTable.querySelector('[data-sector-members="Technology"]')).toHaveTextContent("AAA, BBB");
+});
+
+test("a sector filters the rows of a query that returns no sector, by the sector table's own members (#1207)", async () => {
+  // MEMBERS' rows carry ticker, rs_rating and close only: the sectors come from the summary.
+  renderResults();
+  const rows = await screen.findByTestId("v3-universe-rows");
+  await within(rows).findByText("CCC");
+  const sectorTable = screen.getByTestId("universe-sector-mix");
+  fireEvent.click(within(sectorTable).getByRole("button", { name: "Technology" }));
+  await waitFor(() => expect(within(rows).queryByText("CCC")).toBeNull());
+  expect(within(rows).getByText("AAA")).toBeTruthy();
+  expect(within(rows).getByText("BBB")).toBeTruthy();
+  expect(screen.getByText(/showing 2 in Technology/)).toBeTruthy();
+
+  fireEvent.click(within(sectorTable).getByRole("button", { name: "Show Energy members" }));
+  expect(sectorTable.querySelector('[data-sector-members="Energy"]')).toHaveTextContent("CCC");
 });
 
 test("a click on the chart picks the session for the sectors and rows", async () => {
