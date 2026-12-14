@@ -209,3 +209,11 @@ def test_schema_is_three_extension_objects() -> None:
     assert "CREATE TABLE IF NOT EXISTS ext_alpaca_price" in statements[0]
     assert "CREATE TABLE IF NOT EXISTS ext_alpaca_market_calendar" in statements[1]
     assert "CREATE VIEW IF NOT EXISTS ext_alpaca_price_65m" in statements[2]
+
+
+def test_command_line_defaults_to_the_consolidated_feed() -> None:
+    args = alpaca_bars._parser().parse_args([
+        "--session-date", "2026-11-06", "--symbols", "SPY",
+        "--studio-profile-id", "00000000-0000-0000-0000-000000000000", "--environment", "paper",
+    ])
+    assert args.feed == "sip"

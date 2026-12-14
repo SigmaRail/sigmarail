@@ -345,3 +345,78 @@ def test_rejected_credentials_are_not_retried_as_a_bad_symbol() -> None:
             ["AAA", "BBB"], start_utc=start, end_utc=end, credentials=CREDENTIALS,
             feed="sip", adjustment="raw", request_interval_seconds=0, session=Rejecting(),
         )
+
+
+class FakeCalendar:
+    """Serves only Alpaca's calendar, and fails on any other request."""
+
+    def __init__(self, sessions: list[tuple[str, str]]) -> None:
+        self.sessions = sessions
+        self.requests: list[dict] = []
+
+    def get(self, url: str, *, headers, params, timeout):
+        assert url.endswith("/v2/calendar"), f"calendar load requested {url}"
+        self.requests.append(dict(params))
+        return Response([{"date": day, "open": "09:30", "close": close} for day, close in self.sessions])
+
+
+def test_calendar_load_reports_without_writing_and_writes_no_bars() -> None:
+    calendar = FakeCalendar([("2003-11-28", "13:00"), ("2003-12-01", "16:00")])
+    client = FakeClient()
+    summary = intraday_bars.load_calendar(
+        client, credentials=CREDENTIALS, environment="paper",
+        start_date=date(2003, 11, 28), end_date=date(2003, 12, 1), session=calendar,
+    )
+    assert summary == {
+        "sessions_found": 2, "first_session": "2003-11-28", "last_session": "2003-12-01",
+        "early_closes": 1, "calendar_rows_written": 0,
+    }
+    assert client.inserts == []
+    assert calendar.requests == [{"start": "2003-11-28", "end": "2003-12-01", "date_type": "TRADING"}]
+
+    summary = intraday_bars.load_calendar(
+        client, credentials=CREDENTIALS, environment="paper",
+        start_date=date(2003, 11, 28), end_date=date(2003, 12, 1), write=True, session=calendar,
+    )
+    assert summary["calendar_rows_written"] == 2
+    assert {name for name, _rows, _columns in client.inserts} == {intraday_bars.CALENDAR_TABLE}
+    early = client.rows(intraday_bars.CALENDAR_TABLE)[0]
+    # 13:00 New York in November is 18:00 UTC.
+    assert early[0] == date(2003, 11, 28) and early[2] == datetime(2003, 11, 28, 18, 0, tzinfo=UTC)
+
+
+def test_calendar_load_fails_when_alpaca_returns_no_sessions() -> None:
+    with pytest.raises(alpaca_bars.AlpacaImportError, match="no trading sessions"):
+        intraday_bars.load_calendar(
+            FakeClient(), credentials=CREDENTIALS, environment="paper",
+            start_date=date(2003, 12, 25), end_date=date(2003, 12, 25), session=FakeCalendar([]),
+        )
+
+
+def test_calendar_command_dry_run_opens_no_database(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    calls: dict[str, object] = {}
+
+    def fake_load(client, **kwargs):
+        calls.update(kwargs, client=client)
+        return {"sessions_found": 1}
+
+    def no_client():
+        raise AssertionError("a dry run must not open ClickHouse")
+
+    # main() would switch the process-wide config to --mode's default (prod) and drop the test
+    # database settings that later tests read.
+    monkeypatch.setattr(intraday_bars, "process_shared_args", lambda args: None)
+    monkeypatch.setattr(intraday_bars, "get_runtime_alpaca_credentials", lambda: CREDENTIALS)
+    monkeypatch.setattr(intraday_bars, "get_client", no_client)
+    monkeypatch.setattr(intraday_bars, "load_calendar", fake_load)
+    assert intraday_bars.main(["calendar", "--start-date", "2000-01-01", "--end-date", "2018-12-31"]) == 0
+    assert calls["client"] is None and calls["write"] is False
+    assert calls["start_date"] == date(2000, 1, 1) and calls["end_date"] == date(2018, 12, 31)
+    assert "command=calendar mode=dry-run" in capsys.readouterr().out
+
+
+def test_calendar_command_rejects_a_reversed_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intraday_bars, "process_shared_args", lambda args: None)
+    monkeypatch.setattr(intraday_bars, "get_runtime_alpaca_credentials", lambda: CREDENTIALS)
+    with pytest.raises(SystemExit):
+        intraday_bars.main(["calendar", "--start-date", "2018-12-31", "--end-date", "2000-01-01"])
