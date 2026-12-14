@@ -1,6 +1,6 @@
 # 0120. The query API serves optional modules' declared datasets; FRED daily rates carry the date they are posted
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-14, [#1230](https://github.com/SigmaRail/sigmarail/pull/1230)), by the Lead (ADR 0065 rule 8); the Need is the owner's direct request (#1228)
 - **Date:** 2026-12-14
 - **Context doc:** [contracts.md](../architecture/contracts.md), ClickHouse tables and transforms, and GraphQL operations and SigmaRail MCP tools (`RunSigmaRailCoreQuery` passes the query through); `docs/QUERY_API.md`; `docs/OPTIONAL_DATA_MODULES.md`. Applies 0021 (source field names), 0096 rule 1 (data date under `at_close`) and 0071 rule 5's standard (known by the close). Issue #1228, pull request #1230.
 - **Need:** the owner's request of 2026-12-14 to bring FRED's 2-year Treasury yield into SigmaRail nightly with the load and populate tooling, filed by the owner as [#1228](https://github.com/SigmaRail/sigmarail/issues/1228) for a regime study's rate test. Not a #33 milestone gap.
