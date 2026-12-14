@@ -105,6 +105,8 @@ def build_v3_run_package(
 
 def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mapping[str, Any]) -> StagedProject:
     """Stage the maintained lab source as a version 3 project with its run package."""
+    from sigmarail_lab.v3.run_package import write_run_package
+
     staged = stage_lean_project(lean_root, job_id=job_id, strategy_id=ir_id)
     project = staged.root
     config_path = project / "config.json"
@@ -113,7 +115,8 @@ def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mappi
     # ADR 0007: LEAN parameters carry only run identity, given on the command line.
     config["parameters"] = {}
     config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    (project / RUN_PACKAGE_FILE).write_text(json.dumps(dict(package), indent=2, sort_keys=True), encoding="utf-8")
+    # Issue #1234: written piece by piece; indented, the text was built whole at several times its size.
+    write_run_package(project / RUN_PACKAGE_FILE, package)
     return staged
 
 

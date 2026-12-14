@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import tracemalloc
 from datetime import date
 
 import pytest
@@ -19,6 +21,7 @@ from sigmarail_lab.v3.decision import (
 from sigmarail_lab.v3.run_package import (
     RunPackageError,
     build_run_package,
+    canonical_json,
     content_hash,
     load_run_package,
     parse_run_package,
@@ -101,6 +104,67 @@ def test_loader_requires_identity_and_stays_in_project(tmp_path):
         resolve_package_path(tmp_path, "")
     with pytest.raises(RunPackageError, match="outside"):
         resolve_package_path(tmp_path, "../escape.json")
+
+
+#: Deeper than the pieces are walked, with an empty dict and list, a tuple, integer keys and
+#: a character outside ASCII; its canonical text, written out by hand.
+NESTED = {"b": {"z": [1, 2.5, (3, "\u00e9")], "a": {}}, "a": [{"y": {"deep": [True, None]}, "x": []}],
+          "n": {2: "two", 1: "one"}}
+NESTED_CANONICAL = '{"a":[{"x":[],"y":{"deep":[true,null]}}],"b":{"a":{},"z":[1,2.5,[3,"\u00e9"]]},"n":{"1":"one","2":"two"}}'
+
+
+def test_canonical_pieces_join_to_the_canonical_text_and_hash_its_bytes():
+    from sigmarail_lab.v3.run_package import canonical_json_pieces
+
+    pieces = list(canonical_json_pieces(NESTED))
+    assert len(pieces) > 1
+    assert "".join(pieces) == NESTED_CANONICAL
+    assert content_hash(NESTED) == "sha256:" + hashlib.sha256(NESTED_CANONICAL.encode("utf-8")).hexdigest()
+
+
+def _wide_capture(dates=200, tickers=200) -> dict:
+    """A capture shaped like a wide run's: few members, many held others on every date."""
+    days = [f"2008-{1 + d // 28:02d}-{1 + d % 28:02d}" for d in range(dates)]
+    row = lambda t, d: {"ticker": f"T{t:04d}", "close": 10.0 + t + d / 100, "rank": t, "in_universe": False}
+    return {"kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker", "close", "rank"],
+            "members": {day: [row(0, d)] for d, day in enumerate(days)},
+            "others": {day: {f"T{t:04d}": row(t, d) for t in range(1, tickers)} for d, day in enumerate(days)},
+            "query_sql_hash": "sha256:q"}
+
+
+def _peak_bytes(call) -> tuple[object, int]:
+    tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        base = tracemalloc.get_traced_memory()[0]
+        result = call()
+        return result, tracemalloc.get_traced_memory()[1] - base
+    finally:
+        tracemalloc.stop()
+
+
+def test_hashing_a_capture_holds_one_date_of_text_not_the_whole_capture():
+    """Issue #1234: the hash was over one string of the whole capture and its encoded copy."""
+    capture = _wide_capture()
+    text = canonical_json(capture)
+    assert len(text) > 2_500_000
+    digest, peak = _peak_bytes(lambda: content_hash(capture))
+    assert digest == "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+    assert peak < len(text) // 10
+
+
+def test_a_written_package_is_its_canonical_text_and_loads_with_its_hashes(tmp_path):
+    from sigmarail_lab.v3.run_package import write_run_package
+
+    package = build_run_package(STRATEGY, {"target": 0.95}, RUN_SPEC, _wide_capture())
+    path = tmp_path / "run-package.json"
+    _, peak = _peak_bytes(lambda: write_run_package(path, package))
+    text = path.read_text(encoding="utf-8")
+    assert text == canonical_json(package)
+    assert peak < len(text) // 10
+    loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
+    assert dict(loaded.hashes) == package["hashes"]
+    assert loaded.capture == json.loads(json.dumps(package["capture"]))
 
 
 def _context(*, session, close, equity, quantity=0, orders=()):

@@ -28,7 +28,7 @@ from sigmarail_lab.live.paper_runner import (
     listed,
     produce_due,
 )
-from sigmarail_lab.v3.run_package import parse_run_package
+from sigmarail_lab.v3.run_package import canonical_json, parse_run_package
 from tests.test_v3_pyramiding import _pyramid_doc
 
 NOW = datetime(2026, 12, 11, 23, 0, tzinfo=timezone.utc)
@@ -169,6 +169,8 @@ def test_a_start_stages_the_package_and_launches_the_named_container(setup):
     assert (spec.mode, spec.cash, spec.benchmark, spec.brokerage.model, spec.start) == (
         "paper", 25000.0, "SPY", "alpaca", date(2026, 12, 14))  # Friday 11th: Monday's session
     assert package.capture["members"] == {}  # every date comes from a session file
+    # Issue #1234: written as the canonical text its hashes are over, not indented.
+    assert folder.package_path.read_text(encoding="utf-8") == canonical_json(folder.package())
     assert (folder.project / "main.py").read_text() == "# v3 entry\n"
     config = json.loads((folder.project / "config.json").read_text())
     assert config["algorithm-type-name"] == "SigmaRailV3Algorithm"

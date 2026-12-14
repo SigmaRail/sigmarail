@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import gc
 import json
 import sys
 import types
+import weakref
 from datetime import date
 from pathlib import Path
 
@@ -113,6 +115,8 @@ def test_lean_command_carries_only_the_two_run_package_parameters(tmp_path):
 
 
 def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
+    from sigmarail_lab.v3.run_package import canonical_json
+
     package = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="clickhouse:h:8123/db")
     staged = v3_jobs.stage_v3_project(tmp_path, job_id="job-v3", ir_id="spy", package=package)
 
@@ -121,6 +125,8 @@ def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
     assert config["parameters"] == {}
     assert (staged.root / "main.py").read_text() == (staged.root / "sigmarail_lab/v3/lean_main.py").read_text()
     assert json.loads((staged.root / "run-package.json").read_text()) == package
+    # Issue #1234: written as the canonical text its hashes are over, not indented.
+    assert (staged.root / "run-package.json").read_text() == canonical_json(package)
 
 
 def test_v3_jobs_never_detach(tmp_path, monkeypatch):
@@ -158,8 +164,26 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", models)
     launched = {}
 
+    # Issue #1234: once the package is on disk the worker lets go of its capture while LEAN runs.
+    class _Rows(list):
+        pass
+
+    build = v3_jobs.build_v3_run_package
+    held = {}
+
+    def _build(*args, **kwargs):
+        package = build(*args, **kwargs)
+        rows = _Rows(package["capture"]["members"]["2024-12-02"])
+        package["capture"]["members"]["2024-12-02"] = rows
+        held["rows"] = weakref.ref(rows)
+        return package
+
+    monkeypatch.setattr(v3_jobs, "build_v3_run_package", _build)
+
     class _Proc:
         def __init__(self, cmd, cwd, stdout, stderr):
+            gc.collect()
+            launched["capture_released"] = held["rows"]() is None
             launched["cmd"] = cmd
             launched["lean_config"] = json.loads(Path(cmd[cmd.index("--lean-config") + 1]).read_text())
             out = tmp_path / cmd[cmd.index("--output") + 1]
@@ -177,6 +201,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     result = runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
 
     assert result["status"] == "done", result
+    assert launched["capture_released"] is True
     assert statuses[0] == "running" and statuses[-1] == "done"
     # Issue #135: the capture reports its stage, progress and a heartbeat before LEAN starts.
     stages = [u.get("stage") for u in updates]
