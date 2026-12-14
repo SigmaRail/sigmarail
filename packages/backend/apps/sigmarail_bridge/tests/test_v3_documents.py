@@ -267,6 +267,10 @@ def test_v3_authoring_metadata_is_served(user, tenant, tenant_membership_factory
     body = response.json()
     assert [s["slot"] for s in body["slots"]] == ["universe", "alpha", "portfolio", "risk", "execution"]
     assert {a["type"] for a in body["actions"]} >= {"insight", "target_weight", "set_stop", "order"}
+    # ADR 0088: each node's text and group pass through unchanged.
+    lag = next(n for n in body["nodes"] if n["type"] == "lag")
+    assert lag["title"] == "Value some sessions ago" and lag["group"] == "history" and lag["example"]
+    assert "history" in {g["id"] for g in body["node_groups"]}
 
 
 def test_v3_validate_returns_path_diagnostics_without_saving(user, tenant, tenant_membership_factory):
