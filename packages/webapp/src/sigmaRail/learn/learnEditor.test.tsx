@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -87,6 +87,25 @@ describe("Learn targets on the strategy editor (#684)", () => {
     for (const topic of ["field:pos.stop", "action:set_stop", "namespace:pos"]) expect(SERVED.topics[topic]!.definition).toBeTruthy();
     // No glossary is served yet (#682), so those parts make no target.
     expect(container.querySelector('[data-learn^="glossary:"]')).toBeNull();
+  });
+
+  it("makes each operator picker a node topic; it opens beside the other members of its group (ADR 0088, #730)", () => {
+    const { container } = renderRisk(true, SERVED);
+    openAll(container);
+    const picker = container.querySelector('[data-learn="node:lt"]')!;
+    expect(picker.tagName).toBe("SELECT");
+    expect(container.querySelector('[data-learn="node:is_known"]')).not.toBeNull();
+    fireEvent.click(picker);
+    const sidecar = within(screen.getByTestId("learn-sidecar"));
+    const node = (type: string) => authoring.nodes.find((n) => n.type === type)!;
+    const compare = authoring.node_groups!.find((g) => g.id === "compare")!;
+    expect(sidecar.getByRole("heading", { name: node("lt").title })).toBeTruthy();
+    expect(sidecar.getByTestId("learn-definition").textContent).toBe(node("lt").meaning);
+    expect(sidecar.getByTestId("learn-example").textContent).toBe(node("lt").example);
+    const siblings = within(sidecar.getByRole("region", { name: compare.title }));
+    expect(siblings.getAllByRole("button").map((b) => b.textContent)).toEqual(
+      authoring.nodes.filter((n) => n.group === "compare" && n.type !== "lt").map((n) => n.title),
+    );
   });
 
   it("shows a formula's value as its description, not as … (#688 review)", () => {

@@ -167,7 +167,9 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
   const nodes = useMemo(() => authoring.nodes.filter((n) => fits(n, expect)), [authoring.nodes, expect]);
   const meta = value ? authoring.nodes.find((n) => n.type === value.type) : undefined;
 
-  const typeSelect = (
+  const typeSelect = learnNode(
+    value?.type,
+    (path && view?.descriptions[path]) || undefined,
     <select
       aria-label={label ?? "Expression type"}
       data-path={path}
@@ -180,12 +182,11 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
     >
       <option value="">{!value && expect === "number" ? "or an expression…" : "Choose…"}</option>
       {nodes.map((n) => (
-        <option key={n.type} value={n.type} title={`Exact name: ${n.type}`}>
-          {/* The node's served title or word, never its type alone (#1004). */}
-          {n.type === "ref" ? "field" : n.type === "lit" ? "value" : servedLabel(nodeName(authoring, n.type))}
+        <option key={n.type} value={n.type} title={[n.meaning, n.example, `Exact name: ${n.type}`].filter(Boolean).join("\n")}>
+          {nodeChoiceLabel(n)}
         </option>
       ))}
-    </select>
+    </select>,
   );
 
   // An empty number is a number box first; an expression is the second choice (#863).
@@ -238,16 +239,19 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
       )}
       data-depth={depth}
     >
-      <span className="inline-flex items-center gap-1">
-        {typeSelect}
-        <button
-          type="button"
-          aria-label="Remove expression"
-          className="px-1 text-[11px] text-ink-muted hover:text-danger"
-          onClick={() => onChange(null)}
-        >
-          ×
-        </button>
+      <span className="inline-flex flex-col">
+        <span className="inline-flex items-center gap-1">
+          {typeSelect}
+          <button
+            type="button"
+            aria-label="Remove expression"
+            className="px-1 text-[11px] text-ink-muted hover:text-danger"
+            onClick={() => onChange(null)}
+          >
+            ×
+          </button>
+        </span>
+        <NodeCaption node={meta} />
       </span>
       {meta.fields.map((field) => {
         const current = value[field.name];
@@ -350,6 +354,46 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
         }
         return null;
       })}
+    </span>
+  );
+}
+
+/**
+ * A node as the picker lists it: its served title, with the Spec's word or symbol after it when that
+ * reads differently, e.g. "Plus (+)" but "Is above" (ADR 0088 rule 3, #730). A server that sends no
+ * title gives the word, else the exact name marked (#1004).
+ */
+export function nodeChoiceLabel(node: NodeMeta): string {
+  const label = servedLabel(nodeName({ nodes: [node] }, node.type));
+  return node.title && node.label && node.label.toLowerCase() !== node.title.toLowerCase() ? `${label} (${node.label})` : label;
+}
+
+/** The node picker as a Learn target: its `node:<type>` topic, with this expression's sentence as its value. */
+function learnNode(type: string | undefined, value: string | undefined, select: ReactElement): ReactElement {
+  return type ? (
+    <Learnable topic={`node:${type}`} value={value}>
+      {select}
+    </Learnable>
+  ) : (
+    select
+  );
+}
+
+/**
+ * One line under a node picker: the node's served meaning, e.g. "True when the left number is
+ * greater than the right one" (ADR 0088 rule 3, #730). The width is the picker's own, so the line
+ * never pushes the operands aside; hover shows the whole meaning and the worked example, and Learn
+ * has the node's topic.
+ */
+function NodeCaption({ node }: { node: NodeMeta }) {
+  if (!node.meaning) return null;
+  return (
+    <span
+      className="block w-0 min-w-full truncate text-[10px] leading-tight text-ink-muted"
+      data-testid="node-description"
+      title={[node.meaning, node.example].filter(Boolean).join("\n")}
+    >
+      {node.meaning}
     </span>
   );
 }

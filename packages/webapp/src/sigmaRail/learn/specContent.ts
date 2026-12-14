@@ -6,8 +6,11 @@
  * - ADR 0083: glossary entries, `{id, term, definition, records, fields, see_also}`.
  * - ADR 0081: each slot's `fixed` behaviours, `{id, text, records}`, beside its `question`.
  *
+ * - ADR 0088: each expression node's `{title, meaning, example, group}` and the `node_groups`
+ *   table (served on `v3_authoring()`, #728).
+ *
  * Topic ids: `slot:<slot>`, `field:<ns>.<name>`, `action:<type>`, `action:<type>.<field>`,
- * `namespace:<ns>`, `model:<model>.<field>` and `glossary:<id>`.
+ * `namespace:<ns>`, `model:<model>.<field>`, `node:<type>` and `glossary:<id>`.
  */
 import type { V3Authoring, V3SlotProfile } from "../components/strategyV3/v3Document";
 import type { LearnContent, LearnFixed, LearnRecord, LearnTopic } from "./types";
@@ -17,6 +20,8 @@ export type SpecFieldText = SpecText & { ns: string; name: string; see_also?: st
 export type SpecActionText = SpecText & { type: string; fields?: (SpecText & { name: string })[]; see_also?: string[] };
 export type SpecNamespaceText = SpecText & { ns: string };
 export type SpecModelFieldText = SpecText & { model: string; name: string; see_also?: string[] };
+export type SpecNodeText = { type: string; title?: string; meaning?: string; example?: string; group?: string };
+export type SpecNodeGroup = { id: string; title: string; meaning?: string };
 export type SpecGlossaryEntry = {
   id: string;
   term: string;
@@ -47,6 +52,9 @@ export type SpecTeaching = {
   models?: SpecModelFieldText[];
   glossary?: SpecGlossaryEntry[];
   slots?: SpecSlotText[];
+  /** Expression nodes in the Spec's order, and the groups they are taught in (ADR 0088). */
+  nodes?: SpecNodeText[];
+  nodeGroups?: SpecNodeGroup[];
 };
 
 const unitLine = (text: SpecText) => (text.unit ? `Unit: ${text.unit}` : undefined);
@@ -75,6 +83,7 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
     for (const f of a.fields ?? []) put(textTopic(`action:${a.type}.${f.name}`, f.name, f, [`action:${a.type}`]));
   }
   for (const m of spec.models ?? []) put(textTopic(`model:${m.model}.${m.name}`, m.name, m, m.see_also));
+  for (const topic of nodeTopics(spec.nodes ?? [], spec.nodeGroups ?? [])) put(topic);
   for (const s of spec.slots ?? []) {
     if (s.profile) {
       for (const topic of slotProfileTopics(s.slot, s.question, s.profile)) put(topic);
@@ -110,6 +119,26 @@ export function learnContentFromSpec(spec: SpecTeaching): LearnContent {
   return { topics, groupFields: spec.groupFields };
 }
 
+/**
+ * One `node:<type>` topic per expression node (ADR 0088 rule 3, #730): its served title, meaning
+ * and example. A node in a served group links to the group's other members, in the Spec's order,
+ * under the group's title, so *Is at least* sits beside *Is above* and *Is at most*.
+ */
+function nodeTopics(nodes: SpecNodeText[], groups: SpecNodeGroup[]): LearnTopic[] {
+  return nodes.map((n) => {
+    const group = n.group ? groups.find((g) => g.id === n.group) : undefined;
+    const siblings = group ? nodes.filter((o) => o.group === group.id && o.type !== n.type).map((o) => `node:${o.type}`) : [];
+    return {
+      id: `node:${n.type}`,
+      title: n.title ?? n.type,
+      definition: n.meaning,
+      example: n.example,
+      group: group ? { title: group.title, meaning: group.meaning } : undefined,
+      records: [],
+      related: siblings,
+    };
+  });
+}
 
 /**
  * A slot's served profile as Learn topics (#810): `slot:<slot>` is "What <slot> does", with the
@@ -194,7 +223,9 @@ const SLOT_TITLES: Record<string, string> = {
  * The text the authoring payload serves: each field's, action's, action field's and
  * namespace's `title`, `unit` and `meaning` (ADR 0082, #680), and each slot's `question` and
  * `fixed` behaviours (ADR 0081, #656). An older server without them falls back to the field
- * `description` and the action `doc`, and a slot it serves no text for gets no topic.
+ * `description` and the action `doc`, and a slot it serves no text for gets no topic. Each
+ * expression node's `title`, `meaning`, `example` and `group` and the `node_groups` table
+ * (ADR 0088, #728) make the `node:<type>` topics.
  */
 export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching {
   const served = authoring as V3Authoring & {
@@ -235,6 +266,8 @@ export function specTeachingFromAuthoring(authoring: V3Authoring): SpecTeaching 
       unit: f.unit,
       meaning: f.meaning ?? f.description,
     })),
+    nodes: authoring.nodes.map((n) => ({ type: n.type, title: n.title, meaning: n.meaning, example: n.example, group: n.group })),
+    nodeGroups: authoring.node_groups,
     actions: authoring.actions.map((a) => ({
       type: a.type,
       title: a.title,
