@@ -2,7 +2,7 @@
  * The chart grid the Screener and Strategy → Universe share (#1142 item 7, #1197): a card per
  * result row, in the rows' order, and the List / Chart grid switch.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { fetchScreenSparklines } from "../../api/screens";
 import type { ChartOrigin } from "../../routes";
@@ -12,6 +12,12 @@ import type { V3Authoring, V3Query } from "../strategyV3/v3Document";
 import { MiniSparklineCard } from "./MiniSparklineCard";
 
 export type ResultsView = "list" | "grid";
+
+/**
+ * Tickers per price-line request: a page of results (Show more adds 25), well under the server's
+ * 100. A page asked for once isn't asked for again when Show more adds the next (#1197).
+ */
+const SPARKLINE_BATCH = 25;
 
 /** Strategy → Universe keeps its view in the address as `results=grid` (#1197). */
 export const RESULTS_VIEW_PARAM = "results";
@@ -78,16 +84,23 @@ export function ScreenCards({
 }) {
   const { priceField, ratingField, absent } = fields;
   const tickers = [...new Set(rows.map((row) => String(row.ticker ?? "").trim().toUpperCase()).filter(Boolean))];
-  const sparklines = useQuery({
-    queryKey: ["screen-sparklines", asOf, tickers],
-    queryFn: () => fetchScreenSparklines(tickers, asOf),
-    enabled: Boolean(asOf) && tickers.length > 0,
-    staleTime: 600_000,
+  const batches: string[][] = [];
+  for (let i = 0; i < tickers.length; i += SPARKLINE_BATCH) batches.push(tickers.slice(i, i + SPARKLINE_BATCH));
+  const sparklines = useQueries({
+    queries: batches.map((batch) => ({
+      queryKey: ["screen-sparklines", asOf, batch],
+      queryFn: () => fetchScreenSparklines(batch, asOf),
+      enabled: Boolean(asOf),
+      staleTime: 600_000,
+    })),
   });
+  // Each card reads the request its ticker was in.
+  const batchOf = new Map(tickers.map((ticker, i) => [ticker, sparklines[Math.floor(i / SPARKLINE_BATCH)]!]));
   return (
     <div data-testid="screen-cards" className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 180px), 1fr))" }}>
       {rows.map((row, idx) => {
         const ticker = String(row.ticker ?? "").trim().toUpperCase();
+        const lines = batchOf.get(ticker);
         const card: RankedRow = {
           ...(row as RankedRow),
           ticker,
@@ -99,9 +112,9 @@ export function ScreenCards({
             key={`${ticker}-${idx}`}
             row={card}
             rank={idx + 1}
-            sparkline={sparklines.data?.series[ticker] ?? []}
-            sparklineLoading={sparklines.isLoading}
-            sparklineError={sparklines.error instanceof Error ? sparklines.error.message : null}
+            sparkline={lines?.data?.series[ticker] ?? []}
+            sparklineLoading={lines?.isLoading ?? false}
+            sparklineError={lines?.error instanceof Error ? lines.error.message : null}
             onClick={() => open(ticker)}
             tickerLink={{ asOf, from: chartOrigin, title: `${ticker} summary for ${asOf}; open in a new tab for the full chart`, onOpen: open }}
             absent={absent}
