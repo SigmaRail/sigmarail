@@ -30,6 +30,39 @@
       "module": "macro",
       "name": "ext_macro_economic_daily",
       "schema_file": "191-schema-macro-economic-daily.sql"
+    },
+    {
+      "columns": [
+        {
+          "comment": "Observation date: the day the yield is for. FRED observation_date (CSV) or date (API).",
+          "name": "date",
+          "type": "Date32"
+        },
+        {
+          "comment": "FRED series ID, for example DGS2 (2-year Treasury constant-maturity yield). FRED series_id.",
+          "name": "series_id",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "comment": "Yield in percent, as FRED publishes it. FRED value (API) or the series column (CSV). Days without a value are not stored.",
+          "name": "value",
+          "type": "Float64"
+        },
+        {
+          "comment": "First weekday after date on which FRED lists a value for the series. The Federal Reserve has posted this row's value by 4:15 pm ET on this day, after the close, so a decision on a session reads only rows whose available_date is before that session.",
+          "name": "available_date",
+          "type": "Date32"
+        },
+        {
+          "comment": "Time this row was loaded. Of two rows for the same series and date, the later load is kept.",
+          "name": "loaded_at",
+          "type": "DateTime"
+        }
+      ],
+      "kind": "external_extension",
+      "module": "macro",
+      "name": "ext_macro_rates_daily",
+      "schema_file": "192-schema-macro-rates-daily.sql"
     }
   ]
 }

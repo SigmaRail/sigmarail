@@ -11,16 +11,26 @@ def _fake_command(path: Path, body: str) -> None:
 
 
 def _run_daily_update(
-    tmp_path: Path, *, fail_load: bool = False, alpaca_credentials: str | None = None, fail_intraday: bool = False,
+    tmp_path: Path,
+    *,
+    fail_load: bool = False,
+    alpaca_credentials: str | None = None,
+    fail_intraday: bool = False,
+    fail_fred: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     _fake_command(
         fake_bin / "python",
         'case "$*" in *sigmarail.intraday_bars*) echo "intraday $*" >> "$SIGMARAIL_UPDATE_CALL_LOG"; '
-        'exit "${FAIL_INTRADAY:-0}";; esac; exit 0',
+        'exit "${FAIL_INTRADAY:-0}";; '
+        '*sigmarail.features.macro*) echo "fred $*" >> "$SIGMARAIL_UPDATE_CALL_LOG"; '
+        'exit "${FAIL_FRED:-0}";; esac; exit 0',
     )
     _fake_command(fake_bin / "flock", "exit 0")
+    # Record notifications as the Mac would show them, on any host, without showing them.
+    _fake_command(fake_bin / "uname", "echo Darwin")
+    _fake_command(fake_bin / "osascript", 'echo "$2" >> "$SIGMARAIL_UPDATE_NOTIFY_LOG"')
     _fake_command(
         fake_bin / "sigmarail-load",
         'echo load >> "$SIGMARAIL_UPDATE_CALL_LOG"; [ "${FAIL_LOAD:-0}" = 0 ]',
@@ -36,8 +46,10 @@ def _run_daily_update(
             "SIGMARAIL_VENV": str(tmp_path / "no-venv"),
             "SIGMARAIL_LOG_DIR": str(tmp_path / "logs"),
             "SIGMARAIL_UPDATE_CALL_LOG": str(calls),
+            "SIGMARAIL_UPDATE_NOTIFY_LOG": str(tmp_path / "notifications.log"),
             "FAIL_LOAD": "1" if fail_load else "0",
             "FAIL_INTRADAY": "1" if fail_intraday else "0",
+            "FAIL_FRED": "1" if fail_fred else "0",
             "SIGMARAIL_ALPACA_CREDENTIALS_FILE": "",
         }
     )
@@ -49,11 +61,15 @@ def _run_daily_update(
     return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, check=False)
 
 
-def test_daily_update_runs_load_then_populate(tmp_path):
+FRED_CALL = "fred -m sigmarail.features.macro rates --mode prod --write"
+
+
+def test_daily_update_runs_load_then_populate_then_fred_rates(tmp_path):
     result = _run_daily_update(tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ["load", "populate"]
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ["load", "populate", FRED_CALL]
+    assert "Completed: FRED rates" in result.stdout
 
 
 def test_daily_update_skips_populate_after_load_failure(tmp_path):
@@ -70,6 +86,7 @@ def test_daily_update_loads_alpaca_bars_last_when_credentials_are_granted(tmp_pa
     assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
         "load",
         "populate",
+        FRED_CALL,
         "intraday -m sigmarail.intraday_bars alpaca --mode prod --recent-days 7 --skip-if-unconfigured --write",
     ]
 
@@ -80,3 +97,18 @@ def test_alpaca_failure_is_reported_without_failing_the_sharadar_update(tmp_path
     assert result.returncode == 0, result.stderr
     assert "Failed: Alpaca five-minute bars" in result.stderr
     assert "completed successfully" in result.stdout
+
+
+def test_fred_rates_failure_warns_without_failing_the_sharadar_update(tmp_path):
+    result = _run_daily_update(tmp_path, alpaca_credentials="{}", fail_fred=True)
+
+    assert result.returncode == 0, result.stderr
+    assert "Failed: FRED rates (exit 1)" in result.stderr
+    assert "completed successfully" in result.stdout
+    # The later Alpaca step still runs.
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines()[-1].startswith("intraday ")
+    assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
+        'display notification "FRED rates failed to load; Sharadar data is updated" '
+        'with title "SigmaRail update warning"',
+        'display notification "Sharadar data and metrics updated" with title "SigmaRail update complete"',
+    ]

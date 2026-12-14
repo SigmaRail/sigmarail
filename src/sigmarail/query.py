@@ -1,4 +1,5 @@
-"""Schema-bound, read-only queries over the built-in SigmaRail core module."""
+"""Schema-bound, read-only queries over the SigmaRail core module and the module datasets that
+optional data modules declare in their manifests."""
 from __future__ import annotations
 
 import hashlib
@@ -22,8 +23,15 @@ from sigmarail_spec.data_query import (
 )
 
 _SPEC_DIR = Path(__file__).resolve().parent / "spec"
+_EXTENSIONS_DIR = Path(__file__).resolve().parent / "sql" / "extensions"
+CORE_MODULE_ID = "sigmarail.core"
 _IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 _MAX_QUERY_LIMIT = 1000
+_PUBLISHED_AFTER_DATE = (
+    "This dataset's values are published after the date they are for, so an as-of date would return values"
+    " not known on that date. Use start_date and end_date, and filter available_date to dates before your"
+    " decision date."
+)
 
 
 # #604: the lineage manifest is about 1 MB and one screen compile looked it up hundreds of times,
@@ -32,14 +40,15 @@ _MAX_QUERY_LIMIT = 1000
 _JSON_CACHE: dict[str, tuple[int, dict[str, Any]]] = {}
 
 
-def _read_json(name: str) -> dict[str, Any]:
-    path = _SPEC_DIR / name
+def _read_json(name: str, base: Path | None = None) -> dict[str, Any]:
+    path = (_SPEC_DIR if base is None else base) / name
+    key = name if base is None else str(path)
     version = path.stat().st_mtime_ns
-    cached = _JSON_CACHE.get(name)
+    cached = _JSON_CACHE.get(key)
     if cached is not None and cached[0] == version:
         return cached[1]
     document = json.loads(path.read_text(encoding="utf-8"))
-    _JSON_CACHE[name] = (version, document)
+    _JSON_CACHE[key] = (version, document)
     return document
 
 
@@ -55,36 +64,121 @@ def _datasets() -> dict[str, dict[str, Any]]:
     return {row["dataset_id"]: row for row in _module_manifest()["datasets"]}
 
 
+def _extension_catalogs() -> dict[str, dict[str, Any]]:
+    """Queryable datasets of the optional modules, keyed by module ID (``sigmarail.<module>``).
+
+    A module offers a table to the query API only by listing it under ``datasets`` in its
+    manifest, with the time key, as-of semantics, source IDs and a classification for every
+    column; names and types come from the module's generated contract. Module datasets have
+    no declared joins. A dataset whose values are published after the date they are for
+    names the column holding the publication date as ``available_key`` (ADR 0120).
+    """
+    modules = _read_json("modules.json", _EXTENSIONS_DIR)["modules"]
+    catalogs: dict[str, dict[str, Any]] = {}
+    for module, entry in sorted(modules.items()):
+        manifest = _read_json(f"{module}/{entry['manifest']}", _EXTENSIONS_DIR)
+        declared = manifest.get("datasets") or []
+        if not declared:
+            continue
+        contract = {row["name"]: row for row in _read_json(f"{module}/{entry['contract']}", _EXTENSIONS_DIR)["tables"]}
+        module_id = f"sigmarail.{module}"
+        datasets: dict[str, dict[str, Any]] = {}
+        tables: dict[str, dict[str, Any]] = {}
+        for item in declared:
+            table = contract.get(item["table"])
+            if table is None:
+                raise RuntimeError(f"module {module!r} declares dataset table {item['table']!r} missing from its contract")
+            available_key = item.get("available_key")
+            if available_key is not None and all(column["name"] != available_key for column in table["columns"]):
+                raise RuntimeError(
+                    f"module {module!r} gives available_key {available_key!r}, which is not a column of {item['table']}"
+                )
+            classification = item["classification"]
+            roots = list(item["source_ids"])
+            columns = []
+            for column in table["columns"]:
+                kind = classification.get(column["name"])
+                if kind is None:
+                    raise RuntimeError(f"module {module!r} gives no classification for {item['table']}.{column['name']}")
+                columns.append(
+                    {
+                        "id": f"sigmarail.field.{table['name']}.{column['name']}.{column['name']}",
+                        "name": column["name"],
+                        "type": column["type"],
+                        "comment": column.get("comment", ""),
+                        "classification": kind,
+                        "lineage_roots": [] if kind == "operational_metadata" else roots,
+                    }
+                )
+            dataset_id = f"{module_id}.{table['name']}"
+            datasets[dataset_id] = {
+                **{key: value for key, value in item.items() if key != "classification"},
+                "dataset_id": dataset_id,
+            }
+            tables[table["name"]] = {
+                "name": table["name"],
+                "kind": table["kind"],
+                "direct_inputs": [],
+                "lineage_roots": roots,
+                "columns": columns,
+            }
+        catalogs[module_id] = {"datasets": datasets, "tables": tables, "joins": []}
+    return catalogs
+
+
+def _catalog(module_id: str) -> dict[str, Any]:
+    """Datasets, tables and declared joins one query module may read."""
+    if module_id == CORE_MODULE_ID:
+        return {"datasets": _datasets(), "tables": _core_tables(), "joins": _module_manifest()["joins"]}
+    catalog = _extension_catalogs().get(module_id)
+    if catalog is None:
+        raise ValueError(f"unknown query module {module_id!r}")
+    return catalog
+
+
+def _table_roots(table: dict[str, Any]) -> list[str]:
+    return table["sharadar_roots"] if "sharadar_roots" in table else table["lineage_roots"]
+
+
 def list_datasets() -> dict[str, Any]:
     """Return compact table inventory and owning module IDs for MCP catalog use."""
-    tables = _core_tables()
-    datasets = _datasets()
     rows = []
-    for dataset_id, item in sorted(datasets.items()):
-        table = tables[item["table"]]
-        rows.append(
-            {
-                "module_id": "sigmarail.core",
-                "dataset_id": dataset_id,
-                "table": item["table"],
-                "kind": table["kind"],
-                "frequency": item["frequency"],
-                "entity_grain": item["entity_grain"],
-                "column_count": len(table["columns"]),
-                "lineage_roots": table["sharadar_roots"],
-            }
-        )
-    return {"module_id": "sigmarail.core", "count": len(rows), "datasets": rows}
+    catalogs = {CORE_MODULE_ID: _catalog(CORE_MODULE_ID), **_extension_catalogs()}
+    for module_id, catalog in catalogs.items():
+        for dataset_id, item in sorted(catalog["datasets"].items()):
+            table = catalog["tables"][item["table"]]
+            rows.append(
+                {
+                    "module_id": module_id,
+                    "dataset_id": dataset_id,
+                    "table": item["table"],
+                    "kind": table["kind"],
+                    "frequency": item["frequency"],
+                    "entity_grain": item["entity_grain"],
+                    "column_count": len(table["columns"]),
+                    "lineage_roots": _table_roots(table),
+                }
+            )
+    return {"module_id": CORE_MODULE_ID, "count": len(rows), "datasets": rows}
+
+
+def _find_dataset(dataset_id: str) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
+    for module_id, catalog in {CORE_MODULE_ID: _catalog(CORE_MODULE_ID), **_extension_catalogs()}.items():
+        item = catalog["datasets"].get(dataset_id)
+        if item is not None:
+            return module_id, item, catalog["tables"]
+    return None
 
 
 def describe_dataset(dataset_id: str) -> dict[str, Any]:
-    """Describe one core dataset and its SQL-generated columns/lineage."""
-    item = _datasets().get(str(dataset_id).strip())
-    if item is None:
+    """Describe one core or module dataset and its SQL-generated columns/lineage."""
+    found = _find_dataset(str(dataset_id).strip())
+    if found is None:
         raise ValueError(f"unknown core dataset: {dataset_id!r}")
-    table = _core_tables().get(item["table"])
+    module_id, item, tables = found
+    table = tables.get(item["table"])
     if table is None:
-        raise RuntimeError(f"core module references missing SQL table {item['table']!r}")
+        raise RuntimeError(f"{module_id} references missing SQL table {item['table']!r}")
     fields = [
         {
             "field_id": column["id"],
@@ -96,16 +190,21 @@ def describe_dataset(dataset_id: str) -> dict[str, Any]:
         }
         for column in table["columns"]
     ]
-    return {
-        "module_id": "sigmarail.core",
+    described = {
+        "module_id": module_id,
         "dataset_id": dataset_id,
         "table": table["name"],
         "frequency": item["frequency"],
         "entity_grain": item["entity_grain"],
         "time_key": item["time_key"],
         "as_of_semantics": item["as_of_semantics"],
+    }
+    if "available_key" in item:
+        described["available_key"] = item["available_key"]
+    return {
+        **described,
         "direct_inputs": table["direct_inputs"],
-        "lineage_roots": table["sharadar_roots"],
+        "lineage_roots": _table_roots(table),
         "fields": fields,
     }
 
@@ -137,9 +236,13 @@ def explain_field(table_name: str, field_name: str) -> dict[str, Any]:
 
 
 def _column_index() -> dict[str, tuple[str, str, dict[str, Any]]]:
+    return _catalog_columns(_datasets(), _core_tables())
+
+
+def _catalog_columns(
+    datasets: dict[str, dict[str, Any]], tables: dict[str, dict[str, Any]]
+) -> dict[str, tuple[str, str, dict[str, Any]]]:
     out: dict[str, tuple[str, str, dict[str, Any]]] = {}
-    tables = _core_tables()
-    datasets = _datasets()
     for dataset_id, dataset in datasets.items():
         table = tables[dataset["table"]]
         for column in table["columns"]:
@@ -262,15 +365,16 @@ def compile_query(
     include_ordering: bool = True,
     include_limits: bool = True,
 ) -> tuple[str, dict[str, Any]]:
-    """Validate IDs against the generated core module catalog and compile bounded SELECT SQL."""
+    """Validate IDs against the query module's catalog and compile bounded SELECT SQL."""
     query = request if isinstance(request, DataQueryV1) else DataQueryV1.model_validate(request)
-    if query.module_id != "sigmarail.core":
-        raise ValueError("the core query executor accepts module_id='sigmarail.core' only")
-    datasets = _datasets()
+    catalog = _catalog(query.module_id)
+    datasets = catalog["datasets"]
     if query.dataset_id not in datasets:
-        raise ValueError(f"unknown core dataset {query.dataset_id!r}")
+        if query.module_id == CORE_MODULE_ID:
+            raise ValueError(f"unknown core dataset {query.dataset_id!r}")
+        raise ValueError(f"unknown dataset {query.dataset_id!r} in module {query.module_id!r}")
 
-    relations = {row["id"]: row for row in _module_manifest()["joins"]}
+    relations = {row["id"]: row for row in catalog["joins"]}
     selected_datasets = [query.dataset_id]
     for join in query.joins:
         relation = relations.get(join.relationship_id)
@@ -282,7 +386,7 @@ def compile_query(
 
     aliases = {dataset_id: f"d{index}" for index, dataset_id in enumerate(selected_datasets)}
     allowed = set(selected_datasets)
-    columns = _column_index()
+    columns = _column_index() if query.module_id == CORE_MODULE_ID else _catalog_columns(datasets, catalog["tables"])
     params: dict[str, Any] = {}
     projections: list[str] = []
     result_names: set[str] = set()
@@ -353,6 +457,9 @@ def compile_query(
         )
 
     predicates: list[str] = []
+    if query.as_of_date and first.get("available_key"):
+        # ADR 0120: the value for a date is published after the close of its available_date.
+        raise ValueError(_PUBLISHED_AFTER_DATE)
     if query.as_of_date or query.start_date:
         time_key = first.get("time_key")
         if not time_key or first.get("as_of_semantics") == "unspecified":
@@ -465,7 +572,7 @@ def query_dataset(
         ]
         query_hash = hashlib.sha256(sql.encode("utf-8")).hexdigest()
         return {
-            "module_id": "sigmarail.core",
+            "module_id": query.module_id,
             "dataset_id": query.dataset_id,
             "query_hash": query_hash,
             "columns": list(result.column_names),
