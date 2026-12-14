@@ -31,6 +31,12 @@ interface MiniSparklineCardProps {
    * it doesn't return leaves its spot empty, with this hint; one it returns with no value reads unknown.
    */
   absent?: { price?: string | null; rating?: string | null };
+  /**
+   * The backtest's (or the after-rules preview's) verdict for this stock on the session (#1197):
+   * true says "Included", false says "Excluded" and dims the card, the words of the results
+   * table's Included column. Absent or null, the card shows no mark, as in the Screener's grid.
+   */
+  verdict?: boolean | null;
 }
 
 /**
@@ -61,6 +67,7 @@ export function MiniSparklineCard({
   onClick,
   tickerLink,
   absent,
+  verdict = null,
 }: MiniSparklineCardProps) {
   const ticker = String(row.ticker ?? "");
 
@@ -91,7 +98,12 @@ export function MiniSparklineCard({
   return (
     <div
       onClick={onClick}
-      className="group relative flex flex-col rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-surface-raised transition-all cursor-pointer overflow-hidden"
+      data-testid="screen-card"
+      data-verdict={verdict === true ? "included" : verdict === false ? "excluded" : undefined}
+      className={cn(
+        "group relative flex flex-col rounded-xl border border-line bg-surface hover:border-accent/50 hover:bg-surface-raised transition-all cursor-pointer overflow-hidden",
+        verdict === false && "opacity-50",
+      )}
     >
       {/* Header: rank + ticker + bookmark */}
       <div className="flex items-start justify-between px-3 pt-2.5 pb-1">
@@ -132,7 +144,20 @@ export function MiniSparklineCard({
             <p className="text-[10px] text-ink-muted truncate max-w-[120px] leading-tight">{companyName}</p>
           </div>
         </div>
-        <BookmarkButton ticker={ticker} />
+        <div className="flex shrink-0 items-center gap-1">
+          {verdict === true || verdict === false ? (
+            <span
+              data-testid="card-verdict"
+              className={cn(
+                "rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+                verdict ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-surface-sunk text-ink-muted",
+              )}
+            >
+              {verdict ? "Included" : "Excluded"}
+            </span>
+          ) : null}
+          <BookmarkButton ticker={ticker} />
+        </div>
       </div>
 
       {/* Sparkline */}

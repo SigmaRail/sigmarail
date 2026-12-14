@@ -413,6 +413,7 @@ function ScreenCards({
   priceField,
   ratingField,
   absent,
+  verdictOf,
 }: {
   rows: Record<string, unknown>[];
   asOf: string;
@@ -421,6 +422,8 @@ function ScreenCards({
   priceField: string | null;
   ratingField: string | null;
   absent: { price: string | null; rating: string | null };
+  /** A row's backtest verdict (#1197); without it, cards carry no Included/Excluded mark. */
+  verdictOf?: (row: Record<string, unknown>) => boolean | null;
 }) {
   const tickers = [...new Set(rows.map((row) => String(row.ticker ?? "").trim().toUpperCase()).filter(Boolean))];
   const sparklines = useQuery({
@@ -450,6 +453,7 @@ function ScreenCards({
             onClick={() => open(ticker)}
             tickerLink={{ asOf, from: chartOrigin, title: `${ticker} summary for ${asOf}; open in a new tab for the full chart`, onOpen: open }}
             absent={absent}
+            verdict={verdictOf ? verdictOf(row) : null}
           />
         );
       })}
