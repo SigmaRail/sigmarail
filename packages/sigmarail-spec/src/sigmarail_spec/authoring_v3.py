@@ -5,7 +5,8 @@ derived from the models and tables that validation uses, so the UI cannot drift 
 contract: slot rules from ``SLOT_RULES`` (ADR 0006), actions from ``ACTION_TYPES`` (ADR 0005),
 expression nodes from ``NODE_TYPES``, state fields from ``STATE_FIELDS`` (ADR 0012), market and
 regime fields (ADR 0033) and screener fields from the generated screener catalog. Fields,
-actions, action fields and namespaces carry a ``title``, ``unit`` and ``meaning`` (ADR 0082).
+actions, action fields and namespaces carry a ``title``, ``unit`` and ``meaning`` (ADR 0082);
+nodes carry a ``title``, ``meaning``, ``example`` and ``group`` (ADR 0088).
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from .document import (
     Schedule,
 )
 from .lang import FieldSpec
-from .lang.nodes import NODE_TYPES, Expr, Node
+from .lang.nodes import NODE_GROUPS, NODE_TYPES, Expr, Node
 from .lang.screener import screener_catalog
 from .rules import ACTION_TYPES, NAMESPACE_TEXT, SLOT_RULES, SLOTS, Rule
 from .rules.slot_profiles import profile_json
@@ -156,6 +157,10 @@ def _node(cls: type[Node]) -> dict[str, Any]:
     word = getattr(cls, "word", None) or getattr(cls, "symbol", None)
     if isinstance(word, str):
         out["label"] = word
+    # ADR 0088 rules 1 and 3: the node's plain text and its group (amended 2026-12-14).
+    out["title"], out["meaning"], out["group"] = cls.title, cls.meaning, cls.group
+    if cls.example:
+        out["example"] = cls.example
     return out
 
 
@@ -225,6 +230,8 @@ def v3_authoring() -> dict[str, Any]:
             for action_type in sorted(action_by_type)
         ],
         "nodes": [_node(cls) for cls in NODE_TYPES],
+        # ADR 0088 (amended 2026-12-14): each node group, so a node's topic can show its siblings.
+        "node_groups": [{"id": g.id, "title": g.title, "meaning": g.meaning} for g in NODE_GROUPS],
         "namespaces": [
             {"ns": t.ns, "title": t.title, "meaning": t.meaning} for t in NAMESPACE_TEXT.values()
         ],
