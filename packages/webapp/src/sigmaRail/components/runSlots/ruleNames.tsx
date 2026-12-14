@@ -14,6 +14,19 @@ type Labels = Map<RuleSlot, Map<string, string>>;
 const RuleLabels = createContext<Labels | null>(null);
 
 /**
+ * Whether the run's rules can be named by their labels: "labels" when the strategy version the run
+ * used is the one that can be read, "changed" when the strategy has changed since, "unreadable"
+ * when the run recorded no version or it couldn't be read, null while it is being read.
+ */
+export type RuleNamesStatus = "labels" | "changed" | "unreadable" | null;
+
+const RuleNamesState = createContext<RuleNamesStatus>(null);
+
+export function useRuleNamesStatus(): RuleNamesStatus {
+  return useContext(RuleNamesState);
+}
+
+/**
  * Names the rules of one slot. Rule ids are unique within a slot only (Alpha and Universe may
  * both have `a1`), so a rule is looked up in its own slot's rules.
  */
@@ -74,5 +87,18 @@ export function RunRuleNames({ irId, runHash, children }: { irId?: string | null
     if (!data || !runHash || data.ir_content_hash !== runHash || !isV3Document(data.spec)) return null;
     return ruleLabels(data.spec);
   }, [detail.data, runHash]);
-  return <RuleLabels.Provider value={labels}>{children}</RuleLabels.Provider>;
+  const status: RuleNamesStatus = !irId || !runHash || detail.isError
+    ? "unreadable"
+    : !detail.data
+      ? null
+      : detail.data.ir_content_hash !== runHash
+        ? "changed"
+        : isV3Document(detail.data.spec)
+          ? "labels"
+          : "unreadable";
+  return (
+    <RuleNamesState.Provider value={status}>
+      <RuleLabels.Provider value={labels}>{children}</RuleLabels.Provider>
+    </RuleNamesState.Provider>
+  );
 }

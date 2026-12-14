@@ -86,7 +86,9 @@ AREAS: dict[str, tuple[str, ...]] = {
     # webapp-libs: the bundled schema and the types generated from it are checked here (#928).
     "webapp": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*", "package.json",
                "pnpm-lock.yaml", "pnpm-workspace.yaml", "nx.json", "tsconfig*.json",
-               "packages/sigmarail-spec/src/sigmarail_spec/data/*"),
+               "packages/sigmarail-spec/src/sigmarail_spec/data/*",
+               # The Studio tests render with the Spec's examples and editing fixtures (#730).
+               "packages/sigmarail-spec/examples/*", "packages/sigmarail-spec/tests/fixtures/*"),
     "lean": LEAN,
     # The stack the end-to-end tests build (deploy/compose.e2e.yml).
     "e2e": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*",

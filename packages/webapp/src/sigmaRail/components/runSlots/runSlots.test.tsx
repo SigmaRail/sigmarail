@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { fetchRunFacts, type RunFacts } from "../../api/runFacts";
 import { RunAlphaTab } from "./RunAlphaTab";
 import { RunPortfolioTab } from "./RunPortfolioTab";
-import { alphaSessionSummary, alphaTickerOutcome, decisionOutcome, portfolioSessionSummary } from "./runSlotModel";
+import { alphaSessionSummary, alphaTickerOutcome, decisionOutcome, insightSessions, portfolioSessionSummary } from "./runSlotModel";
 import { formatDate } from "../../lib/format";
 
 jest.mock("../../api/runFacts", () => ({ fetchRunFacts: jest.fn() }));
@@ -55,7 +55,7 @@ const ALPHA_ROWS = [
         symbol: "CCC",
         rules: [
           { id: "a1", status: "false", unknown: [], skipped: null, effects: [] },
-          { id: "a2", status: "matched", unknown: [], skipped: null, effects: [insight("up", 10)] },
+          { id: "a2", status: "matched", unknown: [], skipped: null, effects: [insight("up", 2.5)] },
         ],
         stopped_by: "a2",
       },
@@ -80,6 +80,10 @@ describe("run slot model (#330)", () => {
     const outcome = alphaTickerOutcome(ALPHA_ROWS[0]!.traces[0] as never);
     expect(outcome).toMatchObject({ signalRule: "a1", insight: { direction: "up", period_days: 20, setup: "breakout" }, alsoTrue: ["a2"] });
     expect(alphaTickerOutcome(ALPHA_ROWS[0]!.traces[1] as never)).toMatchObject({ signalRule: null, unknown: [{ id: "a2", paths: ["row.eps_growth"] }] });
+  });
+
+  it("counts an insight's life in sessions as the runtime does: rounded half to even, at least 1 (#1215)", () => {
+    expect([10, 2.5, 3.5, 2.6, 0.4, 0].map(insightSessions)).toEqual([10, 2, 4, 3, 1, 1]);
   });
 
   it("maps recorded allocation statuses to taken, held, scaled, skipped or exited", () => {
@@ -152,12 +156,12 @@ describe("RunAlphaTab (#330)", () => {
     fireEvent.click(within(table).getByRole("button", { name: "2 Nov 2026" }));
     const session = screen.getByTestId("alpha-session");
     const aaa = session.querySelector('[data-alpha-ticker="AAA"]')!;
-    expect(aaa).toHaveTextContent("signal from rule a1 · up · 20 days · setup breakout");
+    expect(aaa).toHaveTextContent("signal from rule a1 · up · 20 sessions · setup breakout");
     expect(aaa).toHaveTextContent("Also true, shadowed by rule a1: rule a2");
     const bbb = session.querySelector('[data-alpha-ticker="BBB"]')!;
     expect(bbb).toHaveTextContent("No rule matched: no new insight.");
     expect(bbb).toHaveTextContent("Rule a2 could not be decided: no value for row.eps_growth.");
-    expect(session.querySelector('[data-alpha-ticker="CCC"]')).toHaveTextContent("signal from rule a2 · up · 10 days");
+    expect(session.querySelector('[data-alpha-ticker="CCC"]')).toHaveTextContent("signal from rule a2 · up · 2 sessions");
     expect(screen.getByText(/values each rule compared are not recorded for this run/)).toBeTruthy();
 
     fireEvent.click(within(table).getByRole("button", { name: "3 Nov 2026" }));
