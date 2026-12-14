@@ -40,13 +40,15 @@ const SLOT_LABELS: Record<DecisionSlot, string> = {
   execution: "Execution",
 };
 
-/** How far back the signal behind an entry is looked for: one read of 260 sessions. */
-const SIGNAL_REACH_DAYS = 380;
+/** How far back the signal behind an entry is looked for: within one page of 260 sessions. */
+const SIGNAL_REACH_DAYS = 370;
 /** How far before its first fill an entry's decision is looked for. */
 const ENTRY_REACH_DAYS = 10;
 
-function addDays(iso: string, days: number): string {
+/** A date `days` after an ISO date, as an ISO date; the input back when it isn't a date. */
+export function addDays(iso: string, days: number): string {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
@@ -108,6 +110,10 @@ export async function readTradeDecisions(run: string, ticker: string, firstFill:
     readView(run, "execution", ticker, addDays(firstFill, -ENTRY_REACH_DAYS), firstFill),
     readView(run, "alpha", ticker, addDays(firstFill, -SIGNAL_REACH_DAYS), firstFill),
   ]);
+  // A later page that failed here could hide the entry or its signal: read again rather than
+  // start the list from an older one.
+  const broke = execution.error ?? alpha.error;
+  if (broke != null) throw broke;
   const entry = findEntry(execution.rows, ticker, firstFill);
   const start = entry
     ? startSession(alpha.rows, ticker, entry)
@@ -173,6 +179,8 @@ function range(first: string, last: string, count: number): string {
   return count > 1 ? `${formatDate(first)} – ${formatDate(last)} · ${count} sessions` : formatDate(first);
 }
 
+/** A 44 px tap area below 1024 px wide, where the panel is tapped (designer review, #1212). */
+const TAP = "max-lg:h-11 max-lg:min-w-11";
 const box = "mt-2 rounded border border-dashed border-line px-2.5 py-3 text-[10px] text-ink-muted";
 const note = "mt-2 rounded border border-line/70 bg-surface-raised px-2.5 py-2 text-[10px] text-ink-muted";
 
@@ -219,12 +227,12 @@ export function TradeDecisionsPanel({
           {read ? (
             <button
               type="button"
-              className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-line text-[9px] font-semibold text-ink-muted hover:text-ink"
+              className={`inline-flex shrink-0 items-center justify-center text-ink-muted hover:text-ink lg:h-4 lg:w-4 max-lg:-my-3.5 max-lg:-ml-3 ${TAP}`}
               aria-label="About this list"
               aria-expanded={hintOpen}
               onClick={() => setHintOpen((open) => !open)}
             >
-              ?
+              <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-line text-[9px] font-semibold">?</span>
             </button>
           ) : null}
         </h2>
@@ -242,17 +250,17 @@ export function TradeDecisionsPanel({
       ) : view.kind === "failed" ? (
         <div className={box} role="alert">
           <p>Couldn't read this run's decisions for {ticker}: {reasonOf(view.error)}. Try again; the trade's prices and fills above are not affected.</p>
-          <Button type="button" variant="outline" size="sm" className="mt-2 h-7 px-2 text-[10px]" onClick={onRetry} disabled={retrying}>Retry</Button>
+          <Button type="button" variant="outline" size="sm" className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={onRetry} disabled={retrying}>Retry</Button>
         </div>
       ) : (
         <>
           {view.partial ? (
             <div className={note} role="alert">
               <p>Showing decisions up to {formatDate(view.partial.lastRead)}. The rest couldn't be read: {reasonOf(view.partial.error)}.</p>
-              <Button type="button" variant="outline" size="sm" className="mt-2 h-7 px-2 text-[10px]" onClick={onRetry} disabled={retrying}>Retry</Button>
+              <Button type="button" variant="outline" size="sm" className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={onRetry} disabled={retrying}>Retry</Button>
             </div>
           ) : null}
-          {view.failure?.session && view.lastSession ? (
+          {view.failure?.session && view.lastSession && (end == null || view.lastSession < end) ? (
             <p className={note}>
               The run stopped with an error on {formatDate(view.failure.session)}, so its record holds no decisions for {ticker} after {formatDate(view.lastSession)}.
             </p>

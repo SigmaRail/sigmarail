@@ -23,7 +23,7 @@ import {
   type TraceRule,
   type UniverseTrace,
 } from "../runSlots/runSlotModel";
-import { reasonWords, weightPct } from "../runSlots/portfolioWords";
+import { OUTCOME_WORDS, reasonWords, weightPct } from "../runSlots/portfolioWords";
 import { formatDate, formatMoney, formatNumber, formatPercent, plural } from "../../lib/format";
 import { skipReasonWords } from "../../lib/skipReasonWords";
 
@@ -207,7 +207,7 @@ function membership(trace: UniverseTrace | null): Member {
 
 function universeEntries(rows: SlotRow[], baseline: SlotRow | null, w: TradeWindow, words: DecisionWords): Raw[] {
   const out: Raw[] = [];
-  let before: Member | null = baseline && baseline.skipped == null ? membership(traceFor(baseline, w.ticker) as UniverseTrace | null) : null;
+  let before: Member | null = baseline ? membership(traceFor(baseline, w.ticker) as UniverseTrace | null) : null;
   rows.forEach((row, index) => {
     if (row.skipped != null) return;
     const trace = traceFor(row, w.ticker) as UniverseTrace | null;
@@ -217,7 +217,7 @@ function universeEntries(rows: SlotRow[], baseline: SlotRow | null, w: TradeWind
       if (now === "in") {
         const rule = trace!.rules?.find((r) => r.status === "matched" && (r.effects ?? []).some((e) => e.kind === "include")) ??
           trace!.rules?.find((r) => r.status === "matched");
-        out.push({ ...base, sentence: rule ? `Entered the Universe, by ${words.rule("universe", rule.id)}.` : "Entered the Universe.", values: valuesOf(rule, words) });
+        out.push({ ...base, sentence: rule ? `Entered the Universe, by ${words.rule("universe", rule.id)}.` : "Entered the Universe: in the query's results.", values: valuesOf(rule, words) });
       } else if (now === "absent") {
         out.push({ ...base, sentence: "Left the Universe: no longer in the query's results.", values: [] });
       } else {
@@ -236,18 +236,34 @@ function universeEntries(rows: SlotRow[], baseline: SlotRow | null, w: TradeWind
   return out;
 }
 
+type Signal = { direction: string; setup: string | null };
+
 function alphaEntries(rows: SlotRow[], w: TradeWindow, words: DecisionWords): Raw[] {
   const out: Raw[] = [];
-  const repeats: string[] = [];
+  // The signal the entry acted on: the latest listed on or before the entry session. After the
+  // entry, only a signal with its direction and setup is a repeat; a new insight replaces the
+  // live one (ADR 0040), so any other is listed as its own entry.
+  let entrySignal: Signal | null = null;
+  let repeats: Raw & { last: string; count: number } | null = null;
   rows.forEach((row, index) => {
     const trace = traceFor(row, w.ticker);
     if (!trace) return;
     const outcome = alphaTickerOutcome(trace);
     if (outcome.signalRule && outcome.insight) {
-      if (row.session > w.entry) {
-        repeats.push(row.session);
+      const direction = outcome.insight.direction ?? "";
+      const setup = outcome.insight.setup ?? null;
+      if (row.session <= w.entry) entrySignal = { direction, setup };
+      const held = row.session > w.entry;
+      if (held && entrySignal && entrySignal.direction === direction && entrySignal.setup === setup) {
+        if (repeats) {
+          repeats.last = row.session;
+          repeats.count += 1;
+        } else {
+          repeats = { slot: "alpha", session: row.session, index, sentence: "Signalled again while held.", reason: null, values: [], groups: false, last: row.session, count: 1 };
+          out.push(repeats);
+        }
       } else {
-        const direction = outcome.insight.direction ?? "";
+        if (held) repeats = null;
         const sessions = outcome.insight.period_days != null ? plural(insightSessions(outcome.insight.period_days), "session") : null;
         out.push({
           slot: "alpha",
@@ -261,32 +277,19 @@ function alphaEntries(rows: SlotRow[], w: TradeWindow, words: DecisionWords): Ra
     }
     out.push(...unknownEntries("alpha", row, index, trace, words));
   });
-  if (repeats.length) {
-    out.push({
-      slot: "alpha",
-      session: repeats[0]!,
-      index: -1,
-      sentence: `Signalled again on ${plural(repeats.length, "session")} while held, ${formatDate(repeats[0]!)} to ${formatDate(repeats[repeats.length - 1]!)}.`,
-      reason: null,
-      values: [],
-      groups: false,
-      ...{ last: repeats[repeats.length - 1]!, count: repeats.length },
-    } as Raw);
-  }
   return out;
 }
-
-const OUTCOME_WORDS = { taken: "Taken", held: "Held", scaled: "Scaled", skipped: "Skipped", exited: "Exited" } as const;
 
 function portfolioEntries(rows: SlotRow[], w: TradeWindow, words: DecisionWords): Raw[] {
   const out: Raw[] = [];
   rows.forEach((row, index) => {
     const allocation = (row.allocation ?? null) as { decisions?: AllocationDecision[] } | null;
-    for (const d of allocation?.decisions ?? []) {
-      if (d.symbol !== w.ticker || d.status === "kept") continue;
-      const outcome = decisionOutcome(d.status, d.weight);
-      if (!outcome) continue;
-      const weighted = outcome === "taken" || outcome === "scaled";
+    // The allocation can record the ticker more than once (capped, then scaled); as on the
+    // Portfolio tab, its last decision is where it ended up.
+    const d = (allocation?.decisions ?? []).filter((x) => x.symbol === w.ticker).pop();
+    const outcome = d && d.status !== "kept" ? decisionOutcome(d.status, d.weight) : null;
+    if (d && outcome) {
+      const weighted = outcome !== "skipped" && outcome !== "exited" && typeof d.weight === "number";
       out.push({
         slot: "portfolio",
         session: row.session,
@@ -355,6 +358,7 @@ function orderReason(order: OrderRecord & { submitted_for?: string }, rowSession
 }
 
 const UNSIZED_WEIGHT = "no price for the data date to convert a weight to shares";
+const UNSIZED_PART_EXIT = `${UNSIZED_WEIGHT}; exit_fraction sized from the position instead`;
 const UNSIZED_RULE = /^rule (\S+) matched, but an order price is unknown$/;
 
 function executionEntries(rows: SlotRow[], w: TradeWindow, words: DecisionWords): Raw[] {
@@ -375,7 +379,7 @@ function executionEntries(rows: SlotRow[], w: TradeWindow, words: DecisionWords)
         slot: "execution",
         session: rows[at]!.session,
         index: at,
-        sentence: purpose ? `${purpose.words}, ${type.charAt(0).toLowerCase()}${type.slice(1)}.` : `${type}.`,
+        sentence: `${purpose ? purpose.words : `${order.quantity < 0 ? "Sell" : "Buy"} ${plural(Math.abs(order.quantity), "share")}`}, ${type.charAt(0).toLowerCase()}${type.slice(1)}.`,
         reason: orderReason(order, row.session),
         values: [],
       });
@@ -387,6 +391,8 @@ function executionEntries(rows: SlotRow[], w: TradeWindow, words: DecisionWords)
       const sentence =
         reason === UNSIZED_WEIGHT
           ? `Not placed: no close on ${day(row.data_through ?? row.session)} to turn the weight into shares.`
+          : reason === UNSIZED_PART_EXIT
+            ? `Part exit sized from the shares held: no close on ${day(row.data_through ?? row.session)} to size it from the target weight.`
           : rule
             ? `Not placed: ${words.rule("execution", rule[1]!)} matched, but its order price had no value.`
             : null;
@@ -462,15 +468,15 @@ export function decisionEntries(rows: DecisionRows, w: TradeWindow, words: Decis
       skipped.add(row.session);
       skips.push(skippedEntry(slot, row, index));
     });
-    const decided = shown.filter((r) => r.skipped == null || true);
     let raws: Raw[];
     if (slot === "universe") {
-      const before = sorted.filter((r) => r.session < w.start);
-      raws = universeEntries(decided, before.length ? before[before.length - 1]! : null, w, words);
-    } else if (slot === "alpha") raws = alphaEntries(decided, w, words);
-    else if (slot === "portfolio") raws = portfolioEntries(decided, w, words);
-    else if (slot === "risk") raws = riskEntries(decided, w, words);
-    else raws = executionEntries(decided, w, words);
+      // The last decided row before the window, so a skipped session doesn't hide an entry on the start.
+      const before = sorted.filter((r) => r.session < w.start && r.skipped == null);
+      raws = universeEntries(shown, before.length ? before[before.length - 1]! : null, w, words);
+    } else if (slot === "alpha") raws = alphaEntries(shown, w, words);
+    else if (slot === "portfolio") raws = portfolioEntries(shown, w, words);
+    else if (slot === "risk") raws = riskEntries(shown, w, words);
+    else raws = executionEntries(shown, w, words);
     const ordered = [...raws, ...skips].sort((a, b) => a.session.localeCompare(b.session) || (a.index - b.index));
     all.push(...grouped(ordered));
   }

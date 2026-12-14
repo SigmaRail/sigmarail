@@ -68,7 +68,7 @@ const entryRow = {
   ],
 };
 
-type Page = { rows: unknown[]; next_cursor?: string | null; failure?: unknown; unreadable?: unknown[]; to?: string };
+type Page = { rows: unknown[]; next_cursor?: string | null; failure?: unknown; unreadable?: unknown[]; to?: string; last_session?: string };
 
 function page(request: RunFactsRequest, p: Page) {
   return {
@@ -77,7 +77,7 @@ function page(request: RunFactsRequest, p: Page) {
     source: "v3_sessions",
     sessions_total: 252,
     first_session: "2025-12-04",
-    last_session: "2026-12-04",
+    last_session: p.last_session ?? "2026-12-04",
     from: request.from ?? null,
     to: p.to ?? request.to ?? null,
     next_cursor: p.next_cursor ?? null,
@@ -133,7 +133,7 @@ describe("a version 3 trade window's decisions (#1212)", () => {
     const views = facts.mock.calls.map(([r]: [RunFactsRequest]) => `${r.view} ${r.from} ${r.to ?? ""}`);
     expect(views).toEqual([
       "execution 2026-08-18 2026-08-28",
-      "alpha 2025-08-13 2026-08-28",
+      "alpha 2025-08-23 2026-08-28",
       "universe 2026-08-09 2026-09-15",
       "alpha 2026-08-09 2026-09-15",
       "portfolio 2026-08-09 2026-09-15",
@@ -198,12 +198,51 @@ describe("a version 3 trade window's decisions (#1212)", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
-  it("says the run stopped early", async () => {
-    mrna((r) => (r.from === "2026-08-09" ? { rows: [], failure: { session: "2026-09-10", error: "boom" } } : null));
+  it("says the run stopped early when its last session is before the trade's end", async () => {
+    mrna((r) => (r.from === "2026-08-09" ? { rows: [], failure: { session: "2026-09-10", error: "boom" }, last_session: "2026-09-09" } : null));
     renderTrade();
     expect(
-      await screen.findByText("The run stopped with an error on 10 Sep 2026, so its record holds no decisions for MRNA after 4 Dec 2026."),
+      await screen.findByText("The run stopped with an error on 10 Sep 2026, so its record holds no decisions for MRNA after 9 Sep 2026."),
     ).toBeTruthy();
+  });
+
+  it("doesn't say the run stopped early when it stopped after the trade's end", async () => {
+    mrna((r) => (r.from === "2026-08-09" ? { rows: [signal], failure: { session: "2026-12-05", error: "boom" }, last_session: "2026-12-04" } : null));
+    renderTrade();
+    await waitFor(() => expect(entries().length).toBeGreaterThan(0));
+    expect(screen.queryByText(/The run stopped with an error/)).toBeNull();
+  });
+
+  it("fails the read, with Retry, when a later page of the entry's Execution read fails", async () => {
+    mrna((r) => {
+      if (r.view !== "execution" || r.from !== "2026-08-18") return null;
+      if (!r.cursor) return { rows: [], next_cursor: "p2" };
+      throw new ApiError("unavailable", 503, null);
+    });
+    renderTrade();
+    expect(
+      await screen.findByText(
+        "Couldn't read this run's decisions for MRNA: the server isn't available right now. Try again; the trade's prices and fills above are not affected.",
+      ),
+    ).toBeTruthy();
+    expect(entries()).toHaveLength(0);
+    mrna();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(entries()).toHaveLength(2));
+  });
+
+  it("gives the “?” and Retry a 44 px tap area below 1024 px wide", async () => {
+    mrna((r) => {
+      if (r.view !== "risk" || r.from !== "2026-08-09") return null;
+      if (!r.cursor) return { rows: [], next_cursor: "p2", to: "2026-09-01" };
+      throw new ApiError("unavailable", 503, null);
+    });
+    renderTrade();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    const about = screen.getByRole("button", { name: "About this list" });
+    for (const button of [retry, about]) {
+      expect(button.className.split(" ")).toEqual(expect.arrayContaining(["max-lg:h-11", "max-lg:min-w-11"]));
+    }
   });
 
   it("says which sessions' records couldn't be read", async () => {

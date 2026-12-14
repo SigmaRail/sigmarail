@@ -31,7 +31,7 @@ import {
 } from "@sb/webapp-core/components/ui/dialog";
 import { runOrdersQuery } from "../lib/runDetailQueries";
 import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
-import { TradeDecisions } from "./workbench/TradeDecisions";
+import { TradeDecisions, addDays } from "./workbench/TradeDecisions";
 import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 
 /** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
@@ -51,16 +51,6 @@ const shares = (n: number) => plural(n, "share");
 function heldFor(duration: string | null | undefined): string | null {
   const seconds = parseLeanDuration(duration);
   return seconds == null ? null : formatDuration({ seconds });
-}
-
-function addDays(isoDate: string, days: number): string {
-  try {
-    const d = new Date(isoDate);
-    d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0, 10);
-  } catch {
-    return isoDate;
-  }
 }
 
 function candleIndexOnOrAfter(

@@ -9,6 +9,9 @@ import { plainCode } from "../../lib/servedTitle";
  * A reason in no known form is shown as recorded, with underscores as spaces.
  */
 
+/** A Portfolio decision's outcome as the Portfolio tab names it. */
+export const OUTCOME_WORDS = { taken: "Taken", held: "Held", scaled: "Scaled", skipped: "Skipped", exited: "Exited" } as const;
+
 const NUM = String.raw`(-?[\d.]+(?:e[-+]?\d+)?)`;
 
 /** A weight as a percentage: 0.98 → "98%", 0.125 → "12.5%". */

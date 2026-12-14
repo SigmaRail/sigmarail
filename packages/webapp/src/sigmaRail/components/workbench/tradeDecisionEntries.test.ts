@@ -10,7 +10,7 @@ const words: DecisionWords = {
   valueRead: (path, value) => ({ label: path, value: valueWords(value, null) }),
 };
 
-const signal = (session: string, setup = "a1"): SlotRow => ({
+const signal = (session: string, setup = "a1", direction = "up", period_days = 10): SlotRow => ({
   session,
   data_through: session,
   skipped: null,
@@ -24,7 +24,7 @@ const signal = (session: string, setup = "a1"): SlotRow => ({
           status: "matched",
           unknown: [],
           read: { "row.breakout_signal": true },
-          effects: [{ kind: "insight", direction: "up", period_days: 10, setup, symbol: "MRNA" }],
+          effects: [{ kind: "insight", direction, period_days, setup, symbol: "MRNA" }],
         } as never,
       ],
     },
@@ -105,13 +105,24 @@ describe("a version 3 trade's decisions as entries (#1212)", () => {
     ]);
   });
 
-  it("collapses Alpha signals after the entry into one line while held", () => {
+  it("collapses the entry signal's repeats while held into one line; the left column gives the dates", () => {
     const alpha = [signal("2026-08-19"), signal("2026-08-31"), quiet("2026-09-01"), signal("2026-09-02")];
-    expect(text({ alpha }).map((e) => e[4])).toEqual([
-      "Signal up for 10 sessions, by rule a1.",
-      "Signalled again on 2 sessions while held, 31 Aug 2026 to 2 Sep 2026.",
+    expect(text({ alpha })).toEqual([
+      ["alpha", "2026-08-19", "2026-08-19", 1, "Signal up for 10 sessions, by rule a1.", null, "row.breakout_signal: yes"],
+      ["alpha", "2026-08-31", "2026-09-02", 2, "Signalled again while held.", null, ""],
     ]);
-    expect(text({ alpha })[1]!.slice(1, 4)).toEqual(["2026-08-31", "2026-09-02", 2]);
+    expect(text({ alpha: [signal("2026-08-19"), signal("2026-08-31")] })[1]!.slice(1, 5)).toEqual(["2026-08-31", "2026-08-31", 1, "Signalled again while held."]);
+  });
+
+  it("lists a signal while held with another direction or setup as its own entry, between the repeats", () => {
+    const alpha = [signal("2026-08-19"), signal("2026-08-31"), signal("2026-09-01", "a1", "down", 5), signal("2026-09-02", "a2"), signal("2026-09-03")];
+    expect(text({ alpha }, { ...window, end: "2026-09-03" }).map((r) => r.slice(1, 5))).toEqual([
+      ["2026-08-19", "2026-08-19", 1, "Signal up for 10 sessions, by rule a1."],
+      ["2026-08-31", "2026-08-31", 1, "Signalled again while held."],
+      ["2026-09-01", "2026-09-01", 1, "Signal down for 5 sessions, by rule a1."],
+      ["2026-09-02", "2026-09-02", 1, "Signal up for 10 sessions, by rule a1."],
+      ["2026-09-03", "2026-09-03", 1, "Signalled again while held."],
+    ]);
   });
 
   it("groups identical entries on neighbouring sessions into a range and a count, and no others", () => {
@@ -141,6 +152,33 @@ describe("a version 3 trade's decisions as entries (#1212)", () => {
     expect(rows[0]![5]).toMatch(/^[A-Z].*\.$/);
   });
 
+  it("shows one Portfolio entry per session, from the ticker's last decision", () => {
+    const portfolio: SlotRow[] = [
+      empty("2026-08-28", {
+        allocation: {
+          decisions: [
+            { symbol: "MRNA", status: "capped_max_weight", weight: 0.1, reason: "max_weight" },
+            { symbol: "MRNA", status: "scaled", weight: 0.0348, reason: "overflow_scaled" },
+          ],
+        },
+      }),
+    ];
+    expect(text({ portfolio }).map((r) => [r[1], r[4]])).toEqual([["2026-08-28", "Scaled at 3.48% of equity."]]);
+  });
+
+  it("gives a held position's new target its weight; a target of 0 is an exit", () => {
+    const portfolio: SlotRow[] = [
+      empty("2026-08-31", { allocation: { decisions: [{ symbol: "MRNA", status: "retargeted", weight: 0.05 }] } }),
+      empty("2026-09-01", { allocation: { decisions: [{ symbol: "MRNA", status: "increased", weight: 0.06 }] } }),
+      empty("2026-09-02", { allocation: { decisions: [{ symbol: "MRNA", status: "retargeted", weight: 0 }] } }),
+    ];
+    expect(text({ portfolio }).map((r) => [r[1], r[4]])).toEqual([
+      ["2026-08-31", "Held at 5% of equity."],
+      ["2026-09-01", "Held at 6% of equity."],
+      ["2026-09-02", "Exited."],
+    ]);
+  });
+
   it("shows a skipped session once, under the first slot that recorded it", () => {
     const skipped = (session: string, reason: string): SlotRow => ({ session, data_through: session, skipped: reason, traces: [] });
     const rows = text({ alpha: [skipped("2026-08-20", "")], portfolio: [skipped("2026-08-20", "")], execution: [skipped("2026-08-20", "")] });
@@ -166,6 +204,15 @@ describe("a version 3 trade's decisions as entries (#1212)", () => {
     ]);
   });
 
+  it("lists a Universe change on the start session when the row before it was skipped", () => {
+    const inU = (session: string): SlotRow => ({ ...empty(session), traces: [{ symbol: "MRNA", included: true, rules: [] } as never] });
+    const skipped: SlotRow = { session: "2026-08-18", data_through: "2026-08-18", skipped: "no_data", traces: [] };
+    const universe = [empty("2026-08-14"), skipped, inU("2026-08-19")];
+    expect(text({ universe }).filter((r) => r[0] === "universe").map((r) => [r[1], r[4]])).toEqual([
+      ["2026-08-19", "Entered the Universe: in the query's results."],
+    ]);
+  });
+
   it("says why an Execution target wasn't placed", () => {
     const execution: SlotRow[] = [
       empty("2026-08-28", {
@@ -173,6 +220,10 @@ describe("a version 3 trade's decisions as entries (#1212)", () => {
         unsized: [{ symbol: "MRNA", target_weight: 0.05, reason: "no price for the data date to convert a weight to shares" }],
       }),
       empty("2026-08-31", { unsized: [{ symbol: "MRNA", target_quantity: 25, reason: "rule e2 matched, but an order price is unknown" }] }),
+      empty("2026-09-02", {
+        data_through: "2026-09-01",
+        unsized: [{ symbol: "MRNA", target_weight: 0.02, reason: "no price for the data date to convert a weight to shares; exit_fraction sized from the position instead" }],
+      }),
       {
         ...empty("2026-09-01", { side_changed: [{ symbol: "MRNA", rule: "e3", side: "buy", price: 140.5, target_weight: 0.0001, shares: 0 }] }),
         traces: [{ symbol: "MRNA", rules: [{ id: "e3", status: "matched", effects: [{ kind: "order", order_type: "limit", limit: 140.5, stop: null }] }] }],
@@ -182,6 +233,7 @@ describe("a version 3 trade's decisions as entries (#1212)", () => {
       "Not placed: no close on 27 Aug 2026 to turn the weight into shares.",
       "Not placed: rule e2 matched, but its order price had no value.",
       "Not placed: sized at the $140.50 limit price, the target came to no shares.",
+      "Part exit sized from the shares held: no close on 1 Sep 2026 to size it from the target weight.",
     ]);
   });
 
@@ -201,6 +253,12 @@ describe("a version 3 trade's decisions as entries (#1212)", () => {
       "Expired: not filled by the close of 28 Aug 2026.",
       "Rejected: Insufficient buying power.",
     ]);
+  });
+
+  it("words an order whose purpose isn't recorded by its side, shares and type", () => {
+    const sell = { ...filledOrder, quantity: -8, tag: "manual", setup: null, status: "pending", events: [] };
+    const rows = [empty("2026-08-31", { intents: [], orders: [{ ...filledOrder, tag: "manual", setup: null, status: "pending", events: [] }, sell] })];
+    expect(text({ execution: rows }).map((r) => r[4])).toEqual(["Buy 25 shares, market on close.", "Sell 8 shares, market on close."]);
   });
 
   it("orders entries within a session Universe, Alpha, Portfolio, Risk, Execution", () => {
