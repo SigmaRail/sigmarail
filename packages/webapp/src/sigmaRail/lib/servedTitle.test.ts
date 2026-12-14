@@ -63,7 +63,7 @@ describe("the gap list against the Spec's authoring fixture (#1004)", () => {
     readFileSync(join(__dirname, "../../../../sigmarail-spec/tests/fixtures/editing/authoring.json"), "utf8"),
   ) as V3Authoring;
 
-  it("has a title for every action, action field, namespace, field and node", () => {
+  it("has a plain name for every action, action field, namespace, field and node: a title, or a node's word", () => {
     for (const action of authoring.actions) {
       actionName(authoring, action.type);
       for (const field of action.fields) actionFieldName(authoring, action.type, field.name);

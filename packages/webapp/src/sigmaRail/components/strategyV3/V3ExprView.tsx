@@ -64,8 +64,8 @@ export function useExprView(): V3ExprView | null {
 /**
  * A short stand-in until the Spec's description arrives, or while the expression doesn't parse.
  * A field reads by its served title, as the description will (#671); names otherwise. A node reads
- * by its served title or word, a comparison as "<left> is at least <right>"; a node with neither
- * reads "…" and never by its type (#1004).
+ * by the Spec's word, else its served title (`nodeWordsOf`), a comparison as "<left> is at least
+ * <right>"; a node with neither reads "…" and never by its type (#1004).
  */
 export function fallbackDescription(
   value: V3Expr,
