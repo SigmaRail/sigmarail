@@ -2,6 +2,30 @@
   "manifest_version": 1,
   "module": "macro",
   "files": [
-    "191-schema-macro-economic-daily.sql"
+    "191-schema-macro-economic-daily.sql",
+    "192-schema-macro-rates-daily.sql"
+  ],
+  "datasets": [
+    {
+      "table": "ext_macro_rates_daily",
+      "frequency": "daily",
+      "entity_grain": [
+        "series_id",
+        "date"
+      ],
+      "time_key": "date",
+      "as_of_semantics": "observation_time",
+      "completion": "completed",
+      "source_ids": [
+        "fred"
+      ],
+      "classification": {
+        "date": "fred_source",
+        "series_id": "fred_source",
+        "value": "fred_source",
+        "available_date": "fred_derived",
+        "loaded_at": "operational_metadata"
+      }
+    }
   ]
 }

@@ -117,35 +117,61 @@ def build_daily(
     return rows
 
 
+ECONOMIC_TABLE = "ext_macro_economic_daily"
+ECONOMIC_COLUMNS = ["date", "real_gdp_qoq", "cpi_yoy", "regime_quadrant"]
+
+
 def load(client: Any, *, persist: bool = True) -> dict[str, Any]:
-    """Fetch FRED data, compute deltas, and (optionally) populate the table."""
+    """Fetch FRED data, compute deltas, and (optionally) replace the table's rows.
+
+    Each load rebuilds the whole daily history, so it writes a staging copy and swaps it in:
+    a rerun replaces the rows instead of adding a second copy of every day.
+    """
     cpi = fetch_fred_series(CPI_SERIES)
     gdp = fetch_fred_series(GDP_SERIES)
     rows = build_daily(qoq_annualized(gdp), yoy(cpi))
 
     if persist and rows:
+        staging = f"{ECONOMIC_TABLE}_load"
         client.command(
-            "CREATE TABLE IF NOT EXISTS ext_macro_economic_daily"
+            f"CREATE TABLE IF NOT EXISTS {ECONOMIC_TABLE}"
             " (date Date32, real_gdp_qoq Float64, cpi_yoy Float64, regime_quadrant LowCardinality(String))"
             " ENGINE = MergeTree ORDER BY date"
         )
-        client.insert(
-            "ext_macro_economic_daily",
-            [[r["date"], r["real_gdp_qoq"], r["cpi_yoy"], r["regime_quadrant"]] for r in rows],
-            column_names=["date", "real_gdp_qoq", "cpi_yoy", "regime_quadrant"],
-        )
+        client.command(f"DROP TABLE IF EXISTS {staging}")
+        client.command(f"CREATE TABLE {staging} AS {ECONOMIC_TABLE}")
+        try:
+            client.insert(
+                staging,
+                [[r["date"], r["real_gdp_qoq"], r["cpi_yoy"], r["regime_quadrant"]] for r in rows],
+                column_names=ECONOMIC_COLUMNS,
+            )
+            client.command(f"EXCHANGE TABLES {ECONOMIC_TABLE} AND {staging}")
+        finally:
+            client.command(f"DROP TABLE IF EXISTS {staging}")
 
     return {"cpi_obs": len(cpi), "gdp_obs": len(gdp), "daily_rows": len(rows)}
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
+    """``rates ...`` loads the daily rate series (see ``fred_rates``); otherwise the economic table."""
     import sys
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["rates"]:
+        from sigmarail.features import fred_rates
+
+        return fred_rates.main(args[1:])
 
     from sigmarail.features.ch_settings import connect_clickhouse, resolve_clickhouse_settings_unified
 
     client = connect_clickhouse(resolve_clickhouse_settings_unified())
     try:
-        out = load(client, persist="--load" in sys.argv)
-        print(out)
+        print(load(client, persist="--load" in args))
     finally:
         client.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

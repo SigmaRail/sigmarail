@@ -30,6 +30,39 @@
       "module": "macro",
       "name": "ext_macro_economic_daily",
       "schema_file": "191-schema-macro-economic-daily.sql"
+    },
+    {
+      "columns": [
+        {
+          "comment": "",
+          "name": "date",
+          "type": "Date32"
+        },
+        {
+          "comment": "FRED series id, e.g. DGS2",
+          "name": "series_id",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "comment": "Percent, as published by FRED",
+          "name": "value",
+          "type": "Float64"
+        },
+        {
+          "comment": "First session the value is usable: next business day after date",
+          "name": "available_date",
+          "type": "Date32"
+        },
+        {
+          "comment": "Load time; ReplacingMergeTree version",
+          "name": "loaded_at",
+          "type": "DateTime"
+        }
+      ],
+      "kind": "external_extension",
+      "module": "macro",
+      "name": "ext_macro_rates_daily",
+      "schema_file": "192-schema-macro-rates-daily.sql"
     }
   ]
 }
