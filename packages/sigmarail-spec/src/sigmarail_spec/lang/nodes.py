@@ -62,6 +62,14 @@ class Node(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     result_hint: ClassVar[ResultType | None] = None
+    #: Plain text for a person (ADR 0088 rule 1): a short name, what the node returns with its
+    #: price basis and when it is unknown, and one sentence that shows it as ``describe()`` writes it.
+    title: ClassVar[str] = ""
+    meaning: ClassVar[str] = ""
+    example: ClassVar[str] = ""
+    #: The node's group in :data:`NODE_GROUPS`, whose other members a Learn topic shows beside it
+    #: (ADR 0088, amended 2026-12-14).
+    group: ClassVar[str] = ""
 
     def children(self) -> tuple[tuple[str, Node], ...]:
         return ()
@@ -100,6 +108,37 @@ def _same_basis(cx: CheckContext, path: str, a: Typed, b: Typed, what: str) -> B
     return None
 
 
+@dataclass(frozen=True)
+class NodeGroup:
+    """A group of nodes a person learns side by side (ADR 0088, amended 2026-12-14)."""
+
+    id: str
+    title: str
+    meaning: str
+
+
+#: Node groups in the order an editor lists them.
+NODE_GROUPS: tuple[NodeGroup, ...] = (
+    NodeGroup("compare", "Compare",
+              "Tests that compare two values, or a value with a list, and give true or false."),
+    NodeGroup("combine", "Combine conditions",
+              "Join true-or-false conditions: all must hold, any one may hold, or one must not hold."),
+    NodeGroup("arithmetic", "Arithmetic",
+              "Add, subtract, multiply and divide numbers, keeping track of their price basis."),
+    NodeGroup("math", "Math",
+              "The smaller or larger of several numbers, a number without its sign, and powers."),
+    NodeGroup("unknown", "Unknown values",
+              "Test whether a value is known, take the first known value, or choose a value by a condition."),
+    NodeGroup("history", "History",
+              "Read a stock's own earlier sessions: a value some sessions ago, a figure over recent sessions, "
+              "or when a condition last held."),
+    NodeGroup("rank", "Rank",
+              "Place a stock's value among the other stocks the Universe query passes on the same date."),
+    NodeGroup("values", "Values",
+              "The building blocks: a value you write, a field, and an adjusted price in traded share terms."),
+)
+
+
 # --- leaves ---------------------------------------------------------------------------
 
 
@@ -107,6 +146,10 @@ class Lit(Node):
     """A typed constant: a number, a string or a boolean."""
 
     type: Literal["lit"] = "lit"
+    group: ClassVar[str] = "values"
+    title: ClassVar[str] = "A value"
+    meaning: ClassVar[str] = (
+        "A number, text or yes/no value written into the rule. It is always known and has no price basis.")
     value: StrictBool | StrictInt | StrictFloat | StrictStr
 
     @field_validator("value")
@@ -142,6 +185,11 @@ class Ref(Node):
     """A named value in a namespace, such as ``row.closeunadj`` or ``pos.entry_price``."""
 
     type: Literal["ref"] = "ref"
+    group: ClassVar[str] = "values"
+    title: ClassVar[str] = "A field"
+    meaning: ClassVar[str] = (
+        "A value the strategy reads, such as a stock's close or a position's entry price. It keeps the "
+        "field's own price basis and is unknown when the field has no value.")
     ns: str = Field(pattern=_NAME)
     field: str = Field(pattern=_NAME)
 
@@ -227,6 +275,14 @@ class _Compare(Node):
 
 class Gt(_Compare):
     type: Literal["gt"] = "gt"
+    group: ClassVar[str] = "compare"
+    title: ClassVar[str] = "Is above"
+    meaning: ClassVar[str] = (
+        "True when the left number is greater than the right one. Both sides are numbers on the same "
+        "price basis, and the result is unknown when either side is unknown.")
+    example: ClassVar[str] = (
+        "“close is above sma50d” is true when the close on the data date is greater than its 50-day "
+        "moving average.")
     symbol: ClassVar[str] = ">"
     word: ClassVar[str] = "is above"
 
@@ -236,6 +292,14 @@ class Gt(_Compare):
 
 class Gte(_Compare):
     type: Literal["gte"] = "gte"
+    group: ClassVar[str] = "compare"
+    title: ClassVar[str] = "Is at least"
+    meaning: ClassVar[str] = (
+        "True when the left number is greater than or equal to the right one. Both sides are numbers on "
+        "the same price basis, and the result is unknown when either side is unknown.")
+    example: ClassVar[str] = (
+        "“rs_rating is at least 80” is true when the relative strength rating on the data date is 80 or "
+        "more.")
     symbol: ClassVar[str] = ">="
     word: ClassVar[str] = "is at least"
 
@@ -245,6 +309,14 @@ class Gte(_Compare):
 
 class Lt(_Compare):
     type: Literal["lt"] = "lt"
+    group: ClassVar[str] = "compare"
+    title: ClassVar[str] = "Is below"
+    meaning: ClassVar[str] = (
+        "True when the left number is less than the right one. Both sides are numbers on the same price "
+        "basis, and the result is unknown when either side is unknown.")
+    example: ClassVar[str] = (
+        "“close is below sma200d” is true when the close on the data date is less than its 200-day moving "
+        "average.")
     symbol: ClassVar[str] = "<"
     word: ClassVar[str] = "is below"
 
@@ -254,6 +326,14 @@ class Lt(_Compare):
 
 class Lte(_Compare):
     type: Literal["lte"] = "lte"
+    group: ClassVar[str] = "compare"
+    title: ClassVar[str] = "Is at most"
+    meaning: ClassVar[str] = (
+        "True when the left number is less than or equal to the right one. Both sides are numbers on the "
+        "same price basis, and the result is unknown when either side is unknown.")
+    example: ClassVar[str] = (
+        "“sma200d_trend is at most 0.25” is true when the close is no more than 25% above its 200-day "
+        "moving average.")
     symbol: ClassVar[str] = "<="
     word: ClassVar[str] = "is at most"
 
@@ -263,6 +343,13 @@ class Lte(_Compare):
 
 class Eq(_Compare):
     type: Literal["eq"] = "eq"
+    group: ClassVar[str] = "compare"
+    title: ClassVar[str] = "Equals"
+    meaning: ClassVar[str] = (
+        "True when both sides are the same value. Both sides are the same kind of value, numbers on the "
+        "same price basis, and the result is unknown when either side is unknown.")
+    example: ClassVar[str] = (
+        "“sector equals \"Technology\"” is true for a stock whose sector on the data date is Technology.")
     symbol: ClassVar[str] = "=="
     word: ClassVar[str] = "equals"
     numeric_only: ClassVar[bool] = False
@@ -273,6 +360,13 @@ class Eq(_Compare):
 
 class Neq(_Compare):
     type: Literal["neq"] = "neq"
+    group: ClassVar[str] = "compare"
+    title: ClassVar[str] = "Does not equal"
+    meaning: ClassVar[str] = (
+        "True when the two sides are different values. Both sides are the same kind of value, numbers on "
+        "the same price basis, and the result is unknown when either side is unknown.")
+    example: ClassVar[str] = (
+        "“sector does not equal \"Utilities\"” is true for a stock in any sector other than Utilities.")
     symbol: ClassVar[str] = "!="
     word: ClassVar[str] = "does not equal"
     numeric_only: ClassVar[bool] = False
@@ -285,6 +379,12 @@ class In(Node):
     """True when ``value`` equals one of the listed constants."""
 
     type: Literal["in"] = "in"
+    group: ClassVar[str] = "compare"
+    title: ClassVar[str] = "Is one of"
+    meaning: ClassVar[str] = (
+        "True when the value equals one of the listed values, which are all the same kind as the value. "
+        "The result is unknown when the value is unknown.")
+    example: ClassVar[str] = "“sector is one of \"Technology\", \"Healthcare\"” is true for a stock in either sector."
     value: Expr
     items: list[StrictBool | StrictInt | StrictFloat | StrictStr] = Field(min_length=1, max_length=1000)
 
@@ -337,6 +437,14 @@ class All(_BoolList):
     """True when every item is true (three-valued AND)."""
 
     type: Literal["all"] = "all"
+    group: ClassVar[str] = "combine"
+    title: ClassVar[str] = "All of"
+    meaning: ClassVar[str] = (
+        "True when every condition is true. One false condition makes it false even when others are "
+        "unknown; otherwise any unknown condition makes it unknown.")
+    example: ClassVar[str] = (
+        "“close is above sma50d and rs_rating is at least 80” is true only when both hold on the data "
+        "date.")
 
     def evaluate(self, ctx: EvalContext) -> Value:
         unknown = False
@@ -355,6 +463,13 @@ class Any_(_BoolList):
     """True when any item is true (three-valued OR)."""
 
     type: Literal["any"] = "any"
+    group: ClassVar[str] = "combine"
+    title: ClassVar[str] = "Any of"
+    meaning: ClassVar[str] = (
+        "True when at least one condition is true, even when others are unknown. It is false when every "
+        "condition is false and unknown otherwise.")
+    example: ClassVar[str] = (
+        "“rs_rating is at least 90 or close is above sma50d” is true when either holds on the data date.")
 
     def evaluate(self, ctx: EvalContext) -> Value:
         unknown = False
@@ -373,6 +488,12 @@ class Not(Node):
     """Negation; ``not UNKNOWN`` is ``UNKNOWN``."""
 
     type: Literal["not"] = "not"
+    group: ClassVar[str] = "combine"
+    title: ClassVar[str] = "Not"
+    meaning: ClassVar[str] = (
+        "True when the condition is false and false when it is true. An unknown condition stays unknown.")
+    example: ClassVar[str] = (
+        "“not (close is above sma50d)” is true when the close is at or below its 50-day moving average.")
     item: Expr
 
     def children(self):
@@ -439,6 +560,12 @@ class _Arith(Node):
 
 class Add(_Arith):
     type: Literal["add"] = "add"
+    group: ClassVar[str] = "arithmetic"
+    title: ClassVar[str] = "Plus"
+    meaning: ClassVar[str] = (
+        "The sum of two numbers. Both are on the same price basis, or one has none, and the result keeps "
+        "that basis; it is unknown when either side is unknown.")
+    example: ClassVar[str] = "“high + atr_14” is the high plus one average true range, a split-adjusted price."
     symbol: ClassVar[str] = "+"
 
     def _op(self, a, b):
@@ -447,6 +574,14 @@ class Add(_Arith):
 
 class Sub(_Arith):
     type: Literal["sub"] = "sub"
+    group: ClassVar[str] = "arithmetic"
+    title: ClassVar[str] = "Minus"
+    meaning: ClassVar[str] = (
+        "The first number minus the second. Both are on the same price basis, or one has none, and the "
+        "result keeps that basis; it is unknown when either side is unknown.")
+    example: ClassVar[str] = (
+        "“close - sma50d” is how far the close is above its 50-day moving average, a split-adjusted "
+        "price.")
     symbol: ClassVar[str] = "-"
 
     def _op(self, a, b):
@@ -457,6 +592,12 @@ class Mul(_Arith):
     """Multiplication. At most one side may carry a price basis."""
 
     type: Literal["mul"] = "mul"
+    group: ClassVar[str] = "arithmetic"
+    title: ClassVar[str] = "Times"
+    meaning: ClassVar[str] = (
+        "The product of two numbers. At most one side is a price, the result keeps that side's price "
+        "basis, and it is unknown when either side is unknown.")
+    example: ClassVar[str] = "“atr_14 × 2” is twice the average true range, a split-adjusted price."
     symbol: ClassVar[str] = "×"
 
     def check(self, cx: CheckContext, path: str = "") -> Typed | None:
@@ -477,6 +618,14 @@ class Div(_Arith):
     """Division; dividing by zero is ``UNKNOWN``. A ratio of two same-basis values is scale-free."""
 
     type: Literal["div"] = "div"
+    group: ClassVar[str] = "arithmetic"
+    title: ClassVar[str] = "Divided by"
+    meaning: ClassVar[str] = (
+        "The first number divided by the second. Two prices on the same basis give a ratio with no price "
+        "basis, and a price divided by a plain number stays a price; the result is unknown when either "
+        "side is unknown or the second is zero.")
+    example: ClassVar[str] = (
+        "“close / sma200d” is the close as a ratio of its 200-day moving average, with no price basis.")
     symbol: ClassVar[str] = "/"
 
     def check(self, cx: CheckContext, path: str = "") -> Typed | None:
@@ -527,6 +676,12 @@ class _NumberList(Node):
 
 class Min(_NumberList):
     type: Literal["min"] = "min"
+    group: ClassVar[str] = "math"
+    title: ClassVar[str] = "Smaller of"
+    meaning: ClassVar[str] = (
+        "The smallest of two or more numbers on one price basis, which the result keeps. It is unknown "
+        "when any of them is unknown.")
+    example: ClassVar[str] = "“the smaller of low, sma20d” is the low or the 20-day moving average, whichever is lower."
 
     def check(self, cx, path=""):
         return self._common(cx, path, want="number")
@@ -541,6 +696,13 @@ class Min(_NumberList):
 
 class Max(_NumberList):
     type: Literal["max"] = "max"
+    group: ClassVar[str] = "math"
+    title: ClassVar[str] = "Larger of"
+    meaning: ClassVar[str] = (
+        "The largest of two or more numbers on one price basis, which the result keeps. It is unknown "
+        "when any of them is unknown.")
+    example: ClassVar[str] = (
+        "“the larger of high, sma20d” is the high or the 20-day moving average, whichever is higher.")
 
     def check(self, cx, path=""):
         return self._common(cx, path, want="number")
@@ -555,6 +717,14 @@ class Max(_NumberList):
 
 class Abs(Node):
     type: Literal["abs"] = "abs"
+    group: ClassVar[str] = "math"
+    title: ClassVar[str] = "Absolute value"
+    meaning: ClassVar[str] = (
+        "The number without its sign, so a negative number becomes positive. It keeps the price basis and "
+        "is unknown when the number is unknown.")
+    example: ClassVar[str] = (
+        "“the absolute value of sma200d_slope_20d” is how much the 200-day moving average changed over 20 "
+        "sessions, up or down.")
     arg: Expr
 
     def children(self):
@@ -584,6 +754,15 @@ class Pow(Node):
     to a negative power, is ``UNKNOWN``."""
 
     type: Literal["pow"] = "pow"
+    group: ClassVar[str] = "math"
+    title: ClassVar[str] = "Power"
+    meaning: ClassVar[str] = (
+        "The first number raised to the power of the second, with no price basis. It is unknown when "
+        "either is unknown, when a negative number is raised to a fractional power, when zero is raised "
+        "to a negative power, or when the result is too large.")
+    example: ClassVar[str] = (
+        "“adv20_dollar to the power 0.5” is the square root of the average daily dollar volume over 20 "
+        "sessions.")
     base: Expr
     exponent: Expr
 
@@ -625,6 +804,10 @@ class IsKnown(Node):
     """True when the argument can be computed; never ``UNKNOWN``."""
 
     type: Literal["is_known"] = "is_known"
+    group: ClassVar[str] = "unknown"
+    title: ClassVar[str] = "Is known"
+    meaning: ClassVar[str] = "True when the value is known and false when it is unknown, so it is never unknown itself."
+    example: ClassVar[str] = "“position stop is known” is false until a stop has been set on the position."
     arg: Expr
 
     def children(self):
@@ -644,6 +827,14 @@ class Coalesce(_NumberList):
     """The first argument that is known, else ``UNKNOWN``."""
 
     type: Literal["coalesce"] = "coalesce"
+    group: ClassVar[str] = "unknown"
+    title: ClassVar[str] = "First known"
+    meaning: ClassVar[str] = (
+        "The first of its values, read in order, that is known. The values are all the same kind, prices "
+        "on one basis, and the result is unknown only when every value is unknown.")
+    example: ClassVar[str] = (
+        "“rs_rating_1m, or else rs_rating” is the 1-month relative strength rating, or the overall rating "
+        "when the 1-month one is unknown.")
 
     def check(self, cx, path=""):
         return self._common(cx, path, want=None)
@@ -663,6 +854,14 @@ class If(Node):
     """``then`` when ``when`` is true, ``otherwise`` when false, ``UNKNOWN`` when unknown."""
 
     type: Literal["if"] = "if"
+    group: ClassVar[str] = "unknown"
+    title: ClassVar[str] = "If, then, otherwise"
+    meaning: ClassVar[str] = (
+        "The first value when the condition is true and the second when it is false. Both values are the "
+        "same kind, prices on one basis, and the result is unknown when the condition is unknown.")
+    example: ClassVar[str] = (
+        "“if close is above sma50d then 1 otherwise 0.5” is 1 when the close is above its 50-day moving "
+        "average and 0.5 when it is not.")
     when: Expr
     then: Expr
     otherwise: Expr
@@ -710,6 +909,16 @@ class Rank(Node):
     """
 
     type: Literal["rank"] = "rank"
+    group: ClassVar[str] = "rank"
+    title: ClassVar[str] = "Percentile rank"
+    meaning: ClassVar[str] = (
+        "Where a stock's number stands among the stocks the Universe query passes on the data date, as a "
+        "fraction up to 1 for the top stock, optionally within each group such as each sector. Ties share "
+        "their average rank, a stock whose number is unknown gets an unknown rank, and only the Universe "
+        "query computes it.")
+    example: ClassVar[str] = (
+        "“the percentile rank of rs_rating (highest = 1)” gives 1 to the stock with the highest relative "
+        "strength rating among those the query passes.")
     of: Expr
     direction: Literal["asc", "desc"]
     within: Ref | None = None
@@ -769,6 +978,15 @@ class AsRaw(Node):
     """
 
     type: Literal["as_raw"] = "as_raw"
+    group: ClassVar[str] = "values"
+    title: ClassVar[str] = "In traded share terms"
+    meaning: ClassVar[str] = (
+        "A split-adjusted or total-return price converted to the price as traded on the data date, by the "
+        "ratio of that date's raw close to its adjusted close. The result is a raw price, unknown when "
+        "the price is unknown or the close is zero, and only the Universe query computes it.")
+    example: ClassVar[str] = (
+        "“sma50d in the data date's traded share terms” is the 50-day moving average on the same share "
+        "terms as the raw close, so it can be compared with a stop or an entry price.")
     of: Expr
 
     def children(self):
@@ -942,6 +1160,13 @@ class Lag(_History):
     """``of`` as of ``sessions`` sessions before the data date (ADR 0039). Keeps the basis of ``of``."""
 
     type: Literal["lag"] = "lag"
+    group: ClassVar[str] = "history"
+    title: ClassVar[str] = "Value some sessions ago"
+    meaning: ClassVar[str] = (
+        "A value as it was a given number of the stock's sessions before the data date, keeping its price "
+        "basis; a raw price can't be used. It is unknown when the stock has too few earlier sessions or "
+        "the value was unknown then, and only the Universe query computes it.")
+    example: ClassVar[str] = "“close 5 sessions ago” reads the close 5 sessions before the data date."
     of: Expr
     sessions: Expr
     inputs: ClassVar[tuple[str, ...]] = ("of",)
@@ -969,6 +1194,16 @@ class Window(_History):
     """
 
     type: Literal["window"] = "window"
+    group: ClassVar[str] = "history"
+    title: ClassVar[str] = "Over the last sessions"
+    meaning: ClassVar[str] = (
+        "The average, highest, lowest, total or standard deviation of a number over the stock's last "
+        "sessions up to and including the data date, keeping its price basis; a raw price can't be used. "
+        "It is unknown when the stock has too few sessions or the number is unknown on any of them, and "
+        "only the Universe query computes it.")
+    example: ClassVar[str] = (
+        "“the highest of high over the last 20 sessions” is the highest split-adjusted high of the 20 "
+        "sessions ending at the data date.")
     fn: Literal["mean", "max", "min", "sum", "std"]
     of: Expr
     sessions: Expr
@@ -991,6 +1226,15 @@ class Count(_History):
     """How many of the ``sessions`` sessions ending at the data date ``when`` was true (ADR 0039)."""
 
     type: Literal["count"] = "count"
+    group: ClassVar[str] = "history"
+    title: ClassVar[str] = "Sessions where true"
+    meaning: ClassVar[str] = (
+        "How many of the stock's last sessions, up to and including the data date, a condition was true "
+        "on. It is unknown when the stock has too few sessions or the condition is unknown on any of "
+        "them, and only the Universe query computes it.")
+    example: ClassVar[str] = (
+        "“the number of the last 10 sessions where close is above sma20d” counts the sessions out of the "
+        "last 10 on which the close ended above its 20-day moving average.")
     when: Expr
     sessions: Expr
     inputs: ClassVar[tuple[str, ...]] = ("when",)
@@ -1010,6 +1254,16 @@ class Since(_History):
     """
 
     type: Literal["since"] = "since"
+    group: ClassVar[str] = "history"
+    title: ClassVar[str] = "Sessions since true"
+    meaning: ClassVar[str] = (
+        "How many sessions ago a condition was last true, counting the data date as 0, within a given "
+        "number of the stock's sessions. It is unknown when the condition was not true in that span, the "
+        "stock has too few sessions or the condition is unknown on any of them, and only the Universe "
+        "query computes it.")
+    example: ClassVar[str] = (
+        "“sessions since sma20d_crossover_up was last true, within 30” is how many sessions ago the close "
+        "last crossed above its 20-day average, looking back 30 sessions.")
     when: Expr
     sessions: Expr
     inputs: ClassVar[tuple[str, ...]] = ("when",)
@@ -1029,6 +1283,16 @@ class ValueAt(_History):
     """
 
     type: Literal["value_at"] = "value_at"
+    group: ClassVar[str] = "history"
+    title: ClassVar[str] = "Value when last true"
+    meaning: ClassVar[str] = (
+        "A value on the latest session, within a given number of the stock's sessions up to the data "
+        "date, on which a condition was true, keeping its price basis; a raw price can't be used. It is "
+        "unknown when the condition was not true in that span, the stock has too few sessions or the "
+        "condition or value is unknown on any of them, and only the Universe query computes it.")
+    example: ClassVar[str] = (
+        "“low on the latest of the last 20 sessions where sma20d_crossover_up” is the low of the most "
+        "recent of the last 20 sessions on which the close crossed above its 20-day average.")
     when: Expr
     of: Expr
     sessions: Expr
@@ -1065,6 +1329,8 @@ for _cls in NODE_TYPES:
 
 __all__ = [
     "AS_RAW_RATIO",
+    "NODE_GROUPS",
+    "NodeGroup",
     "HISTORY_TYPES",
     "MAX_HISTORY_SESSIONS",
     "NODE_TYPES",

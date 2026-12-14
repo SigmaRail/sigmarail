@@ -215,6 +215,65 @@ describe("Spec content (ADR 0081–0083 shapes)", () => {
     expect(topics["model:allocation.bare"]).toBeUndefined();
   });
 
+  it("makes a node topic from served node text, linked to the other members of its group (ADR 0088, #730)", () => {
+    const authoring = {
+      fields: [],
+      actions: [],
+      nodes: [
+        { type: "gt", returns: "bool", fields: [], label: "is above", title: "T-gt", meaning: "M-gt", example: "E-gt", group: "compare" },
+        { type: "gte", returns: "bool", fields: [], title: "T-gte", meaning: "M-gte", group: "compare" },
+        { type: "all", returns: "bool", fields: [], title: "T-all", meaning: "M-all", group: "combine" },
+        { type: "lt", returns: "bool", fields: [], title: "T-lt", meaning: "M-lt", group: "compare" },
+        { type: "abs", returns: "number", fields: [] },
+      ],
+      node_groups: [
+        { id: "compare", title: "G-compare", meaning: "GM-compare" },
+        { id: "combine", title: "G-combine", meaning: "GM-combine" },
+      ],
+    } as unknown as V3Authoring;
+    const { topics } = learnContentFromSpec(specTeachingFromAuthoring(authoring));
+    expect(topics["node:gt"]).toEqual({
+      id: "node:gt",
+      title: "T-gt",
+      definition: "M-gt",
+      example: "E-gt",
+      group: { title: "G-compare", meaning: "GM-compare" },
+      records: [],
+      related: ["node:gte", "node:lt"],
+    });
+    expect(topics["node:all"]!.related).toEqual([]);
+    // A node an older server sends no text for has a topic with nothing to show, so it is no target.
+    expect(topics["node:abs"]).toMatchObject({ title: "abs", related: [] });
+    expect(topics["node:abs"]!.definition).toBeUndefined();
+  });
+
+  it("lists a node's siblings under its group's title and meaning in the sidecar (#730)", () => {
+    const content = learnContentFromSpec({
+      nodes: [
+        { type: "gt", title: "T-gt", meaning: "M-gt", group: "compare" },
+        { type: "lt", title: "T-lt", meaning: "M-lt", group: "compare" },
+      ],
+      nodeGroups: [{ id: "compare", title: "G-compare", meaning: "GM-compare" }],
+    });
+    render(
+      <LearnProvider content={content} storage={null} initialEnabled>
+        <LearnSurface>
+          <Learnable topic="node:gt">
+            <button type="button">picker</button>
+          </Learnable>
+        </LearnSurface>
+      </LearnProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "picker" }));
+    const panel = within(sidecar()!);
+    expect(panel.getByRole("heading", { name: "T-gt" })).toBeTruthy();
+    const group = panel.getByRole("region", { name: "G-compare" });
+    expect(within(group).getByTestId("learn-group").textContent).toBe("GM-compare");
+    fireEvent.click(within(group).getByRole("button", { name: "T-lt" }));
+    expect(within(sidecar()!).getByRole("heading", { name: "T-lt" })).toBeTruthy();
+    expect(within(sidecar()!).queryByRole("region", { name: "Related" })).toBeNull();
+  });
+
   it("reads each slot's question and fixed behaviours from authoring, and makes no topic for a slot it serves none for (ADR 0081)", () => {
     const authoring = {
       slots: [

@@ -31,6 +31,11 @@ export type LearnTopic = {
   note?: string;
   /** The related topics are this topic's own, in teaching order, listed as "Topics". */
   ownTopics?: boolean;
+  /**
+   * The served group this topic belongs to (an expression node's, ADR 0088). The related topics
+   * are then the group's other members, listed under its title and meaning.
+   */
+  group?: { title: string; meaning?: string };
   /** The accepted records that decide it, shown last as "Source". */
   records: LearnRecord[];
   /** Related topic ids (glossary `see_also`), shown as links. */
