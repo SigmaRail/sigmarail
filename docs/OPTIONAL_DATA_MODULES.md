@@ -10,7 +10,7 @@ columns to core tables.
 | `analyst_estimates` | Analyst consensus, reported actuals, daily projection | `ext_analyst_estimates_analyst_consensus_asof`, `ext_analyst_estimates_analyst_actuals`, `ext_analyst_estimates_screener_estimates_daily` | No |
 | `aaii` | Weekly investor sentiment survey | `ext_aaii_sentiment_survey` | No |
 | `etf` | ETF classifications/holdings, index proxies | `ext_etf_etf_classifications`, `ext_etf_etf_holdings_snapshot`, `ext_etf_etf_sector_weights_snapshot`, `ext_etf_index_proxy_catalog` | No |
-| `macro` | Daily macroeconomic series and regime labels | `ext_macro_economic_daily` | No |
+| `macro` | Daily macroeconomic series and regime labels; daily FRED rate series | `ext_macro_economic_daily`, `ext_macro_rates_daily` | No |
 
 The module SQL describes storage contracts and views. It contains no provider
 observations, credentials, downloaded files, or curated holdings rows. Core
@@ -60,3 +60,36 @@ safe for historical strategy evaluation. A future macro loader must either
 preserve release/vintage dates or clearly label latest-vintage output as
 exploratory, and should not silently present revised values as historical
 availability.
+
+### Daily FRED rate series
+
+`ext_macro_rates_daily` holds one row per FRED series and date (`date`, `series_id`,
+`value` in percent as FRED publishes it, `available_date`, `loaded_at`). The nightly
+update loads it as its "FRED rates" step, after populate; a failure there is logged as
+a warning and the update still exits 0. Series come from `SIGMARAIL_FRED_SERIES`
+(comma-separated FRED IDs), and default to `DGS2`.
+
+```bash
+python -m sigmarail.features.macro rates --mode prod                 # dry run: fetch and count
+python -m sigmarail.features.macro rates --mode prod --write         # load the configured series
+python -m sigmarail.features.macro rates --mode prod --series DGS2 --write
+```
+
+The first load fetches the whole history. Later loads fetch from 10 days before the
+latest stored date and write every fetched row again with a new `loaded_at`; the table is
+a `ReplacingMergeTree(loaded_at)`, so after `FINAL` each series and date has one row, and a
+missed night fills itself on the next run.
+
+FRED lists a weekday on which the bond market published nothing (a holiday) without a
+value. Those rows are not stored. `available_date` is the first weekday after `date` that
+the series lists with a value, so a Friday value before a Monday holiday is available on
+Tuesday. For the newest row the following weekday is not published yet; it gets the next
+weekday, and the next run re-derives it.
+
+The Federal Reserve has posted each value by 4:15 pm ET on its `available_date`, after the
+close. A rule that decides on a session reads only rows whose `available_date` is before that
+session, whether it acts at the close or before the open. The query API refuses `as_of_date`
+on this dataset; read a date range on `date` and filter `available_date`.
+
+`sigmarail.features.macro.load()` (the CPI and GDP table) rebuilds the whole daily history
+on each run and swaps it in, so running it twice leaves one row per day.

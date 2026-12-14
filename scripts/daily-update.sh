@@ -123,6 +123,13 @@ if [[ -n "${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY:-}" && "$(date +%u)" == "${SIGMARAIL
   fi
 fi
 
+# FRED rate series (macro module, ext_macro_rates_daily; SIGMARAIL_FRED_SERIES, default DGS2).
+# A failure is reported but does not fail the Sharadar update; the next run refetches from a few
+# days before the latest stored date, so a missed night fills itself.
+if ! run_step "FRED rates" "$PYTHON_BIN" -m sigmarail.features.macro rates --mode prod --write; then
+  notify "SigmaRail update warning" "FRED rates failed to load; Sharadar data is updated"
+fi
+
 # Five-minute bars are an optional extension. A failure here is reported but does not
 # fail the Sharadar update that has already completed.
 if [[ -s "${SIGMARAIL_ALPACA_CREDENTIALS_FILE:-}" ]]; then
