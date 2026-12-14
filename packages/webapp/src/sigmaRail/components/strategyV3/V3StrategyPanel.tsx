@@ -40,6 +40,7 @@ import { Learnable } from "../../learn/Learnable";
 import { StageBar } from "../StageBar";
 import { VersionRecords } from "../VersionRecords";
 import { V3NameInput } from "./V3NameInput";
+import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { problemCount,
@@ -163,6 +164,19 @@ export function V3StrategyPanel({
       const live = window.location.pathname === location.pathname ? window.location.search : null;
       const next = new URLSearchParams(live ?? searchParams);
       next.set("slot", tab);
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams, location.pathname],
+  );
+  // Universe results as a list or the Screener's chart grid, kept in the address so a reload and
+  // a move between slot tabs keep it (#1197). Not `view`: the app strips that Screener key from other pages.
+  const resultsView = resultsViewOf(searchParams.get(RESULTS_VIEW_PARAM));
+  const setResultsView = useCallback(
+    (view: ResultsView) => {
+      const live = window.location.pathname === location.pathname ? window.location.search : null;
+      const next = new URLSearchParams(live ?? searchParams);
+      if (view === "grid") next.set(RESULTS_VIEW_PARAM, "grid");
+      else next.delete(RESULTS_VIEW_PARAM);
       setSearchParams(next, { replace: true });
     },
     [searchParams, setSearchParams, location.pathname],
@@ -1240,6 +1254,8 @@ export function V3StrategyPanel({
                 }
                 // Members after the rules come from a run of exactly this saved revision (#750).
                 savedRevision={loaded?.ir_id && base?.hash && !dirty ? { irId: loaded.ir_id, hash: base.hash } : null}
+                view={resultsView}
+                onViewChange={setResultsView}
               />
             }
           />

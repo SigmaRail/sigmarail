@@ -18,6 +18,7 @@ jest.mock("../../api/screens", () => ({
   fetchUniverseRangeSummary: jest.fn(),
   fetchUniverseSectorRangeSummary: jest.fn(),
   fetchStockIntrospection: jest.fn(() => new Promise(() => {})),
+  fetchScreenSparklines: jest.fn(async () => ({ as_of: "2026-11-27", weeks: 26, series: {} })),
 }));
 jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseMembers: jest.fn(),
@@ -578,3 +579,108 @@ describe("the query's rows and dates in the shared states (#1000)", () => {
   });
 });
 
+
+
+describe("the chart grid in Universe results (#1197)", () => {
+  const AFTER_RULES = {
+    start_date: "2025-11-27",
+    end_date: "2026-11-27",
+    sessions: 1,
+    bucket: "session",
+    series_label: "mean over sessions",
+    points: [
+      { bucket_start: "2026-11-27", bucket_end: "2026-11-27", last_session: "2026-11-27", sessions: 1, members_after_rules: 2, members_after_rules_min: 2, members_after_rules_max: 2, query_members: 3 },
+    ],
+    members: {
+      as_of: "2026-11-27",
+      count: 2,
+      fields: ["ticker"],
+      rows: [
+        { ticker: "AAA", included: true, matched: [{ id: "u1", effects: ["include"] }], statuses: [] },
+        { ticker: "BBB", included: true, matched: [{ id: "u1", effects: ["include"] }], statuses: [] },
+        { ticker: "CCC", included: false, matched: [{ id: "u1", effects: ["include"] }, { id: "u2", effects: ["exclude"] }], statuses: [] },
+      ],
+    },
+    note: "Members for the strategy as edited, read on each data date before Alpha.",
+    regime_note: null,
+  };
+
+  function renderView(view: "list" | "grid", onViewChange = jest.fn()) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (v: "list" | "grid") => (
+      <QueryClientProvider client={client}>
+        <V3UniverseResults doc={doc} view={v} onViewChange={onViewChange} />
+      </QueryClientProvider>
+    );
+    const result = render(tree(view));
+    return { ...result, onViewChange, showView: (v: "list" | "grid") => result.rerender(tree(v)) };
+  }
+  const cardTickers = () =>
+    screen.getAllByTestId("screen-card").map((card) => within(card).getByRole("link", { name: /^(AAA|BBB|CCC)$/ }).textContent);
+
+  test("the switch ends the results heading line, after Session, and says which view is on", async () => {
+    const { onViewChange } = renderView("grid");
+    const heading = await screen.findByTestId("v3-universe-session");
+    const line = heading.parentElement!;
+    const switcher = within(line).getByTestId("results-view-switch");
+    expect(line.lastElementChild!.contains(switcher)).toBe(true);
+    expect(line.querySelector("input[aria-label='Results date']")!.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(switcher).getByRole("button", { name: "Chart grid view" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(switcher).getByRole("button", { name: "List view" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(within(switcher).getByRole("button", { name: "List view" }));
+    expect(onViewChange).toHaveBeenCalledWith("list");
+  });
+
+  test("cards in the list's order, each saying Included or Excluded, with the members count", async () => {
+    jest.mocked(fetchUniverseAfterRules).mockResolvedValue(AFTER_RULES as any);
+    renderView("grid");
+    await waitFor(() => expect(screen.getAllByTestId("card-verdict")).toHaveLength(3));
+    expect(cardTickers()).toEqual(["AAA", "BBB", "CCC"]);
+    expect(screen.getAllByTestId("card-verdict").map((chip) => chip.textContent)).toEqual(["Included", "Included", "Excluded"]);
+    expect(screen.getAllByTestId("screen-card").map((card) => card.getAttribute("data-verdict"))).toEqual(["included", "included", "excluded"]);
+    expect(screen.getByTestId("v3-universe-run-members")).toHaveTextContent("· 2 members");
+    expect(screen.queryByTestId("v3-universe-rows")).toBeNull();
+  });
+
+  test("a sort picked in the list carries to the grid", async () => {
+    const { showView } = renderView("list");
+    const rows = await screen.findByTestId("v3-universe-rows");
+    await within(rows).findByText("AAA");
+    fireEvent.click(within(rows).getByRole("button", { name: /close/ }));
+    showView("grid");
+    expect(cardTickers()).toEqual(["BBB", "CCC", "AAA"]);
+  });
+
+  test("a card opens the quick look at its row with the Outcome words; Close leaves that card selected", async () => {
+    jest.mocked(fetchUniverseAfterRules).mockResolvedValue(AFTER_RULES as any);
+    renderView("grid");
+    await waitFor(() => expect(screen.getAllByTestId("card-verdict")).toHaveLength(3));
+    fireEvent.click(screen.getAllByTestId("screen-card")[2]!);
+    const look = await screen.findByTestId("v3-quick-look");
+    expect(look).toHaveTextContent("Row 3 of 3");
+    expect(within(look).getByTestId("v3-quick-look-verdict")).toHaveTextContent(/^IncludedExcludedOutcomeLeft out by: u2$/);
+    fireEvent.keyDown(window, { key: "ArrowUp" });
+    expect(screen.getByTestId("v3-quick-look")).toHaveTextContent("Row 2 of 3");
+    expect(within(screen.getByTestId("v3-quick-look")).getByTestId("v3-quick-look-verdict")).toHaveTextContent(
+      /^IncludedIncludedOutcomeKept by: Include query rows$/,
+    );
+    fireEvent.click(within(screen.getByTestId("v3-quick-look")).getByRole("button", { name: "Close quick look" }));
+    expect(screen.queryByTestId("v3-quick-look")).toBeNull();
+    expect(screen.getAllByTestId("screen-card").map((card) => card.getAttribute("data-selected"))).toEqual([null, "true", null]);
+  });
+
+  test("no rows show the list's words, never an empty grid", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockResolvedValue({ ...MEMBERS, rows: [], count: 0 });
+    renderView("grid");
+    expect(await screen.findByTestId("v3-universe-no-cards")).toHaveTextContent(/^No members for this date\.$/);
+    expect(screen.queryByTestId("screen-cards")).toBeNull();
+  });
+
+  test("a failed load shows the same state as the list, not cards", async () => {
+    jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
+    renderView("grid");
+    await screen.findByText(/^Couldn't load the query's rows\./);
+    expect(screen.getByTestId("v3-universe-rows-state")).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Retry$/);
+    expect(screen.queryByTestId("screen-cards")).toBeNull();
+  });
+});
