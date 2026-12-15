@@ -146,6 +146,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0111](0111-growth-value-ratio.md) | Two fixed growth/value ETF ratios and their 10-week band are stored market facts | Accepted (2026-12-13, #1119) | no (#1113) | `iwf_iwd_*`, `vug_vtv_*`, growth/value leadership, ratios of two tickers, `market_context_daily` benchmarks |
 | [0112](0112-rally-attempt-and-follow-through.md) | SPY carries a rally-attempt day count and a follow-through day by rule, stored as a fold | Accepted (2026-12-13, #1119) | no (#1114, after #772) | `spy_rally_day_count`, `spy_follow_through_day`, the `ftd` proxy, `market_rally_attempt_daily` |
 | [0120](0120-module-datasets-and-fred-daily-rates.md) | The query API serves optional modules' declared datasets; FRED daily rates carry the date they are posted | Accepted (2026-12-14, #1230) | yes (#1230) | module `datasets` in a manifest, non-core `module_id` in the query API, `ext_macro_rates_daily`, `available_date` and point-in-time joins on macro data, new FRED series |
+| [0121](0121-regime-lean-in-and-early-reentry.md) | Measure where the regime loses return, then test leaning in and early re-entry before changing 0118 | Proposed | no (#1241) | regime return gap vs SPY, exposure above 100%, follow-through days, breadth thrusts, VIX reversal, early re-entry after corrections |
 
 ### Application boundaries and MCP
 
