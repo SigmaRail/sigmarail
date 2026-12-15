@@ -139,6 +139,8 @@ The `outcomes` module also ships, for research only, a lowering that combines co
 1. **Research dataset.** Build `fwd_trade_paths_daily`, the component and profile lowerings as SQL in the module, move `screener_forward_returns_daily` into the module, and guard layer 1. Run the pre-registered tests below. No Spec or runtime change.
 2. **Strategy surface.** Only if a phase 1 test passes: 0055 (its first components, then rule 6's outcome components), the `outcomes` block, `scr` in limits, guard layers 2–4 and the sizing recipe. Its Need is the phase 1 result. 0123 draws the fields' effect on each rule.
 
+Issues: phase 1 is [#1245](https://github.com/SigmaRail/sigmarail/issues/1245) (the table, the module and guard layer 1), [#1246](https://github.com/SigmaRail/sigmarail/issues/1246) (moving `screener_forward_returns_daily`) and [#1247](https://github.com/SigmaRail/sigmarail/issues/1247) (lowerings and the pre-registered tests); phase 2 is [#1248](https://github.com/SigmaRail/sigmarail/issues/1248) (0055 resumed), [#1249](https://github.com/SigmaRail/sigmarail/issues/1249) (outcome components in `scr`, guard layers 2–4, the sizing recipe) and [#1250](https://github.com/SigmaRail/sigmarail/issues/1250) (`scr` in allocation limits).
+
 ## Pre-registration for phase 1
 
 Fixed now, before the table exists.
