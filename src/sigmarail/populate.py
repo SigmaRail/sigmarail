@@ -150,6 +150,10 @@ def _env_number(name: str, default: float) -> float:
     return value
 
 
+#: Chunk sizes in days after a memory failure, largest first: 12m, 6m, 3m, 1m, 2w, 1w, 3d, 1d.
+CHUNK_SIZE_LADDER = (365, 180, 90, 30, 14, 7, 3, 1)
+
+
 class DataPopulator:
     """A class to populate metrics tables in ClickHouse."""
 
@@ -913,8 +917,7 @@ class DataPopulator:
 
     def _get_smaller_chunk_size(self, current_chunk_size: int) -> Optional[int]:
         """Get the next smaller chunk size for error recovery."""
-        # Extended hierarchy with much smaller chunks for extreme memory pressure
-        chunk_hierarchy = [365, 180, 90, 30, 14, 7, 3, 1]  # 12m, 6m, 3m, 1m, 2w, 1w, 3d, 1d
+        chunk_hierarchy = CHUNK_SIZE_LADDER
 
         try:
             current_index = chunk_hierarchy.index(current_chunk_size)

@@ -13,12 +13,15 @@ from __future__ import annotations
 import os
 import re
 from datetime import date, timedelta
+from time import monotonic
+from time import sleep as real_sleep  # bound before the no_waits fixture replaces time.sleep
 
 import pytest
 
 from sigmarail import fingerprints as fpm
 from sigmarail import lineage
 from sigmarail.lineage_audit import audit
+from sigmarail.populate import CHUNK_SIZE_LADDER as LADDER
 
 pytestmark = pytest.mark.integration
 
@@ -570,7 +573,8 @@ class FailingClient:
 
     With ``send_first`` the failing statement reaches the server before the error is raised, as
     an insert that wrote some of its rows before the cap stopped it. ``sent`` lists every
-    statement ``match`` accepts that reached the server.
+    statement ``match`` accepts that was handed to the server, whether or not the server then
+    raised (a failed mutation raises Code 341 from the server itself).
     """
 
     def __init__(self, client, match, *, error=MEMORY_241, times=1, send_first=False):
@@ -603,9 +607,10 @@ class FailingClient:
             self.left -= 1
             self.failed.append(text)
             raise DatabaseError(self.error)
-        result = getattr(self.inner, method)(sql, *args, **kwargs)
         if matched:
             self.sent.append(text)
+        result = getattr(self.inner, method)(sql, *args, **kwargs)
+        if matched:
             if self.left:
                 self.left -= 1
                 self.failed.append(text)
@@ -644,10 +649,6 @@ def _failing_run(client, failing, *, today=TODAY):
 
 def _record(pop, target):
     return next(r for r in pop.run_transforms if r["target"] == target)
-
-
-#: The populate's chunk sizes after a memory failure, largest first (hand copy, ADR 0031 ladder).
-LADDER = (365, 180, 90, 30, 14, 7, 3, 1)
 
 
 def _smaller(days):
@@ -758,21 +759,17 @@ def test_an_unfinished_change_is_waited_for_then_stopped_and_never_sent_twice(db
 
 def _wait_for_mutations(client, table, seconds=60):
     """Really wait, up to ``seconds``, until ``table`` has no unfinished mutation."""
-    import time as clock
-
-    deadline = clock.monotonic() + seconds
+    deadline = monotonic() + seconds
     while _one(client, "SELECT count() FROM system.mutations WHERE database = currentDatabase() "
                        "AND table = {t:String} AND NOT is_done", t=table):
-        assert clock.monotonic() < deadline, f"{table}: a mutation was still running after {seconds} s"
-        clock.sleep(0.2)
+        assert monotonic() < deadline, f"{table}: a mutation was still running after {seconds} s"
+        real_sleep(0.2)
 
 
 def test_a_change_still_running_is_waited_for_and_the_statement_sent_again_after_it(db, no_waits):
     """The update reached the server and its mutation runs for about two seconds, with no
     failure reason. The wrapper waits for it through its three waits and then in 5-second polls,
     stops nothing, and sends the update again once it is done."""
-    import time as clock
-
     from sigmarail.populate_retry import RetryingClient
 
     client = db["client"]
@@ -786,7 +783,7 @@ def test_a_change_still_running_is_waited_for_and_the_statement_sent_again_after
 
         def wait(seconds):  # recorded, and a short real wait so the mutation can finish
             no_waits.append(seconds)
-            clock.sleep(0.05)
+            real_sleep(0.05)
 
         retrying = RetryingClient(lambda: sent, sleep=wait, say=lines.append)
         retrying.command(update, settings={"mutations_sync": 0})
