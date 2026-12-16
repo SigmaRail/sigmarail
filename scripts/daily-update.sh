@@ -81,7 +81,14 @@ cd "$PROJECT_ROOT" || {
 # sigmarail-populate exits 75 when another populate holds its lock: a skip, not a failure.
 POPULATE_LOCK_HELD=75
 
+# run_step [--lock-held-skips] LABEL COMMAND...: with --lock-held-skips (the populate step only),
+# exit 75 is logged as a skip; for any other step it is a failure like any other exit code.
 run_step() {
+  local skips_on_lock=0
+  if [[ "$1" == "--lock-held-skips" ]]; then
+    skips_on_lock=1
+    shift
+  fi
   local label="$1"
   shift
   log "Starting: $label"
@@ -93,7 +100,7 @@ run_step() {
     log "Completed: $label"
     return 0
   fi
-  if [[ $status -eq $POPULATE_LOCK_HELD ]]; then
+  if [[ $skips_on_lock -eq 1 && $status -eq $POPULATE_LOCK_HELD ]]; then
     log "Skipped: $label, because another populate holds the lock."
     return "$status"
   fi
@@ -114,7 +121,7 @@ fi
 
 # A populate that fails or is skipped does not stop the steps below, which read only loaded
 # data: the script reports it at the end (exit 2 failed, exit 3 skipped).
-run_step "Derived metrics population" "${POPULATE_COMMAND[@]}" --metrics all --mode prod
+run_step --lock-held-skips "Derived metrics population" "${POPULATE_COMMAND[@]}" --metrics all --mode prod
 populate_status=$?
 
 # Weekly lineage audit (ADR 0068 rule 10). Off until its production cost is measured and

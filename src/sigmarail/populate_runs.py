@@ -21,7 +21,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Union
 
 FILE_NAME = "populate-runs.jsonl"
 
@@ -40,9 +40,17 @@ def runs_path(log_dir: Optional[str] = None) -> Path:
     return Path(log_dir) / FILE_NAME
 
 
-def append(record: Dict[str, Any], log_dir: Optional[str] = None) -> bool:
-    """Append ``record`` as one line; on any failure print one warning and return False."""
+def append(
+    record: Union[Dict[str, Any], Callable[[], Dict[str, Any]]], log_dir: Optional[str] = None
+) -> bool:
+    """Append ``record`` as one line; on any failure print one warning and return False.
+
+    ``record`` may be a function that builds it, so that a failure while building it is
+    caught here too.
+    """
     try:
+        if callable(record):
+            record = record()
         path = runs_path(log_dir)
         line = (json.dumps(record, default=str, sort_keys=True) + "\n").encode("utf-8")
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)

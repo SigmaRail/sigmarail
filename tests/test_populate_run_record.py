@@ -107,16 +107,28 @@ def test_a_held_lock_exits_75_and_says_since_when(run_main, capsys):
 
 def test_a_record_that_cannot_be_written_keeps_the_exit_code(run_main, capsys):
     run, logs = run_main
-    (logs / "sigmarail.log").touch()  # the log file exists and takes lines
-    logs.chmod(0o500)  # no new file can be made in the folder
-    try:
-        assert run("--metrics", "all") == 0
-        assert run("--metrics", "all", outcome="lock_held") == 75
-    finally:
-        logs.chmod(0o700)
+    blocker = logs / "populate-runs.jsonl"
+    blocker.mkdir()  # a folder where the record file should be: no line can be appended to it
+
+    assert run("--metrics", "all") == 0
+    assert run("--metrics", "all", outcome="lock_held") == 75
     out = capsys.readouterr().out
     assert out.count("⚠️ The populate run record was not written to populate-runs.jsonl") == 2
-    assert not (logs / "populate-runs.jsonl").exists()
+    assert list(blocker.iterdir()) == []
+
+
+def test_a_record_that_cannot_be_built_keeps_the_exit_code(run_main, monkeypatch, capsys):
+    run, logs = run_main
+
+    def broken(requested):
+        raise KeyError("lineage")
+
+    monkeypatch.setattr(StandInPopulator, "_lineage_enabled", staticmethod(broken))
+    assert run("--metrics", "all") == 0
+    assert run("--metrics", "all", outcome="failed") == 1
+    out = capsys.readouterr().out
+    assert out.count("⚠️ The populate run record was not written to populate-runs.jsonl: 'lineage'") == 2
+    assert _lines(logs) == []
 
 
 @pytest.mark.parametrize("argv", [
@@ -146,3 +158,40 @@ def test_the_lock_names_its_holders_start(tmp_path):
 def test_a_lock_file_without_a_time_gives_no_start():
     held = lineage.PopulateLockHeld("/data/x.lock", None)
     assert populate._lock_held_line(held) == "Skipped: another populate holds the lock."
+
+
+def test_the_refresh_plan_path_records_each_target_with_its_retries_and_time(monkeypatch):
+    """Without the lineage driver, each target gets a record: its retries and seconds counted,
+    its pieces, stale reasons and chunks unknown, and a target that raised marked failed."""
+    from types import SimpleNamespace
+
+    from sigmarail.populate import DataPopulator
+
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = None
+    pop.modules = []
+    specs = [SimpleNamespace(target="first_target", config={}, param_names=()),
+             SimpleNamespace(target="second_target", config={}, param_names=())]
+    monkeypatch.setattr(DataPopulator, "_get_transform_specs", lambda self, metrics=None: specs)
+    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None: [])
+
+    def run(self, spec, *args, **kwargs):
+        if spec.target == "first_target":
+            self.retries += 2
+            return
+        self.retries += 1
+        raise RuntimeError("second_target: chunk 2026-12-01 to 2026-12-07 failed (test)")
+
+    monkeypatch.setattr(DataPopulator, "_run_freshness_transform", run)
+    clock = iter([100.0, 102.25, 110.0, 110.5])
+    monkeypatch.setattr(populate.time, "monotonic", lambda: next(clock))
+
+    with pytest.raises(RuntimeError, match="second_target: chunk"):
+        pop.populate_metrics(start_date="2026-12-01", end_date="2026-12-07", lineage=False)
+
+    assert pop.run_transforms == [
+        {"target": "first_target", "pieces": None, "stale": None, "chunks": None,
+         "retries": 2, "seconds": 2.2, "failed": False},
+        {"target": "second_target", "pieces": None, "stale": None, "chunks": None,
+         "retries": 1, "seconds": 0.5, "failed": True},
+    ]

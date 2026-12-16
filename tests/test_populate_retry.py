@@ -48,3 +48,33 @@ def test_the_statement_a_mutation_changes():
 
 def test_the_cause_is_the_errors_first_line():
     assert populate_retry.first_line(Exception("\n  Code: 241. limit\nstack")) == "Code: 241. limit"
+
+
+def test_a_transform_file_is_named_by_the_table_it_writes(tmp_path):
+    """A transform file's lines name the target its config gives, as its retry lines do."""
+    path = tmp_path / "90-xform_breadth.sql"
+    path.write_text("-- @transform-config\n-- target: breadth_target\n\nINSERT INTO breadth_target SELECT 1\n")
+    populator = DataPopulator.__new__(DataPopulator)
+    populator._chunk_scope = None
+
+    assert populator._table_name(path) == "breadth_target"
+    assert populator._chunk_text(path, "2024-01-01", "2024-01-07") == (
+        "breadth_target, 2024-01-01 to 2024-01-07 (7 days, all tickers)"
+    )
+
+
+def test_a_failed_insert_is_not_undone_when_another_transform_of_the_run_writes_its_table(tmp_path, capsys):
+    """Both transforms' rows carry the run's build_id, so removing them would remove the other's
+    too: the insert is not run again, and nothing is asked of ClickHouse."""
+    first, second = tmp_path / "80-xform_first.sql", tmp_path / "81-xform_second.sql"
+    for path in (first, second):
+        path.write_text("-- @transform-config\n-- target: shared_target\n\nINSERT INTO shared_target SELECT 1\n")
+    populator = DataPopulator.__new__(DataPopulator)
+    populator.client = None  # any query would fail
+    populator.run_specs = [first, second]
+
+    assert populator._undo_partial_insert("shared_target", second) is False
+    assert capsys.readouterr().out == (
+        "    ❌ shared_target is also written by 80-xform_first.sql in this run, so this run's rows in it "
+        "cannot be removed for one transform alone; the statement is not run again.\n"
+    )

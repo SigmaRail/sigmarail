@@ -10,8 +10,10 @@ waits in :data:`RETRY_DELAYS`. Every statement it is given must be safe to run t
 replacing inserts and the lineage driver's deletes and ``build_id`` stamps are. A failed
 mutation stays in ``system.mutations`` and the server keeps retrying it, so before a delete or
 update is sent again the wrapper waits for that unfinished mutation; it never queues a second
-copy behind it. A mutation still unfinished after the last wait is killed, and the run fails
-with the reason ClickHouse recorded for it.
+copy behind it. As in :mod:`sigmarail.ch_deletes`, a mutation without a failure reason is
+waited for, and one whose failure reason lasts MUTATION_FAIL_SECONDS is stopped and the run
+fails with that reason. When the server's clock or its mutations cannot be read, nothing is
+stopped.
 
 The populate's own chunk ladder (smaller tickers and dates, then these waits) stays in
 :mod:`sigmarail.populate`; it shares :data:`RETRY_DELAYS`.
@@ -22,7 +24,9 @@ from __future__ import annotations
 import logging
 import re
 import time
-from typing import Any, Callable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from sigmarail import ch_deletes
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +122,7 @@ class RetryingClient:
         call = lambda: getattr(self._get_client(), method)(first, *args, **kwargs)  # noqa: E731
         table = mutation_table(first) if method == "command" and isinstance(first, str) else None
         # The server's clock before a mutation is sent, so that only mutations this statement
-        # may have started are waited for or killed.
+        # may have started are waited for or stopped.
         started = self._server_seconds() if table is not None else None
         try:
             return call()
@@ -128,17 +132,10 @@ class RetryingClient:
             last = error
         what = label or _statement_name(first)
         self.say(f"Statement failed on memory: {what}. ClickHouse said: {first_line(last)}.")
+        if table is not None:
+            return self._recover_mutation(call, what, table, started, last)
         for attempt, delay in enumerate(self.delays, 1):
-            self.on_retry()
-            self.say(f"Waiting {delay} seconds, then running the same statement again "
-                     f"({attempt} of {len(self.delays)}).")
-            self.sleep(delay)
-            if table is not None:
-                pending = self._unfinished(table, started)
-                if pending:
-                    self.say(f"The change to {table} that failed is still running in ClickHouse; "
-                             "waiting for it instead of sending the statement again.")
-                    continue
+            self._wait(attempt, delay)
             try:
                 return call()
             except Exception as error:  # noqa: BLE001
@@ -146,43 +143,136 @@ class RetryingClient:
                     raise
                 last = error
                 self.say(f"Statement failed on memory again: {what}. ClickHouse said: {first_line(last)}.")
-        if table is not None:
-            pending = self._unfinished(table, started)
-            if pending:
-                self._kill(table, [mutation_id for mutation_id, _ in pending])
-                reason = first_line(Exception(pending[0][1] or "no reason recorded"))
-                raise RetryFailed(
-                    f"{what} still failed after {len(self.delays)} waits. The unfinished change to "
-                    f"{table} was stopped; ClickHouse's reason: {reason}"
-                ) from last
         raise RetryFailed(
             f"{what} still failed on memory after {len(self.delays)} waits. ClickHouse said: {first_line(last)}"
         ) from last
 
-    def _server_seconds(self) -> int:
-        """The server's time in seconds; 0 (any mutation on the table) when it cannot be read.
-        The populate lock keeps other writers off these tables."""
+    def _wait(self, attempt: int, delay: float) -> None:
+        self.on_retry()
+        self.say(f"Waiting {delay} seconds, then running the same statement again "
+                 f"({attempt} of {len(self.delays)}).")
+        self.sleep(delay)
+
+    def _recover_mutation(self, call, what: str, table: str, started: Optional[int], last: BaseException):
+        """Run a failed delete or update again, never while a change it started is unfinished.
+
+        As :func:`sigmarail.ch_deletes.wait_for_deletes` does, an unfinished mutation without a
+        failure reason is waited for, up to DELETE_WAIT_SECONDS; one whose failure reason has
+        lasted MUTATION_FAIL_SECONDS of these waits is stopped and the run fails. When the
+        mutations cannot be read, nothing is stopped and nothing is sent again.
+        """
+        if started is None:
+            raise RetryFailed(
+                f"{what} failed on memory, and ClickHouse's clock could not be read before it was "
+                f"sent, so the change it may have started on {table} cannot be told apart from others. "
+                f"It was not sent again and nothing was stopped; check the unfinished changes to {table}."
+            ) from last
+        waited = 0.0
+        failing_since: Dict[str, float] = {}
+        sent_last = False
+        for attempt, delay in enumerate(self.delays, 1):
+            self._wait(attempt, delay)
+            waited += delay
+            pending = self._unfinished(table, started)
+            if pending is None:
+                self.say(f"Could not read the unfinished changes to {table}; waiting again "
+                         "instead of sending the statement.")
+                sent_last = False
+                continue
+            if pending:
+                self._stop_failed(what, table, pending, failing_since, waited, last)
+                self.say(f"The change to {table} that failed is still running in ClickHouse; "
+                         "waiting for it instead of sending the statement again.")
+                sent_last = False
+                continue
+            try:
+                return call()
+            except Exception as error:  # noqa: BLE001
+                if not is_memory_error(error):
+                    raise
+                last = error
+                sent_last = True
+                self.say(f"Statement failed on memory again: {what}. ClickHouse said: {first_line(last)}.")
+        # After the last wait: wait for what is still running, then send once more unless the
+        # last step was itself a send.
+        deadline = waited + ch_deletes.DELETE_WAIT_SECONDS
+        while True:
+            pending = self._unfinished(table, started)
+            if pending == []:
+                break
+            if pending:
+                self._stop_failed(what, table, pending, failing_since, waited, last)
+                sent_last = False
+            if waited >= deadline:
+                state = ("could still not be read" if pending is None
+                         else "were still running")
+                raise RetryFailed(
+                    f"{what} still failed after {len(self.delays)} waits, and the unfinished changes "
+                    f"to {table} {state} after {ch_deletes.DELETE_WAIT_SECONDS} more seconds. "
+                    "Nothing was stopped."
+                ) from last
+            self.sleep(ch_deletes.DELETE_POLL_SECONDS)
+            waited += ch_deletes.DELETE_POLL_SECONDS
+        if not sent_last:
+            try:
+                return call()
+            except Exception as error:  # noqa: BLE001
+                if not is_memory_error(error):
+                    raise
+                last = error
+        raise RetryFailed(
+            f"{what} still failed on memory after {len(self.delays)} waits. ClickHouse said: {first_line(last)}"
+        ) from last
+
+    def _stop_failed(self, what, table, pending, failing_since, waited, last) -> None:
+        """Stop the mutations whose failure reason has lasted MUTATION_FAIL_SECONDS and fail."""
+        failed = []
+        for mutation_id, reason in pending:
+            if not reason:
+                failing_since.pop(mutation_id, None)
+            elif waited - failing_since.setdefault(mutation_id, waited) >= ch_deletes.MUTATION_FAIL_SECONDS:
+                failed.append((mutation_id, reason))
+        if not failed:
+            return
+        stopped = self._kill(table, [mutation_id for mutation_id, _ in failed])
+        reason = first_line(Exception(failed[0][1]))
+        outcome = "was stopped" if stopped else "could not be stopped"
+        raise RetryFailed(
+            f"{what} still failed after {len(self.delays)} waits. The unfinished change to {table} "
+            f"{outcome}; ClickHouse's reason: {reason}"
+        ) from last
+
+    def _server_seconds(self) -> Optional[int]:
+        """The server's time in seconds, or None when it cannot be read."""
         try:
             return int(self._get_client().query("SELECT toUnixTimestamp(now())").result_rows[0][0])
         except Exception:  # noqa: BLE001
-            return 0
+            return None
 
-    def _unfinished(self, table: str, since: int) -> List[Tuple[str, str]]:
-        """Mutations on ``table`` started at or after ``since`` (server seconds) not yet done."""
-        rows = self._get_client().query(
-            "SELECT mutation_id, latest_fail_reason FROM system.mutations "
-            "WHERE database = currentDatabase() AND table = {table:String} AND NOT is_done "
-            "AND toUnixTimestamp(create_time) >= {since:UInt32} ORDER BY create_time",
-            parameters={"table": table, "since": since},
-        ).result_rows
+    def _unfinished(self, table: str, since: int) -> Optional[List[Tuple[str, str]]]:
+        """Mutations on ``table`` started at or after ``since`` (server seconds) not yet done,
+        with their latest failure reason; None when they cannot be read."""
+        try:
+            rows = self._get_client().query(
+                "SELECT mutation_id, latest_fail_reason FROM system.mutations "
+                "WHERE database = currentDatabase() AND table = {table:String} AND NOT is_done "
+                "AND toUnixTimestamp(create_time) >= {since:UInt32} ORDER BY create_time",
+                parameters={"table": table, "since": since},
+            ).result_rows
+        except Exception:  # noqa: BLE001 - unknown: the caller waits and asks again
+            return None
         return [(str(row[0]), str(row[1] or "")) for row in rows]
 
-    def _kill(self, table: str, mutation_ids: Sequence[str]) -> None:
+    def _kill(self, table: str, mutation_ids: Sequence[str]) -> bool:
         ids = ", ".join("'" + m.replace("\\", "\\\\").replace("'", "\\'") + "'" for m in mutation_ids)
-        self._get_client().command(
-            "KILL MUTATION WHERE database = currentDatabase() AND table = "
-            f"'{table}' AND mutation_id IN ({ids}) SYNC"
-        )
+        try:
+            self._get_client().command(
+                "KILL MUTATION WHERE database = currentDatabase() AND table = "
+                f"'{table}' AND mutation_id IN ({ids}) SYNC"
+            )
+        except Exception:  # noqa: BLE001 - reported in the failure the caller raises
+            return False
+        return True
 
 
 def _statement_name(sql) -> str:

@@ -16,8 +16,8 @@ def _run_daily_update(
     *,
     fail_load: bool = False,
     alpaca_credentials: str | None = None,
-    fail_intraday: bool = False,
-    fail_fred: bool = False,
+    fail_intraday: int = 0,
+    fail_fred: int = 0,
     populate_exit: int = 0,
     audit: bool = False,
 ) -> subprocess.CompletedProcess[str]:
@@ -55,8 +55,8 @@ def _run_daily_update(
             "SIGMARAIL_UPDATE_CALL_LOG": str(calls),
             "SIGMARAIL_UPDATE_NOTIFY_LOG": str(tmp_path / "notifications.log"),
             "FAIL_LOAD": "1" if fail_load else "0",
-            "FAIL_INTRADAY": "1" if fail_intraday else "0",
-            "FAIL_FRED": "1" if fail_fred else "0",
+            "FAIL_INTRADAY": str(int(fail_intraday)),
+            "FAIL_FRED": str(int(fail_fred)),
             "SIGMARAIL_ALPACA_CREDENTIALS_FILE": "",
             "POPULATE_EXIT": str(populate_exit),
             # The weekly audit runs today when asked for, else on no day.
@@ -162,4 +162,21 @@ def test_a_populate_that_finds_the_lock_held_is_skipped_and_exits_3(tmp_path):
     assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
         'display notification "Metrics population skipped: another populate is running." '
         'with title "SigmaRail update skipped"',
+    ]
+
+
+def test_exit_75_from_another_step_is_a_failure_not_a_skip(tmp_path):
+    """Only the populate step's exit 75 means another populate holds the lock."""
+    result = _run_daily_update(tmp_path, alpaca_credentials="{}", fail_fred=75, fail_intraday=75)
+
+    assert result.returncode == 0, result.stderr
+    assert "Failed: FRED rates (exit 75)" in result.stderr
+    assert "Failed: Alpaca five-minute bars (exit 75)" in result.stderr
+    assert "Skipped:" not in result.stdout
+    assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
+        'display notification "FRED rates failed to load; Sharadar data is updated" '
+        'with title "SigmaRail update warning"',
+        'display notification "Alpaca five-minute bars failed; Sharadar data is updated" '
+        'with title "SigmaRail update warning"',
+        'display notification "Sharadar data and metrics updated" with title "SigmaRail update complete"',
     ]

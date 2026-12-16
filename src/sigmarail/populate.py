@@ -11,7 +11,7 @@ import time
 import yaml
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 import pandas as pd
@@ -188,6 +188,10 @@ class DataPopulator:
     SOURCE_TICKER_MARGIN_DAYS = 31
     #: Statements run again after a memory failure in this run (the run record counts them).
     retries = 0
+    #: One record per target of this run; populate_metrics makes a new list for each run.
+    run_transforms: Sequence[Dict[str, Any]] = ()
+    #: The transforms this run was given; populate_metrics sets them for each run.
+    run_specs: Sequence[Any] = ()
     # Stale tickers whose keys are read and deleted together (ADR 0024).
     STALE_DELETE_BATCH = 50
 
@@ -717,7 +721,7 @@ class DataPopulator:
                 return True
             except Exception as e:
                 logger.error(f"    Failed to execute {label}: {e}")
-                table = self._transform_target_table(sql_or_spec) or label
+                table = self._table_name(sql_or_spec)
                 if not self._is_memory_limit_error(e):
                     print(f"    ❌ {table} failed. ClickHouse said: {populate_retry.first_line(e)}", flush=True)
                     return False
@@ -731,7 +735,7 @@ class DataPopulator:
                     f"    ⚠️  {table} failed on memory. It is written in one statement, which runs again "
                     f"after a wait. ClickHouse said: {populate_retry.first_line(e)}"
                 )
-                if not self._undo_partial_insert(table):
+                if not self._undo_partial_insert(table, sql_or_spec):
                     return False
                 populate_retry.say(
                     f"    ⏳ Waiting {waits[attempt]} seconds, then running the same statement again "
@@ -741,13 +745,24 @@ class DataPopulator:
                 time.sleep(waits[attempt])
         return False
 
-    def _undo_partial_insert(self, table: str) -> bool:
+    def _undo_partial_insert(self, table: str, sql_or_spec=None) -> bool:
         """Make a second insert into ``table`` hold each row once, or say why it cannot.
 
         A failed insert may have written some of its rows. A ReplacingMergeTree target replaces
         them by key when the insert runs again. Another target first loses the rows this run's
         build_id wrote (ADR 0068 rule 10); without that column the insert is not run again.
+        Nor is it when another transform of this run writes ``table``: its rows carry the same
+        build_id and would be removed too.
         """
+        own = self._transform_label(sql_or_spec) if sql_or_spec is not None else None
+        others = [spec for spec in self.run_specs
+                  if self._transform_label(spec) != own and self._table_name(spec) == table]
+        if others:
+            populate_retry.say(
+                f"    ❌ {table} is also written by {self._transform_label(others[0])} in this run, so "
+                "this run's rows in it cannot be removed for one transform alone; the statement is not run again."
+            )
+            return False
         retrying = self._retrying_client()
         engine_rows = retrying.query(
             "SELECT engine FROM system.tables WHERE database = currentDatabase() AND name = {t:String}",
@@ -831,7 +846,11 @@ class DataPopulator:
 
     def _table_name(self, sql_or_spec) -> str:
         """The table a transform writes, for a line a person reads; else the transform's name."""
-        return getattr(sql_or_spec, "target", None) or self._transform_label(sql_or_spec)
+        try:
+            target = self._transform_target_table(sql_or_spec)
+        except Exception:  # noqa: BLE001 - a name for a log line never fails the run
+            target = None
+        return target or self._transform_label(sql_or_spec)
 
     def _chunk_text(self, sql_or_spec, chunk_start: str, chunk_end: str) -> str:
         """``daily_metrics, 2020-05-15 to 2020-05-21 (7 days, 120 tickers)`` for cause lines."""
@@ -1609,6 +1628,7 @@ class DataPopulator:
         follow their source freshness. ``plan_only`` logs the ranges and writes
         nothing.
         """
+        self.run_transforms = []
         try:
             from datetime import date
             if not end_date:
@@ -1618,6 +1638,7 @@ class DataPopulator:
             # catalog, including each view's COMMENT metadata, is the populate
             # schedule; do not rebuild that schedule from source files here.
             sql_files = self._get_transform_specs(metrics_to_process)
+            self.run_specs = list(sql_files)
             explicit_start = start_date
             manual = bool(explicit_start or force_refresh)
             self._chunk_scope = None
@@ -2433,19 +2454,22 @@ def main():
 
 
 def _append_run_record(run: Dict[str, Any], code: int) -> None:
-    """One line for this run; a line that cannot be written leaves the exit code as it is."""
-    populator, args = run["populator"], run["args"]
-    populate_runs.append({
-        "build_id": populator.build_id,
-        "started": run["started"],
-        "ended": populate_runs.now_text(),
-        "outcome": {0: "completed", EXIT_LOCK_HELD: "lock_held"}.get(code, "failed"),
-        "exit_code": code,
-        "error": run["error"],
-        "lineage": populator._lineage_enabled(True if args.lineage else None),
-        "manual": bool(args.start_date or args.force_refresh or args.rebuild),
-        "transforms": list(populator.run_transforms),
-    })
+    """One line for this run; a line that cannot be built or written leaves the exit code as it is."""
+    def record() -> Dict[str, Any]:
+        populator, args = run["populator"], run["args"]
+        return {
+            "build_id": populator.build_id,
+            "started": run["started"],
+            "ended": populate_runs.now_text(),
+            "outcome": {0: "completed", EXIT_LOCK_HELD: "lock_held"}.get(code, "failed"),
+            "exit_code": code,
+            "error": run["error"],
+            "lineage": populator._lineage_enabled(True if args.lineage else None),
+            "manual": bool(args.start_date or args.force_refresh or args.rebuild),
+            "transforms": list(populator.run_transforms),
+        }
+
+    populate_runs.append(record)
 
 
 def _main(run: Dict[str, Any]) -> int:
