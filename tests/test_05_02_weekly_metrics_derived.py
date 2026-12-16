@@ -378,6 +378,24 @@ class TestMACDCalculations:
             assert db_macd == pytest.approx(pandas_macd, rel=tolerance), f"{col_name} mismatch: Pandas={pandas_macd}, DB={db_macd}, Tolerance={tolerance}"
         logger.info(f"PASS {col_name.upper()}: Value={db_macd}")
 
+    def test_weekly_macd_signal_and_histogram(self, weekly_metrics_for_validation, weekly_metrics_derived_for_validation):
+        """
+        macd_signal is the 9-week EMA of macd_line (#1266): alpha = 2/10, seeded with the simple
+        average of the ticker's first 9 non-NULL macd_line values on the 9th of them, then folded
+        over every later week. macd_histogram = macd_line - macd_signal. The reference is pandas
+        ewm(alpha=0.2, adjust=False) over every stored week's ema12w - ema26w up to the date.
+        """
+        history = weekly_metrics_for_validation.sort_index()
+        history = history[history.index <= self.end_date_of_interest]
+        line = (history['ema12w'] - history['ema26w']).dropna().astype(float).reset_index(drop=True)
+        assert len(line) > 9 + 26, "the fixture holds more than half a year of MACD values"
+        seeded = pd.concat([pd.Series([line.iloc[:9].mean()]), line.iloc[9:]], ignore_index=True)
+        want_signal = seeded.ewm(alpha=2 / 10, adjust=False).mean().iloc[-1]
+
+        row = weekly_metrics_derived_for_validation.loc[self.end_date_of_interest]
+        assert row['macd_signal'] == pytest.approx(want_signal, rel=1e-9)
+        assert row['macd_histogram'] == pytest.approx(line.iloc[-1] - want_signal, rel=1e-9, abs=1e-12)
+
 class TestRSICalculations:
     """Validates weekly RSI calculations."""
     ticker = 'AAPL'

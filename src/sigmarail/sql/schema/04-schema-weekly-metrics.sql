@@ -199,11 +199,82 @@ weekly_aggregated AS (
         argMin(open, date) AS open,
         max(high) AS high,
         min(low) AS low,
-        argMax(close, date) AS close,
-        -- Use week number based on earliest week from daily_price_sequence for consistent EMA calculation
-        (toMonday(date) - (SELECT MIN(toMonday(date)) FROM daily_price_sequence)) / 7 + 1 AS week_num
+        argMax(close, date) AS close
     FROM price_data_with_adjustments
     GROUP BY ticker, toMonday(date)
+),
+-- The weekly EMAs ema12w, ema20w and ema26w (ADR 0022; the stored-EMA transform of ADR 0057
+-- rule 2, as 02-schema-daily_metrics.sql computes it): the N-week EMA of split-adjusted weekly
+-- close, alpha = 2/(N+1), seeded with the SMA of the ticker's first N weekly closes on its N-th
+-- week, NULL before it (0003). ClickHouse's exponentialMovingAverage takes a half-life in time
+-- units, not alpha, so it is not used. Each EMA is a recursive fold over the ticker's whole
+-- weekly series up to the chunk end, not over the 400-day window the other columns read, in the
+-- closed form of the daily transform:
+--   E(m) = beta^(m-c) * (A * beta^c + alpha * sum over 0 < j <= m of x(j) * beta^(c-j)),
+-- beta = 1 - alpha, m = weeks after the seed week (the seed week is m = 0, with A its SMA), and
+-- c = half the ticker's week count. Centring on c keeps every power finite for histories far
+-- longer than SEP/SFP's (about 1,600 weeks since 1997-12-31). A week's close is taken exactly
+-- as weekly_aggregated takes it. Each run recomputes the whole history rather than resuming
+-- from the stored previous value as 0057 rule 3 describes: #1266 chose the per-ticker fold, and
+-- #1265 measures the stored-state resume.
+ema_weekly_closes AS (
+    SELECT ticker, toMonday(date) AS week_start, argMax(`close`, date) AS week_close
+    FROM (
+        SELECT p.ticker, p.date, p.`close`
+        FROM sep AS p FINAL
+        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+        WHERE p.date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND p.ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
+        UNION ALL
+        SELECT p.ticker, p.date, p.`close`
+        FROM sfp AS p FINAL
+        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+        WHERE p.date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND p.ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
+    ) AS h
+    GROUP BY ticker, week_start
+),
+ema_weekly_anchored AS (
+    -- k counts the ticker's weeks with a close; mN counts weeks after each EMA's seed week.
+    SELECT ticker, week_start, x,
+           toInt64(k) - 12 AS m12,
+           toInt64(k) - 20 AS m20,
+           toInt64(k) - 26 AS m26,
+           intDiv(toInt64(max(k) OVER (PARTITION BY ticker)), 2) AS c,
+           maxIf(sma12, k = 12) OVER (PARTITION BY ticker) AS a12,
+           maxIf(sma20, k = 20) OVER (PARTITION BY ticker) AS a20,
+           maxIf(sma26, k = 26) OVER (PARTITION BY ticker) AS a26
+    FROM (
+        SELECT ticker, week_start, x, k,
+               avg(x) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) AS sma12,
+               avg(x) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS sma20,
+               avg(x) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 25 PRECEDING AND CURRENT ROW) AS sma26
+        FROM (
+            SELECT ticker, week_start, toFloat64(assumeNotNull(week_close)) AS x,
+                   row_number() OVER (PARTITION BY ticker ORDER BY week_start) AS k
+            FROM ema_weekly_closes
+            WHERE week_close IS NOT NULL
+        )
+    )
+),
+ema_weekly AS (
+    SELECT ticker, week_start,
+           if(m12 < 0, CAST(NULL AS Nullable(Float64)),
+              CAST(pow(1 - 2 / 13, m12 - c) * (a12 * pow(1 - 2 / 13, c)
+                   + 2 / 13 * sum(if(m12 > 0, x * pow(1 - 2 / 13, c - m12), 0)) OVER ema_weeks)
+                   AS Nullable(Float64))) AS ema12w,
+           if(m20 < 0, CAST(NULL AS Nullable(Float64)),
+              CAST(pow(1 - 2 / 21, m20 - c) * (a20 * pow(1 - 2 / 21, c)
+                   + 2 / 21 * sum(if(m20 > 0, x * pow(1 - 2 / 21, c - m20), 0)) OVER ema_weeks)
+                   AS Nullable(Float64))) AS ema20w,
+           if(m26 < 0, CAST(NULL AS Nullable(Float64)),
+              CAST(pow(1 - 2 / 27, m26 - c) * (a26 * pow(1 - 2 / 27, c)
+                   + 2 / 27 * sum(if(m26 > 0, x * pow(1 - 2 / 27, c - m26), 0)) OVER ema_weeks)
+                   AS Nullable(Float64))) AS ema26w
+    FROM ema_weekly_anchored
+    WINDOW ema_weeks AS (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
 ),
 weekly_with_prev_close AS (
     SELECT
@@ -220,6 +291,11 @@ weekly_with_true_range AS (
             abs(low - prev_week_close)
         ) AS weekly_tr
     FROM weekly_with_prev_close
+),
+weekly_with_ema AS (
+    SELECT w.*, e.ema12w AS ema12w, e.ema20w AS ema20w, e.ema26w AS ema26w
+    FROM weekly_with_true_range AS w
+    LEFT JOIN ema_weekly AS e ON e.ticker = w.ticker AND e.week_start = w.week_start
 ),
 metrics_calculated_for_all_weeks AS (
     SELECT
@@ -241,10 +317,10 @@ metrics_calculated_for_all_weeks AS (
         avg(`close`) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 29 PRECEDING AND CURRENT ROW) AS sma30w,
         avg(`close`) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 39 PRECEDING AND CURRENT ROW) AS sma40w,
         avg(`close`) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 49 PRECEDING AND CURRENT ROW) AS sma50w,
-        -- Exponential Moving Averages
-        exponentialMovingAverage(2 / (12 + 1))(`close`, week_num) OVER (PARTITION BY ticker ORDER BY week_start ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS ema12w,
-        exponentialMovingAverage(2 / (20 + 1))(`close`, week_num) OVER (PARTITION BY ticker ORDER BY week_start ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS ema20w,
-        exponentialMovingAverage(2 / (26 + 1))(`close`, week_num) OVER (PARTITION BY ticker ORDER BY week_start ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS ema26w,
+        -- Exponential Moving Averages: the full-history folds above (ema_weekly)
+        ema12w,
+        ema20w,
+        ema26w,
         -- Weekly True Range
         weekly_tr,
         -- Volume SMA
@@ -267,7 +343,7 @@ metrics_calculated_for_all_weeks AS (
         avg(weekly_tr) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 9 PRECEDING AND CURRENT ROW) AS atr_10w,
         avg(weekly_tr) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS atr_20w,
         (avg(weekly_tr) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 9 PRECEDING AND CURRENT ROW)) / nullIf(`close`, 0) * 100 AS atr_10w_pct
-    FROM weekly_with_true_range
+    FROM weekly_with_ema
 )
 SELECT
     *

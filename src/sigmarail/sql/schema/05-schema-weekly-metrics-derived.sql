@@ -295,8 +295,7 @@ base_data AS (
         lagInFrame(sma30w, 1) OVER (PARTITION BY ticker ORDER BY date) AS sma30w_lag1,
         lagInFrame(sma50w, 1) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag1,
         lagInFrame(sma20w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma20w_lag4,
-        lagInFrame(sma50w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag4,
-        row_number() OVER (PARTITION BY ticker ORDER BY date) AS week_rn
+        lagInFrame(sma50w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag4
     FROM weekly_metrics FINAL
     WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
     AND ticker IN (
@@ -314,12 +313,46 @@ metrics_step2 AS (
     FROM base_data
 ),
 
--- Step 3: Calculate MACD Signal line.
+-- Step 3: Calculate MACD Signal line: the 9-week EMA of the MACD line, alpha = 2/10, as the
+-- stored EMAs compute it (04-schema-weekly-metrics.sql; ADR 0057 rule 2): a recursive fold over
+-- the ticker's whole series of non-NULL MACD values up to the chunk end, seeded with the SMA of
+-- its first 9 non-NULL MACD values on the 9th, NULL before it (0003). The seed is this file's
+-- choice (#1266): 0057 states the stored EMAs' seed, not the signal line's. Like the weekly
+-- EMAs it recomputes the whole series each run (#1266; #1265 measures resuming from the stored
+-- value). Closed form and centring as in 04-schema-weekly-metrics.sql:
+--   E(m) = beta^(m-c) * (A * beta^c + alpha * sum over 0 < j <= m of x(j) * beta^(c-j)).
+macd_signal_series AS (
+    SELECT ticker, date, x,
+           toInt64(k) - 9 AS m9,
+           intDiv(toInt64(max(k) OVER (PARTITION BY ticker)), 2) AS c,
+           maxIf(sma9, k = 9) OVER (PARTITION BY ticker) AS a9
+    FROM (
+        SELECT ticker, date, x, k,
+               avg(x) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 8 PRECEDING AND CURRENT ROW) AS sma9
+        FROM (
+            SELECT ticker, date, toFloat64(assumeNotNull(ema12w - ema26w)) AS x,
+                   row_number() OVER (PARTITION BY ticker ORDER BY date) AS k
+            FROM weekly_metrics FINAL
+            WHERE date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
+              AND ema12w IS NOT NULL AND ema26w IS NOT NULL
+              AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
+        )
+    )
+),
+macd_signal_by_week AS (
+    SELECT ticker, date,
+           if(m9 < 0, CAST(NULL AS Nullable(Float64)),
+              CAST(pow(1 - 2 / 10, m9 - c) * (a9 * pow(1 - 2 / 10, c)
+                   + 2 / 10 * sum(if(m9 > 0, x * pow(1 - 2 / 10, c - m9), 0)) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))
+                   AS Nullable(Float64))) AS macd_signal
+    FROM macd_signal_series
+),
 metrics_step3 AS (
     SELECT
-        *,
-        exponentialMovingAverage(2 / (9 + 1))(macd_line, week_rn) OVER (PARTITION BY ticker ORDER BY date) AS macd_signal
-    FROM metrics_step2
+        s2.*,
+        sig.macd_signal AS macd_signal
+    FROM metrics_step2 AS s2
+    LEFT JOIN macd_signal_by_week AS sig ON sig.ticker = s2.ticker AND sig.date = s2.date
 ),
 
 -- Step 4: Calculate performance, momentum, and final MACD histogram.
