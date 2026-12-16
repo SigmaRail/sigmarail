@@ -11,9 +11,9 @@ import time
 import yaml
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import pandas as pd
 
 if __name__ == '__main__' and __package__ is None:
@@ -51,6 +51,8 @@ from sigmarail_spec.lang.screener import screener_field_tables
 from sigmarail import ch_deletes
 from sigmarail import fingerprints
 from sigmarail import lineage
+from sigmarail import populate_retry
+from sigmarail import populate_runs
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
     PendingPlan,
@@ -148,6 +150,10 @@ def _env_number(name: str, default: float) -> float:
     return value
 
 
+#: Chunk sizes in days after a memory failure, largest first: 12m, 6m, 3m, 1m, 2w, 1w, 3d, 1d.
+CHUNK_SIZE_LADDER = (365, 180, 90, 30, 14, 7, 3, 1)
+
+
 class DataPopulator:
     """A class to populate metrics tables in ClickHouse."""
 
@@ -184,6 +190,12 @@ class DataPopulator:
     BATCHED_RANGE_DAYS = 365
     # Calendar days around a range whose SEP/SFP tickers make up its batches.
     SOURCE_TICKER_MARGIN_DAYS = 31
+    #: Statements run again after a memory failure in this run (the run record counts them).
+    retries = 0
+    #: One record per target of this run; populate_metrics makes a new list for each run.
+    run_transforms: Sequence[Dict[str, Any]] = ()
+    #: The transforms this run was given; populate_metrics sets them for each run.
+    run_specs: Sequence[Any] = ()
     # Stale tickers whose keys are read and deleted together (ADR 0024).
     STALE_DELETE_BATCH = 50
 
@@ -203,6 +215,8 @@ class DataPopulator:
         # Written into every row this run inserts (ADR 0068 rule 10).
         self.build_id = new_build_id()
         logger.info("Populate build_id %s", self.build_id)
+        #: Per transform: pieces, stale reasons, chunks, retries, seconds (populate-runs.jsonl).
+        self.run_transforms: List[Dict[str, Any]] = []
 
         # Define chunk size mappings
         self.chunk_size_mappings = {
@@ -694,18 +708,91 @@ class DataPopulator:
         return True
 
     def _execute_transform_without_params(self, sql_or_spec) -> bool:
-        """Execute a SQL transform that doesn't use parameters (like preprocessing files)."""
+        """Execute a SQL transform that doesn't use parameters (like preprocessing files).
+
+        It writes its whole target in one statement, so a memory failure cannot be split; it
+        waits and runs again, after ``_undo_partial_insert`` has made a second insert safe.
+        """
         label = self._transform_label(sql_or_spec)
-        try:
-            logger.debug(f"    Executing SQL: {label} (no parameters)")
-            params = self._chunk_sql_params(sql_or_spec, '', '', force_refresh=True)
-            sql_content = self._transform_run_sql(sql_or_spec, params)
-            self.client.command(sql_content, settings=self._populate_query_settings(sql_or_spec))
-            logger.info(f"    Successfully executed: {label}")
-            return True
-        except Exception as e:
-            logger.error(f"    Failed to execute {label}: {e}")
+        waits = populate_retry.RETRY_DELAYS
+        for attempt in range(len(waits) + 1):
+            try:
+                logger.debug(f"    Executing SQL: {label} (no parameters)")
+                params = self._chunk_sql_params(sql_or_spec, '', '', force_refresh=True)
+                sql_content = self._transform_run_sql(sql_or_spec, params)
+                self.client.command(sql_content, settings=self._populate_query_settings(sql_or_spec))
+                logger.info(f"    Successfully executed: {label}")
+                return True
+            except Exception as e:
+                logger.error(f"    Failed to execute {label}: {e}")
+                table = self._table_name(sql_or_spec)
+                if not self._is_memory_limit_error(e):
+                    print(f"    ❌ {table} failed. ClickHouse said: {populate_retry.first_line(e)}", flush=True)
+                    return False
+                if attempt == len(waits):
+                    populate_retry.say(
+                        f"    ❌ {table} still failed on memory after {len(waits)} waits. "
+                        f"ClickHouse said: {populate_retry.first_line(e)}"
+                    )
+                    return False
+                populate_retry.say(
+                    f"    ⚠️  {table} failed on memory. It is written in one statement, which runs again "
+                    f"after a wait. ClickHouse said: {populate_retry.first_line(e)}"
+                )
+                if not self._undo_partial_insert(table, sql_or_spec):
+                    return False
+                populate_retry.say(
+                    f"    ⏳ Waiting {waits[attempt]} seconds, then running the same statement again "
+                    f"({attempt + 1} of {len(waits)})."
+                )
+                self.retries += 1
+                time.sleep(waits[attempt])
+        return False
+
+    def _undo_partial_insert(self, table: str, sql_or_spec=None) -> bool:
+        """Make a second insert into ``table`` hold each row once, or say why it cannot.
+
+        A failed insert may have written some of its rows. A ReplacingMergeTree target replaces
+        them by key when the insert runs again. Another target first loses the rows this run's
+        build_id wrote (ADR 0068 rule 10); without that column the insert is not run again.
+        Nor is it when another transform of this run writes ``table``: its rows carry the same
+        build_id and would be removed too.
+        """
+        own = self._transform_label(sql_or_spec) if sql_or_spec is not None else None
+        others = [spec for spec in self.run_specs
+                  if self._transform_label(spec) != own and self._table_name(spec) == table]
+        if others:
+            populate_retry.say(
+                f"    ❌ {table} is also written by {self._transform_label(others[0])} in this run, so "
+                "this run's rows in it cannot be removed for one transform alone; the statement is not run again."
+            )
             return False
+        retrying = self._retrying_client()
+        engine_rows = retrying.query(
+            "SELECT engine FROM system.tables WHERE database = currentDatabase() AND name = {t:String}",
+            parameters={'t': table},
+        ).result_rows
+        engine = str(engine_rows[0][0]) if engine_rows else ''
+        if 'ReplacingMergeTree' in engine:
+            populate_retry.say(f"    {table} replaces rows by key, so running the statement again writes each row once.")
+            return True
+        has_build_id = retrying.query(
+            "SELECT count() FROM system.columns WHERE database = currentDatabase() "
+            "AND table = {t:String} AND name = {c:String}",
+            parameters={'t': table, 'c': BUILD_ID_COLUMN},
+        ).result_rows[0][0]
+        if not has_build_id:
+            populate_retry.say(
+                f"    ❌ {table} keeps every row it is given and cannot tell this run's rows apart, "
+                "so the statement is not run again."
+            )
+            return False
+        populate_retry.say(f"    🧹 Removing the rows this run wrote to {table} before running the statement again.")
+        retrying.command(
+            f"DELETE FROM {fingerprints.quote_identifier(table)} WHERE {BUILD_ID_COLUMN} = {int(self.build_id)}",
+            settings={'lightweight_deletes_sync': 2},
+        )
+        return True
 
     def _is_connection_reset_error(self, error: Exception) -> bool:
         """Check if the error is a connection reset error that can be recovered from."""
@@ -750,13 +837,31 @@ class DataPopulator:
                     return False
                 time.sleep(5)
 
+    def _count_retry(self) -> None:
+        self.retries += 1
+
+    def _retrying_client(self) -> populate_retry.RetryingClient:
+        """The client, for statements that may run again after a memory failure (#1256)."""
+        return populate_retry.RetryingClient(lambda: self.client, on_retry=self._count_retry)
+
     def _is_memory_limit_error(self, error: Exception) -> bool:
-        """Check if the error is a memory limit exceeded error."""
-        error_str = str(error).lower()
-        return ('memory limit exceeded' in error_str or
-                'memory_limit_exceeded' in error_str or
-                'code 241' in error_str or
-                'overcommittracker' in error_str)
+        """Out of memory: Code 241, or a change (Code 341) that failed for that reason."""
+        return populate_retry.is_memory_error(error)
+
+    def _table_name(self, sql_or_spec) -> str:
+        """The table a transform writes, for a line a person reads; else the transform's name."""
+        try:
+            target = self._transform_target_table(sql_or_spec)
+        except Exception:  # noqa: BLE001 - a name for a log line never fails the run
+            target = None
+        return target or self._transform_label(sql_or_spec)
+
+    def _chunk_text(self, sql_or_spec, chunk_start: str, chunk_end: str) -> str:
+        """``daily_metrics, 2020-05-15 to 2020-05-21 (7 days, 120 tickers)`` for cause lines."""
+        days = (_to_date(chunk_end) - _to_date(chunk_start)).days + 1
+        tickers = "all tickers" if self._chunk_scope is None else f"{len(self._chunk_scope):,} tickers"
+        return (f"{self._table_name(sql_or_spec)}, {chunk_start} to {chunk_end} "
+                f"({days} {'day' if days == 1 else 'days'}, {tickers})")
 
     def _release_memory(self) -> None:
         """Best-effort cache release between chunks (off by default on macOS — correlates with SIGILL)."""
@@ -812,8 +917,7 @@ class DataPopulator:
 
     def _get_smaller_chunk_size(self, current_chunk_size: int) -> Optional[int]:
         """Get the next smaller chunk size for error recovery."""
-        # Extended hierarchy with much smaller chunks for extreme memory pressure
-        chunk_hierarchy = [365, 180, 90, 30, 14, 7, 3, 1]  # 12m, 6m, 3m, 1m, 2w, 1w, 3d, 1d
+        chunk_hierarchy = CHUNK_SIZE_LADDER
 
         try:
             current_index = chunk_hierarchy.index(current_chunk_size)
@@ -891,7 +995,10 @@ class DataPopulator:
 
             if is_memory_error:
                 # Memory error: immediately reduce chunk size instead of retrying
-                logger.warning(f"    ⚠️  Memory limit exceeded for chunk {chunk_start} to {chunk_end}")
+                populate_retry.say(
+                    f"    ⚠️  Chunk failed: {self._chunk_text(sql_or_spec, chunk_start, chunk_end)}. "
+                    f"ClickHouse said: {populate_retry.first_line(e)}"
+                )
 
                 # Aggressively clean up memory before retrying
                 logger.info(f"    🧹 Forcing aggressive memory cleanup...")
@@ -902,6 +1009,7 @@ class DataPopulator:
                     scope = (list(self._chunk_scope) if self._chunk_scope is not None
                              else self._source_tickers(chunk_start, chunk_end))
                     if len(scope) > 1:
+                        self.retries += 1
                         return self._execute_transform_with_ticker_halves(
                             sql_or_spec, chunk_start, chunk_end, original_chunk_size, scope,
                             merge_table=merge_table, force_refresh=force_refresh,
@@ -911,8 +1019,11 @@ class DataPopulator:
 
                 if smaller_chunk_size:
                     # Can reduce further - do it immediately
-                    logger.info(f"    🔄 Automatic chunk size reduction: {original_chunk_size} days → {smaller_chunk_size} days")
-                    logger.info(f"    💡 Smaller chunks use less memory - retrying with {smaller_chunk_size}-day chunks")
+                    self.retries += 1
+                    populate_retry.say(
+                        f"    🔄 Retrying {self._table_name(sql_or_spec)} {chunk_start} to {chunk_end} "
+                        f"in {smaller_chunk_size}-day chunks instead of {original_chunk_size}-day chunks."
+                    )
                     return self._execute_transform_with_smaller_chunks(
                         sql_or_spec,
                         chunk_start,
@@ -922,7 +1033,7 @@ class DataPopulator:
                     )
                 else:
                     # Already at 1-day chunks - can't reduce further, must retry with delays
-                    logger.warning(f"    ⚠️  Already at minimum chunk size (1 day). Will retry with delays...")
+                    populate_retry.say("    ⚠️  The chunk is already one day long, so it runs again after a wait.")
                     return self._retry_with_delays(sql_or_spec, chunk_start, chunk_end, sql_content, cmd_params, settings, e)
 
             elif is_connection_error:
@@ -939,6 +1050,11 @@ class DataPopulator:
             else:
                 # Non-recoverable error
                 logger.error(f"    ❌ Failed to execute {label} for chunk {chunk_start} to {chunk_end}: {e}")
+                print(
+                    f"    ❌ Chunk failed: {self._chunk_text(sql_or_spec, chunk_start, chunk_end)}. "
+                    f"ClickHouse said: {populate_retry.first_line(e)}",
+                    flush=True,
+                )
                 return False
 
     def _retry_with_delays(self, sql_or_spec, chunk_start: str, chunk_end: str, sql_content: str, params: dict, settings: dict, original_error: Exception) -> bool:
@@ -946,16 +1062,18 @@ class DataPopulator:
 
         Only used when we can't reduce chunk size further and must wait for memory.
         """
-        max_retries = 3
-        base_delay = 30
+        max_retries = len(populate_retry.RETRY_DELAYS)
 
-        for attempt in range(max_retries):
+        for attempt, delay in enumerate(populate_retry.RETRY_DELAYS):
             # Aggressively clean memory before each retry
             logger.info(f"    🧹 Aggressive memory cleanup before retry {attempt + 1}...")
             self._release_memory()
 
-            delay = base_delay * (2 ** attempt)  # 30s, 60s, 120s
-            logger.info(f"    Attempt {attempt + 2}/{max_retries + 1} after {delay}s delay to allow memory reclamation...")
+            populate_retry.say(
+                f"    ⏳ Waiting {delay} seconds, then running the same statement again "
+                f"({attempt + 1} of {max_retries})."
+            )
+            self.retries += 1
             time.sleep(delay)
 
             try:
@@ -967,12 +1085,14 @@ class DataPopulator:
                     if attempt < max_retries - 1:
                         logger.warning(f"    ⚠️  Still memory error on 1-day chunk (attempt {attempt + 2}/{max_retries + 1})")
                     else:
-                        logger.error(f"    ❌ Memory limit exceeded after {max_retries + 1} attempts on 1-day chunk")
-                        logger.error(f"    💡 Consider: 1) Increasing ClickHouse memory limits, 2) Optimizing the SQL query, or 3) Skipping this date")
-                        logger.error(f"    Error details: {e}")
+                        populate_retry.say(
+                            f"    ❌ {self._chunk_text(sql_or_spec, chunk_start, chunk_end)} still failed on "
+                            f"memory after {max_retries} waits. ClickHouse said: {populate_retry.first_line(e)}"
+                        )
                         return False
                 else:
-                    logger.error(f"    ❌ Different error on retry: {e}")
+                    populate_retry.say(f"    ❌ The retry failed for another reason. ClickHouse said: "
+                                       f"{populate_retry.first_line(e)}")
                     return False
 
         return False
@@ -1020,8 +1140,9 @@ class DataPopulator:
         lookback in each part. One ticker that still fails falls back to date splitting.
         """
         middle = len(scope) // 2
-        logger.info(
-            "    🔄 Splitting %s ticker(s) in two for chunk %s to %s", len(scope), chunk_start, chunk_end
+        populate_retry.say(
+            f"    🔄 Retrying {self._table_name(sql_or_spec)} {chunk_start} to {chunk_end} "
+            f"in two halves of {middle:,} and {len(scope) - middle:,} tickers."
         )
         outer = self._chunk_scope
         try:
@@ -1474,8 +1595,10 @@ class DataPopulator:
         specs = self._get_transform_specs(None)
         # Periods are cut as the lineage driver cuts them, so that the first run of a year does not
         # merge last year's month pieces before the rollover (ADR 0068 rule 11).
+        # Its statements read sources and replace build_state rows (rule 2), so each one can
+        # wait out a memory failure and run again.
         return fingerprints.fingerprint_sources(
-            self.client,
+            self._retrying_client(),
             specs,
             today or lineage.effective_today(self.client, date.today()),
             settings=self._populate_query_settings(),
@@ -1508,6 +1631,7 @@ class DataPopulator:
         follow their source freshness. ``plan_only`` logs the ranges and writes
         nothing.
         """
+        self.run_transforms = []
         try:
             from datetime import date
             if not end_date:
@@ -1517,6 +1641,7 @@ class DataPopulator:
             # catalog, including each view's COMMENT metadata, is the populate
             # schedule; do not rebuild that schedule from source files here.
             sql_files = self._get_transform_specs(metrics_to_process)
+            self.run_specs = list(sql_files)
             explicit_start = start_date
             manual = bool(explicit_start or force_refresh)
             self._chunk_scope = None
@@ -1590,14 +1715,24 @@ class DataPopulator:
             print(f"📁 Found {len(sql_files)} transforms to process", flush=True)
 
             for spec in sql_files:
-                if spec.target in price_derived:
-                    target_plan = carry_unfinished(plan, pending, spec.target) if plan is not None else None
-                    self._run_planned_transform(spec, target_plan, price_derived, end_date, plan_only)
-                    if not plan_only and pending:
-                        pending = finish_target(pending, spec.target)
-                        self._write_pending_plans(pending)
-                else:
-                    self._run_freshness_transform(spec, explicit_start, force_refresh, end_date, plan_only)
+                # The refresh plan does not count pieces, stale reasons or chunks: they stay unknown.
+                record = {"target": spec.target, "pieces": None, "stale": None, "chunks": None,
+                          "retries": 0, "seconds": 0.0, "failed": True}
+                self.run_transforms.append(record)
+                started, retries_before = time.monotonic(), self.retries
+                try:
+                    if spec.target in price_derived:
+                        target_plan = carry_unfinished(plan, pending, spec.target) if plan is not None else None
+                        self._run_planned_transform(spec, target_plan, price_derived, end_date, plan_only)
+                        if not plan_only and pending:
+                            pending = finish_target(pending, spec.target)
+                            self._write_pending_plans(pending)
+                    else:
+                        self._run_freshness_transform(spec, explicit_start, force_refresh, end_date, plan_only)
+                    record["failed"] = False
+                finally:
+                    record["seconds"] = round(time.monotonic() - started, 1)
+                    record["retries"] = self.retries - retries_before
 
             if plan_only:
                 return True
@@ -1690,16 +1825,19 @@ class DataPopulator:
             self.fingerprint_sources(today=effective)
             keep = {spec.target for spec in all_specs if spec.target}
             keep |= {plan.table for plan in fingerprints.source_plans(all_specs)}
-            lineage.drop_unscheduled_state(self.client, keep, log)
+            lineage.drop_unscheduled_state(self._retrying_client(), keep, log)
             self._register_scheduled_views(all_specs)
             driver = lineage.Driver(self, specs, all_specs, effective, today, bodies=bodies, log=log)
-            if manual:
-                start = _to_date(start_date or self.FULL_HISTORY_START)
-                driver.run(manual=(start, _to_date(end_date), getattr(self, "_manual_scope", None)))
-            else:
-                driver.run()
-                if {s.target for s in specs} >= {s.target for s in all_specs}:
-                    driver.rollover()
+            try:
+                if manual:
+                    start = _to_date(start_date or self.FULL_HISTORY_START)
+                    driver.run(manual=(start, _to_date(end_date), getattr(self, "_manual_scope", None)))
+                else:
+                    driver.run()
+                    if {s.target for s in specs} >= {s.target for s in all_specs}:
+                        driver.rollover()
+            finally:
+                self.run_transforms = [_transform_record(result) for result in driver.results]
         self._warn_on_empty_targets(specs)
         if any(spec.target == 'screener_price_tech_daily' for spec in specs):
             self._verify_screener_price_tech_coverage(end_date, tickers=getattr(self, '_manual_scope', None))
@@ -2283,8 +2421,61 @@ def _run_audit(populator: 'DataPopulator', *, apply: bool) -> int:
     return 0
 
 
+def _transform_record(result: lineage.NodeResult) -> Dict[str, Any]:
+    """One transform's entry in the run record (populate-runs.jsonl)."""
+    return {
+        "target": result.target, "pieces": result.pieces, "stale": dict(result.counts),
+        "chunks": result.chunks, "retries": result.retries, "seconds": round(result.seconds, 1),
+        "failed": result.failed,
+    }
+
+
+#: Exit code when another populate holds the lock: the run is skipped, not failed.
+EXIT_LOCK_HELD = 75
+
+
+def _lock_held_line(held: lineage.PopulateLockHeld) -> str:
+    if held.since is None:
+        return "Skipped: another populate holds the lock."
+    since = datetime.fromtimestamp(held.since, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return f"Skipped: another populate holds the lock, running since {since}."
+
+
 def main():
-    """Main function for the populate command."""
+    """The populate command. A run that writes appends its line to populate-runs.jsonl."""
+    run: Dict[str, Any] = {"populator": None, "args": None, "writes": False, "error": None,
+                           "started": populate_runs.now_text()}
+    try:
+        code = _main(run)
+    except lineage.PopulateLockHeld as held:
+        print(_lock_held_line(held), flush=True)
+        run["error"] = str(held)
+        code = EXIT_LOCK_HELD
+    if run["writes"]:
+        _append_run_record(run, code)
+    return code
+
+
+def _append_run_record(run: Dict[str, Any], code: int) -> None:
+    """One line for this run; a line that cannot be built or written leaves the exit code as it is."""
+    def record() -> Dict[str, Any]:
+        populator, args = run["populator"], run["args"]
+        return {
+            "build_id": populator.build_id,
+            "started": run["started"],
+            "ended": populate_runs.now_text(),
+            "outcome": {0: "completed", EXIT_LOCK_HELD: "lock_held"}.get(code, "failed"),
+            "exit_code": code,
+            "error": run["error"],
+            "lineage": populator._lineage_enabled(True if args.lineage else None),
+            "manual": bool(args.start_date or args.force_refresh or args.rebuild),
+            "transforms": list(populator.run_transforms),
+        }
+
+    populate_runs.append(record)
+
+
+def _main(run: Dict[str, Any]) -> int:
     parser = argparse.ArgumentParser(
         description='Populate ClickHouse metrics tables (daily_metrics, mrt, etc.)',
         parents=[create_shared_parser()]
@@ -2374,6 +2565,7 @@ def main():
 
         # Create data populator instance
         populator = DataPopulator(modules=args.module)
+        run["populator"], run["args"] = populator, args
         args.metrics = _split_metrics_args(args.metrics)
         if args.metrics is not None:
             args.metrics = [_normalize_metric_name(name) for name in args.metrics]
@@ -2416,6 +2608,8 @@ def main():
         if args.plan and args.rebuild:
             print("❌ --plan writes nothing and cannot be combined with --rebuild", flush=True)
             return 2
+        # From here a run populates (or rebuilds) and gets its line in populate-runs.jsonl.
+        run["writes"] = not args.plan
         # --plan reads transform definitions from source files and never
         # changes the database, so the schema is not loaded.
         skip_schema = os.getenv("SIGMARAIL_SKIP_SCHEMA") == "1" or bool(args.plan)
@@ -2503,6 +2697,7 @@ def main():
             if not metrics_processed_range:
                 logger.error("Metrics population failed")
                 print("❌ Metrics population failed", flush=True)
+                run["error"] = "Metrics population failed"
                 return 1
 
             logger.info(f"Metrics population process reported completion for range {args.start_date} to {args.end_date}.")
@@ -2512,9 +2707,12 @@ def main():
         print("✅ SigmaRail populate process finished successfully", flush=True)
         return 0
 
+    except lineage.PopulateLockHeld:
+        raise
     except Exception as e:
         logger.error(f"An unexpected error occurred during the populate process: {e}")
         print(f"❌ SigmaRail populate process failed: {e}", flush=True)
+        run["error"] = str(e)
         return 1
 
 if __name__ == "__main__":

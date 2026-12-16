@@ -11,13 +11,17 @@ weekly audit passes. Periods are cut as on ``TODAY``.
 from __future__ import annotations
 
 import os
+import re
 from datetime import date, timedelta
+from time import monotonic
+from time import sleep as real_sleep  # bound before the no_waits fixture replaces time.sleep
 
 import pytest
 
 from sigmarail import fingerprints as fpm
 from sigmarail import lineage
 from sigmarail.lineage_audit import audit
+from sigmarail.populate import CHUNK_SIZE_LADDER as LADDER
 
 pytestmark = pytest.mark.integration
 
@@ -550,3 +554,367 @@ def test_plan_prints_stale_counts_and_writes_nothing(db, capsys):
     assert any(line.strip().startswith("🧭   daily_price_sequence: current") for line in out.splitlines())
     assert client.query(state).result_rows[0] == before
     assert _fingerprints(client) == targets_before
+
+
+# --- memory failures (#1256) -------------------------------------------------------------------
+
+#: The first line of ClickHouse's Code 241, as the server-wide memory cap returns it.
+MEMORY_241 = ("Code: 241. DB::Exception: Memory limit (total) exceeded: would use 9.50 GiB, "
+              "maximum: 9.50 GiB. OvercommitTracker decision: Query was selected to stop by "
+              "OvercommitTracker. (MEMORY_LIMIT_EXCEEDED) (test)")
+#: A key delete whose mutation failed on memory (Code 341).
+MEMORY_341 = ("Code: 341. DB::Exception: Exception happened during execution of mutation "
+              "'mutation_9.txt' with part 'all_1_1_0' reason: 'Code: 241. DB::Exception: Memory limit "
+              "(total) exceeded. (MEMORY_LIMIT_EXCEEDED)'. (UNFINISHED) (test)")
+
+
+class FailingClient:
+    """The real client, except that a statement ``match`` accepts fails on memory ``times`` times.
+
+    With ``send_first`` the failing statement reaches the server before the error is raised, as
+    an insert that wrote some of its rows before the cap stopped it. ``sent`` lists every
+    statement ``match`` accepts that was handed to the server, whether or not the server then
+    raised (a failed mutation raises Code 341 from the server itself).
+    """
+
+    def __init__(self, client, match, *, error=MEMORY_241, times=1, send_first=False):
+        self.inner = client
+        self.match = match
+        self.error = error
+        self.left = times
+        self.send_first = send_first
+        self.failed = []
+        self.sent = []
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def command(self, sql, *args, **kwargs):
+        return self._call("command", sql, args, kwargs)
+
+    def query(self, sql, *args, **kwargs):
+        return self._call("query", sql, args, kwargs)
+
+    def insert(self, table, *args, **kwargs):
+        return self._call("insert", table, args, kwargs, text=f"INSERT INTO {table}")
+
+    def _call(self, method, sql, args, kwargs, text=None):
+        from clickhouse_connect.driver.exceptions import DatabaseError
+
+        text = text or sql
+        matched = isinstance(text, str) and self.match(text)
+        if matched and self.left and not self.send_first:
+            self.left -= 1
+            self.failed.append(text)
+            raise DatabaseError(self.error)
+        if matched:
+            self.sent.append(text)
+        result = getattr(self.inner, method)(sql, *args, **kwargs)
+        if matched:
+            if self.left:
+                self.left -= 1
+                self.failed.append(text)
+                raise DatabaseError(self.error)
+        return result
+
+
+def _starts(prefix):
+    """A ``match`` for statements that start with ``prefix`` as whole words, each word with or
+    without backticks: ``DELETE FROM daily_metrics`` matches the driver's ``DELETE FROM
+    `daily_metrics` WHERE``, and ``INSERT INTO daily_metrics`` does not match an insert into
+    daily_metrics_derived."""
+    words = [r"`?" + re.escape(word) + r"`?(?![\w`])" for word in prefix.split()]
+    pattern = re.compile(r"\s*" + r"\s+".join(words), re.IGNORECASE)
+    return lambda sql: bool(pattern.match(sql))
+
+
+@pytest.fixture
+def no_waits(monkeypatch):
+    """The clock's waits, recorded instead of slept; no pause or merge wait between chunks."""
+    import time
+
+    monkeypatch.setenv("SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC", "0")
+    monkeypatch.setenv("SIGMARAIL_POPULATE_MERGE_WAIT_SEC", "0")
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    return waits
+
+
+def _failing_run(client, failing, *, today=TODAY):
+    """A full lineage run whose populator talks to ``failing``; returns the populator."""
+    pop = _populator(failing, today, Recorder())
+    pop.populate_metrics(end_date=str(today), metrics_to_process=list(TARGETS), lineage=True)
+    return pop
+
+
+def _record(pop, target):
+    return next(r for r in pop.run_transforms if r["target"] == target)
+
+
+def _smaller(days):
+    """The next chunk size below a chunk of ``days`` days: the next rung, or the largest below it."""
+    return LADDER[LADDER.index(days) + 1] if days in LADDER[:-1] else next((n for n in LADDER if n < days), None)
+
+
+def _ladder_waits(waits):
+    """The populate's own waits, without the 5-second polls for deletes still running."""
+    from sigmarail.ch_deletes import DELETE_POLL_SECONDS
+
+    return [w for w in waits if w != DELETE_POLL_SECONDS]
+
+
+def _first_chunk(pop, target):
+    return next(chunk for name, chunk in pop._lineage_hook.chunks if name == target)
+
+
+@pytest.mark.parametrize("target, one_ticker", [
+    # A scoped per-ticker view: the chunk holds the one restated ticker, so there are no ticker
+    # halves to try and the dates are split.
+    ("daily_metrics", True),
+    # A date-grain view: the chunk holds every ticker and is not split by ticker.
+    ("broad_market_breadth", False),
+])
+def test_a_memory_failure_on_a_chunk_is_retried_and_the_run_completes(db, no_waits, capsys, target, one_ticker):
+    """A month of one ticker's closes is corrected, so each target rebuilds about a month. Its
+    first chunk fails once on memory and runs again in the next smaller chunk size."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    failing = FailingClient(client, _starts(f"INSERT INTO {target}"))
+    pop = _failing_run(client, failing)
+
+    chunk = _first_chunk(pop, target)
+    assert chunk.tickers == ((ticker,) if one_ticker else None)
+    days = (chunk.end - chunk.start).days + 1
+    assert _smaller(days) is not None, f"a {days}-day chunk is split, not waited on"
+    assert len(failing.failed) == 1
+    record = _record(pop, target)
+    assert (record["retries"], record["failed"]) == (1, False)
+    assert all(r["retries"] == 0 for r in pop.run_transforms if r["target"] != target)
+    assert _ladder_waits(no_waits) == [3]
+    out = capsys.readouterr().out
+    assert f"⚠️  Chunk failed: {target}, " in out
+    assert "ClickHouse said: Code: 241. DB::Exception: Memory limit (total) exceeded" in out
+    assert (f"🔄 Retrying {target} {chunk.start} to {chunk.end} in {_smaller(days)}-day chunks "
+            f"instead of {days}-day chunks.") in out
+    assert "two halves" not in out
+    assert "already one day long" not in out
+    _assert_matches_fresh(db)
+
+
+def test_a_key_delete_that_fails_on_memory_is_sent_again_when_no_change_is_left_running(db, no_waits, capsys):
+    """The 341 comes back before any mutation starts: nothing waits in system.mutations, so the
+    delete is sent again after the first wait."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    failing = FailingClient(client, _starts("DELETE FROM daily_metrics WHERE"), error=MEMORY_341)
+    pop = _failing_run(client, failing)
+
+    assert len(failing.failed) == 1
+    assert failing.failed[0].startswith("DELETE FROM `daily_metrics` WHERE ")
+    assert failing.sent.count(failing.failed[0]) == 1, "the delete reached the server once, after the wait"
+    assert no_waits.count(30) == 1
+    assert _record(pop, "daily_metrics")["retries"] == 1
+    assert "Waiting 30 seconds, then running the same statement again (1 of 3)." in capsys.readouterr().out
+    _assert_matches_fresh(db)
+
+
+def test_an_unfinished_change_is_waited_for_then_stopped_and_never_sent_twice(db, no_waits):
+    """A real update that fails on one row stays unfinished in system.mutations, its failure
+    reason set. With mutations_sync=2 ClickHouse waits for it and reports the failure as Code 341
+    with that reason. The wrapper waits instead of queueing a copy; when the reason has lasted
+    180 seconds of its waits (the third), it stops the update and reports ClickHouse's reason.
+    The waits are recorded, not slept, so the test cannot hang."""
+    from sigmarail.populate_retry import RetryFailed, RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_mutation")
+    client.command("CREATE TABLE t1256_mutation (x UInt8, y UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_mutation VALUES (1, 0), (2, 0)")
+        update = "ALTER TABLE t1256_mutation UPDATE y = throwIf(x = 1, 'MEMORY_LIMIT_EXCEEDED (test)') WHERE 1"
+        sent = FailingClient(client, _starts("ALTER TABLE t1256_mutation"), times=0)
+        lines, retries = [], []
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lines.append,
+                                  on_retry=lambda: retries.append(1))
+        with pytest.raises(RetryFailed, match="The unfinished change to t1256_mutation was stopped; "
+                                              "ClickHouse's reason: .*MEMORY_LIMIT_EXCEEDED \\(test\\)"):
+            retrying.command(update, settings={"mutations_sync": 2})
+        assert len(sent.sent) == 1, "the update reached the server once"
+        assert lines[0].startswith("Statement failed on memory: ALTER TABLE t1256_mutation UPDATE "
+                                   "y = throwIf(x = 1, 'MEMORY_LIMIT_EXCEEDED (test)') WHERE 1. "
+                                   "ClickHouse said: ")
+        assert "341" in lines[0], "ClickHouse reports the failed update as Code 341"
+        assert no_waits == [30, 60, 120]
+        assert len(retries) == 3
+        assert lines.count("The change to t1256_mutation that failed is still running in ClickHouse; "
+                           "waiting for it instead of sending the statement again.") == 2
+        assert _one(client, "SELECT count() FROM system.mutations WHERE database = currentDatabase() "
+                            "AND table = 't1256_mutation' AND NOT is_done") == 0
+        assert client.query("SELECT x, y FROM t1256_mutation ORDER BY x").result_rows == [(1, 0), (2, 0)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_mutation")
+
+
+def _wait_for_mutations(client, table, seconds=60):
+    """Really wait, up to ``seconds``, until ``table`` has no unfinished mutation."""
+    deadline = monotonic() + seconds
+    while _one(client, "SELECT count() FROM system.mutations WHERE database = currentDatabase() "
+                       "AND table = {t:String} AND NOT is_done", t=table):
+        assert monotonic() < deadline, f"{table}: a mutation was still running after {seconds} s"
+        real_sleep(0.2)
+
+
+def test_a_change_still_running_is_waited_for_and_the_statement_sent_again_after_it(db, no_waits):
+    """The update reached the server and its mutation runs for about two seconds, with no
+    failure reason. The wrapper waits for it through its three waits and then in 5-second polls,
+    stops nothing, and sends the update again once it is done."""
+    from sigmarail.populate_retry import RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_running")
+    client.command("CREATE TABLE t1256_running (x UInt8, y UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_running VALUES (1, 0), (2, 0)")
+        update = "ALTER TABLE t1256_running UPDATE y = y + 1 + sleepEachRow(1) WHERE 1"
+        sent = FailingClient(client, _starts("ALTER TABLE t1256_running"), send_first=True)
+        lines = []
+
+        def wait(seconds):  # recorded, and a short real wait so the mutation can finish
+            no_waits.append(seconds)
+            real_sleep(0.05)
+
+        retrying = RetryingClient(lambda: sent, sleep=wait, say=lines.append)
+        retrying.command(update, settings={"mutations_sync": 0})
+        _wait_for_mutations(client, "t1256_running")
+
+        assert len(sent.sent) == 2, "sent, then sent again after the first finished"
+        assert no_waits[:3] == [30, 60, 120]
+        assert len(no_waits) > 3 and set(no_waits[3:]) == {5.0}, "then polled until it finished"
+        assert lines.count("The change to t1256_running that failed is still running in ClickHouse; "
+                           "waiting for it instead of sending the statement again.") == 3
+        assert not any("stopped" in line or "Could not" in line for line in lines)
+        assert client.query("SELECT x, y FROM t1256_running ORDER BY x").result_rows == [(1, 2), (2, 2)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_running")
+
+
+def test_a_failed_clock_read_stops_nothing_and_sends_nothing_again(db, no_waits):
+    """Without the server's time before the delete, the wrapper cannot tell its own mutation
+    from others on the table: it reports that and neither stops nor resends anything."""
+    from sigmarail.populate_retry import RetryFailed, RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_clock")
+    client.command("CREATE TABLE t1256_clock (x UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_clock VALUES (1), (2)")
+        no_clock = FailingClient(client, _starts("SELECT toUnixTimestamp(now())"),
+                                 error="Code: 210. Connection refused (test)")
+        sent = FailingClient(no_clock, _starts("DELETE FROM t1256_clock"))
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lambda line: None)
+        with pytest.raises(RetryFailed, match="ClickHouse's clock could not be read before it was sent"):
+            retrying.command("DELETE FROM t1256_clock WHERE x = 1")
+        assert (len(no_clock.failed), sent.sent, no_waits) == (1, [], [])
+        assert client.query("SELECT x FROM t1256_clock ORDER BY x").result_rows == [(1,), (2,)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_clock")
+
+
+def test_a_failed_mutations_read_is_waited_on_then_the_delete_is_sent(db, no_waits):
+    """The first read of system.mutations fails: the wrapper does not send the delete, waits
+    again, reads nothing unfinished and then sends it."""
+    from sigmarail.populate_retry import RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_lookup")
+    client.command("CREATE TABLE t1256_lookup (x UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_lookup VALUES (1), (2)")
+        no_lookup = FailingClient(client, _starts("SELECT mutation_id"),
+                                  error="Code: 210. Connection refused (test)")
+        sent = FailingClient(no_lookup, _starts("DELETE FROM t1256_lookup"))
+        lines, retries = [], []
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lines.append,
+                                  on_retry=lambda: retries.append(1))
+        retrying.command("DELETE FROM t1256_lookup WHERE x = 1", settings={"mutations_sync": 2})
+        assert no_waits == [30, 60]
+        assert len(retries) == 2
+        assert lines.count("Could not read the unfinished changes to t1256_lookup; waiting again "
+                           "instead of sending the statement.") == 1
+        assert (len(no_lookup.failed), sent.sent) == (1, ["DELETE FROM t1256_lookup WHERE x = 1"])
+        assert client.query("SELECT x FROM t1256_lookup ORDER BY x").result_rows == [(2,)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_lookup")
+
+
+def test_an_insert_that_fails_on_memory_is_named_by_its_table_and_written_once(db, no_waits):
+    from sigmarail.populate_retry import RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_insert")
+    client.command("CREATE TABLE t1256_insert (x UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        sent = FailingClient(client, _starts("INSERT INTO t1256_insert"))
+        lines = []
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lines.append)
+        retrying.insert("t1256_insert", [[1], [2]], column_names=["x"])
+        assert no_waits == [30]
+        assert lines == [
+            "Statement failed on memory: INSERT INTO t1256_insert. ClickHouse said: " + MEMORY_241 + ".",
+            "Waiting 30 seconds, then running the same statement again (1 of 3).",
+        ]
+        assert (sent.failed, sent.sent) == (["INSERT INTO t1256_insert"], ["INSERT INTO t1256_insert"])
+        assert client.query("SELECT x FROM t1256_insert ORDER BY x").result_rows == [(1,), (2,)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_insert")
+
+
+def test_a_whole_table_insert_that_fails_on_memory_writes_each_row_once(db, no_waits, capsys):
+    """broad_market_constituents is written by one INSERT into a plain MergeTree. The failed
+    insert wrote its rows; the retry removes this run's rows first, so no (date, ticker) is doubled."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    failing = FailingClient(client, _starts("INSERT INTO broad_market_constituents"), send_first=True)
+    pop = _failing_run(client, failing)
+
+    assert len(failing.sent) == 2, "the insert ran, failed and ran again"
+    assert _record(pop, "broad_market_constituents")["retries"] == 1
+    assert _one(client, "SELECT count() FROM (SELECT date, ticker FROM broad_market_constituents "
+                        "GROUP BY date, ticker HAVING count() > 1)") == 0
+    out = capsys.readouterr().out
+    assert "🧹 Removing the rows this run wrote to broad_market_constituents before running the statement again." in out
+    _assert_matches_fresh(db)
+
+
+def test_a_chunk_that_still_fails_after_every_retry_writes_no_state_and_stays_stale(db, no_waits):
+    """Every insert into daily_metrics fails on memory. The one-ticker chunk is split down the
+    ladder to one day, each failure followed by a 3-second pause; the one-day chunk then waits
+    30, 60 and 120 seconds and fails. The run stops with no state for daily_metrics."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    failing = FailingClient(client, _starts("INSERT INTO daily_metrics"), times=10**6)
+    pop = _populator(failing, TODAY, Recorder())
+    with pytest.raises(RuntimeError, match="daily_metrics: chunk"):
+        pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
+
+    chunk = _first_chunk(pop, "daily_metrics")
+    assert chunk.tickers == (ticker,)
+    days = (chunk.end - chunk.start).days + 1
+    sizes = [days]
+    while _smaller(sizes[-1]) is not None:
+        sizes.append(_smaller(sizes[-1]))
+    # One failed send per size, the last a one-day chunk; then three more after the waits.
+    assert len(failing.failed) == len(sizes) + 3
+    assert _ladder_waits(no_waits) == [3] * len(sizes) + [30, 60, 120]
+    record = _record(pop, "daily_metrics")
+    assert record["failed"] is True
+    assert record["retries"] == len(sizes) - 1 + 3, "each smaller size and each wait is a retry"
+    from sigmarail.build_id import build_id_text
+
+    assert _one(client, "SELECT count() FROM build_state WHERE `table` = 'daily_metrics' "
+                        "AND build_id = {b:String}", b=build_id_text(pop.build_id)) == 0
+    assert "daily_metrics" in _stale(client)
