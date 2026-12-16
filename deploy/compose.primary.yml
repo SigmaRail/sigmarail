@@ -59,6 +59,10 @@ services:
       # 7.75 GiB, and the live stack (about 2 GiB), a LEAN run (up to 1.7 GiB) and a test
       # ClickHouse (up to 2.3 GiB) can all be up at once, which 8 workers (+1.4 GB) wouldn't fit.
       WEB_CONCURRENCY: "6"
+      # #1254: each worker thread kept its own PostgreSQL connection for 60 s, and a page's
+      # parallel requests pushed the backend past the database's 100 connections. 0 closes a
+      # connection when its request ends, so the count follows requests in flight.
+      DB_CONN_MAX_AGE: "0"
       # Keep dormant AWS-backed integrations from discovering host credentials.
       AWS_EC2_METADATA_DISABLED: "true"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend,turnip.tail850cb1.ts.net
