@@ -58,6 +58,10 @@ def run_main(tmp_path, monkeypatch):
     times = itertools.cycle(["2026-12-15T01:00:00+00:00", "2026-12-15T02:30:00+00:00"])
     monkeypatch.setattr(populate_runs, "now_text", lambda: next(times))
 
+    # The command line's mode and logging setup would change them for the whole test process:
+    # later tests' fresh clients would then lose the session's test ClickHouse.
+    monkeypatch.setattr(populate, "process_shared_args", lambda args: None)
+
     def run(*argv, outcome="completed"):
         stand_in = type("Run", (StandInPopulator,), {"outcome": outcome})
         monkeypatch.setattr(populate, "DataPopulator", stand_in)
