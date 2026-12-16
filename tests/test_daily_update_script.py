@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 
@@ -17,6 +18,8 @@ def _run_daily_update(
     alpaca_credentials: str | None = None,
     fail_intraday: bool = False,
     fail_fred: bool = False,
+    populate_exit: int = 0,
+    audit: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -35,7 +38,11 @@ def _run_daily_update(
         fake_bin / "sigmarail-load",
         'echo load >> "$SIGMARAIL_UPDATE_CALL_LOG"; [ "${FAIL_LOAD:-0}" = 0 ]',
     )
-    _fake_command(fake_bin / "sigmarail-populate", 'echo populate >> "$SIGMARAIL_UPDATE_CALL_LOG"')
+    _fake_command(
+        fake_bin / "sigmarail-populate",
+        'case "$*" in *--audit*) echo audit >> "$SIGMARAIL_UPDATE_CALL_LOG"; exit 0;; esac; '
+        'echo populate >> "$SIGMARAIL_UPDATE_CALL_LOG"; exit "${POPULATE_EXIT:-0}"',
+    )
     calls = tmp_path / "calls.log"
     env = os.environ.copy()
     env.update(
@@ -51,6 +58,9 @@ def _run_daily_update(
             "FAIL_INTRADAY": "1" if fail_intraday else "0",
             "FAIL_FRED": "1" if fail_fred else "0",
             "SIGMARAIL_ALPACA_CREDENTIALS_FILE": "",
+            "POPULATE_EXIT": str(populate_exit),
+            # The weekly audit runs today when asked for, else on no day.
+            "SIGMARAIL_LINEAGE_AUDIT_WEEKDAY": str(datetime.now().isoweekday()) if audit else "",
         }
     )
     if alpaca_credentials is not None:
@@ -111,4 +121,45 @@ def test_fred_rates_failure_warns_without_failing_the_sharadar_update(tmp_path):
         'display notification "FRED rates failed to load; Sharadar data is updated" '
         'with title "SigmaRail update warning"',
         'display notification "Sharadar data and metrics updated" with title "SigmaRail update complete"',
+    ]
+
+
+INTRADAY_CALL = "intraday -m sigmarail.intraday_bars alpaca --mode prod --recent-days 7 --skip-if-unconfigured --write"
+
+
+def test_the_audit_runs_after_a_populate_that_succeeded(tmp_path):
+    result = _run_daily_update(tmp_path, audit=True)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ["load", "populate", "audit", FRED_CALL]
+
+
+def test_a_failed_populate_still_loads_rates_and_bars_then_exits_2(tmp_path):
+    result = _run_daily_update(tmp_path, alpaca_credentials="{}", populate_exit=1, audit=True)
+
+    assert result.returncode == 2
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
+        "load", "populate", FRED_CALL, INTRADAY_CALL,
+    ], "no audit after a failed populate"
+    assert "Failed: Derived metrics population (exit 1)" in result.stderr
+    assert "completed successfully" not in result.stdout
+    assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
+        'display notification "Metrics population failed. Rates and five-minute bars still ran; '
+        'the log names the cause." with title "SigmaRail update failed"',
+    ]
+
+
+def test_a_populate_that_finds_the_lock_held_is_skipped_and_exits_3(tmp_path):
+    result = _run_daily_update(tmp_path, alpaca_credentials="{}", populate_exit=75, audit=True)
+
+    assert result.returncode == 3
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
+        "load", "populate", FRED_CALL, INTRADAY_CALL,
+    ], "no audit while another populate writes"
+    assert "Skipped: Derived metrics population, because another populate holds the lock." in result.stdout
+    assert "Failed: Derived metrics population" not in result.stderr
+    assert "completed successfully" not in result.stdout
+    assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
+        'display notification "Metrics population skipped: another populate is running." '
+        'with title "SigmaRail update skipped"',
     ]
