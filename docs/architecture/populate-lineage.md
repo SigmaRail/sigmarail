@@ -84,6 +84,10 @@ The driver groups stale pieces into chunks of tickers × period ranges for per-t
 
 The recorded input fingerprints are the ones read before the computation. If a source changed after they were read, the piece shows as stale on the next run. A populate lock (one writer) prevents two runs from writing data and state in opposite orders.
 
+A second populate that finds the lock held writes nothing and exits with code 75, naming when the holder started. The nightly script reports that as skipped, not failed.
+
+**Memory failures.** ClickHouse's server-wide memory cap (Code 241, or Code 341 for a delete or update whose mutation failed on it) can stop any statement. A chunk's insert is retried smaller: halves of its tickers, then shorter date ranges down to one day, then the same day after waits of 30, 60 and 120 seconds. The driver's own reads, deletes, stamps and state inserts wait and run again on the same schedule. A delete or update is never sent again while its failed mutation is still running: the driver waits for it, and stops it after the last wait. A target written by one unranged insert is run again only after this run's rows are removed by `build_id`, or when it is a ReplacingMergeTree. A chunk that still fails stops the run before its state is written, so its pieces stay stale. Each failure logs ClickHouse's message, the table, the chunk's dates and ticker count, and what the retry changed. Each run that writes appends one line to `populate-runs.jsonl` in the log folder: start, end, outcome and, per transform, the pieces, stale causes, chunks, retries and seconds. The file is not rotated: one short line a night stays small.
+
 ## 6. Manual runs, orphans and the audit
 
 - `--force-refresh`, `--start-date` and `--tickers` rebuild the requested pieces whether they are stale or not, widened to whole pieces, and record state. The transforms downstream are then stale by fingerprint. A run that continues to the end of the schedule rebuilds them; a run that stops leaves them for the next night (#406 item 1).

@@ -46,6 +46,7 @@ from sigmarail import fingerprints as fpm
 from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text
 from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
+from sigmarail.populate_retry import RetryingClient
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
 
 logger = logging.getLogger(__name__)
@@ -615,6 +616,23 @@ def drop_unscheduled_state(client, keep: Iterable[str], log: Callable[[str], Non
     return gone
 
 
+class PopulateLockHeld(RuntimeError):
+    """Another populate holds the lock: this run skips, which is not a data failure."""
+
+    def __init__(self, path: Path, since: Optional[float]) -> None:
+        super().__init__(f"another populate holds the lock {path}")
+        self.path = path
+        #: When the holder started (epoch seconds), or None when its lock file does not say.
+        self.since = since
+
+
+def _lock_start(text: str) -> Optional[float]:
+    try:
+        return float(text.strip())
+    except ValueError:
+        return None
+
+
 @contextmanager
 def populate_lock(path: Path) -> Iterator[None]:
     """One populate writes at a time (rule 7). Fails at once when another run holds the lock."""
@@ -624,7 +642,8 @@ def populate_lock(path: Path) -> Iterator[None]:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise RuntimeError(f"another populate holds the lock {path}") from error
+            handle.seek(0)
+            raise PopulateLockHeld(path, _lock_start(handle.read())) from error
         handle.seek(0)
         handle.truncate()
         handle.write(f"{time.time():.0f}\n")
@@ -644,6 +663,10 @@ class NodeResult:
     chunks: int = 0
     pieces: int = 0
     seconds: float = 0.0
+    #: Statements run again after a memory failure, in the driver's own statements.
+    retries: int = 0
+    #: The transform stopped on an error before it finished.
+    failed: bool = False
 
 
 class Driver:
@@ -656,7 +679,13 @@ class Driver:
 
     def __init__(self, populator, specs, all_specs, effective: date, today: date, *, bodies=None, log=None):
         self.pop = populator
-        self.client = populator.client
+        # The driver's own statements (key deletes, state rows, fingerprint reads) wait out a
+        # memory failure and run again; the view inserts keep the populator's chunk recovery.
+        if not hasattr(populator, "retries"):
+            populator.retries = 0
+        self.client = RetryingClient(lambda: populator.client, on_retry=self._count_retry)
+        #: One result per transform this run reached, the one that stopped included.
+        self.results: List[NodeResult] = []
         self.specs = list(specs)
         self.all_specs = list(all_specs)
         self.effective = effective
@@ -669,6 +698,9 @@ class Driver:
         self._empty: Optional[int] = None
 
     # -- helpers --
+
+    def _count_retry(self) -> None:
+        self.pop.retries += 1
 
     def _hook(self, step: str, node: Optional[Node], chunk: Optional[Chunk] = None) -> None:
         hook = getattr(self.pop, "_lineage_hook", None)
@@ -710,35 +742,50 @@ class Driver:
 
     def run(self, manual: Optional[Tuple[date, date, Optional[Sequence[str]]]] = None) -> List[NodeResult]:
         """Rebuild what is stale, or with ``manual`` (start, end, tickers) the pieces that range
-        overlaps, widened to whole pieces, whether stale or not."""
-        results = []
+        overlaps, widened to whole pieces, whether stale or not.
+
+        ``self.results`` keeps what each transform did; when one stops on an error, it keeps what
+        that transform did so far, marked failed, and the error goes on to the caller."""
+        results = self.results = []
         for node in self.nodes:
             started = time.monotonic()
-            inputs = self._inputs(node)
-            date_ranges: List[Tuple[date, date]] = []
-            if manual is None:
-                stale = find_stale(self.client, node, inputs, self.settings)
-                counts = stale.counts()
-                if stale.orphans:
-                    date_ranges += self._delete_orphans(node, stale.orphans)
-                    stale = find_stale(self.client, node, inputs, self.settings)
-                keys = list(stale.causes)
-            else:
-                keys = self._manual_pieces(node, inputs, manual)
-                counts = {"manual": len(keys)} if keys else {}
-            self.log(f"🧱 {node.target}: {summarise(counts)}")
-            chunks = self._chunks(node, keys)
-            for chunk in chunks:
-                written = self._build_chunk(node, inputs, chunk)
-                date_ranges.append((written.start, written.end))
-            if node.date_pieces:
-                self._refresh_date_pieces(node, date_ranges)
-            result = NodeResult(node.target, counts, len(chunks), len(keys), time.monotonic() - started)
-            if chunks:
-                self.log(f"🧱 {node.target}: {len(keys):,} pieces in {len(chunks)} chunk(s), {result.seconds:.1f}s")
+            retries_before = self.pop.retries
+            result = NodeResult(node.target, {}, failed=True)
             results.append(result)
+            try:
+                self._run_node(node, manual, result)
+            finally:
+                result.seconds = time.monotonic() - started
+                result.retries = self.pop.retries - retries_before
+            result.failed = False
+            if result.chunks:
+                self.log(f"🧱 {node.target}: {result.pieces:,} pieces in {result.chunks} chunk(s), "
+                         f"{result.seconds:.1f}s" + (f", {result.retries} retried" if result.retries else ""))
             self._hook("transform_done", node)
         return results
+
+    def _run_node(self, node: Node, manual, result: NodeResult) -> None:
+        """One transform's stale pieces, chunk by chunk; ``result`` counts as it goes."""
+        inputs = self._inputs(node)
+        date_ranges: List[Tuple[date, date]] = []
+        if manual is None:
+            stale = find_stale(self.client, node, inputs, self.settings)
+            counts = stale.counts()
+            if stale.orphans:
+                date_ranges += self._delete_orphans(node, stale.orphans)
+                stale = find_stale(self.client, node, inputs, self.settings)
+            keys = list(stale.causes)
+        else:
+            keys = self._manual_pieces(node, inputs, manual)
+            counts = {"manual": len(keys)} if keys else {}
+        result.counts, result.pieces = counts, len(keys)
+        self.log(f"🧱 {node.target}: {summarise(counts)}")
+        for chunk in self._chunks(node, keys):
+            written = self._build_chunk(node, inputs, chunk)
+            result.chunks += 1
+            date_ranges.append((written.start, written.end))
+        if node.date_pieces:
+            self._refresh_date_pieces(node, date_ranges)
 
     def _manual_pieces(self, node, inputs, manual) -> List[Key]:
         start, end, tickers = manual
@@ -792,10 +839,11 @@ class Driver:
                     (chunk.end - chunk.start).days + 1, merge_table=node.target, force_refresh=True,
                 )
             else:
-                # A view without date parameters writes its whole target in one INSERT. It runs
-                # once: a retry or a split would insert every row again, and a plain MergeTree
-                # target keeps the copies, which carry this run's build_id. A stop leaves the
-                # pieces stale and the next run inserts again under its own build_id.
+                # A view without date parameters writes its whole target in one INSERT. It is not
+                # split. After a memory failure the populator runs it again only when the copies
+                # cannot stay: a ReplacingMergeTree target replaces them, and other targets first
+                # lose the rows this run's build_id wrote. A stop leaves the pieces stale and the
+                # next run inserts again under its own build_id.
                 ok = self.pop._execute_transform_without_params(node.spec)
         finally:
             self.pop._chunk_scope = None
