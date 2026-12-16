@@ -178,13 +178,15 @@ def _populate(weekly_chunks: list[tuple[date, date]], derived_chunks: list[tuple
 
 
 #: Populate's chunk sizes: 12 months for weekly_metrics, 6 months for weekly_metrics_derived.
-#: weekly_metrics reads prices only up to the Monday of its chunk end, so a chunk that is not the
-#: last stores its final week from that Monday's session alone, for ``close`` and every other
-#: column alike (as before #1266). The parity checks therefore run weekly_metrics as one chunk;
-#: the chunking checks below leave those boundary weeks out.
+#: weekly_metrics reads prices only up to the Monday of its chunk end, so the 2017 chunk stores
+#: the week of 2017-12-25 from that Monday's session alone, for ``close`` and every other column
+#: alike, and the 2018 chunk (from Monday 2018-01-01) never rewrites it; this predates #1266.
+#: The 2016 chunk's last week is rewritten whole by the 2017 chunk, which starts on its Monday.
+#: The parity checks therefore run weekly_metrics as one chunk; the chunking check leaves that
+#: one week out and pins its Monday-only value.
 FULL = [(date(2016, 1, 1), date(2018, 12, 31))]
 YEARS = [(date(y, 1, 1), date(y, 12, 31)) for y in (2016, 2017, 2018)]
-BOUNDARY_WEEKS = {"2016-12-26", "2017-12-25"}
+BOUNDARY_WEEKS = {"2017-12-25"}
 HALVES = [(date(y, m, 1), date(y, m + 5, 30 if m == 1 else 31)) for y in (2016, 2017, 2018) for m in (1, 7)]
 
 COLUMNS = [*LENGTHS, "macd_line", "macd_signal", "macd_histogram"]
@@ -332,6 +334,11 @@ def check_yearly_chunks_equal_one_chunk(run):
                     compared += 1
                     assert other == pytest.approx(value, rel=1e-9, abs=1e-9), (column, ticker, week)
     assert compared > 900
+    # The boundary week's ema12w folds that Monday's close instead of the week's (2017-12-28,
+    # Thursday, a holiday week): one step of alpha = 2/13 from the stored week before it.
+    before = chunked["ema12w"]["AAA"]["2017-12-18"]
+    monday = _close("AAA", SESSIONS.index(date(2017, 12, 25)), date(2017, 12, 25))
+    assert chunked["ema12w"]["AAA"]["2017-12-25"] == pytest.approx(2 / 13 * monday + 11 / 13 * before, rel=1e-9)
 
 
 CHECKS = [check_a_straight_line_gives_the_hand_worked_values, check_every_ticker_matches_pandas,

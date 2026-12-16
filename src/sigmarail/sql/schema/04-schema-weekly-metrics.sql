@@ -214,7 +214,9 @@ weekly_aggregated AS (
 -- beta = 1 - alpha, m = weeks after the seed week (the seed week is m = 0, with A its SMA), and
 -- c = half the ticker's week count. Centring on c keeps every power finite for histories far
 -- longer than SEP/SFP's (about 1,600 weeks since 1997-12-31). A week's close is taken exactly
--- as weekly_aggregated takes it.
+-- as weekly_aggregated takes it. Each run recomputes the whole history rather than resuming
+-- from the stored previous value as 0057 rule 3 describes: #1266 chose the per-ticker fold, and
+-- #1265 measures the stored-state resume.
 ema_weekly_closes AS (
     SELECT ticker, toMonday(date) AS week_start, argMax(`close`, date) AS week_close
     FROM (

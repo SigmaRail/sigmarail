@@ -416,7 +416,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/04-schema-weekly-metrics.sql",
-      "sql_sha256": "b806b5219ea34d0dab54df4cfc1c540b16e8c1e78201c24fbf77e591c4e97f50",
+      "sql_sha256": "01aa861b1ce9f627e747768b1e2d083df0a0ab92d4f09da264ed7771156204b3",
       "target": "weekly_metrics",
       "view": "xform_weekly_metrics"
     },
@@ -506,7 +506,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/05-schema-weekly-metrics-derived.sql",
-      "sql_sha256": "8b06c8e21e38858f9041fac3de44a6d7e3bbec393cdc47eaf87784f8ed9c4cce",
+      "sql_sha256": "33efa46b8c6669dc1c47d080e96b4e6d44854795c95e4a0bf6ee813edcf3dad3",
       "target": "weekly_metrics_derived",
       "view": "xform_weekly_metrics_derived"
     },

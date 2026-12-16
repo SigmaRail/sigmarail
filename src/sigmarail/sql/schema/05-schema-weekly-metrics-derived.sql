@@ -317,8 +317,9 @@ metrics_step2 AS (
 -- stored EMAs compute it (04-schema-weekly-metrics.sql; ADR 0057 rule 2): a recursive fold over
 -- the ticker's whole series of non-NULL MACD values up to the chunk end, seeded with the SMA of
 -- its first 9 non-NULL MACD values on the 9th, NULL before it (0003). The seed is this file's
--- choice (#1266): 0057 states the stored EMAs' seed, not the signal line's. Closed form and
--- centring as in 04-schema-weekly-metrics.sql:
+-- choice (#1266): 0057 states the stored EMAs' seed, not the signal line's. Like the weekly
+-- EMAs it recomputes the whole series each run (#1266; #1265 measures resuming from the stored
+-- value). Closed form and centring as in 04-schema-weekly-metrics.sql:
 --   E(m) = beta^(m-c) * (A * beta^c + alpha * sum over 0 < j <= m of x(j) * beta^(c-j)).
 macd_signal_series AS (
     SELECT ticker, date, x,
