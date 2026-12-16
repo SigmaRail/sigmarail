@@ -4,7 +4,7 @@
 # clickhouse-route (#1269): the Thunderbolt Bridge at 10.77.0.2 while the cable is up, the
 # laptop's tailnet node sigmarail-clickhouse (100.119.55.109) when it is not.
 # SIGMARAIL_CLICKHOUSE_ADDR overrides the route, e.g. host.docker.internal for a native
-# server on this Mac.
+# server on this Mac. The ssh path in src/sigmarail/part_files.py stays on the cable address.
 name: sigmarail
 
 services:

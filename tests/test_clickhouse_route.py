@@ -46,3 +46,8 @@ def test_each_port_prefers_the_cable_and_backs_up_to_the_tailnet() -> None:
         cable = re.search(rf'server cable\s+"\$\{{CH_CABLE_ADDR\}}":{port} check\n', config)
         tailnet = re.search(rf'server tailnet "\$\{{CH_TAILNET_ADDR\}}":{port} check backup\n', config)
         assert cable and tailnet, port
+
+
+def test_a_dead_cable_closes_open_connections() -> None:
+    config = ROUTE_CONFIG.read_text()
+    assert "default-server inter 2s fall 2 rise 3 on-marked-down shutdown-sessions" in config
