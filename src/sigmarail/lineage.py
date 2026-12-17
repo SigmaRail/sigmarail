@@ -11,6 +11,11 @@ returns the transform's stale pieces and why:
   transform's ``lookback`` and ``lookahead_sessions`` (plus its ``benchmarks``' pieces), each
   hashed with its key and the ``fp_cols`` entry of the columns the transform reads from that
   source. Readers compare only the columns they read: the early cutoff of rule 6.
+* **Self reach** (ADR 0124 rule 3): a view that declares ``"self_reach": 1`` continues each
+  ticker from its own stored previous row. Its target's piece just before the piece, per ticker,
+  is one more input, named after the target and hashed on the columns the view reads from it:
+  a rebuilt piece whose stored values changed stales the next piece, one whose values did not
+  stops the cascade (rule 6's early cutoff). The driver follows the cascade in the same run.
 * **Causes:** ``new`` (no state row), ``code`` (the view's SQL changed), ``input:<source>`` and
   ``orphan`` (a recorded piece no longer expected).
 
@@ -81,6 +86,9 @@ CHUNK_EARLY_DAYS = 31
 
 #: Conditions per DELETE statement.
 DELETE_BATCH = 200
+
+#: Most rounds a self-reach cascade runs in one run; what is left stays stale for the next run.
+SELF_REACH_ROUNDS = 400
 
 QUERY_SETTINGS = {"join_use_nulls": 0}
 
@@ -203,6 +211,11 @@ def build_nodes(
             if canonical not in sets:
                 sets.append(canonical)
             by_date = by_date or reader.grain == "date" or bool(read and read.by_date)
+        if lineage.self_reach:
+            # The view's next piece reads these columns of its previous piece (ADR 0124 rule 3).
+            canonical = fpm.canonical_column_set(lineage.self_read.columns, keys)
+            if canonical not in sets:
+                sets.append(canonical)
         params = set(getattr(spec, "param_names", ()) or ())
         body = (bodies or {}).get(spec.view_name) or spec.body
         stamps = {"lastupdated", "last_populated", str((spec.config or {}).get("target_timestamp_column") or "")}
@@ -232,7 +245,9 @@ class SourceInput:
     """How a node's pieces read one source's pieces."""
 
     source: str
-    mode: str  # ticker (same ticker and benchmarks), date (date pieces in the window), all, none
+    #: ticker (same ticker and benchmarks), date (date pieces in the window), all, none, or self
+    #: (the target's own piece just before the piece, same ticker: ADR 0124 rule 3).
+    mode: str
     kind: str  # the source's piece kind read; '' for none
     set_key: int = 0
     #: The source has (ticker, period) pieces, however it is read: they make the expected pieces
@@ -273,6 +288,9 @@ def source_inputs(client, node: Node, kinds: Mapping[str, Set[str]]) -> List[Sou
             source_keys, _ = fpm.table_shape(client, source)
             set_key = fpm.column_set_key(fpm.canonical_column_set(read.columns if read else (), source_keys))
         result.append(SourceInput(source, mode, kind, set_key, "ticker_period" in have))
+    if node.lineage.self_reach and node.per_ticker:
+        canonical = fpm.canonical_column_set(node.lineage.self_read.columns, node.keys)
+        result.append(SourceInput(node.target, "self", node.kind, fpm.column_set_key(canonical)))
     return result
 
 
@@ -379,6 +397,17 @@ def staleness_sql(
         )
         if source.mode == "all":
             values.append(f"(SELECT sum(h) FROM {name})")
+            continue
+        if source.mode == "self":
+            # The stored piece with the latest start before the piece's start, same ticker; 0 when
+            # there is none (a ticker's first piece). Pieces of a ticker do not overlap.
+            ctes.append(
+                f"i{index} AS (SELECT x.ticker AS ticker, x.period_start AS period_start, "
+                f"x.period_end AS period_end, p.h AS v{index} FROM e AS x "
+                f"ASOF LEFT JOIN {name} AS p ON p.s_ticker = x.ticker AND x.period_start > p.s_start)"
+            )
+            joins.append(f"LEFT JOIN i{index} USING (ticker, period_start, period_end)")
+            values.append(f"v{index}")
             continue
         if source.mode == "ticker":
             window = " WHERE s_end >= lo AND s_start <= hi" if source.kind == "ticker_period" else ""
@@ -784,8 +813,40 @@ class Driver:
             written = self._build_chunk(node, inputs, chunk)
             result.chunks += 1
             date_ranges.append((written.start, written.end))
+        if node.lineage.self_reach and node.per_ticker and keys:
+            date_ranges += self._follow_self_reach(node, inputs, keys, result)
         if node.date_pieces:
             self._refresh_date_pieces(node, date_ranges)
+
+    def _follow_self_reach(self, node: Node, inputs, keys: Sequence[Key], result: NodeResult) -> List[Tuple[date, date]]:
+        """Rebuild the pieces a rebuilt piece stales through the view's own previous row.
+
+        Each round reads the staleness of the tickers the round before rebuilt and rebuilds what
+        it finds, in date order: a piece whose stored values changed stales the next piece, and
+        one whose values did not ends its ticker's cascade (ADR 0124 rule 3, ADR 0068 rule 6).
+        """
+        ranges: List[Tuple[date, date]] = []
+        tickers = sorted({key[0] for key in keys})
+        carried = f"input:{node.target}"
+        for _ in range(SELF_REACH_ROUNDS):
+            restrict = f"ticker IN ({_in_list(tickers)})"
+            rows = query_staleness(self.client, node, inputs, self.settings, restrict=restrict, orphans=False)
+            found = [tuple(row[:3]) for row in rows]
+            if not found:
+                return ranges
+            for row in rows:
+                result.counts[row[3]] = result.counts.get(row[3], 0) + 1
+            result.pieces += len(found)
+            self.log(f"🧱 {node.target}: {len(found):,} piece(s) of {len({k[0] for k in found}):,} "
+                     f"ticker(s) carried forward ({carried})")
+            for chunk in self._chunks(node, found):
+                written = self._build_chunk(node, inputs, chunk)
+                result.chunks += 1
+                ranges.append((written.start, written.end))
+            tickers = sorted({key[0] for key in found})
+        self.log(f"🧱 {node.target}: the cascade stopped after {SELF_REACH_ROUNDS} rounds; "
+                 "what is left stays stale for the next run")
+        return ranges
 
     def _manual_pieces(self, node, inputs, manual) -> List[Key]:
         start, end, tickers = manual
@@ -900,7 +961,36 @@ class Driver:
                 self._hook("state", node, chunk)
             if batch:
                 self.client.insert("build_state", batch, column_names=STATE_COLUMNS)
+        if node.lineage.self_reach and node.per_ticker:
+            self._record_self_inputs(node, inputs, state)
         return written
+
+    def _record_self_inputs(self, node: Node, inputs, state: List[list]) -> None:
+        """Record, for each piece of the chunk, the previous piece the chunk itself just stored.
+
+        Step 1 read every input before the computation, but the view computed each piece after
+        the first from the rows the chunk wrote for the piece before it: that piece's new
+        fingerprint is the input. Only that self input is replaced: the other inputs keep the
+        fingerprints step 1 read, which are the rows the view actually read. The state rows whose
+        self input differs are written again.
+        """
+        keys = [tuple(row[2:5]) for row in state]
+        current = {
+            tuple(row[:3]): dict(row[4])
+            for row in query_staleness(self.client, node, inputs, self.settings, keys=keys,
+                                       all_rows=True, orphans=False)
+        }
+        again = []
+        for row in state:
+            inputs_now = current.get(tuple(row[2:5]))
+            if inputs_now is None or node.target not in inputs_now:
+                continue
+            recorded = dict(row[8])
+            if recorded.get(node.target) != inputs_now[node.target]:
+                recorded[node.target] = inputs_now[node.target]
+                again.append([*row[:8], recorded, row[9]])
+        if again:
+            self.client.insert("build_state", again, column_names=STATE_COLUMNS)
 
     def _written_range(self, node: Node, chunk: Chunk) -> Chunk:
         """The chunk, widened to the whole piece of any row this run wrote before its start."""

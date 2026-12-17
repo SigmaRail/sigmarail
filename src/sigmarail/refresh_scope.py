@@ -65,6 +65,7 @@ EPOCH = date(1970, 1, 1)
 SESSION_DATED_TARGETS = frozenset({
     "daily_prices",  # SEP/SFP rows (007-schema-daily_prices.sql)
     "daily_metrics",  # SEP/SFP rows (02-schema-daily_metrics.sql)
+    "ema_daily",  # SEP/SFP rows (212-schema-ema_daily.sql)
     "daily_metrics_derived",  # daily_metrics rows (03-schema-daily_metrics_derived.sql)
     "screener_price_tech_daily",  # daily_metrics rows (176-schema-screener_price_tech_daily.sql)
     "broad_market_constituents",  # SEP rows (20-schema-broad_market_constituents.sql)
@@ -391,7 +392,8 @@ class Lookback:
     """How far before a piece's first date its rows read their sources.
 
     ``unit`` is ``"all"`` (every earlier row: an unbounded window, an as-of
-    join or a value carried forward from the target's own earlier rows),
+    join or a value carried forward from the target's own earlier rows, unless the view
+    declares ``self_reach``),
     ``"sessions"`` or ``"days"`` (calendar days, as the views' ``INTERVAL``
     filters are written).
     """
@@ -426,6 +428,11 @@ class TransformLineage:
     cross-sectional column in a scoped run, or today's freshness check).
     The target is not listed in ``sources``, which orders the schedule.
     ``lookahead_sessions`` is None for ``"all"``.
+
+    ``self_reach`` (ADR 0124 rule 3) is 1 when each piece continues from its target's stored
+    previous row per ticker (a fold extended from stored state): the target's preceding piece is
+    then an input of the piece, so a change carries forward piece by piece and ``lookback``
+    covers only the sources. 0 otherwise; the key is optional.
     """
 
     target: Optional[str]
@@ -435,6 +442,7 @@ class TransformLineage:
     lookahead_sessions: Optional[int]
     benchmarks: tuple
     reads: Mapping[str, SourceRead]
+    self_reach: int = 0
 
     @property
     def self_read(self) -> Optional[SourceRead]:
@@ -512,6 +520,13 @@ def transform_lineage(config: Optional[Mapping[str, Any]], target: Optional[str]
     unread = [s for s in sources if s not in reads]
     if unread:
         raise ValueError(f"reads omits sources: {', '.join(unread)}")
+    self_reach = config.get("self_reach", 0)
+    if self_reach not in (0, 1) or isinstance(self_reach, bool):
+        raise ValueError(f"self_reach is optional and can only be 0 or 1, got {self_reach!r}")
+    if self_reach and grain != "ticker":
+        raise ValueError(f"self_reach is 1 but the transform's grain is {grain!r}; it needs 'ticker'")
+    if self_reach and not (target and target in reads):
+        raise ValueError("self_reach is 1 but reads does not list the columns read from the view's own target")
     return TransformLineage(
         target=target,
         sources=tuple(sources),
@@ -520,6 +535,7 @@ def transform_lineage(config: Optional[Mapping[str, Any]], target: Optional[str]
         lookahead_sessions=_parse_lookahead(config["lookahead_sessions"]),
         benchmarks=tuple(benchmarks),
         reads={s: _parse_read(s, v, grain) for s, v in reads.items()},
+        self_reach=self_reach,
     )
 
 

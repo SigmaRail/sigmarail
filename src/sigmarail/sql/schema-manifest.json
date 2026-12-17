@@ -66,6 +66,8 @@
     "205-schema-ticker_classification_daily.sql",
     "209-schema-group_strength_daily.sql",
     "210-schema-screen_metrics.sql",
-    "211-schema-build_state.sql"
+    "211-schema-build_state.sql",
+    "212-schema-ema_daily.sql",
+    "213-schema-ema_weekly.sql"
   ]
 }

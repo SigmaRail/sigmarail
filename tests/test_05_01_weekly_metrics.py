@@ -242,16 +242,21 @@ class TestEMACalculations:
     end_date_of_interest = date.fromisoformat(TEST_DATE)
 
     @pytest.mark.parametrize("window", [12, 20, 26])
-    def test_weekly_ema_calculation(self, db_client, weekly_metrics_for_validation, window):
+    def test_weekly_ema_calculation(self, db_client, window):
         """
         ema{12,20,26}w is a true EMA of the weekly close (#1266, ADR 0057's stored-EMA rule):
         alpha = 2/(N+1), seeded with the N-week simple average on the ticker's N-th week, folded
-        over every week of the ticker's history (not the transform's 400-day window). The
+        over every week of the ticker's history. Stored in ema_weekly (ADR 0126). The
         reference is pandas ewm(alpha=2/(N+1), adjust=False) over all of AAPL's weekly closes up
         to the last chunk's end, each week's close being its last session's close.
         """
         col_name = f'ema{window}w'
-        db_value = weekly_metrics_for_validation.loc[self.end_date_of_interest][col_name]
+        stored = db_client.query(
+            f"SELECT {col_name} FROM ema_weekly FINAL "
+            f"WHERE ticker = '{self.ticker}' AND date = toDate('{self.end_date_of_interest}')"
+        ).result_rows
+        assert stored, "ema_weekly has the ticker's week"
+        db_value = stored[0][0]
 
         weekly = db_client.query_df(f"""
             SELECT toMonday(date) AS week_start, argMax(close, date) AS week_close
@@ -426,7 +431,6 @@ class TestWeeklyDataQuality:
             'open', 'high', 'low', 'close', 'volume',
             'openadj', 'highadj', 'lowadj', 'closeadj',
             'sma10w', 'sma20w', 'sma30w', 'sma40w', 'sma50w',
-            'ema12w', 'ema20w', 'ema26w',
             'weekly_tr', 'week_volume_sma50',
             'high_4w', 'high_13w', 'high_26w', 'high_52w',
             'low_4w', 'low_13w', 'low_26w', 'low_52w',
@@ -436,6 +440,9 @@ class TestWeeklyDataQuality:
         
         for col in expected_columns:
             assert col in metric_row.index, f"Expected column {col} not found in weekly_metrics"
+        # ADR 0126: the weekly EMAs live in ema_weekly, not here.
+        for col in ('ema12w', 'ema20w', 'ema26w'):
+            assert col not in metric_row.index, f"{col} should live in ema_weekly, not weekly_metrics"
         
         logger.info(f"PASS: All expected columns present in weekly_metrics")
 
@@ -447,13 +454,6 @@ class TestWeeklyDataQuality:
         # Test SMA values are reasonable
         sma_columns = ['sma10w', 'sma20w', 'sma30w', 'sma40w', 'sma50w']
         for col in sma_columns:
-            if not pd.isna(metric_row[col]):
-                value = metric_row[col]
-                assert value > 0, f"{col} value {value} should be positive"
-
-        # Test EMA values are reasonable
-        ema_columns = ['ema12w', 'ema20w', 'ema26w']
-        for col in ema_columns:
             if not pd.isna(metric_row[col]):
                 value = metric_row[col]
                 assert value > 0, f"{col} value {value} should be positive"

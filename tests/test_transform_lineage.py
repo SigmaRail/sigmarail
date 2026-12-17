@@ -136,7 +136,8 @@ def test_lineage_values():
     assert lineage.self_read.columns == ("ew_universe_ret_5d", "ew_universe_ret_21d")
 
     assert _by_view("xform_sata_score").lineage.lookback == Lookback("days", 45)
-    assert _by_view("xform_daily_metrics").lineage.lookback.unbounded
+    assert _by_view("xform_daily_metrics").lineage.lookback == Lookback("sessions", 350)
+    assert _by_view("xform_screener_price_tech_daily").lineage.lookback.unbounded
     assert _by_view("xform_mrq").lineage.lookahead_sessions is None
     # An as-reported table holds one row per filing; no later row changes it (ADR 0105 rule 1).
     assert _by_view("xform_arq").lineage.lookahead_sessions == 0
@@ -178,6 +179,10 @@ REVIEWED_WINDOWS = {
     "max_lookback_trade_days = 520 sessions; it reads 800 days back",
     "xform_screener_forward_returns_daily": "the UNBOUNDED frame serves leadInFrame only (forward, "
     "declared in lookahead_sessions)",
+    "xform_ema_daily": "the UNBOUNDED fold starts from the stored row before the chunk "
+    "(self_reach 1, ADR 0124) or, without one, recomputes the whole ticker",
+    "xform_ema_weekly": "the UNBOUNDED fold starts from the stored row before the chunk "
+    "(self_reach 1, ADR 0124) or, without one, recomputes the whole ticker",
 }
 
 

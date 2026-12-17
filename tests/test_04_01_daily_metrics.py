@@ -209,7 +209,8 @@ class TestHighLowCalculations:
 
 
 class TestEMACalculations:
-    """Validates the stored EMAs against their definition (ADR 0022, ADR 0057).
+    """Validates the stored EMAs in ``ema_daily`` against their definition (ADR 0022, ADR 0057,
+    ADR 0126: ``daily_metrics`` no longer carries them).
 
     ``emaNd`` is the N-session EMA of split-adjusted ``close``: alpha 2/(N+1), seeded with the SMA
     of the ticker's first N price rows on its N-th row. It is a fold over the ticker's whole
@@ -231,16 +232,14 @@ class TestEMACalculations:
         return ema
 
     @pytest.mark.parametrize("window", [21, 50])
-    def test_ema_calculation(
-        self, db_client, daily_metrics_for_validation: pd.DataFrame, window: int
-    ):
+    def test_ema_calculation(self, db_client, window: int):
         col_name = f"ema{window}d"
-        metric_row = daily_metrics_for_validation[
-            (daily_metrics_for_validation["ticker"] == self.ticker)
-            & (daily_metrics_for_validation["date"] == self.end_date_of_interest)
-        ]
-        assert not metric_row.empty
-        db_value = metric_row[col_name].iloc[0]
+        stored = db_client.query(
+            f"SELECT {col_name} FROM ema_daily FINAL "
+            f"WHERE ticker = '{self.ticker}' AND date = toDate('{self.end_date_of_interest}')"
+        ).result_rows
+        assert stored, "ema_daily has the ticker's row on the date"
+        db_value = stored[0][0]
 
         rows = db_client.query(f"""
             SELECT p.date, p.close
@@ -259,7 +258,7 @@ class TestEMACalculations:
         reference = self._fold([float(close) for _, close in rows], window)
         logger.info(f"Stored ema{window}d: {db_value}; reference over {len(rows)} rows: {reference}")
         if reference is None:
-            assert pd.isna(db_value), f"{col_name} is set before the ticker's {window}th price row"
+            assert db_value is None or pd.isna(db_value), f"{col_name} is set before the ticker's {window}th price row"
         else:
             assert db_value == pytest.approx(reference, rel=1e-9)
 

@@ -1,14 +1,16 @@
 """Weekly EMAs ``ema12w``, ``ema20w``, ``ema26w`` and the MACD signal are true EMAs (#1266).
 
-``weekly_metrics`` (04) and ``weekly_metrics_derived`` (05) run their own SQL over synthetic
-SEP/SFP rows, chunk by chunk and oldest first as populate runs them, and every value is checked
+``ema_weekly`` (213) stores the weekly EMAs (ADR 0126: ``weekly_metrics`` no longer has them),
+and ``weekly_metrics_derived`` (05) reads them from it for the MACD. ``weekly_metrics`` (04),
+``ema_weekly`` and ``weekly_metrics_derived`` run their own SQL over synthetic SEP/SFP rows,
+chunk by chunk and oldest first as populate runs them, and every value is checked
 against a plain Python fold and pandas ``ewm(alpha=2/(n+1), adjust=False)`` seeded with the
 n-value SMA (ADR 0057's stored-EMA rule, which ADR 0022 applies to these columns):
 
 * alpha = 2/(n+1), not ClickHouse's ``exponentialMovingAverage`` half-life;
 * NULL before the ticker's n-th week (0003), and a short history keeps the longer EMAs NULL;
-* the fold runs over the ticker's whole weekly history, not the 400-day window the transform
-  reads for its other columns, so a 2018 chunk alone matches the fold from 2016;
+* the fold runs over the ticker's whole weekly history, not the 406-day window weekly_metrics
+  reads, so a 2018 chunk alone matches the fold from 2016, and yearly chunks equal one chunk;
 * tickers never mix: each folds only its own weeks.
 
 The MACD signal is the 9-week EMA of ``macd_line`` (``ema12w - ema26w``) by the same rule. ADR
@@ -39,6 +41,7 @@ from sigmarail.transform_sql import chunk_insert_sql, parse_transform
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
 WEEKLY = SCHEMA / "04-schema-weekly-metrics.sql"
+EMA = SCHEMA / "213-schema-ema_weekly.sql"
 DERIVED = SCHEMA / "05-schema-weekly-metrics-derived.sql"
 LENGTHS = {"ema12w": 12, "ema20w": 20, "ema26w": 26}
 SIGNAL = 9
@@ -145,7 +148,8 @@ def _tables_ddl() -> str:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return (";\n".join(wanted + [sequence]) + ";\n" + WEEKLY.read_text() + "\n" + DERIVED.read_text() + "\n")
+    return (";\n".join(wanted + [sequence]) + ";\n" + WEEKLY.read_text() + "\n" + EMA.read_text() + "\n"
+            + DERIVED.read_text() + "\n")
 
 
 def _prices(ticker: str) -> str:
@@ -168,33 +172,31 @@ def _world() -> str:
 def _chunk(path: Path, start: date, end: date) -> str:
     params = {"chunk_start_date": str(start), "chunk_end_date": str(end), "force_refresh": 1,
               "scope_all": 1, "scope_tickers": [""]}
-    return chunk_insert_sql(parse_transform(path.read_text()), params) + ";\n"
+    return chunk_insert_sql(parse_transform(path.read_text()), params, build_id=1) + ";\n"
 
 
 def _populate(weekly_chunks: list[tuple[date, date]], derived_chunks: list[tuple[date, date]]) -> str:
-    """weekly_metrics over its chunks, then weekly_metrics_derived over its own (populate's order)."""
+    """weekly_metrics and ema_weekly over the same chunks, then weekly_metrics_derived over its own
+    (populate's order: 04, 213, 05)."""
     return (_world() + "".join(_chunk(WEEKLY, s, e) for s, e in weekly_chunks)
+            + "".join(_chunk(EMA, s, e) for s, e in weekly_chunks)
             + "".join(_chunk(DERIVED, s, e) for s, e in derived_chunks))
 
 
-#: Populate's chunk sizes: 12 months for weekly_metrics, 6 months for weekly_metrics_derived.
-#: weekly_metrics reads prices only up to the Monday of its chunk end, so the 2017 chunk stores
-#: the week of 2017-12-25 from that Monday's session alone, for ``close`` and every other column
-#: alike, and the 2018 chunk (from Monday 2018-01-01) never rewrites it; this predates #1266.
-#: The 2016 chunk's last week is rewritten whole by the 2017 chunk, which starts on its Monday.
-#: The parity checks therefore run weekly_metrics as one chunk; the chunking check leaves that
-#: one week out and pins its Monday-only value.
+#: Populate's chunk sizes: 12 months for weekly_metrics and ema_weekly, 6 months for
+#: weekly_metrics_derived.
 FULL = [(date(2016, 1, 1), date(2018, 12, 31))]
 YEARS = [(date(y, 1, 1), date(y, 12, 31)) for y in (2016, 2017, 2018)]
-BOUNDARY_WEEKS = {"2017-12-25"}
 HALVES = [(date(y, m, 1), date(y, m + 5, 30 if m == 1 else 31)) for y in (2016, 2017, 2018) for m in (1, 7)]
 
 COLUMNS = [*LENGTHS, "macd_line", "macd_signal", "macd_histogram"]
 READ = ("SELECT wm.ticker, toString(wm.date), "
-        "ifNull(toString(wm.ema12w), 'NULL'), ifNull(toString(wm.ema20w), 'NULL'), ifNull(toString(wm.ema26w), 'NULL'), "
+        "ifNull(toString(e.ema12w), 'NULL'), ifNull(toString(e.ema20w), 'NULL'), ifNull(toString(e.ema26w), 'NULL'), "
         "ifNull(toString(d.macd_line), 'NULL'), ifNull(toString(d.macd_signal), 'NULL'), "
         "ifNull(toString(d.macd_histogram), 'NULL') "
         "FROM weekly_metrics AS wm FINAL "
+        "LEFT JOIN (SELECT ticker, date, ema12w, ema20w, ema26w FROM ema_weekly FINAL) AS e "
+        "ON e.ticker = wm.ticker AND e.date = wm.date "
         "LEFT JOIN (SELECT ticker, date, macd_line, macd_signal, macd_histogram FROM weekly_metrics_derived FINAL) AS d "
         "ON d.ticker = wm.ticker AND d.date = wm.date ORDER BY wm.ticker, wm.date")
 
@@ -296,6 +298,7 @@ def check_tickers_do_not_mix(run):
     # AAA alone gives the same values as AAA beside the other three tickers.
     alone = _world().replace(_prices("LIN"), "").replace(_prices("FND"), "").replace(_prices("SHR"), "")
     got_alone = run(alone + "".join(_chunk(WEEKLY, s, e) for s, e in FULL)
+                    + "".join(_chunk(EMA, s, e) for s, e in FULL)
                     + "".join(_chunk(DERIVED, s, e) for s, e in HALVES))
     assert set(got_alone["ema12w"]) == {"AAA"}
     want = expected("AAA")
@@ -303,9 +306,10 @@ def check_tickers_do_not_mix(run):
         _assert_column(got_alone, column, "AAA", want[column])
 
 
-def check_the_emas_fold_before_the_400_day_window(run):
-    # A 2018 chunk alone reads prices from 400 days before 2018 for its other columns; its EMAs
-    # still fold every week since 2016-01-04, so they equal the full-history reference.
+def check_the_emas_fold_before_the_weekly_metrics_window(run):
+    # A 2018 chunk alone: weekly_metrics reads prices from 406 days before 2018, while ema_weekly,
+    # with nothing stored, folds every week since 2016-01-04, so the EMAs equal the full-history
+    # reference.
     got = run(_populate([(date(2018, 1, 1), date(2018, 12, 31))], []))
     for ticker in ("AAA", "FND", "LIN"):
         want = expected(ticker)
@@ -316,8 +320,8 @@ def check_the_emas_fold_before_the_400_day_window(run):
 
 
 def check_yearly_chunks_equal_one_chunk(run):
-    # Outside each chunk's boundary week, three yearly chunks store the same EMAs as one chunk:
-    # each chunk's fold reads every earlier week from the prices, not from stored rows.
+    # Three yearly chunks store the same EMAs as one chunk: the 2017 and 2018 chunks extend each
+    # ticker from its stored previous week (ADR 0124).
     chunked = run(_populate(YEARS, []))
     whole = run(_populate(FULL, []))
     compared = 0
@@ -326,23 +330,16 @@ def check_yearly_chunks_equal_one_chunk(run):
         for ticker, values in whole[column].items():
             assert values.keys() == chunked[column][ticker].keys()
             for week, value in values.items():
-                if week in BOUNDARY_WEEKS:
-                    continue
                 other = chunked[column][ticker][week]
                 assert (other is None) == (value is None), (column, ticker, week)
                 if value is not None:
                     compared += 1
                     assert other == pytest.approx(value, rel=1e-9, abs=1e-9), (column, ticker, week)
     assert compared > 900
-    # The boundary week's ema12w folds that Monday's close instead of the week's (2017-12-28,
-    # Thursday, a holiday week): one step of alpha = 2/13 from the stored week before it.
-    before = chunked["ema12w"]["AAA"]["2017-12-18"]
-    monday = _close("AAA", SESSIONS.index(date(2017, 12, 25)), date(2017, 12, 25))
-    assert chunked["ema12w"]["AAA"]["2017-12-25"] == pytest.approx(2 / 13 * monday + 11 / 13 * before, rel=1e-9)
 
 
 CHECKS = [check_a_straight_line_gives_the_hand_worked_values, check_every_ticker_matches_pandas,
-          check_the_emas_fold_before_the_400_day_window, check_tickers_do_not_mix,
+          check_the_emas_fold_before_the_weekly_metrics_window, check_tickers_do_not_mix,
           check_yearly_chunks_equal_one_chunk]
 
 
@@ -356,9 +353,20 @@ def test_the_reference_is_the_seeded_ewm():
 
 
 def test_the_transforms_do_not_use_the_half_life_function():
-    for path in (WEEKLY, DERIVED):
+    for path in (WEEKLY, EMA, DERIVED):
         view = re.sub(r"--[^\n]*", "", path.read_text().split("CREATE VIEW", 1)[1])
         assert "exponentialMovingAverage" not in view, path.name
+
+
+def test_weekly_metrics_has_no_emas_and_reads_a_plain_window():
+    # ADR 0126: the EMAs live only in ema_weekly; weekly_metrics reads 406 calendar days.
+    spec = parse_transform(WEEKLY.read_text())
+    assert not set(LENGTHS) & set(spec.columns)
+    assert spec.config["lookback"] == "406d"
+    assert spec.config["reads"].get("weekly_metrics", []) == ["lastupdated"]  # only its own write stamp
+    # The longest rolling window (52 weeks) fits inside 406 calendar days.
+    longest = max(int(n) for n in re.findall(r"ROWS BETWEEN (\d+) PRECEDING", spec.body))
+    assert (longest + 1) * 7 <= 406
 
 
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")

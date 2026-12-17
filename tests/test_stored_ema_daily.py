@@ -1,6 +1,6 @@
-"""``daily_metrics.ema21d`` and ``ema50d``: the stored EMAs (ADR 0022, ADR 0057; #269, #77).
+"""``ema_daily.ema21d`` and ``ema50d``: the stored EMAs (ADR 0022, ADR 0057, ADR 0126; #269, #77).
 
-One transform folds both (0057 rule 2). Its own SQL runs over synthetic SEP/SFP rows, chunk by
+One transform folds both (0057 rule 2), in ``ema_daily``: since ADR 0126 ``daily_metrics`` has no EMAs. Its own SQL runs over synthetic SEP/SFP rows, chunk by
 chunk as populate runs it (oldest first), and every value is checked against a plain Python fold
 and pandas ``ewm(alpha=2/(n+1), adjust=False)`` seeded with the n-row SMA, for n = 21 and 50:
 
@@ -83,7 +83,7 @@ def _tables_ddl() -> str:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return ";\n".join(wanted + [sequence]) + ";\n" + (SCHEMA / "02-schema-daily_metrics.sql").read_text() + "\n"
+    return ";\n".join(wanted + [sequence]) + ";\n" + (SCHEMA / "212-schema-ema_daily.sql").read_text() + "\n"
 
 
 def _prices(ticker: str, table: str, rows: list[tuple[date, float]]) -> str:
@@ -106,7 +106,7 @@ def _world(sessions: int = 300, aaa_from: int = 0) -> str:
 
 
 def _spec():
-    return parse_transform((SCHEMA / "02-schema-daily_metrics.sql").read_text())
+    return parse_transform((SCHEMA / "212-schema-ema_daily.sql").read_text())
 
 
 def _chunk(start: date, end: date) -> str:
@@ -126,7 +126,7 @@ def _chunks(first: int, last: int, size_days: int) -> str:
 
 
 READ = ("SELECT ticker, toString(date), ifNull(toString(ema21d), 'NULL'), ifNull(toString(ema50d), 'NULL') "
-        "FROM daily_metrics FINAL ORDER BY ticker, date")
+        "FROM ema_daily FINAL ORDER BY ticker, date")
 
 #: ``got[column][ticker][day]``.
 Got = dict[str, dict[str, dict[str, float | None]]]
@@ -248,9 +248,11 @@ def check_split_restatement_refolds_from_the_restated_series(run):
         want = reference([c for _, c in restated + after], n)
         for i in range(250, 300):
             assert got[column]["AAA"][str(SESSIONS[i])] == pytest.approx(want[i], rel=1e-9), (column, i)
-        # Rows before the split keep the old basis until the planned refresh rewrites them (0031).
-        old = reference(_closes("AAA", 0, 249), n)[249]
-        assert got[column]["AAA"][str(SESSIONS[249])] == pytest.approx(old, rel=1e-9), column
+        # The whole-series pass writes every row up to the chunk end, so the stored rows before the
+        # split are rewritten on the restated basis in the same run.
+        for i in range(0, 250):
+            g = got[column]["AAA"][str(SESSIONS[i])]
+            assert (g is None and want[i] is None) or g == pytest.approx(want[i], rel=1e-9), (column, i)
         bbb = reference(_closes("BBB", 0, 299), n)
         for i in range(250, 300):
             assert got[column]["BBB"][str(SESSIONS[i])] == pytest.approx(bbb[i], rel=1e-9), (column, i)
@@ -260,7 +262,7 @@ def check_chunks_seed_from_the_stored_row(run):
     # The stored EMAs on BBB's last row before the chunk are replaced by 100 and 200 (same close),
     # so a chunk that seeds from them, rather than refolding the whole series, continues from them.
     d, c = SESSIONS[249], _close("BBB", 249)
-    tamper = (f"INSERT INTO daily_metrics (ticker,date,lastupdated,close,ema21d,ema50d) "
+    tamper = (f"INSERT INTO ema_daily (ticker,date,lastupdated,close,ema21d,ema50d) "
               f"VALUES ('BBB','{d}',now() + 3600,{c},100,200);\n")
     got = run(_world() + _chunks(0, 249, 60) + tamper + _chunks(250, 299, 60))
     for column, seed in (("ema21d", 100.0), ("ema50d", 200.0)):
@@ -274,7 +276,7 @@ def check_a_seed_needs_both_emas(run):
     # A stored row with ema21d but no ema50d (a ticker between its 21st and 50th row, or a row
     # written before ema50d existed) is no seed: the chunk folds the whole series for both.
     d, c = SESSIONS[249], _close("BBB", 249)
-    tamper = (f"INSERT INTO daily_metrics (ticker,date,lastupdated,close,ema21d,ema50d) "
+    tamper = (f"INSERT INTO ema_daily (ticker,date,lastupdated,close,ema21d,ema50d) "
               f"VALUES ('BBB','{d}',now() + 3600,{c},100,NULL);\n")
     got = run(_world() + _chunks(0, 249, 60) + tamper + _chunks(250, 299, 60))
     for column, n in LENGTHS.items():
@@ -300,8 +302,9 @@ def check_a_long_high_priced_history_stays_finite(run):
     for column, n in LENGTHS.items():
         want = reference(closes, n)
         values = got[column]["BIG"]
-        assert sorted(values) == [str(d) for d in days[LONG - 30:]], column
-        for i in range(LONG - 30, LONG + 60):
+        # The whole-series pass writes every row up to the chunk end, from the ticker's first.
+        assert sorted(values) == [str(d) for d in days], column
+        for i in range(n - 1, LONG + 60):
             assert values[str(days[i])] == pytest.approx(want[i], rel=1e-9), (column, i)
 
 
@@ -320,15 +323,30 @@ def test_the_python_and_pandas_references_agree(n):
 
 
 def test_the_columns_and_their_comments_are_declared():
-    sql = (SCHEMA / "02-schema-daily_metrics.sql").read_text()
+    sql = (SCHEMA / "212-schema-ema_daily.sql").read_text()
     assert re.search(r"`ema21d` Nullable\(Float64\) COMMENT '21-session EMA of split-adjusted close", sql)
     assert re.search(r"`ema50d` Nullable\(Float64\) COMMENT '50-session EMA of split-adjusted close", sql)
     assert {"ema21d", "ema50d"} <= set(_spec().columns)
-    screener = (SCHEMA / "176-schema-screener_price_tech_daily.sql").read_text()
-    assert re.search(r"\bdm\.ema21d\b", screener) and re.search(r"\bdm\.ema50d\b", screener)
     view = sql.split("CREATE VIEW", 1)[1]
     assert "exponentialMovingAverage" not in view
-    assert "CAST(NULL AS Nullable(Float64)) AS ema21d" not in view
+    # ADR 0126: the screener reads them from ema_daily, and daily_metrics no longer has them.
+    screener = (SCHEMA / "176-schema-screener_price_tech_daily.sql").read_text()
+    assert re.search(r"\bed\.ema21d\b", screener) and re.search(r"\bed\.ema50d\b", screener)
+    assert "LEFT JOIN ema_daily AS ed FINAL" in screener
+    daily = parse_transform((SCHEMA / "02-schema-daily_metrics.sql").read_text())
+    assert not {"ema21d", "ema50d", "ema30d", "ema130d"} & set(daily.columns)
+
+
+def test_daily_metrics_reads_a_plain_350_session_window():
+    # ADR 0126 rule 2: without the EMAs, daily_metrics needs no whole history. Its lookback is a
+    # session count, it does not read itself, and its longest rolling window fits inside it.
+    text = (SCHEMA / "02-schema-daily_metrics.sql").read_text()
+    daily = parse_transform(text)
+    assert daily.config["lookback"] == 350
+    assert daily.config["reads"].get("daily_metrics", []) == ["lastupdated"]  # only its own write stamp
+    assert "self_reach" not in daily.config
+    longest = max(int(n) for n in re.findall(r"ROWS BETWEEN (\d+) PRECEDING", daily.body))
+    assert longest + 1 <= 350
 
 
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
