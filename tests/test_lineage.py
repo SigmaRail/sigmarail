@@ -150,6 +150,25 @@ def test_a_chunk_or_key_query_reports_no_orphans():
     assert "WHERE cause != ''" not in keyed
 
 
+def test_a_key_query_past_the_default_query_size_raises_it_with_the_request():
+    # A chunk's self-input pass named 548,079 stale ema_daily pieces' keys inline and the server
+    # refused the statement at the default max_query_size.
+    sent = []
+
+    class Client:
+        def query(self, sql, settings=None):
+            sent.append((sql, settings))
+            return SimpleNamespace(result_rows=[])
+
+    node, inputs = _node(), _inputs()[:1]
+    lineage.query_staleness(Client(), node, inputs, keys=[_month("A", 2024, 1)], all_rows=True)
+    many = [_month(f"T{i:05d}", 2024, 1) for i in range(20_000)]
+    lineage.query_staleness(Client(), node, inputs, keys=many, all_rows=True)
+    (small_sql, small), (big_sql, big) = sent
+    assert "max_query_size" not in small
+    assert big["max_query_size"] > len(big_sql.encode()) > 262144
+
+
 def test_the_driver_reads_a_key_condition_as_prewhere_only_on_key_columns():
     assert lineage.where_on_key(_node())  # ticker and date in the key
     assert lineage.where_on_key(replace(_node("market_breadth", "date"), keys=["date"]))
