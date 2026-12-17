@@ -53,6 +53,7 @@ from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
 from sigmarail.populate_retry import RetryingClient
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
+from sigmarail.splice_price_history import query_size_settings
 
 logger = logging.getLogger(__name__)
 
@@ -469,7 +470,10 @@ class Staleness:
 
 def query_staleness(client, node: Node, inputs: Sequence[SourceInput], settings=None, **options) -> List[tuple]:
     sql = staleness_sql(node, inputs, **options)
-    return client.query(sql, settings={**dict(settings or {}), **QUERY_SETTINGS}).result_rows
+    # Explicit keys are inlined: a chunk of a few thousand pieces passes the default max_query_size.
+    return client.query(
+        sql, settings={**dict(settings or {}), **QUERY_SETTINGS, **query_size_settings(sql)}
+    ).result_rows
 
 
 def find_stale(client, node: Node, inputs: Sequence[SourceInput], settings=None) -> Staleness:
