@@ -67,14 +67,14 @@ recent_weeks AS (
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
                          AND (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
         UNION ALL
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`, p.lastupdated AS lastupdated
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
                          AND (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
     )
     GROUP BY ticker, week_start
     HAVING week_close IS NOT NULL
@@ -93,7 +93,7 @@ chunk_tickers AS (
         SELECT ticker, count() AS n, max(lastupdated) AS stored_updated
         FROM ema_weekly FINAL
         WHERE date BETWEEN (SELECT first_week FROM bounds) AND (SELECT last_week FROM bounds)
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
         GROUP BY ticker
     ) AS e ON e.ticker = s.ticker
     WHERE {force_refresh:UInt8} = 1 OR e.n = 0 OR s.n > e.n OR s.source_updated > e.stored_updated
@@ -114,7 +114,7 @@ seed AS (
         FROM ema_weekly FINAL
         WHERE date >= (SELECT first_week FROM bounds) - INTERVAL 400 DAY
           AND date < (SELECT first_week FROM bounds)
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
     ) AS e ON e.ticker = p.ticker AND e.date = p.prev_week
     WHERE e.ema12w IS NOT NULL AND e.ema20w IS NOT NULL AND e.ema26w IS NOT NULL
       AND e.`close` = p.prev_close
@@ -135,14 +135,14 @@ whole_series AS (
             FROM sep AS p FINAL
             INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
             WHERE p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-              AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+              AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
               AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
             UNION ALL
             SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
             FROM sfp AS p FINAL
             INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
             WHERE p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-              AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+              AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
               AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
         )
         GROUP BY ticker, week_start

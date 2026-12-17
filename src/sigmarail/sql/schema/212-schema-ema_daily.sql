@@ -81,14 +81,14 @@ recent_rows AS (
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
           AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
         UNION ALL
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`, p.lastupdated AS lastupdated
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
           AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
     )
     WHERE date IN (SELECT date FROM daily_price_sequence FINAL)
 ),
@@ -105,7 +105,7 @@ chunk_tickers AS (
         SELECT ticker, count() AS n, max(lastupdated) AS stored_updated
         FROM ema_daily FINAL
         WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
         GROUP BY ticker
     ) AS e ON e.ticker = s.ticker
     WHERE {force_refresh:UInt8} = 1 OR e.n = 0 OR s.n > e.n OR s.source_updated > e.stored_updated
@@ -125,7 +125,7 @@ seed AS (
         FROM ema_daily FINAL
         WHERE date >= (SELECT seed_from FROM seed_window)
           AND date < toDate({chunk_start_date:String})
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
     ) AS e ON e.ticker = p.ticker AND e.date = p.prev_date
     WHERE e.ema21d IS NOT NULL AND e.ema50d IS NOT NULL AND e.`close` = p.prev_x
 ),
@@ -143,14 +143,14 @@ whole_series AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
           AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
         UNION ALL
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
           AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
     )
     WHERE date IN (SELECT date FROM daily_price_sequence FINAL)

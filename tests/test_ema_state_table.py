@@ -179,9 +179,10 @@ def _world_tickers() -> str:
             "('SEP','4','SPL',now()),('SEP','5','SHR',now()),('SFP','6','FND',now()),('SFP','7','ODD',now())")
 
 
-def _insert(path: Path, start: date, end: date, build_id: int, force: int = 0) -> str:
+def _insert(path: Path, start: date, end: date, build_id: int, force: int = 0,
+            scope: list[str] | None = None) -> str:
     params = {"chunk_start_date": str(start), "chunk_end_date": str(end), "force_refresh": force,
-              "scope_all": 1, "scope_tickers": [""]}
+              "scope_all": 0 if scope else 1, "scope_tickers": scope or [""]}
     return chunk_insert_sql(parse_transform(path.read_text()), params, build_id=build_id)
 
 
@@ -206,6 +207,14 @@ def full_build() -> list[str]:
     """The whole history (restated) in one chunk per table: the parity baseline."""
     return [*_tables_ddl(), _world_tickers(), *_load(0, len(SESSIONS), True, "2021-01-01 00:00:00"),
             _insert(DAILY, START, END, 1), _insert(WEEKLY, START, END, 1), *_read("full")]
+
+
+def scoped_build() -> list[str]:
+    """The whole history in ticker batches, as a full build runs: two batches, one per table each."""
+    script = [*_tables_ddl(), _world_tickers(), *_load(0, len(SESSIONS), True, "2021-01-01 00:00:00")]
+    for batch in (["AAA", "FND"], ["SPL", "ODD"]):
+        script += [_insert(DAILY, START, END, 1, scope=batch), _insert(WEEKLY, START, END, 1, scope=batch)]
+    return script + _read("scoped")
 
 
 def extended_build() -> list[str]:
@@ -398,7 +407,19 @@ def check_a_stored_chunk_is_not_rewritten_without_force(run):
     assert forced == 5 * 2 + 30
 
 
+def check_a_ticker_batch_writes_only_its_tickers(run):
+    # A full build in batches: each batch writes only its listed tickers (ODD is listed but not
+    # routed), with the same values as the one-pass build. LIN, WLN and SHR are in no batch.
+    full = run(full_build())["full"]
+    scoped = run(scoped_build())["scoped"]
+    for kind, columns in (("d", list(DAILY_LENGTHS)), ("w", list(WEEKLY_LENGTHS))):
+        assert sorted(scoped[kind]) == ["AAA", "FND", "SPL"]
+        for ticker, rows in scoped[kind].items():
+            _assert_rows(rows, full[kind][ticker], columns, f"{kind} {ticker}")
+
+
 CHECKS = [check_straight_lines_give_the_hand_worked_values, check_every_ticker_matches_pandas,
+          check_a_ticker_batch_writes_only_its_tickers,
           check_the_extension_equals_the_full_build,
           check_seeded_tickers_fold_only_new_rows_and_a_restated_ticker_rewrites_its_history,
           check_weeks_are_stored_closed_and_whole, check_a_stored_chunk_is_not_rewritten_without_force]
