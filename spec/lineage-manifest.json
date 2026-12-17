@@ -17078,34 +17078,6 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "ema30d",
-          "type": "Nullable(Float64)",
-          "comment": "30-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
-          "id": "sigmarail.field.screener_price_tech_daily.ema30d.ema30d",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "daily",
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
-          "name": "ema130d",
-          "type": "Nullable(Float64)",
-          "comment": "130-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
-          "id": "sigmarail.field.screener_price_tech_daily.ema130d.ema130d",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "daily",
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
           "name": "high_5d",
           "type": "Nullable(Float64)",
           "comment": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",

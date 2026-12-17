@@ -24643,29 +24643,6 @@
       "type": "Date"
     },
     {
-      "column": "ema130d",
-      "description": "130-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
-      "id": "sigmarail.field.screener_price_tech_daily.ema130d.ema130d",
-      "lineage_roots": [
-        "daily",
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "Not built yet: always unknown.",
-        "id": "sigmarail.mart.screener_price_tech_daily.ema130d",
-        "kind": "concept",
-        "title": "130-day exponential moving average (price)",
-        "unit": "price"
-      },
-      "name": "ema130d",
-      "sql": "screener_price_tech_daily.ema130d",
-      "table": "screener_price_tech_daily",
-      "type": "Nullable(Float64)"
-    },
-    {
       "column": "ema21d",
       "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (ema_daily.ema21d)",
       "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
@@ -24685,29 +24662,6 @@
       },
       "name": "ema21d",
       "sql": "screener_price_tech_daily.ema21d",
-      "table": "screener_price_tech_daily",
-      "type": "Nullable(Float64)"
-    },
-    {
-      "column": "ema30d",
-      "description": "30-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
-      "id": "sigmarail.field.screener_price_tech_daily.ema30d.ema30d",
-      "lineage_roots": [
-        "daily",
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "Not built yet: always unknown.",
-        "id": "sigmarail.mart.screener_price_tech_daily.ema30d",
-        "kind": "concept",
-        "title": "30-day exponential moving average (price)",
-        "unit": "price"
-      },
-      "name": "ema30d",
-      "sql": "screener_price_tech_daily.ema30d",
       "table": "screener_price_tech_daily",
       "type": "Nullable(Float64)"
     },

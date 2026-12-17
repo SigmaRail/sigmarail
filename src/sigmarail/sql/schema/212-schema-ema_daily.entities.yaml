@@ -25,7 +25,6 @@ entities:
   - sigmarail.setup.near_21d
   falsifiers:
   - universe_v1.sma21d resolves to sma20d, NOT this 21d EMA (see that file's sidecar).
-  - ema30d / ema130d are separate spans (not built); do not conflate.
 - id: sigmarail.mart.ema_daily.ema50d
   kind: concept
   title: ema50d
