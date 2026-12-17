@@ -1,12 +1,9 @@
 -- Daily EMA state table (#1265; ADR 0057 rule 3, ADR 0060 rules 1, 2 and 4).
 --
--- ema21d and ema50d exactly as xform_daily_metrics computes them (02-schema-daily_metrics.sql),
--- with the fold's state stored so that a run extends each ticker from its stored previous row
--- instead of re-reading the ticker's whole price history.
---
--- Not in schema-manifest.json yet: the schema loader does not apply this file and populate does
--- not run its view. daily_metrics still computes its own ema21d and ema50d; moving it onto this
--- table is the next step of #1265.
+-- The stored ema21d and ema50d (ADR 0022, ADR 0057), with the fold's state stored so that a run
+-- extends each ticker from its stored previous row instead of re-reading the ticker's whole price
+-- history. This is the only place they are computed: daily_metrics no longer carries them, and
+-- screener_price_tech_daily reads them from here (ADR 0126).
 
 CREATE TABLE IF NOT EXISTS ema_daily
 (
@@ -27,7 +24,7 @@ SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: ema_daily
 --
--- The fold, in the closed form of 02-schema-daily_metrics.sql:
+-- The fold, in closed form (the form daily_metrics used before ADR 0126):
 --   E(m) = beta^(m-c) * (A * beta^c + alpha * sum over 0 < j <= m of x(j) * beta^(c-j)),
 -- beta = 1 - alpha, m = price rows after an anchor of value A, c = half the ticker's row count in
 -- this pass. The price rows are the ones daily_metrics keeps: SEP rows of tickers labelled
@@ -130,7 +127,7 @@ seed AS (
     WHERE e.ema21d IS NOT NULL AND e.ema50d IS NOT NULL AND e.`close` = p.prev_x
 ),
 whole_series_tickers AS (
-    -- An anti join, not NOT IN (SELECT ...): see #363 in 02-schema-daily_metrics.sql.
+    -- An anti join, not NOT IN (SELECT ...): the nested IN chain made the INSERT through the parameterized view exceed the server's 512 KiB thread stack (#363).
     SELECT c.ticker AS ticker
     FROM chunk_tickers AS c
     LEFT ANTI JOIN seed AS s ON s.ticker = c.ticker

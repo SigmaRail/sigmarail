@@ -5298,58 +5298,6 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "ema21d",
-          "type": "Nullable(Float64)",
-          "comment": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it",
-          "id": "sigmarail.field.daily_metrics.ema21d.ema21d",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
-          "name": "ema50d",
-          "type": "Nullable(Float64)",
-          "comment": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
-          "id": "sigmarail.field.daily_metrics.ema50d.ema50d",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
-          "name": "ema30d",
-          "type": "Nullable(Float64)",
-          "comment": "30-day Exponential Moving Average of split-adjusted close",
-          "id": "sigmarail.field.daily_metrics.ema30d.ema30d",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
-          "name": "ema130d",
-          "type": "Nullable(Float64)",
-          "comment": "130-day Exponential Moving Average of split-adjusted close",
-          "id": "sigmarail.field.daily_metrics.ema130d.ema130d",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
           "name": "high_5d",
           "type": "Nullable(Float64)",
           "comment": "Highest split-adjusted high (SEP/SFP high, not dividend-adjusted) over the last 5 price rows of the ticker",
@@ -16752,6 +16700,7 @@
       "schema_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
       "direct_inputs": [
         "daily_metrics",
+        "ema_daily",
         "daily_metrics_derived",
         "daily_prices",
         "daily",
@@ -17103,7 +17052,7 @@
         {
           "name": "ema21d",
           "type": "Nullable(Float64)",
-          "comment": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
+          "comment": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (ema_daily.ema21d)",
           "id": "sigmarail.field.screener_price_tech_daily.ema21d.ema21d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17117,7 +17066,7 @@
         {
           "name": "ema50d",
           "type": "Nullable(Float64)",
-          "comment": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)",
+          "comment": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (ema_daily.ema50d)",
           "id": "sigmarail.field.screener_price_tech_daily.ema50d.ema50d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17131,7 +17080,7 @@
         {
           "name": "ema30d",
           "type": "Nullable(Float64)",
-          "comment": "30-day EMA",
+          "comment": "30-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
           "id": "sigmarail.field.screener_price_tech_daily.ema30d.ema30d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17145,7 +17094,7 @@
         {
           "name": "ema130d",
           "type": "Nullable(Float64)",
-          "comment": "130-day EMA",
+          "comment": "130-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
           "id": "sigmarail.field.screener_price_tech_daily.ema130d.ema130d",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -25498,45 +25447,6 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "ema12w",
-          "type": "Nullable(Float64)",
-          "comment": "12-week exponential moving average of split-adjusted close",
-          "id": "sigmarail.field.weekly_metrics.ema12w.ema12w",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
-          "name": "ema20w",
-          "type": "Nullable(Float64)",
-          "comment": "20-week exponential moving average of split-adjusted close",
-          "id": "sigmarail.field.weekly_metrics.ema20w.ema20w",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
-          "name": "ema26w",
-          "type": "Nullable(Float64)",
-          "comment": "26-week exponential moving average of split-adjusted close",
-          "id": "sigmarail.field.weekly_metrics.ema26w.ema26w",
-          "classification": "sharadar_derived",
-          "lineage_roots": [
-            "sep",
-            "sfp",
-            "tickers"
-          ],
-          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
-        },
-        {
           "name": "weekly_tr",
           "type": "Nullable(Float64)",
           "comment": "Weekly True Range",
@@ -25760,7 +25670,8 @@
       "kind": "derived",
       "schema_file": "src/sigmarail/sql/schema/05-schema-weekly-metrics-derived.sql",
       "direct_inputs": [
-        "weekly_metrics"
+        "weekly_metrics",
+        "ema_weekly"
       ],
       "sharadar_roots": [
         "sep",

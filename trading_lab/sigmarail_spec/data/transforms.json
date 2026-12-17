@@ -222,10 +222,6 @@
         "sma50d",
         "sma150d",
         "sma200d",
-        "ema21d",
-        "ema50d",
-        "ema30d",
-        "ema130d",
         "high_5d",
         "high_30d",
         "high_90d",
@@ -248,9 +244,6 @@
       ],
       "reads": {
         "daily_metrics": [
-          "close",
-          "ema21d",
-          "ema50d",
           "lastupdated"
         ],
         "daily_price_sequence": [
@@ -282,7 +275,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/02-schema-daily_metrics.sql",
-      "sql_sha256": "47b2c0f7802ff016619383e429f9fd8f896896b4dd1e29aff5b27e25ff4d4a47",
+      "sql_sha256": "a1e13d7a14cfba0e0e0d09ea6b604d031f74be1a6d642b4e69137926a9500795",
       "target": "daily_metrics",
       "view": "xform_daily_metrics"
     },
@@ -334,7 +327,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/212-schema-ema_daily.sql",
-      "sql_sha256": "6ba9c69c96abed63e4149ef873e16b7f48e2602cd2acba169135d90e943e88f6",
+      "sql_sha256": "9b62c6bee3ebccff8555b0339aa2d0d187388ead2adbeae45929175df1b540e2",
       "target": "ema_daily",
       "view": "xform_ema_daily"
     },
@@ -435,7 +428,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/213-schema-ema_weekly.sql",
-      "sql_sha256": "a895a6d60aeccc38b3568d623403b3d6549f2f6d15b2efd3d247abed1aedbed7",
+      "sql_sha256": "0df390c3bb8377d1e69b8b8a50dcd594883d063ecbf2486369ff0489ef658b36",
       "target": "ema_weekly",
       "view": "xform_ema_weekly"
     },
@@ -473,9 +466,6 @@
         "sma30w",
         "sma40w",
         "sma50w",
-        "ema12w",
-        "ema20w",
-        "ema26w",
         "weekly_tr",
         "week_volume_sma50",
         "high_4w",
@@ -522,7 +512,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/04-schema-weekly-metrics.sql",
-      "sql_sha256": "94b9d6aaad9d3753862f3a4a161cfb8626f1ac6cc8c268260053f89eae392cdd",
+      "sql_sha256": "9ca7afbb038ebec910aecdd5414c95f07dbd03484073c9e52f29545e561057a5",
       "target": "weekly_metrics",
       "view": "xform_weekly_metrics"
     },
@@ -530,6 +520,7 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.weekly_metrics_derived",
       "inputs": [
+        "ema_weekly",
         "weekly_metrics"
       ],
       "lineage_roots": [
@@ -590,11 +581,13 @@
         "stage_transition_state"
       ],
       "reads": {
+        "ema_weekly": [
+          "ema12w",
+          "ema26w"
+        ],
         "weekly_metrics": [
           "close",
           "closeadj",
-          "ema12w",
-          "ema26w",
           "high",
           "lastupdated",
           "low",
@@ -612,7 +605,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/05-schema-weekly-metrics-derived.sql",
-      "sql_sha256": "33efa46b8c6669dc1c47d080e96b4e6d44854795c95e4a0bf6ee813edcf3dad3",
+      "sql_sha256": "64045659ab62f9ec02b84f16466fe6149b888371e45f27304aacc60cf9b7b8b0",
       "target": "weekly_metrics_derived",
       "view": "xform_weekly_metrics_derived"
     },
@@ -3353,6 +3346,7 @@
         "daily_metrics",
         "daily_metrics_derived",
         "daily_prices",
+        "ema_daily",
         "industry_group_strength",
         "minervini_trend_template",
         "relative_strength",
@@ -3506,10 +3500,6 @@
           "avg_vol_90d",
           "close",
           "closeadj",
-          "ema130d",
-          "ema21d",
-          "ema30d",
-          "ema50d",
           "high",
           "high_30d",
           "high_52w",
@@ -3586,6 +3576,10 @@
         "daily_prices": [
           "closeunadj"
         ],
+        "ema_daily": [
+          "ema21d",
+          "ema50d"
+        ],
         "industry_group_strength": [
           "avg_rs_rating",
           "industry_group_rank"
@@ -3628,7 +3622,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "ccdcd38195c6992cadc11d49040fa08c47e61d0211c8c3095c2b8d748ca9cb5e",
+      "sql_sha256": "84173faaacd82dd92b4d3c0ebf7d9215f67ae42fdfdd1287e1ee7edf3899096b",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },

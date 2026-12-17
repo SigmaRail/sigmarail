@@ -47,17 +47,19 @@ def ema_trail_document() -> dict:
     return doc
 
 
-def test_ema50d_is_a_split_adjusted_field_of_daily_metrics_and_the_screener():
+def test_ema50d_is_a_split_adjusted_field_of_ema_daily_and_the_screener():
+    # ADR 0126: the stored EMAs live in ema_daily; daily_metrics no longer has them.
     fields = json.loads((DATA / "fields.json").read_text())["fields"]
     rows = {f["table"]: f for f in fields if f["name"] == "ema50d"}
-    assert {"daily_metrics", "screener_price_tech_daily"} <= set(rows)
+    assert {"ema_daily", "screener_price_tech_daily"} <= set(rows)
+    assert "daily_metrics" not in rows
     for f in rows.values():
         assert "50-session EMA of split-adjusted close" in f["description"]
         assert "alpha 2/51" in f["description"]
     assert SCREENER_BASIS["ema50d"] == "split_adjusted"
     # The same transform populates ema21d (0057 rule 2; 0022's definition).
     ema21d = {f["table"]: f for f in fields if f["name"] == "ema21d"}
-    for f in (ema21d["daily_metrics"], ema21d["screener_price_tech_daily"]):
+    for f in (ema21d["ema_daily"], ema21d["screener_price_tech_daily"]):
         assert "21-session EMA of split-adjusted close" in f["description"] and "alpha 2/22" in f["description"]
     assert SCREENER_BASIS["ema21d"] == "split_adjusted"
     lineage = (DATA / "lineage.json").read_text()

@@ -36,10 +36,10 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `sma150d` Nullable(Float64) COMMENT '150-day SMA',
     `sma200d` Nullable(Float64) COMMENT '200-day SMA',
     `sma200_lag_30d` Nullable(Float64) COMMENT '200-day SMA lagged 30 sessions (soft TT rising)',
-    `ema21d` Nullable(Float64) COMMENT '21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker''s 21st price row; NULL before it (daily_metrics.ema21d)',
-    `ema50d` Nullable(Float64) COMMENT '50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker''s 50th price row; NULL before it (daily_metrics.ema50d)',
-    `ema30d` Nullable(Float64) COMMENT '30-day EMA',
-    `ema130d` Nullable(Float64) COMMENT '130-day EMA',
+    `ema21d` Nullable(Float64) COMMENT '21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker''s 21st price row; NULL before it (ema_daily.ema21d)',
+    `ema50d` Nullable(Float64) COMMENT '50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker''s 50th price row; NULL before it (ema_daily.ema50d)',
+    `ema30d` Nullable(Float64) COMMENT '30-day EMA. Not built: always NULL (ADR 0057, ADR 0126)',
+    `ema130d` Nullable(Float64) COMMENT '130-day EMA. Not built: always NULL (ADR 0057, ADR 0126)',
     `high_5d` Nullable(Float64) COMMENT 'Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)',
     `high_30d` Nullable(Float64) COMMENT 'Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)',
     `high_90d` Nullable(Float64) COMMENT 'Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)',
@@ -270,7 +270,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `sicindustry`,
     `classification_pit`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["open","high","low","close","volume","openadj","highadj","lowadj","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","ema21d","ema50d","ema30d","ema130d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_30d","avg_vol_50d","avg_vol_60d","avg_vol_90d","true_range","atr_5","atr_14","atr_21","atr_14_pct"],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","total_return_5d","total_return_10d","total_return_1m","total_return_3m","total_return_6m","total_return_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_52w_high","price_vs_sma20","price_vs_52w_low","vcp_tightness_5d_90d","vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_max_drawdown_90d","vcp_consolidation_days_5pct_30d","breakout_signal","sma200_lag_30d","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high","stage_code","stage_duration","stage_slope30_atr"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["ticker","name","currency"],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"minervini_trend_template":["tt_score_full","tt_score_light","tt_score_enhanced","tt_all_conditions_full","tt_all_conditions_light","tt_all_conditions_enhanced"]}}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","ema_daily","daily_metrics_derived","daily_prices","daily","tickers","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["open","high","low","close","volume","openadj","highadj","lowadj","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_30d","avg_vol_50d","avg_vol_60d","avg_vol_90d","true_range","atr_5","atr_14","atr_21","atr_14_pct"],"ema_daily":["ema21d","ema50d"],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","total_return_5d","total_return_10d","total_return_1m","total_return_3m","total_return_6m","total_return_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_52w_high","price_vs_sma20","price_vs_52w_low","vcp_tightness_5d_90d","vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_max_drawdown_90d","vcp_consolidation_days_5pct_30d","breakout_signal","sma200_lag_30d","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high","stage_code","stage_duration","stage_slope30_atr"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["ticker","name","currency"],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"minervini_trend_template":["tt_score_full","tt_score_light","tt_score_enhanced","tt_all_conditions_full","tt_all_conditions_light","tt_all_conditions_enhanced"]}}'
 AS
 SELECT
     dm.ticker AS ticker,
@@ -297,10 +297,10 @@ SELECT
     dm.sma150d,
     dm.sma200d,
     dmd.sma200_lag_30d AS `sma200_lag_30d`,
-    dm.ema21d,
-    dm.ema50d,
-    dm.ema30d,
-    dm.ema130d,
+    ed.ema21d AS ema21d,
+    ed.ema50d AS ema50d,
+    CAST(NULL AS Nullable(Float64)) AS ema30d,
+    CAST(NULL AS Nullable(Float64)) AS ema130d,
     dm.high_5d,
     dm.high_30d,
     dm.high_90d,
@@ -407,6 +407,10 @@ LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
    AND dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
    AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
+LEFT JOIN ema_daily AS ed FINAL
+    ON dm.ticker = ed.ticker AND dm.date = ed.date
+   AND ed.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ed.ticker))
 LEFT JOIN daily_prices AS dp FINAL
     ON dm.ticker = dp.ticker AND dm.date = dp.date
    AND dp.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}

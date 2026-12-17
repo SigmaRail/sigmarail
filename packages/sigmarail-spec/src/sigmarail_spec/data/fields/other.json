@@ -7760,84 +7760,6 @@
       "type": "Date"
     },
     {
-      "column": "ema130d",
-      "description": "130-day Exponential Moving Average of split-adjusted close",
-      "id": "sigmarail.field.daily_metrics.ema130d.ema130d",
-      "lineage_roots": [
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "130-day Exponential Moving Average of split-adjusted close",
-        "id": "sigmarail.mart.daily_metrics.ema130d",
-        "kind": "concept",
-        "title": "ema130d"
-      },
-      "name": "ema130d",
-      "sql": "daily_metrics.ema130d",
-      "table": "daily_metrics",
-      "type": "Nullable(Float64)"
-    },
-    {
-      "column": "ema21d",
-      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it",
-      "id": "sigmarail.field.daily_metrics.ema21d.ema21d",
-      "lineage_roots": [
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {},
-      "name": "ema21d",
-      "sql": "daily_metrics.ema21d",
-      "table": "daily_metrics",
-      "type": "Nullable(Float64)"
-    },
-    {
-      "column": "ema30d",
-      "description": "30-day Exponential Moving Average of split-adjusted close",
-      "id": "sigmarail.field.daily_metrics.ema30d.ema30d",
-      "lineage_roots": [
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "30-day Exponential Moving Average of split-adjusted close",
-        "id": "sigmarail.mart.daily_metrics.ema30d",
-        "kind": "concept",
-        "title": "ema30d"
-      },
-      "name": "ema30d",
-      "sql": "daily_metrics.ema30d",
-      "table": "daily_metrics",
-      "type": "Nullable(Float64)"
-    },
-    {
-      "column": "ema50d",
-      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
-      "id": "sigmarail.field.daily_metrics.ema50d.ema50d",
-      "lineage_roots": [
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
-        "id": "sigmarail.mart.daily_metrics.ema50d",
-        "kind": "concept",
-        "title": "ema50d"
-      },
-      "name": "ema50d",
-      "sql": "daily_metrics.ema50d",
-      "table": "daily_metrics",
-      "type": "Nullable(Float64)"
-    },
-    {
       "column": "high",
       "description": "High Price - Split Adjusted (from sep.high and sfp.high)",
       "id": "sigmarail.field.daily_metrics.high.high",
@@ -10478,7 +10400,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it",
+        "id": "sigmarail.mart.ema_daily.ema21d",
+        "kind": "concept",
+        "title": "ema21d"
+      },
       "name": "ema21d",
       "sql": "ema_daily.ema21d",
       "table": "ema_daily",
@@ -10493,7 +10421,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
+        "id": "sigmarail.mart.ema_daily.ema50d",
+        "kind": "concept",
+        "title": "ema50d"
+      },
       "name": "ema50d",
       "sql": "ema_daily.ema50d",
       "table": "ema_daily",
@@ -10575,7 +10509,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "12-week exponential moving average of split-adjusted weekly close",
+        "id": "sigmarail.mart.ema_weekly.ema12w",
+        "kind": "concept",
+        "title": "ema12w"
+      },
       "name": "ema12w",
       "sql": "ema_weekly.ema12w",
       "table": "ema_weekly",
@@ -10590,7 +10530,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "20-week exponential moving average of split-adjusted weekly close",
+        "id": "sigmarail.mart.ema_weekly.ema20w",
+        "kind": "concept",
+        "title": "ema20w"
+      },
       "name": "ema20w",
       "sql": "ema_weekly.ema20w",
       "table": "ema_weekly",
@@ -10605,7 +10551,13 @@
         "sfp",
         "tickers"
       ],
-      "metadata": {},
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "26-week exponential moving average of split-adjusted weekly close",
+        "id": "sigmarail.mart.ema_weekly.ema26w",
+        "kind": "concept",
+        "title": "ema26w"
+      },
       "name": "ema26w",
       "sql": "ema_weekly.ema26w",
       "table": "ema_weekly",
@@ -26754,69 +26706,6 @@
       "sql": "weekly_metrics.date",
       "table": "weekly_metrics",
       "type": "Date"
-    },
-    {
-      "column": "ema12w",
-      "description": "12-week exponential moving average of split-adjusted close",
-      "id": "sigmarail.field.weekly_metrics.ema12w.ema12w",
-      "lineage_roots": [
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "12-week exponential moving average of split-adjusted close",
-        "id": "sigmarail.mart.weekly_metrics.ema12w",
-        "kind": "concept",
-        "title": "ema12w"
-      },
-      "name": "ema12w",
-      "sql": "weekly_metrics.ema12w",
-      "table": "weekly_metrics",
-      "type": "Nullable(Float64)"
-    },
-    {
-      "column": "ema20w",
-      "description": "20-week exponential moving average of split-adjusted close",
-      "id": "sigmarail.field.weekly_metrics.ema20w.ema20w",
-      "lineage_roots": [
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "20-week exponential moving average of split-adjusted close",
-        "id": "sigmarail.mart.weekly_metrics.ema20w",
-        "kind": "concept",
-        "title": "ema20w"
-      },
-      "name": "ema20w",
-      "sql": "weekly_metrics.ema20w",
-      "table": "weekly_metrics",
-      "type": "Nullable(Float64)"
-    },
-    {
-      "column": "ema26w",
-      "description": "26-week exponential moving average of split-adjusted close",
-      "id": "sigmarail.field.weekly_metrics.ema26w.ema26w",
-      "lineage_roots": [
-        "sep",
-        "sfp",
-        "tickers"
-      ],
-      "metadata": {
-        "computability": "sigmarail_native",
-        "definition": "26-week exponential moving average of split-adjusted close",
-        "id": "sigmarail.mart.weekly_metrics.ema26w",
-        "kind": "concept",
-        "title": "ema26w"
-      },
-      "name": "ema26w",
-      "sql": "weekly_metrics.ema26w",
-      "table": "weekly_metrics",
-      "type": "Nullable(Float64)"
     },
     {
       "column": "high",

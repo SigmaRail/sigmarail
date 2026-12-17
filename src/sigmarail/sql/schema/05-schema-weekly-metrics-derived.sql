@@ -126,7 +126,7 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics_derived (
     stage_duration,
     stage_transition_state
 )
-COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["lastupdated","high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","ema12w","ema26w","weekly_tr"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
+COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics","ema_weekly"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["lastupdated","high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","weekly_tr"],"ema_weekly":["ema12w","ema26w"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
 AS
 WITH
 -- Fold the recovered eight-state weekly calculation in its original ordered
@@ -296,10 +296,20 @@ base_data AS (
         lagInFrame(sma50w, 1) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag1,
         lagInFrame(sma20w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma20w_lag4,
         lagInFrame(sma50w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag4
-    FROM weekly_metrics FINAL
-    WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-    AND ticker IN (
-        SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
+    FROM (
+        -- The weekly EMAs live in ema_weekly (ADR 0126), keyed like weekly_metrics by (ticker, Monday).
+        SELECT wm.*, ew.ema12w AS ema12w, ew.ema26w AS ema26w
+        FROM weekly_metrics AS wm FINAL
+        LEFT JOIN (
+            SELECT ticker, date, ema12w, ema26w
+            FROM ema_weekly FINAL
+            WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+              AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
+        ) AS ew ON ew.ticker = wm.ticker AND ew.date = wm.date
+        WHERE wm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+        AND wm.ticker IN (
+            SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
+        )
     )
 ),
 
@@ -314,12 +324,12 @@ metrics_step2 AS (
 ),
 
 -- Step 3: Calculate MACD Signal line: the 9-week EMA of the MACD line, alpha = 2/10, as the
--- stored EMAs compute it (04-schema-weekly-metrics.sql; ADR 0057 rule 2): a recursive fold over
+-- stored EMAs compute it (213-schema-ema_weekly.sql; ADR 0057 rule 2): a recursive fold over
 -- the ticker's whole series of non-NULL MACD values up to the chunk end, seeded with the SMA of
 -- its first 9 non-NULL MACD values on the 9th, NULL before it (0003). The seed is this file's
 -- choice (#1266): 0057 states the stored EMAs' seed, not the signal line's. Like the weekly
 -- EMAs it recomputes the whole series each run (#1266; #1265 measures resuming from the stored
--- value). Closed form and centring as in 04-schema-weekly-metrics.sql:
+-- value). Closed form and centring as in 213-schema-ema_weekly.sql:
 --   E(m) = beta^(m-c) * (A * beta^c + alpha * sum over 0 < j <= m of x(j) * beta^(c-j)).
 macd_signal_series AS (
     SELECT ticker, date, x,
@@ -332,7 +342,7 @@ macd_signal_series AS (
         FROM (
             SELECT ticker, date, toFloat64(assumeNotNull(ema12w - ema26w)) AS x,
                    row_number() OVER (PARTITION BY ticker ORDER BY date) AS k
-            FROM weekly_metrics FINAL
+            FROM ema_weekly FINAL
             WHERE date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
               AND ema12w IS NOT NULL AND ema26w IS NOT NULL
               AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)

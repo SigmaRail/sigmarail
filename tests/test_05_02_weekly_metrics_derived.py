@@ -21,10 +21,14 @@ TICKER = 'AAPL'
 @pytest.fixture(scope='class')
 def weekly_metrics_for_validation(global_client: clickhouse_connect.driver.Client) -> pd.DataFrame:
     """
-    Provides the populated weekly_metrics table as a pandas DataFrame.
+    Provides the populated weekly_metrics table, with ema12w and ema26w from ema_weekly (ADR 0126),
+    as a pandas DataFrame.
     """
     db_client = global_client
-    query = f"SELECT * FROM weekly_metrics FINAL WHERE ticker = '{TICKER}' ORDER BY date"
+    query = (f"SELECT wm.*, e.ema12w AS ema12w, e.ema26w AS ema26w FROM weekly_metrics AS wm FINAL "
+             f"LEFT JOIN (SELECT ticker, date, ema12w, ema26w FROM ema_weekly FINAL WHERE ticker = '{TICKER}') AS e "
+             f"ON e.ticker = wm.ticker AND e.date = wm.date "
+             f"WHERE wm.ticker = '{TICKER}' ORDER BY wm.date")
     metrics_df = db_client.query_df(query)
     metrics_df['date'] = pd.to_datetime(metrics_df['date']).dt.date
     if metrics_df.empty:

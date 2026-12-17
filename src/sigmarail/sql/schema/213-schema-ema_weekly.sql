@@ -1,12 +1,9 @@
 -- Weekly EMA state table (#1265; ADR 0057 rule 3, ADR 0060 rules 1, 2 and 4).
 --
--- ema12w, ema20w and ema26w exactly as xform_weekly_metrics computes them
--- (04-schema-weekly-metrics.sql, #1266), with the fold's state stored so that a run extends each
--- ticker from its stored previous week instead of re-reading the ticker's whole price history.
---
--- Not in schema-manifest.json yet: the schema loader does not apply this file and populate does
--- not run its view. weekly_metrics still computes its own weekly EMAs; moving it onto this table
--- is the next step of #1265.
+-- The stored ema12w, ema20w and ema26w (ADR 0022, #1266), with the fold's state stored so that a
+-- run extends each ticker from its stored previous week instead of re-reading the ticker's whole
+-- price history. This is the only place they are computed: weekly_metrics no longer carries them,
+-- and weekly_metrics_derived reads them from here (ADR 0126).
 
 CREATE TABLE IF NOT EXISTS ema_weekly
 (
@@ -120,7 +117,7 @@ seed AS (
       AND e.`close` = p.prev_close
 ),
 whole_series_tickers AS (
-    -- An anti join, not NOT IN (SELECT ...): see #363 in 02-schema-daily_metrics.sql.
+    -- An anti join, not NOT IN (SELECT ...): the nested IN chain made the INSERT through the parameterized view exceed the server's 512 KiB thread stack (#363).
     SELECT c.ticker AS ticker
     FROM chunk_tickers AS c
     LEFT ANTI JOIN seed AS s ON s.ticker = c.ticker
