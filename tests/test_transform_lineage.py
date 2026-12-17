@@ -136,7 +136,8 @@ def test_lineage_values():
     assert lineage.self_read.columns == ("ew_universe_ret_5d", "ew_universe_ret_21d")
 
     assert _by_view("xform_sata_score").lineage.lookback == Lookback("days", 45)
-    assert _by_view("xform_daily_metrics").lineage.lookback.unbounded
+    assert _by_view("xform_daily_metrics").lineage.lookback == Lookback("sessions", 350)
+    assert _by_view("xform_screener_price_tech_daily").lineage.lookback.unbounded
     assert _by_view("xform_mrq").lineage.lookahead_sessions is None
     # An as-reported table holds one row per filing; no later row changes it (ADR 0105 rule 1).
     assert _by_view("xform_arq").lineage.lookahead_sessions == 0
