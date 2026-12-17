@@ -454,27 +454,3 @@ def test_ema_state_in_clickhouse_local(check):
 def test_ema_state_on_the_test_clickhouse(check, global_client):
     check(_run_server)
 
-
-def test_a_self_reach_chunk_rerecords_only_its_own_input(monkeypatch):
-    """After the chunk, only the target's own fingerprint is re-read; the sources keep what step 1 read.
-
-    A source rewritten between step 1 and the end of the chunk must still read as stale next run.
-    """
-    from types import SimpleNamespace
-
-    from sigmarail import lineage
-
-    key = ("AAA", date(2024, 1, 8), date(2024, 1, 12))
-    state = [["ema_daily", "piece", *key, 1, [], 2, {"sep": 10, "ema_daily": 20}, 7]]
-    monkeypatch.setattr(
-        lineage, "query_staleness",
-        lambda *a, **k: [(*key, None, {"sep": 99, "ema_daily": 21})],
-    )
-    inserted = []
-    driver = SimpleNamespace(
-        client=SimpleNamespace(insert=lambda table, rows, column_names: inserted.extend(rows)),
-        settings={},
-    )
-    node = SimpleNamespace(target="ema_daily")
-    lineage.Driver._record_self_inputs(driver, node, None, state)
-    assert [row[8] for row in inserted] == [{"sep": 10, "ema_daily": 21}]

@@ -253,3 +253,27 @@ def test_a_rebuilt_piece_whose_values_did_not_change_stops_the_cascade(db):
         after = _builds_by_month(db, ticker)
         assert {m for m in after if after[m] != before[ticker][m]} == march_to_june
         _assert_full_recompute(db, ticker, date(2024, 12, 30), restated=False)
+
+
+@pytest.mark.integration
+def test_recording_the_self_input_keeps_the_source_fingerprints_the_view_read(db):
+    """After a chunk, only ema_daily's own input is re-recorded: a source read before the chunk stays as read.
+
+    A sep row rewritten while the chunk ran must still leave its piece stale on the next run.
+    """
+    pop = _populator(db)
+    pop.fingerprint_sources(today=TODAY)
+    specs = pop._get_transform_specs(["ema_daily"])
+    driver = lineage.Driver(pop, specs, specs, TODAY, TODAY, bodies=pop._view_bodies(), log=lambda line: None)
+    (node,) = driver.nodes
+    state = [list(row) for row in db.query(
+        f"SELECT {', '.join(f'`{c}`' for c in lineage.STATE_COLUMNS)} FROM build_state FINAL "
+        "WHERE `table` = 'ema_daily' AND ticker = 'SPL' AND formatDateTime(period_start, '%Y-%m') = '2024-06'"
+    ).result_rows]
+    assert len(state) == 1 and {"sep", "ema_daily"} <= set(state[0][8])
+    # As step 1 read them: an older sep, and the self input from before the chunk wrote the piece before.
+    state[0][8] = {**state[0][8], "sep": state[0][8]["sep"] + 1, "ema_daily": state[0][8]["ema_daily"] + 1}
+
+    driver._record_self_inputs(node, driver._inputs(node), state)
+
+    assert _stale(db) == {("SPL", "2024-06"): "input:sep"}
