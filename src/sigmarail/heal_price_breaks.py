@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import sys
 from dataclasses import dataclass
 from datetime import date
@@ -93,8 +94,18 @@ def measure(rows: pd.DataFrame, *, tolerance: float = TOLERANCE) -> Tuple[List[S
         allowed = tolerance + ROUNDING / min(prices)
         if abs(px - 1.0) <= allowed and abs(resid - 1.0) <= allowed:
             continue
+        if abs(px - 1.0) > allowed and _split_in_unadjusted(r):
+            # closeunadj jumped and close did not: a split actions does not
+            # carry yet, not history left on an old basis. Scaling would break close.
+            skipped.append((r.ticker, str(r.date)[:10]))
+            continue
         seams.append(Seam(r.ticker, str(r.date)[:10], float(px), float(resid), r.lu != r.plu))
     return seams, skipped
+
+
+def _split_in_unadjusted(r: Any) -> bool:
+    """Whether a close/closeunadj step lies in closeunadj (a split) rather than in close."""
+    return abs(math.log(r.closeunadj / r.pcu)) > abs(math.log(r.close / r.pclose))
 
 
 def edge_rows(

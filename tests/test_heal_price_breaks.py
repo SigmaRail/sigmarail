@@ -55,6 +55,13 @@ def test_a_day_with_a_split_is_skipped_not_healed():
     assert measure(rows) == ([], [("ABC", "2021-09-30")])
 
 
+def test_a_split_missing_from_actions_is_skipped_not_healed():
+    # A 1-for-6 reverse split the actions table does not carry yet: closeunadj
+    # jumps six-fold while close is continuous. Scaling earlier rows would break close.
+    rows = pd.DataFrame([_edge(close=1.911, closeadj=1.911, closeunadj=1.911, pclose=1.992, padj=1.992, pcu=0.332)])
+    assert measure(rows) == ([], [("ABC", "2021-09-30")])
+
+
 def test_price_rounding_on_a_low_priced_stock_is_not_a_seam():
     rows = pd.DataFrame([_edge(close=0.101, closeadj=0.101, closeunadj=0.1, pclose=0.1, padj=0.1, pcu=0.1)])
     assert measure(rows) == ([], [])
