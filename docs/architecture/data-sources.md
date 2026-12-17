@@ -142,4 +142,4 @@ dated keeps the zero default and is left out of historical projections.
 ## Storage notes
 
 - Every source table is a `ReplacingMergeTree`. Unmerged duplicates are common (up to 58% of recent rows in some marts), so transforms read with `FINAL` (#61, `tests/test_transform_final_reads.py`).
-- Several production views exist in no source file. They predate SigmaRail and are unused: `broker_sector_exposure`, `xform_daily_kb_industry_sentiment`, `xform_heal_screener_price_tech_daily`, `xform_kb_entity_aliases_from_tickers`. Check `system.tables` when auditing consumers.
+- Several production views exist in no source file. They predate SigmaRail and are unused: `broker_sector_exposure`, `xform_daily_kb_industry_sentiment`, `xform_kb_entity_aliases_from_tickers`. Check `system.tables` when auditing consumers.
