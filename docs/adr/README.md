@@ -149,7 +149,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0124](0124-ema-state-tables.md) | Stored EMAs live in their own tables and extend from each ticker's stored state | Proposed | no | `ema<n>d`, `ema<n>w`, `macd_signal`, `metrics_ema_daily`, `metrics_ema_weekly`, EMA restatement, lineage `self_reach` |
 | [0125](0125-metrics-column-groups.md) | Metrics intermediates are split into column groups, each with its own fingerprint and lookback | Proposed | no | `daily_metrics`, `daily_metrics_derived`, `weekly_metrics`, `weekly_metrics_derived`, a new intermediate column, `screener_*` reassembly |
 | [0126](0126-emas-leave-daily-and-weekly-metrics.md) | The stored EMAs leave daily_metrics and weekly_metrics, which read plain windows | Accepted (2026-12-16, #1272) | yes (#1272) | `ema_daily`, `ema_weekly`, EMA columns, `daily_metrics` or `weekly_metrics` lookback, `self_reach` |
-| [0127](0127-lineage-work-table.md) | The populate's work set lives in a ClickHouse table, and Python names chunks by number | Proposed; amends 0068 rule 9 | no | `sigmarail-populate` chunk planning, `lineage_work`, `scope_tickers`, staleness re-checks, memory retries, self-reach rounds |
+| [0127](0127-lineage-work-table.md) | The populate's work set lives in a ClickHouse table, and Python names chunks by number | Accepted (2026-12-17, #1278); amends 0068 rule 9 | no | `sigmarail-populate` chunk planning, `lineage_work`, `scope_tickers`, staleness re-checks, memory retries, self-reach rounds |
 
 ### Application boundaries and MCP
 

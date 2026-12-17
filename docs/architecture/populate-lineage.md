@@ -71,7 +71,7 @@ The query reads only `build_state`, one transform at a time, after the transform
    - `input:<source>`: an input fingerprint differs;
    - `orphan`: the piece has a row but is no longer expected.
 
-The stale pieces are written to `lineage_work` and numbered into chunks in the same SQL statement (ADR 0127, proposed): tickers × period ranges for per-ticker transforms, date ranges for date-grain ones, using the view's chunk settings. The driver runs `INSERT INTO target SELECT …, {build_id} FROM xform_…` for each chunk by number; the view reads the chunk's tickers from `lineage_chunk(…)`, with the lookback rows the view already reads. For orphans, it deletes the piece's rows in the transform's target and its state row. Source tables have no orphans: their rows are never deleted by the populate (ADR 0024).
+The stale pieces are written to `lineage_work` and numbered into chunks in the same SQL statement (ADR 0127): tickers × period ranges for per-ticker transforms, date ranges for date-grain ones, using the view's chunk settings. The driver runs `INSERT INTO target SELECT …, {build_id} FROM xform_…` for each chunk by number; the view reads the chunk's tickers from `lineage_chunk(…)`, with the lookback rows the view already reads. For orphans, it deletes the piece's rows in the transform's target and its state row. Source tables have no orphans: their rows are never deleted by the populate (ADR 0024).
 
 ## 5. Write order and crashes
 
