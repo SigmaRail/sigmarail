@@ -512,7 +512,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/04-schema-weekly-metrics.sql",
-      "sql_sha256": "9ca7afbb038ebec910aecdd5414c95f07dbd03484073c9e52f29545e561057a5",
+      "sql_sha256": "61e9454765118886519be62a06a00e2a155a66b25172b932bbefeb199a66f1f3",
       "target": "weekly_metrics",
       "view": "xform_weekly_metrics"
     },

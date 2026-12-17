@@ -33,11 +33,11 @@ SOURCE_DB = "sigmarail_test"
 DB = "t402_refresh_plan"
 BASE_TABLES = ("sep", "sfp", "tickers", "daily")
 TARGETS = (
-    "daily_prices", "daily_price_sequence", "broad_market_constituents", "daily_metrics",
+    "daily_prices", "daily_price_sequence", "broad_market_constituents", "daily_metrics", "ema_daily",
     "ticker_classification_daily", "daily_metrics_derived", "relative_strength_base",
     "relative_strength_ranks", "relative_strength", "industry_group_strength",
     "minervini_trend_template", "screener_price_tech_daily",
-    "weekly_metrics", "weekly_metrics_derived", "stage_analysis",
+    "weekly_metrics", "ema_weekly", "weekly_metrics_derived", "stage_analysis",
 )
 # Per-ticker targets built from each ticker's own prices (refresh_scope.date_scoped_targets).
 OWN_PRICE_TARGETS = ("daily_prices", "daily_metrics", "daily_metrics_derived", "weekly_metrics",
