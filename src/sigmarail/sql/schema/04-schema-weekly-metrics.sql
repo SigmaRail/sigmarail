@@ -259,7 +259,7 @@ ema_weekly_anchored AS (
         )
     )
 ),
-ema_weekly AS (
+ema_weekly_folded AS (
     SELECT ticker, week_start,
            if(m12 < 0, CAST(NULL AS Nullable(Float64)),
               CAST(pow(1 - 2 / 13, m12 - c) * (a12 * pow(1 - 2 / 13, c)
@@ -295,7 +295,7 @@ weekly_with_true_range AS (
 weekly_with_ema AS (
     SELECT w.*, e.ema12w AS ema12w, e.ema20w AS ema20w, e.ema26w AS ema26w
     FROM weekly_with_true_range AS w
-    LEFT JOIN ema_weekly AS e ON e.ticker = w.ticker AND e.week_start = w.week_start
+    LEFT JOIN ema_weekly_folded AS e ON e.ticker = w.ticker AND e.week_start = w.week_start
 ),
 metrics_calculated_for_all_weeks AS (
     SELECT
@@ -317,7 +317,7 @@ metrics_calculated_for_all_weeks AS (
         avg(`close`) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 29 PRECEDING AND CURRENT ROW) AS sma30w,
         avg(`close`) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 39 PRECEDING AND CURRENT ROW) AS sma40w,
         avg(`close`) OVER (PARTITION BY ticker ORDER BY week_start ROWS BETWEEN 49 PRECEDING AND CURRENT ROW) AS sma50w,
-        -- Exponential Moving Averages: the full-history folds above (ema_weekly)
+        -- Exponential Moving Averages: the full-history folds above (ema_weekly_folded)
         ema12w,
         ema20w,
         ema26w,

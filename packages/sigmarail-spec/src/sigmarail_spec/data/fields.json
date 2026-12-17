@@ -10428,6 +10428,215 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.ema_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "ema_daily.build_id",
+      "table": "ema_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "close",
+      "description": "Internal fold state (ADR 0060 rule 2): the split-adjusted close (sep.close or sfp.close) the fold read on this row. A run resumes from this row only while the source close for the date still equals it",
+      "id": "sigmarail.field.ema_daily.close.close",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "close",
+      "sql": "ema_daily.close",
+      "table": "ema_daily",
+      "type": "Float64"
+    },
+    {
+      "column": "date",
+      "description": "Trading date: a session of daily_price_sequence on which the ticker has a split-adjusted close",
+      "id": "sigmarail.field.ema_daily.date.date",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "ema_daily.date",
+      "table": "ema_daily",
+      "type": "Date"
+    },
+    {
+      "column": "ema21d",
+      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it",
+      "id": "sigmarail.field.ema_daily.ema21d.ema21d",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ema21d",
+      "sql": "ema_daily.ema21d",
+      "table": "ema_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ema50d",
+      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it",
+      "id": "sigmarail.field.ema_daily.ema50d.ema50d",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ema50d",
+      "sql": "ema_daily.ema50d",
+      "table": "ema_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.ema_daily.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "ema_daily.lastupdated",
+      "table": "ema_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "ticker",
+      "description": "Ticker symbol",
+      "id": "sigmarail.field.ema_daily.ticker.ticker",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "ema_daily.ticker",
+      "table": "ema_daily",
+      "type": "String"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.ema_weekly.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "ema_weekly.build_id",
+      "table": "ema_weekly",
+      "type": "UInt64"
+    },
+    {
+      "column": "close",
+      "description": "Internal fold state (ADR 0060 rule 2): the week's split-adjusted close (sep.close or sfp.close on its last session) the fold read. A run resumes from this week only while the source close for the week still equals it",
+      "id": "sigmarail.field.ema_weekly.close.close",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "close",
+      "sql": "ema_weekly.close",
+      "table": "ema_weekly",
+      "type": "Float64"
+    },
+    {
+      "column": "date",
+      "description": "Monday of the week (toMonday), as weekly_metrics labels a week. Only closed weeks are stored: the Friday of the week is on or before the last session in daily_price_sequence",
+      "id": "sigmarail.field.ema_weekly.date.date",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "ema_weekly.date",
+      "table": "ema_weekly",
+      "type": "Date"
+    },
+    {
+      "column": "ema12w",
+      "description": "12-week EMA of split-adjusted weekly close: alpha 2/13, seeded with the SMA of the ticker's first 12 weekly closes on its 12th week; NULL before it",
+      "id": "sigmarail.field.ema_weekly.ema12w.ema12w",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ema12w",
+      "sql": "ema_weekly.ema12w",
+      "table": "ema_weekly",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ema20w",
+      "description": "20-week EMA of split-adjusted weekly close: alpha 2/21, seeded with the SMA of the ticker's first 20 weekly closes on its 20th week; NULL before it",
+      "id": "sigmarail.field.ema_weekly.ema20w.ema20w",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ema20w",
+      "sql": "ema_weekly.ema20w",
+      "table": "ema_weekly",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ema26w",
+      "description": "26-week EMA of split-adjusted weekly close: alpha 2/27, seeded with the SMA of the ticker's first 26 weekly closes on its 26th week; NULL before it",
+      "id": "sigmarail.field.ema_weekly.ema26w.ema26w",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ema26w",
+      "sql": "ema_weekly.ema26w",
+      "table": "ema_weekly",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.ema_weekly.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "ema_weekly.lastupdated",
+      "table": "ema_weekly",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "ticker",
+      "description": "Ticker symbol",
+      "id": "sigmarail.field.ema_weekly.ticker.ticker",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "ema_weekly.ticker",
+      "table": "ema_weekly",
+      "type": "String"
+    },
+    {
       "column": "bear_market_score",
       "description": "Bear market severity score (0-100, higher = more severe)",
       "id": "sigmarail.field.enhanced_bear_market_signals.bear_market_score.bear_market_score",

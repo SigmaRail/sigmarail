@@ -287,6 +287,58 @@
       "view": "xform_daily_metrics"
     },
     {
+      "chunk_size": "1w",
+      "id": "sigmarail.transform.ema_daily",
+      "inputs": [
+        "daily_price_sequence",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 1,
+      "outputs": [
+        "ticker",
+        "date",
+        "close",
+        "ema21d",
+        "ema50d",
+        "lastupdated"
+      ],
+      "reads": {
+        "daily_price_sequence": [
+          "date"
+        ],
+        "ema_daily": [
+          "close",
+          "ema21d",
+          "ema50d",
+          "lastupdated"
+        ],
+        "sep": [
+          "close",
+          "lastupdated"
+        ],
+        "sfp": [
+          "close",
+          "lastupdated"
+        ],
+        "tickers": [
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/212-schema-ema_daily.sql",
+      "sql_sha256": "6ba9c69c96abed63e4149ef873e16b7f48e2602cd2acba169135d90e943e88f6",
+      "target": "ema_daily",
+      "view": "xform_ema_daily"
+    },
+    {
       "chunk_size": "1m",
       "id": "sigmarail.transform.ticker_classification_daily",
       "inputs": [
@@ -332,6 +384,60 @@
       "sql_sha256": "55244f3ae7bc14b321ffcf12afcc524fce700e06f5bad3421deb4f915904ff0f",
       "target": "ticker_classification_daily",
       "view": "xform_ticker_classification_daily"
+    },
+    {
+      "chunk_size": "12m",
+      "id": "sigmarail.transform.ema_weekly",
+      "inputs": [
+        "daily_price_sequence",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 5,
+      "order": 3,
+      "outputs": [
+        "ticker",
+        "date",
+        "close",
+        "ema12w",
+        "ema20w",
+        "ema26w",
+        "lastupdated"
+      ],
+      "reads": {
+        "daily_price_sequence": [
+          "date"
+        ],
+        "ema_weekly": [
+          "close",
+          "ema12w",
+          "ema20w",
+          "ema26w",
+          "lastupdated"
+        ],
+        "sep": [
+          "close",
+          "lastupdated"
+        ],
+        "sfp": [
+          "close",
+          "lastupdated"
+        ],
+        "tickers": [
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/213-schema-ema_weekly.sql",
+      "sql_sha256": "a895a6d60aeccc38b3568d623403b3d6549f2f6d15b2efd3d247abed1aedbed7",
+      "target": "ema_weekly",
+      "view": "xform_ema_weekly"
     },
     {
       "chunk_size": "12m",
@@ -416,7 +522,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/04-schema-weekly-metrics.sql",
-      "sql_sha256": "01aa861b1ce9f627e747768b1e2d083df0a0ab92d4f09da264ed7771156204b3",
+      "sql_sha256": "94b9d6aaad9d3753862f3a4a161cfb8626f1ac6cc8c268260053f89eae392cdd",
       "target": "weekly_metrics",
       "view": "xform_weekly_metrics"
     },

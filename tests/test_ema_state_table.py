@@ -433,11 +433,11 @@ def test_the_reference_is_the_seeded_ewm():
     assert reference(closes[:20], 21) == [None] * 20
 
 
-def test_the_tables_are_not_in_the_schema_manifest_yet():
-    # #1265: the loader does not apply them and populate does not run them until daily_metrics
-    # and weekly_metrics move onto them.
+def test_the_tables_are_in_the_schema_manifest():
+    # build.py checks every xform view's target against the lineage manifest, which the
+    # generator builds only from the files in schema-manifest.json (#1265).
     manifest = (ROOT / "src" / "sigmarail" / "sql" / "schema-manifest.json").read_text()
-    assert DAILY.name not in manifest and WEEKLY.name not in manifest
+    assert DAILY.name in manifest and WEEKLY.name in manifest
 
 
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")

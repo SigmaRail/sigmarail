@@ -323,6 +323,36 @@
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
     {
+      "dataset_id": "sigmarail.core.ema_daily",
+      "table": "ema_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.ema_weekly",
+      "table": "ema_weekly",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
       "dataset_id": "sigmarail.core.enhanced_bear_market_signals",
       "table": "enhanced_bear_market_signals",
       "frequency": "unspecified",

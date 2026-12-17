@@ -178,6 +178,10 @@ REVIEWED_WINDOWS = {
     "max_lookback_trade_days = 520 sessions; it reads 800 days back",
     "xform_screener_forward_returns_daily": "the UNBOUNDED frame serves leadInFrame only (forward, "
     "declared in lookahead_sessions)",
+    "xform_ema_daily": "the UNBOUNDED fold starts from the stored row before the chunk "
+    "(self_reach 1, ADR 0124) or, without one, recomputes the whole ticker",
+    "xform_ema_weekly": "the UNBOUNDED fold starts from the stored row before the chunk "
+    "(self_reach 1, ADR 0124) or, without one, recomputes the whole ticker",
 }
 
 
