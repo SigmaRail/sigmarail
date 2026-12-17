@@ -41,7 +41,7 @@ UNIVERSE_V1_COLUMN_OVERRIDES: dict[str, tuple[str, str]] = {
     "high_52w": ("px.high_52w", "high_52w"),
     # Stakeholder / legacy naming
     "sma21d": ("px.sma20d", "sma21d"),
-    # Declared alias in 02-schema-daily_metrics.entities.yaml (aliases: [ema21, 21_ema,
+    # Declared alias in 212-schema-ema_daily.entities.yaml (aliases: [ema21, 21_ema,
     # ema_21d]); injected by compiler._TRIGGER_SELECT["ema_cross"] and read by the
     # runtime's bar requirements. Without this the select column cannot resolve.
     "ema_21d": ("px.ema21d", "ema_21d"),
