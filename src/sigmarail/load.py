@@ -27,6 +27,7 @@ from sigmarail.sharadar_client import (
     TICKERS_QUERY_TABLE,
     download_table_with_pagination,
 )
+from sigmarail.heal_price_breaks import heal_restated_edges, restated_edges_in_downloads
 from sigmarail.splice_price_history import (
     HOLD_DIR,
     RESUME_COMMAND,
@@ -1141,12 +1142,36 @@ def main() -> int:
                             )
                     return 1
 
+        # Note the first date of every restated sep/sfp window before it is
+        # loaded: after the load, a seam left there by a missing splice is healed.
+        try:
+            restated_edges = restated_edges_in_downloads(loader.client, loader.data_dir, tables=args.tables)
+        except Exception as e:
+            print(f"RESTATED-WINDOW CHECK FAILED: {_redact_sensitive_text(e)}", flush=True)
+            logger.error("Could not read the restated sep/sfp windows; the load stops: %s", _redact_sensitive_text(e))
+            return 1
+
         # Load CSV files
         logger.info("Starting CSV file loading...")
         if not loader.load_csv_files(tables=args.tables):
             logger.error("Failed to load CSV files")
             return 1
         logger.info("CSV file loading completed.")
+
+        # Every sep/sfp load, spliced or not, ends with no step at a restated
+        # window's first date that closeunadj and actions do not explain.
+        for table, edges in restated_edges.items():
+            if not edges:
+                continue
+            try:
+                heal_restated_edges(loader.client, table, edges, hold_dir=loader.data_dir / HOLD_DIR)
+            except Exception as e:
+                print(f"POST-LOAD SEAM HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
+                logger.error(
+                    "Healing seams in %s after the load failed; older rows may be on the previous basis: %s",
+                    table, _redact_sensitive_text(e),
+                )
+                return 1
 
         # ADR 0024: fetch newly renamed symbols and check (or, with
         # --apply-renames, apply) the recent renames, before backup so the
