@@ -287,6 +287,20 @@ def _correct_close(client, ticker, since):
     )
 
 
+def test_a_key_query_naming_twenty_thousand_pieces_runs_on_the_server(db):
+    # A production ema_daily run named a few thousand keys inline and ClickHouse refused the
+    # statement, first at max_query_size and then at max_ast_elements (TOO_BIG_AST).
+    client = db["client"]
+    pop = _populator(client, TODAY)
+    specs = pop._get_transform_specs(None)
+    driver = lineage.Driver(pop, specs, specs, lineage.effective_today(client, TODAY), TODAY,
+                            bodies=pop._view_bodies(), log=lambda line: None)
+    node = next(n for n in driver.nodes if n.target == "daily_metrics")
+    keys = [(f"T{i:05d}", date(2024, 1, 1), date(2024, 1, 31)) for i in range(20_000)]
+    rows = lineage.query_staleness(client, node, driver._inputs(node), keys=keys, all_rows=True)
+    assert {row[0] for row in rows} <= {key[0] for key in keys}
+
+
 # --- split, restamp ----------------------------------------------------------------------------
 
 

@@ -304,13 +304,19 @@ def _in_list(values: Iterable[str]) -> str:
 
 
 def keys_sql(keys: Iterable[Key]) -> str:
-    """A subquery of explicit piece keys."""
+    """A subquery of explicit piece keys.
+
+    The keys are an array of tuples of plain strings, which ClickHouse parses as one literal:
+    a function call in each tuple (``toDate(...)``) made every key several AST nodes, and a
+    few thousand keys passed max_ast_elements (TOO_BIG_AST). The dates are converted after
+    the arrayJoin.
+    """
     tuples = ", ".join(
-        f"({quote_string(t)}, {date_literal(s)}, {date_literal(e)})" for t, s, e in keys
+        f"({quote_string(t)}, '{s.isoformat()}', '{e.isoformat()}')" for t, s, e in keys
     )
     return (
-        "SELECT tupleElement(k, 1) AS ticker, tupleElement(k, 2) AS period_start, "
-        f"tupleElement(k, 3) AS period_end FROM (SELECT arrayJoin([{tuples}]) AS k)"
+        "SELECT tupleElement(k, 1) AS ticker, toDate(tupleElement(k, 2)) AS period_start, "
+        f"toDate(tupleElement(k, 3)) AS period_end FROM (SELECT arrayJoin([{tuples}]) AS k)"
     )
 
 

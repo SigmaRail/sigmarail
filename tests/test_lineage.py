@@ -146,7 +146,7 @@ def test_a_chunk_or_key_query_reports_no_orphans():
     node = _node()
     assert "'orphan'" not in staleness_sql(node, _inputs()[:1], restrict="ticker IN ('A')", all_rows=True)
     keyed = staleness_sql(node, _inputs()[:1], keys=[("A", date(2024, 1, 1), date(2024, 1, 31))], all_rows=True)
-    assert "'orphan'" not in keyed and "('A', toDate('2024-01-01'), toDate('2024-01-31'))" in keyed
+    assert "'orphan'" not in keyed and "('A', '2024-01-01', '2024-01-31')" in keyed
     assert "WHERE cause != ''" not in keyed
 
 
@@ -167,6 +167,15 @@ def test_a_key_query_past_the_default_query_size_raises_it_with_the_request():
     (small_sql, small), (big_sql, big) = sent
     assert "max_query_size" not in small
     assert big["max_query_size"] > len(big_sql.encode()) > 262144
+
+
+def test_explicit_keys_are_one_array_of_constant_tuples():
+    # A toDate() call in each key made every key several AST nodes: a few thousand keys passed
+    # ClickHouse's max_ast_elements (TOO_BIG_AST). An array of constant tuples parses as one literal.
+    sql = lineage.keys_sql([_month("A", 2024, 1), _month("B'C", 2024, 2)])
+    array = sql[sql.index("arrayJoin([") + len("arrayJoin(["):sql.rindex("])")]
+    assert array == "('A', '2024-01-01', '2024-01-31'), ('B\\'C', '2024-02-01', '2024-02-29')"
+    assert "toDate(tupleElement(k, 2)) AS period_start" in sql
 
 
 def test_the_driver_reads_a_key_condition_as_prewhere_only_on_key_columns():
