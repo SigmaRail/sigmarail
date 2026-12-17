@@ -59,7 +59,7 @@ CREATE VIEW IF NOT EXISTS xform_ema_daily (
     ema50d,
     lastupdated
 )
-COMMENT '{"order":1,"target":"ema_daily","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close","lastupdated"],"tickers":["ticker"],"sfp":["close","lastupdated"],"daily_price_sequence":["date"],"ema_daily":["close","ema21d","ema50d","lastupdated"]}}'
+COMMENT '{"order":1,"target":"ema_daily","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":60,"self_reach":1,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close","lastupdated"],"tickers":["ticker"],"sfp":["close","lastupdated"],"daily_price_sequence":["date"],"ema_daily":["close","ema21d","ema50d","lastupdated"]}}'
 AS
 WITH
 -- Lower bound of the seed lookup: the 60th session before the chunk.

@@ -53,6 +53,8 @@ Each view's `COMMENT` declares `sources`, `grain`, `lookback`, `lookahead_sessio
 
 A source read declared `by: date` in `reads` uses the date-grain rows of this table for a per-ticker T. A per-ticker transform that computes a cross-sectional column needs this, because its piece depends on other tickers' rows on the same dates.
 
+**Self reach (ADR 0124):** a per-ticker view that continues each ticker from its own stored previous row declares `"self_reach": 1` with `lookback` covering only its sources (the EMA tables declare their seed windows: `ema_daily` 60 sessions, `ema_weekly` `406d`). Its target is then one more input of P: the ticker's stored piece just before P, hashed on `fp_cols[reads of T from T]`. A rebuilt piece whose stored values changed stales the next piece, and the driver rebuilds it in the same run, round by round, until a rebuilt piece's values did not change. The driver re-records the input of each piece whose predecessor was rebuilt in the same chunk.
+
 The input fingerprint for S is the hash of the sorted (piece key, `fp_cols[reads of T from S]`) pairs. A period at the year boundary mixes month and year pieces; that is fine, because the input set is computed from the keys that exist.
 
 **CI check for `reads`:** for each view, build its sources on the test ClickHouse with only the declared columns plus the keys, and run `EXPLAIN` on the view. A view that reads an undeclared column fails.

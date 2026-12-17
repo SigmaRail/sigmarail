@@ -49,7 +49,7 @@ CREATE VIEW IF NOT EXISTS xform_ema_weekly (
     ema26w,
     lastupdated
 )
-COMMENT '{"order":3,"target":"ema_weekly","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["close","lastupdated"],"tickers":["ticker"],"sfp":["close","lastupdated"],"daily_price_sequence":["date"],"ema_weekly":["close","ema12w","ema20w","ema26w","lastupdated"]}}'
+COMMENT '{"order":3,"target":"ema_weekly","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":"406d","self_reach":1,"lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["close","lastupdated"],"tickers":["ticker"],"sfp":["close","lastupdated"],"daily_price_sequence":["date"],"ema_weekly":["close","ema12w","ema20w","ema26w","lastupdated"]}}'
 AS
 WITH
 bounds AS (
