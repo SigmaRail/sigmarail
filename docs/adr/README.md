@@ -149,6 +149,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0124](0124-ema-state-tables.md) | Stored EMAs live in their own tables and extend from each ticker's stored state | Proposed | no | `ema<n>d`, `ema<n>w`, `macd_signal`, `metrics_ema_daily`, `metrics_ema_weekly`, EMA restatement, lineage `self_reach` |
 | [0125](0125-metrics-column-groups.md) | Metrics intermediates are split into column groups, each with its own fingerprint and lookback | Proposed | no | `daily_metrics`, `daily_metrics_derived`, `weekly_metrics`, `weekly_metrics_derived`, a new intermediate column, `screener_*` reassembly |
 | [0126](0126-emas-leave-daily-and-weekly-metrics.md) | The stored EMAs leave daily_metrics and weekly_metrics, which read plain windows | Accepted (2026-12-16, #1272) | yes (#1272) | `ema_daily`, `ema_weekly`, EMA columns, `daily_metrics` or `weekly_metrics` lookback, `self_reach` |
+| [0129](0129-sentiment-facts-in-market-context.md) | Sentiment facts in market_context_daily: forward-filled by release, full-history percentile and z-score stored | Proposed | no | `sentiment_daily`, sentiment `mkt.*` fields, percentile or z-score of a weekly series, forward-filling a release, `market_context_daily` columns |
 
 ### Application boundaries and MCP
 
