@@ -65,6 +65,7 @@ EPOCH = date(1970, 1, 1)
 SESSION_DATED_TARGETS = frozenset({
     "daily_prices",  # SEP/SFP rows (007-schema-daily_prices.sql)
     "daily_metrics",  # SEP/SFP rows (02-schema-daily_metrics.sql)
+    "ema_daily",  # SEP/SFP rows (212-schema-ema_daily.sql)
     "daily_metrics_derived",  # daily_metrics rows (03-schema-daily_metrics_derived.sql)
     "screener_price_tech_daily",  # daily_metrics rows (176-schema-screener_price_tech_daily.sql)
     "broad_market_constituents",  # SEP rows (20-schema-broad_market_constituents.sql)

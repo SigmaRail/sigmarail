@@ -337,6 +337,18 @@ def test_the_columns_and_their_comments_are_declared():
     assert not {"ema21d", "ema50d", "ema30d", "ema130d"} & set(daily.columns)
 
 
+def test_daily_metrics_reads_a_plain_350_session_window():
+    # ADR 0126 rule 2: without the EMAs, daily_metrics needs no whole history. Its lookback is a
+    # session count, it does not read itself, and its longest rolling window fits inside it.
+    text = (SCHEMA / "02-schema-daily_metrics.sql").read_text()
+    daily = parse_transform(text)
+    assert daily.config["lookback"] == 350
+    assert daily.config["reads"].get("daily_metrics", []) == ["lastupdated"]  # only its own write stamp
+    assert "self_reach" not in daily.config
+    longest = max(int(n) for n in re.findall(r"ROWS BETWEEN (\d+) PRECEDING", daily.body))
+    assert longest + 1 <= 350
+
+
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
 

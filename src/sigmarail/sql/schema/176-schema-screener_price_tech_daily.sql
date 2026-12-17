@@ -410,7 +410,7 @@ LEFT JOIN daily_metrics_derived AS dmd FINAL
 LEFT JOIN ema_daily AS ed FINAL
     ON dm.ticker = ed.ticker AND dm.date = ed.date
    AND ed.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ed.ticker))
+   AND ({scope_all:UInt8} = 1 OR ed.ticker IN {scope_tickers:Array(String)})
 LEFT JOIN daily_prices AS dp FINAL
     ON dm.ticker = dp.ticker AND dm.date = dp.date
    AND dp.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}

@@ -970,7 +970,9 @@ class Driver:
 
         Step 1 read every input before the computation, but the view computed each piece after
         the first from the rows the chunk wrote for the piece before it: that piece's new
-        fingerprint is the input. The state rows whose inputs differ are written again.
+        fingerprint is the input. Only that self input is replaced: the other inputs keep the
+        fingerprints step 1 read, which are the rows the view actually read. The state rows whose
+        self input differs are written again.
         """
         keys = [tuple(row[2:5]) for row in state]
         current = {
@@ -981,8 +983,12 @@ class Driver:
         again = []
         for row in state:
             inputs_now = current.get(tuple(row[2:5]))
-            if inputs_now is not None and inputs_now != row[8]:
-                again.append([*row[:8], inputs_now, row[9]])
+            if inputs_now is None or node.target not in inputs_now:
+                continue
+            recorded = dict(row[8])
+            if recorded.get(node.target) != inputs_now[node.target]:
+                recorded[node.target] = inputs_now[node.target]
+                again.append([*row[:8], recorded, row[9]])
         if again:
             self.client.insert("build_state", again, column_names=STATE_COLUMNS)
 

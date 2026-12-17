@@ -362,7 +362,11 @@ def test_weekly_metrics_has_no_emas_and_reads_a_plain_window():
     # ADR 0126: the EMAs live only in ema_weekly; weekly_metrics reads 406 calendar days.
     spec = parse_transform(WEEKLY.read_text())
     assert not set(LENGTHS) & set(spec.columns)
-    assert '"lookback":"406d"' in WEEKLY.read_text().replace(" ", "")
+    assert spec.config["lookback"] == "406d"
+    assert spec.config["reads"].get("weekly_metrics", []) == ["lastupdated"]  # only its own write stamp
+    # The longest rolling window (52 weeks) fits inside 406 calendar days.
+    longest = max(int(n) for n in re.findall(r"ROWS BETWEEN (\d+) PRECEDING", spec.body))
+    assert (longest + 1) * 7 <= 406
 
 
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
