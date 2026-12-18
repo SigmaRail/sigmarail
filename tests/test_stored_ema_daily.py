@@ -86,6 +86,19 @@ def _tables_ddl() -> str:
     return ";\n".join(wanted + [sequence]) + ";\n" + (SCHEMA / "212-schema-ema_daily.sql").read_text() + "\n"
 
 
+#: The chunk the scoped views read their tickers from (ADR 0127): every ticker, numbered 1.
+WORK = {"work_build": "t", "work_target": "test", "work_round": 1, "work_chunk": 1, "work_parts": 1, "work_part": 0}
+
+
+def _work(tickers) -> str:
+    """The populate's work table, with one chunk naming ``tickers`` over every date."""
+    values = ",".join(f"('t','test',1,1,'{t}','1900-01-01','2299-12-31','test','1900-01-01','2299-12-31')"
+                      for t in tickers)
+    return ((SCHEMA / "000-schema-lineage_work.sql").read_text() + "\n"
+            "INSERT INTO lineage_work (build_id,target,round,chunk_no,ticker,period_start,period_end,cause,"
+            f"chunk_start,chunk_end) VALUES {values};\n")
+
+
 def _prices(ticker: str, table: str, rows: list[tuple[date, float]]) -> str:
     values = ",".join(f"('{ticker}','{d}',{c},{c},{c},{c},1000,{c},{c})" for d, c in rows)
     return (f"INSERT INTO {table} (ticker,date,open,high,low,close,volume,closeadj,closeunadj) "
@@ -94,7 +107,7 @@ def _prices(ticker: str, table: str, rows: list[tuple[date, float]]) -> str:
 
 def _world(sessions: int = 300, aaa_from: int = 0) -> str:
     """AAA and BBB (SEP) and FND (SFP); AAA lists at ``aaa_from``."""
-    sql = _tables_ddl()
+    sql = _work(("AAA", "BBB", "FND")) + _tables_ddl()
     sql += ("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
             "('SEP','1','AAA',now()),('SEP','2','BBB',now()),('SFP','3','FND',now());\n")
     sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(
@@ -110,8 +123,7 @@ def _spec():
 
 
 def _chunk(start: date, end: date) -> str:
-    params = {"chunk_start_date": str(start), "chunk_end_date": str(end), "force_refresh": 1,
-              "scope_all": 1, "scope_tickers": [""]}
+    params = {"chunk_start_date": str(start), "chunk_end_date": str(end), **WORK}
     return chunk_insert_sql(_spec(), params) + ";\n"
 
 
@@ -294,7 +306,7 @@ def check_a_long_high_priced_history_stays_finite(run):
     # the first chunk, so it folds the whole series; the second chunk seeds from it.
     days = _sessions(LONG + 60, start=date(1980, 1, 1))
     closes = [round(600_000 + 40_000 * math.sin(i / 37) + 9 * i, 2) for i in range(LONG + 60)]
-    sql = _tables_ddl() + "SET max_partitions_per_insert_block = 0;\n"  # 46 years of monthly partitions
+    sql = _work(("BIG",)) + _tables_ddl() + "SET max_partitions_per_insert_block = 0;\n"  # 46 years of monthly partitions
     sql += "INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES ('SEP','9','BIG',now());\n"
     sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(f"('{d}',{i + 1})" for i, d in enumerate(days)) + ";\n"
     sql += _prices("BIG", "sep", list(zip(days, closes)))
@@ -343,7 +355,7 @@ def test_daily_metrics_reads_a_plain_350_session_window():
     text = (SCHEMA / "02-schema-daily_metrics.sql").read_text()
     daily = parse_transform(text)
     assert daily.config["lookback"] == 350
-    assert daily.config["reads"].get("daily_metrics", []) == ["lastupdated"]  # only its own write stamp
+    assert "daily_metrics" not in daily.config["reads"]  # no freshness read of its own rows (ADR 0127)
     assert "self_reach" not in daily.config
     longest = max(int(n) for n in re.findall(r"ROWS BETWEEN (\d+) PRECEDING", daily.body))
     assert longest + 1 <= 350

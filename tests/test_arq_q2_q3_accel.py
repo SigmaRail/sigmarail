@@ -67,6 +67,8 @@ def test_schemas_expose_l7_prefixed_flags() -> None:
         assert col in daily, col
 
 
-def test_daily_fundamentals_sql_honors_force_refresh() -> None:
+def test_daily_fundamentals_sql_keeps_no_freshness_switch() -> None:
+    """ADR 0127 rule 8: the view computes every row of its chunk; the work table decides."""
     sql = DAILY_SQL.read_text(encoding="utf-8")
-    assert "{force_refresh:UInt8}" in sql
+    assert "force_refresh" not in sql
+    assert "needs_update" not in sql

@@ -46,7 +46,7 @@ CREATE VIEW IF NOT EXISTS xform_ema_weekly (
     ema26w,
     lastupdated
 )
-COMMENT '{"order":3,"target":"ema_weekly","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":"406d","self_reach":1,"lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["close","lastupdated"],"tickers":["ticker"],"sfp":["close","lastupdated"],"daily_price_sequence":["date"],"ema_weekly":["close","ema12w","ema20w","ema26w","lastupdated"]}}'
+COMMENT '{"order":3,"target":"ema_weekly","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":"406d","self_reach":1,"lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["close"],"tickers":["ticker"],"sfp":["close"],"daily_price_sequence":["date"],"ema_weekly":["close","ema12w","ema20w","ema26w"]}}'
 AS
 WITH
 bounds AS (
@@ -56,44 +56,32 @@ bounds AS (
 ),
 -- Weekly closes from 400 days before the chunk's first week to the Friday of its last week.
 recent_weeks AS (
-    SELECT ticker, toMonday(date) AS week_start, argMax(`close`, date) AS week_close,
-           max(lastupdated) AS source_updated
+    SELECT ticker, toMonday(date) AS week_start, argMax(`close`, date) AS week_close
     FROM (
-        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`, p.lastupdated AS lastupdated
+        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
                          AND (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
-        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`, p.lastupdated AS lastupdated
+        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
                          AND (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     )
     GROUP BY ticker, week_start
     HAVING week_close IS NOT NULL
 ),
--- Tickers with closed weeks in the chunk whose stored weeks are missing or older than the source.
+-- Tickers with closed weeks in the chunk.
 chunk_tickers AS (
-    SELECT s.ticker AS ticker
-    FROM (
-        SELECT ticker, count() AS n, max(source_updated) AS source_updated
-        FROM recent_weeks
-        WHERE week_start BETWEEN (SELECT first_week FROM bounds) AND (SELECT last_week FROM bounds)
-          AND week_start + 4 <= (SELECT last_session FROM bounds)
-        GROUP BY ticker
-    ) AS s
-    LEFT JOIN (
-        SELECT ticker, count() AS n, max(lastupdated) AS stored_updated
-        FROM ema_weekly FINAL
-        WHERE date BETWEEN (SELECT first_week FROM bounds) AND (SELECT last_week FROM bounds)
-          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
-        GROUP BY ticker
-    ) AS e ON e.ticker = s.ticker
-    WHERE {force_refresh:UInt8} = 1 OR e.n = 0 OR s.n > e.n OR s.source_updated > e.stored_updated
+    SELECT ticker
+    FROM recent_weeks
+    WHERE week_start BETWEEN (SELECT first_week FROM bounds) AND (SELECT last_week FROM bounds)
+      AND week_start + 4 <= (SELECT last_session FROM bounds)
+    GROUP BY ticker
 ),
 prev_week AS (
     SELECT ticker, max(week_start) AS prev_week, argMax(week_close, week_start) AS prev_close
@@ -111,7 +99,7 @@ seed AS (
         FROM ema_weekly FINAL
         WHERE date >= (SELECT first_week FROM bounds) - INTERVAL 400 DAY
           AND date < (SELECT first_week FROM bounds)
-          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
+          AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     ) AS e ON e.ticker = p.ticker AND e.date = p.prev_week
     WHERE e.ema12w IS NOT NULL AND e.ema20w IS NOT NULL AND e.ema26w IS NOT NULL
       AND e.`close` = p.prev_close
@@ -132,14 +120,14 @@ whole_series AS (
             FROM sep AS p FINAL
             INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
             WHERE p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-              AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+              AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
               AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
             UNION ALL
             SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
             FROM sfp AS p FINAL
             INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
             WHERE p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
-              AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+              AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
               AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
         )
         GROUP BY ticker, week_start

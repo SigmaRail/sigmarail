@@ -119,7 +119,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/007-schema-daily_prices.sql",
-      "sql_sha256": "61d82e4cde855e388f85ad95ddfcdf5842650b7de0d4c60abf2c87d2832a3485",
+      "sql_sha256": "07f60ffedca4330205304099556eb07cd54696a28d1665d6df95b7e089d46a7b",
       "target": "daily_prices",
       "view": "xform_daily_prices"
     },
@@ -243,9 +243,6 @@
         "atr_14_pct"
       ],
       "reads": {
-        "daily_metrics": [
-          "lastupdated"
-        ],
         "daily_price_sequence": [
           "trade_day_num"
         ],
@@ -254,7 +251,6 @@
           "closeadj",
           "closeunadj",
           "high",
-          "lastupdated",
           "low",
           "open",
           "volume"
@@ -264,7 +260,6 @@
           "closeadj",
           "closeunadj",
           "high",
-          "lastupdated",
           "low",
           "open",
           "volume"
@@ -275,7 +270,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/02-schema-daily_metrics.sql",
-      "sql_sha256": "a1e13d7a14cfba0e0e0d09ea6b604d031f74be1a6d642b4e69137926a9500795",
+      "sql_sha256": "0a7aebdc76610a585e1684485ee72610037b0bcc3371f377a3a6767b667c87ed",
       "target": "daily_metrics",
       "view": "xform_daily_metrics"
     },
@@ -310,16 +305,13 @@
         "ema_daily": [
           "close",
           "ema21d",
-          "ema50d",
-          "lastupdated"
+          "ema50d"
         ],
         "sep": [
-          "close",
-          "lastupdated"
+          "close"
         ],
         "sfp": [
-          "close",
-          "lastupdated"
+          "close"
         ],
         "tickers": [
           "ticker"
@@ -327,7 +319,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/212-schema-ema_daily.sql",
-      "sql_sha256": "9b62c6bee3ebccff8555b0339aa2d0d187388ead2adbeae45929175df1b540e2",
+      "sql_sha256": "678c13dbb36e18cf86d5bf82490c68cdb4d956f9856a49da58c282c9c0f2ab82",
       "target": "ema_daily",
       "view": "xform_ema_daily"
     },
@@ -411,16 +403,13 @@
           "close",
           "ema12w",
           "ema20w",
-          "ema26w",
-          "lastupdated"
+          "ema26w"
         ],
         "sep": [
-          "close",
-          "lastupdated"
+          "close"
         ],
         "sfp": [
-          "close",
-          "lastupdated"
+          "close"
         ],
         "tickers": [
           "ticker"
@@ -428,7 +417,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/213-schema-ema_weekly.sql",
-      "sql_sha256": "0df390c3bb8377d1e69b8b8a50dcd594883d063ecbf2486369ff0489ef658b36",
+      "sql_sha256": "2c88d57628f360bae8b9d41e1fefa2bf61a7a6a05b248fa2c1c11d69a24063c3",
       "target": "ema_weekly",
       "view": "xform_ema_weekly"
     },
@@ -489,7 +478,6 @@
           "close",
           "closeadj",
           "high",
-          "lastupdated",
           "low",
           "open",
           "volume"
@@ -498,21 +486,17 @@
           "close",
           "closeadj",
           "high",
-          "lastupdated",
           "low",
           "open",
           "volume"
         ],
         "tickers": [
           "ticker"
-        ],
-        "weekly_metrics": [
-          "lastupdated"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/04-schema-weekly-metrics.sql",
-      "sql_sha256": "61e9454765118886519be62a06a00e2a155a66b25172b932bbefeb199a66f1f3",
+      "sql_sha256": "ec81dacbd033d649250efbdfe750a079ee18cdf0619027529dc2eaae2bbfabd6",
       "target": "weekly_metrics",
       "view": "xform_weekly_metrics"
     },
@@ -589,7 +573,6 @@
           "close",
           "closeadj",
           "high",
-          "lastupdated",
           "low",
           "sma10w",
           "sma20w",
@@ -605,7 +588,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/05-schema-weekly-metrics-derived.sql",
-      "sql_sha256": "64045659ab62f9ec02b84f16466fe6149b888371e45f27304aacc60cf9b7b8b0",
+      "sql_sha256": "05e55bb52f551c6ce147de93dc86a8ce78cedd44bd394b4be193f21f7e461eb8",
       "target": "weekly_metrics_derived",
       "view": "xform_weekly_metrics_derived"
     },
@@ -716,7 +699,6 @@
           "high_52w",
           "high_5d",
           "high_90d",
-          "lastupdated",
           "low",
           "low_30d",
           "low_52w",
@@ -730,7 +712,6 @@
           "volume"
         ],
         "daily_metrics_derived": [
-          "lastupdated",
           "stage_code",
           "stage_duration",
           "stage_transition_state"
@@ -738,7 +719,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/03-schema-daily_metrics_derived.sql",
-      "sql_sha256": "4e82a9c3564fe272788b71bcdb9d5458dbd345195a08d35ce68baca4de4b380a",
+      "sql_sha256": "dfbc270d58089bba5a27e32710cc5e0403380c92b1f81607060026eb7a399e4e",
       "target": "daily_metrics_derived",
       "view": "xform_daily_metrics_derived"
     },
@@ -883,9 +864,6 @@
         "lastupdated"
       ],
       "reads": {
-        "mrq": [
-          "lastupdated"
-        ],
         "sf1": [
           "calendardate",
           "currentratio",
@@ -897,7 +875,6 @@
           "fcf",
           "gp",
           "grossmargin",
-          "lastupdated",
           "netinccmn",
           "netmargin",
           "revenue"
@@ -905,7 +882,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/12-schema-mrq.sql",
-      "sql_sha256": "0d46aa8a89ef7011f28d205a22cb9cc33391d7b56ac348a56940fd9e06bce69b",
+      "sql_sha256": "e2a9cb24c23c75a33f1f0e566638440cc2be824ddc35f084b033aa8cfb5c7da5",
       "target": "mrq",
       "view": "xform_mrq"
     },
@@ -948,9 +925,6 @@
         "lastupdated"
       ],
       "reads": {
-        "mrt": [
-          "lastupdated"
-        ],
         "sf1": [
           "assetsavg",
           "calendardate",
@@ -967,7 +941,6 @@
           "gp",
           "grossmargin",
           "invcapavg",
-          "lastupdated",
           "ncfo",
           "netinccmn",
           "netmargin",
@@ -979,7 +952,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/13-schema-mrt.sql",
-      "sql_sha256": "8621dd41a29daae764d932f1c971934eee6b729d89130d88cfaf0fe215490042",
+      "sql_sha256": "80e00b0d2ba4b42b5178e4f1820c1145dffaf22762665b4768119cfd98575606",
       "target": "mrt",
       "view": "xform_mrt"
     },
@@ -1011,9 +984,6 @@
         "lastupdated"
       ],
       "reads": {
-        "mry": [
-          "lastupdated"
-        ],
         "sf1": [
           "calendardate",
           "dps",
@@ -1024,7 +994,6 @@
           "fcf",
           "gp",
           "grossmargin",
-          "lastupdated",
           "netinccmn",
           "netmargin",
           "revenue"
@@ -1032,7 +1001,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/14-schema-mry.sql",
-      "sql_sha256": "e3ab0aeee00e802a4adb33f0eb72210b38a4d10738f2fd78576c1d3594191a11",
+      "sql_sha256": "be081e71633bb39dfb712ad73bb43256b2ca7ded18309b4aff9eb7a7270cfefc",
       "target": "mry",
       "view": "xform_mry"
     },
@@ -1230,11 +1199,7 @@
         "mrq": [
           "ebitdamargin",
           "grossmargin",
-          "lastupdated",
           "netmargin"
-        ],
-        "mrq_derived": [
-          "lastupdated"
         ],
         "tickers": [
           "industry",
@@ -1244,7 +1209,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/169-schema-mrq_derived.sql",
-      "sql_sha256": "dfec74424eee09cb58bd6cdd3550ed08229cdd6dc54649d3f67fbf97f7c57139",
+      "sql_sha256": "d8f8a6eb3e138facd656bf9a61f2800d2b7cb327a5d091fd00e0cf9ed90ff050",
       "target": "mrq_derived",
       "view": "xform_mrq_derived"
     },
@@ -1292,15 +1257,11 @@
           "capex_abs",
           "depamor",
           "fcf",
-          "lastupdated",
           "ncfo",
           "revenue",
           "roa",
           "roe",
           "roic"
-        ],
-        "mrt_derived": [
-          "lastupdated"
         ],
         "tickers": [
           "industry",
@@ -1310,7 +1271,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/170-schema-mrt_derived.sql",
-      "sql_sha256": "11da4c80853fc817663aba2e713df989c66fe86ae4c389406ac12ddcca9751f4",
+      "sql_sha256": "d36e4e3261b6b5517be3aa6bf6b7c06c3be639ec816337c5e4ec69a0a1a02d86",
       "target": "mrt_derived",
       "view": "xform_mrt_derived"
     },
@@ -1342,12 +1303,8 @@
       "reads": {
         "mry": [
           "ebitdamargin",
-          "lastupdated",
           "netmargin",
           "revenue"
-        ],
-        "mry_derived": [
-          "lastupdated"
         ],
         "tickers": [
           "industry",
@@ -1357,7 +1314,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/171-schema-mry_derived.sql",
-      "sql_sha256": "d2468408ae257e37442bee63f851b6ae3be1793baf527e663fa2161f4afe00e5",
+      "sql_sha256": "b7f49ccabeb5cd0920c6e98a5c73c391318357ce1da33745444e648b48f4386e",
       "target": "mry_derived",
       "view": "xform_mry_derived"
     },
@@ -1606,7 +1563,6 @@
           "fcf",
           "gp",
           "grossmargin",
-          "lastupdated",
           "netinccmn",
           "netmargin",
           "reportperiod",
@@ -1622,7 +1578,6 @@
           "eps_growth_yoy",
           "fcf_growth_yoy",
           "filings",
-          "lastupdated",
           "netincome_growth_yoy",
           "pmi_up_q2",
           "pmi_up_q3",
@@ -1642,7 +1597,6 @@
           "fcf",
           "fxusd",
           "grossmargin",
-          "lastupdated",
           "ncfo",
           "netmargin",
           "reportperiod",
@@ -1662,7 +1616,6 @@
           "fcf_recon_gap",
           "fcf_to_ocf",
           "filings",
-          "lastupdated",
           "ocf_margin",
           "reportperiod"
         ],
@@ -1678,7 +1631,6 @@
           "fcf",
           "gp",
           "grossmargin",
-          "lastupdated",
           "netinccmn",
           "netmargin",
           "reportperiod",
@@ -1691,22 +1643,16 @@
           "eps_growth_3y_cagr",
           "eps_growth_yoy",
           "filings",
-          "lastupdated",
           "reportperiod",
           "revenue_acceleration_fy",
           "revenue_growth_3y_cagr",
           "revenue_yoy_growth"
         ],
-        "daily_fundamentals": [
-          "lastupdated"
-        ],
-        "daily_metrics": [
-          "lastupdated"
-        ]
+        "daily_metrics": []
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals.sql",
-      "sql_sha256": "d75b4c43302e8b2adf44b04d3e5aad1491df2a83bb3474499fcd71403035aca0",
+      "sql_sha256": "6e61b57ec98a5019a6d4cdc92c18a322b8f7e2df9f053a0679e54950a14f9450",
       "target": "daily_fundamentals",
       "view": "xform_daily_fundamentals"
     },
@@ -1832,24 +1778,17 @@
         "art_derived_restated": [
           "capex_to_ocf_industry_rank",
           "capex_to_ocf_sector_rank",
-          "cash_posture_disagree",
-          "lastupdated"
+          "cash_posture_disagree"
         ],
         "ary_derived_restated": [
           "ebitdamargin_industry_rank",
           "ebitdamargin_sector_rank",
-          "lastupdated",
           "netmargin_industry_rank",
           "netmargin_sector_rank",
           "revenue_yoy_growth_industry_rank",
           "revenue_yoy_growth_sector_rank"
         ],
-        "daily_fundamentals_restated": [
-          "lastupdated"
-        ],
-        "daily_metrics": [
-          "lastupdated"
-        ],
+        "daily_metrics": [],
         "mrq": [
           "currentratio",
           "de",
@@ -1860,7 +1799,6 @@
           "fcf",
           "gp",
           "grossmargin",
-          "lastupdated",
           "netinccmn",
           "netmargin",
           "revenue"
@@ -1870,7 +1808,6 @@
           "ebitdamargin_sector_rank",
           "grossmargin_industry_rank",
           "grossmargin_sector_rank",
-          "lastupdated",
           "netmargin_industry_rank",
           "netmargin_sector_rank"
         ],
@@ -1890,7 +1827,6 @@
           "gp",
           "grossmargin",
           "invcapavg",
-          "lastupdated",
           "ncfo",
           "netinccmn",
           "netmargin",
@@ -1910,7 +1846,6 @@
           "fcf_margin",
           "fcf_recon_gap",
           "fcf_to_ocf",
-          "lastupdated",
           "ocf_margin",
           "roa_industry_rank",
           "roa_sector_rank",
@@ -1931,7 +1866,6 @@
           "fcf",
           "gp",
           "grossmargin",
-          "lastupdated",
           "netinccmn",
           "netmargin",
           "revenue"
@@ -1939,7 +1873,6 @@
         "mry_derived": [
           "ebitdamargin_industry_rank",
           "ebitdamargin_sector_rank",
-          "lastupdated",
           "netmargin_industry_rank",
           "netmargin_sector_rank",
           "revenue_yoy_growth",
@@ -1955,7 +1888,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals_restated.sql",
-      "sql_sha256": "6207218e99c41a8bada3d9383ca84b9303bf410d5914080fb868e62821808b8f",
+      "sql_sha256": "ec73dcb792555e94b84827f3c5f769ffe5d45d24fc5fb4e07948a0b33eeee5c2",
       "target": "daily_fundamentals_restated",
       "view": "xform_daily_fundamentals_restated"
     },
@@ -1992,11 +1925,9 @@
       ],
       "reads": {
         "daily_metrics": [
-          "close",
-          "lastupdated"
+          "close"
         ],
         "daily_metrics_derived": [
-          "lastupdated",
           "perf_1m",
           "perf_1y",
           "perf_3m",
@@ -2007,16 +1938,13 @@
           "perf_q3",
           "perf_q4"
         ],
-        "relative_strength_base": [
-          "lastupdated"
-        ],
         "tickers": [
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/48-schema-relative_strength_base.sql",
-      "sql_sha256": "f4f167d824e71f751c2848d53e68351ac22371bbc906758d39d63ded298c5dd1",
+      "sql_sha256": "ceae05172860f4d79ced4aec9fe2ffd99033da7e704f7a1e3eae855dc3b1d092",
       "target": "relative_strength_base",
       "view": "xform_relative_strength_base"
     },
@@ -2063,14 +1991,11 @@
           "performance_q4",
           "price_relative_ratio",
           "yearly_performance"
-        ],
-        "relative_strength_ranks": [
-          "lastupdated"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/49-schema-relative_strength_ranks.sql",
-      "sql_sha256": "53abc47c633037d96270173d9b47ac177a982859a61387b5d250f1fed87ffaec",
+      "sql_sha256": "b67006673f8dde856ecb7db3e685789bf7f5ed2585041e6a74335795c3fc38e9",
       "target": "relative_strength_ranks",
       "view": "xform_relative_strength_ranks"
     },
@@ -2111,9 +2036,6 @@
         "lastupdated"
       ],
       "reads": {
-        "relative_strength": [
-          "lastupdated"
-        ],
         "relative_strength_base": [
           "performance_1m",
           "performance_3m",
@@ -2123,7 +2045,6 @@
         ],
         "relative_strength_ranks": [
           "blended_pct",
-          "lastupdated",
           "momentum_rank",
           "performance_1m_pct",
           "performance_3m_pct",
@@ -2134,7 +2055,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/50-schema-relative_strength.sql",
-      "sql_sha256": "f097ef43339832905f6d5e1e9bac6d5a77778ca0a5352ed5f3862af305512dc9",
+      "sql_sha256": "800932fbc0cfd8fe506be482b272a749e4525f517f82c49452ed1f37e68b8ca5",
       "target": "relative_strength",
       "view": "xform_relative_strength"
     },
@@ -2164,14 +2085,10 @@
         "pct_above_sma200d_sma5"
       ],
       "reads": {
-        "broad_market_breadth": [
-          "last_populated"
-        ],
         "broad_market_constituents": [],
         "daily_metrics": [
           "close",
           "high_52w",
-          "lastupdated",
           "low_52w",
           "sma200d",
           "sma20d",
@@ -2180,7 +2097,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/54-schema-broad_market_breadth.sql",
-      "sql_sha256": "06b4d9963858696a591b844d465c00355ed227d5e30bcf3ff58b7b9c0f41da27",
+      "sql_sha256": "d62ad44d4fb55cf8ee50de4ff803938ebfa4461ab0fe2284f5b47db635a28b0b",
       "target": "broad_market_breadth",
       "view": "xform_broad_market_breadth"
     },
@@ -2205,21 +2122,16 @@
         "industry_group_rank"
       ],
       "reads": {
-        "industry_group_strength": [
-          "lastupdated"
-        ],
         "relative_strength": [
-          "lastupdated",
           "rs_rating"
         ],
         "ticker_classification_daily": [
-          "lastupdated",
           "sicindustry"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/55-schema-industry-group-strength.sql",
-      "sql_sha256": "fd8eeadbadbaae6415ff192dcbe57ba5bbb14811cd79f39b4db0de3113357ce3",
+      "sql_sha256": "32021289f2064e30ab5d0cd22dfbf4f28919fa6ba63f5549ad872c6dd840cd3e",
       "target": "industry_group_strength",
       "view": "xform_industry_group_strength"
     },
@@ -2244,22 +2156,18 @@
         "pct_sp500_above_sma40w"
       ],
       "reads": {
-        "broad_market_breadth_weekly": [
-          "lastupdated"
-        ],
         "daily_price_sequence": [],
         "sp500_membership_periods": [
           "member_end_date"
         ],
         "weekly_metrics": [
           "close",
-          "lastupdated",
           "sma40w"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/56-schema-broad-market-breadth-weekly.sql",
-      "sql_sha256": "69725d8172a504e18fd38a23a3f2b937c13d4b31deb8c249644da659722f4347",
+      "sql_sha256": "254f96df970dba4462d087803c319b6d5128c5d26ba5168ed5b60947fa5b577b",
       "target": "broad_market_breadth_weekly",
       "view": "xform_broad_market_breadth_weekly"
     },
@@ -2280,19 +2188,15 @@
       "outputs": [],
       "reads": {
         "daily_price_sequence": [],
-        "market_trend_template": [
-          "lastupdated"
-        ],
         "weekly_metrics": [
           "close",
-          "lastupdated",
           "sma30w",
           "sma40w"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/57-schema-market-trend-template.sql",
-      "sql_sha256": "f80aaee816f39a0fe87c71155fd12bd1586868d1e2bf07752d9ffc2a1247d037",
+      "sql_sha256": "6a38b28444a5d398bcae494e4b83ca05b8b72824cb0e595f5052b00ad206acf8",
       "target": "market_trend_template",
       "view": "xform_market_trend_template"
     },
@@ -2320,7 +2224,6 @@
         "daily_metrics": [
           "close",
           "high_52w",
-          "lastupdated",
           "low_52w",
           "sma150d",
           "sma200d",
@@ -2328,14 +2231,11 @@
         ],
         "relative_strength": [
           "rs_rating"
-        ],
-        "sata_score": [
-          "lastupdated"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/61-schema-sata-score.sql",
-      "sql_sha256": "66bd3ddd8dc0166d2906373beee3bd41519936595b9ddd7ad8eb25dff3f3f548",
+      "sql_sha256": "e946f73bbc3c2248df552154de118a6305b4083fd9489f02918b607ae6520b22",
       "target": "sata_score",
       "view": "xform_sata_score"
     },
@@ -2384,9 +2284,6 @@
           "performance_3m",
           "rs_rating"
         ],
-        "stage_analysis": [
-          "relative_strength_vs_sector"
-        ],
         "ticker_classification_daily": [
           "sector"
         ],
@@ -2403,7 +2300,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/83-schema-stage_analysis.sql",
-      "sql_sha256": "25d2e3ee674abf4b86aa41ebca8f9ecc528864e64a4fcf120d4c6b12281636da",
+      "sql_sha256": "2a69dd6c82eca6ea27e85edf116091222486a6b8d82a07c099e6f318d26e2796",
       "target": "stage_analysis",
       "view": "xform_stage_analysis"
     },
@@ -2548,7 +2445,6 @@
       ],
       "reads": {
         "daily_metrics_derived": [
-          "lastupdated",
           "price_30pct_above_52w_low",
           "price_70pct_above_52w_low",
           "price_above_sma150d",
@@ -2562,17 +2458,13 @@
           "sma50d_above_sma150d",
           "sma50d_above_sma200d"
         ],
-        "minervini_trend_template": [
-          "lastupdated"
-        ],
         "relative_strength": [
-          "lastupdated",
           "rs_rating"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/68-schema-minervini-trend-template.sql",
-      "sql_sha256": "197e592840d9c6e9daa74ae85b472dd8041a15c2258ceb0c44d7ac5abd83eaa1",
+      "sql_sha256": "9474ea1bfbced8cbca03c6fc1ce3c69ec5c43e358363406319667f27ccb5e046",
       "target": "minervini_trend_template",
       "view": "xform_minervini_trend_template"
     },
@@ -2608,22 +2500,17 @@
         ],
         "daily_metrics": [
           "close",
-          "lastupdated",
           "sma200d"
         ],
         "daily_metrics_derived": [
-          "lastupdated",
           "sma200d_trend",
           "sma50d_slope_20d",
           "sma50d_trend"
-        ],
-        "enhanced_bear_market_signals": [
-          "lastupdated"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/82-schema-enhanced_bear_market_signals.sql",
-      "sql_sha256": "677ed105bbbc1cde19c427aa1af65f7983f788dee027d9000f4169d93d5f74d4",
+      "sql_sha256": "3ae31fd8f83e95312919607599cacbb48e33e26f5bc61c2336d44506ac67af4f",
       "target": "enhanced_bear_market_signals",
       "view": "xform_enhanced_bear_market_signals"
     },
@@ -2671,12 +2558,8 @@
         "enhanced_bear_market_signals": [
           "bear_severity"
         ],
-        "market_regime_signals": [
-          "last_populated"
-        ],
         "market_trend_template": [
           "is_sma30w_above_sma40w_duration",
-          "lastupdated",
           "price_vs_sma40w_pct",
           "sma40w_slope_pct",
           "trend_score"
@@ -2684,7 +2567,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/80-schema-market_regime_signals.sql",
-      "sql_sha256": "556e1d614607e1e5e5863e4b9a4b952ebdaebb76a42218d7be72684d89930749",
+      "sql_sha256": "cea123ed4d15a844a2eab91583666afb1938dc80f6f7c44441d8be98f82892c9",
       "target": "market_regime_signals",
       "view": "xform_market_regime_signals"
     },
@@ -2750,7 +2633,6 @@
       ],
       "reads": {
         "broad_market_breadth": [
-          "last_populated",
           "pct_above_sma200d",
           "pct_above_sma200d_sma5",
           "pct_above_sma50d",
@@ -2758,7 +2640,6 @@
         ],
         "daily_metrics": [
           "close",
-          "lastupdated",
           "sma200d",
           "sma50d",
           "volume"
@@ -2767,14 +2648,11 @@
         "market_regime_signals": [
           "allocation_fraction",
           "allocation_tier"
-        ],
-        "market_regime_signals_daily": [
-          "lastupdated"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/81-schema-market_regime_signals_daily.sql",
-      "sql_sha256": "9826228a33aaadf86b99b54f3978abe9db5abaa9c2e6578947d751a912a44505",
+      "sql_sha256": "23c4224296fd7b31d76d56bd863a01caa99c96fd0130bd50957ea95173d9d168",
       "target": "market_regime_signals_daily",
       "view": "xform_market_regime_signals_daily"
     },
@@ -2911,7 +2789,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/84-schema-symbol_technical_features_daily.sql",
-      "sql_sha256": "25a6cb37de843f363f1fc80981b0658eefe9cb79bcbf558d87e510cbf30bc0ac",
+      "sql_sha256": "12e242849aa6869d37aa7ad19f8d81dd8ed0152727472c82978238cf19fbe12b",
       "target": "symbol_technical_features_daily",
       "view": "xform_symbol_technical_features_daily"
     },
@@ -3622,7 +3500,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "ef71b841ba2d3c1a981bf5348c333e418c5bde1e47705d920b34bf2af8f2f35c",
+      "sql_sha256": "3eb86a4e8e5a9691db811a0d772e2a1654f09c6e4b376a7a6bda1338ac245fb3",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },
@@ -4319,7 +4197,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/144-schema-daily-screener-rvab.sql",
-      "sql_sha256": "fcea2ef1adfbc3f6c87db705abb20bc8baba4b38de497c8050096fd06f744fca",
+      "sql_sha256": "b414911daad836adfb3cba8472f0396e8cb7cf0391d1fcc163fba810a4fb98e2",
       "target": "ticker_rvab_daily",
       "view": "xform_ticker_rvab_daily"
     },
@@ -4476,10 +4354,6 @@
         "lastupdated"
       ],
       "reads": {
-        "screener_forward_returns_daily": [
-          "ew_universe_ret_21d",
-          "ew_universe_ret_5d"
-        ],
         "screener_price_tech_daily": [
           "close",
           "closeadj"
@@ -4487,7 +4361,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/202-schema-screener_forward_returns_daily.sql",
-      "sql_sha256": "21a27b8be2c062cc144689b65ea28cc4b02de4f7465be2eb3c73e699a0f17dde",
+      "sql_sha256": "4989b6b5ba39a6ea10e86126ea6ce0325fd3a4c056aeca742ecb02e5a8dcd599",
       "target": "screener_forward_returns_daily",
       "view": "xform_screener_forward_returns_daily"
     },
@@ -4530,14 +4404,12 @@
         ],
         "group_strength_daily": [
           "group_rank",
-          "lastupdated",
           "member_count",
           "score",
           "score_breadth",
           "score_mean"
         ],
         "relative_strength_ranks": [
-          "lastupdated",
           "performance_1m_pct",
           "performance_3m_pct",
           "performance_6m_pct",
@@ -4551,7 +4423,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/209-schema-group_strength_daily.sql",
-      "sql_sha256": "95200cd7a900575f09d86698a8091aaa27163059377128acc5fe0696a581db7c",
+      "sql_sha256": "58d9deecd01ead8794fad8659604a451fc95c9a93af060209a3035511a8561c5",
       "target": "group_strength_daily",
       "view": "xform_group_strength_daily"
     }

@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from sigmarail.database import execute_sql_file, get_project_root
+from tests.support.lineage_work import create_lineage_work, work_params
 
 SCHEMA = Path(get_project_root()) / "src" / "sigmarail" / "sql" / "schema"
 # A Friday, so the next weekday is three days on.
@@ -33,6 +34,7 @@ def _snapshot(ticker, day, sector, category, observed_on):
 @pytest.fixture(scope="module")
 def screener(global_client):
     client = global_client
+    create_lineage_work(client)
     for name in ("205-schema-ticker_classification_daily.sql", "176-schema-screener_price_tech_daily.sql"):
         assert execute_sql_file(SCHEMA / name, description=name)
     for table in ("daily_metrics", "ticker_classification_daily", "screener_price_tech_daily"):
@@ -54,12 +56,12 @@ def screener(global_client):
 
     run_transform_file(client, SCHEMA / "176-schema-screener_price_tech_daily.sql", {
         "chunk_start_date": DAYS[0].isoformat(), "chunk_end_date": DAYS[-1].isoformat(),
-        "scope_all": 0, "scope_tickers": list(TICKERS)})
+        **work_params(client, TICKERS, DAYS[0], DAYS[-1])})
     # A second chunk starting after the reclassification reads the earlier snapshot through
     # each ticker's latest one before the chunk.
     run_transform_file(client, SCHEMA / "176-schema-screener_price_tech_daily.sql", {
         "chunk_start_date": DAYS[1].isoformat(), "chunk_end_date": DAYS[1].isoformat(),
-        "scope_all": 0, "scope_tickers": list(TICKERS)})
+        **work_params(client, TICKERS, DAYS[1], DAYS[1])})
     rows = client.query(
         "SELECT ticker, date, sector, sicindustry, category, security_type, classification_pit "
         "FROM screener_price_tech_daily FINAL WHERE ticker IN %(t)s",

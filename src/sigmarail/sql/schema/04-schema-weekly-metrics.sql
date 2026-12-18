@@ -50,14 +50,11 @@ SETTINGS index_granularity = 8192;
 -- this transform reads a plain window (400 days before the chunk's first Monday) and declares
 -- lookback "406d". It reads prices through the Sunday of the chunk's last week, so that week's
 -- row is whole even when no later chunk is rebuilt to overwrite it (lookahead_sessions 5).
--- Expects SQL variables: chunk_start_date, chunk_end_date
+-- Expects SQL variables: chunk_start_date, chunk_end_date, and the work_* numbers that name the chunk's tickers in lineage_work
 --
 -- NORMALIZATION POLICY (Option A):
 --   - Weekly technical indicators (SMAs/TR/ATR%/rolling highs-lows) are computed from split-adjusted weekly OHLC.
 --   - Fully-adjusted weekly OHLC (openadj/highadj/lowadj/closeadj) is retained for analytics/total-return views.
---
--- ENHANCED: Only processes tickers where source data is newer than target data
--- This prevents unnecessary recalculation of weekly metrics for tickers that haven't changed
 --
 -- CLOSED WEEKS ONLY: Rows are emitted only for ISO weeks whose Monday + 4 trading-day offset
 -- is <= max(trading date) in daily_price_sequence. This avoids publishing a partial in-flight
@@ -100,54 +97,9 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics (
     atr_20w,
     atr_10w_pct
 )
-COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","grain":"ticker","lookback":"406d","lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","lastupdated"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj","lastupdated"],"daily_price_sequence":[],"weekly_metrics":["lastupdated"]}}'
+COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","grain":"ticker","lookback":"406d","lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj"],"daily_price_sequence":[]}}'
 AS
 WITH
--- Check freshness per ticker - only process tickers where source data is newer
-ticker_freshness_check AS (
-    SELECT
-        dm.ticker,
-        count() as target_row_count,
-        max(dm.lastupdated) as target_last_updated
-    FROM weekly_metrics dm FINAL
-    WHERE dm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
-    GROUP BY dm.ticker
-),
--- Get source freshness per ticker using Sharadar's returned SEP/SFP ticker labels.
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM (
-        SELECT p.ticker, p.lastupdated
-        FROM sep AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
-        UNION ALL
-        SELECT p.ticker, p.lastupdated
-        FROM sfp AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
-    ) s
-    GROUP BY ticker
-),
--- Determine which tickers need updating
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1  -- New ticker
-            WHEN s.source_row_count > t.target_row_count THEN 1  -- Missing rows in target for this chunk
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
 price_data_with_adjustments AS (
     SELECT
         p.ticker,
@@ -168,18 +120,15 @@ price_data_with_adjustments AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
         SELECT
             p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     ) p
-    -- NEW: Only process tickers that need updating
-    JOIN tickers_needing_update t ON p.ticker = t.ticker
-    WHERE t.needs_update = 1
 ),
 weekly_aggregated AS (
     SELECT

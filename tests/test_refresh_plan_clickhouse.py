@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from sigmarail.refresh_scope import SESSION_DATED_TARGETS, date_scoped_targets, detect_restatements
+from tests.support.query_size import SizeGuard
 
 pytestmark = pytest.mark.integration
 
@@ -78,9 +79,10 @@ def isolated(global_client):
             admin.command(f"CREATE TABLE {DB}.{table} AS {SOURCE_DB}.{table}")
         client = _connect(DB)
         # Every populate run first fingerprints its sources into build_state (ADR 0068 rule 8).
-        schema = next(path for path in get_schema_files() if path.name == "211-schema-build_state.sql")
-        for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
-            client.command(statement)
+        for name in ("000-schema-lineage_work.sql", "211-schema-build_state.sql"):
+            schema = next(path for path in get_schema_files() if path.name == name)
+            for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
+                client.command(statement)
         specs = {s.target: s for s in discover_transform_specs() if s.target in TARGETS and s.shape == "view"}
         assert set(specs) == set(TARGETS)
         for spec in specs.values():
@@ -98,7 +100,7 @@ def _populator(client):
     from sigmarail.populate import DataPopulator
 
     pop = DataPopulator()
-    pop.client = client
+    pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None  # keep the isolated client
     pop._refresh_screens = lambda: None  # no stored screens in this database
     return pop
@@ -123,14 +125,22 @@ def _stopping(client, restated, target, *, part_days=None):
     real = pop._execute_transform_for_chunk_with_recovery
     seen = {"stopped": False}
 
-    def run(spec, start, end, size, merge_table=None, force_refresh=False):
-        if merge_table == target and not seen["stopped"] and (part_days is None or pop._chunk_scope == [restated]):
+    def chunk_tickers():
+        """The running chunk's tickers, read from its lineage_work rows."""
+        if pop._work is None:
+            return None
+        return [t for (t,) in client.query(
+            f"SELECT DISTINCT ticker FROM lineage_work WHERE {pop._work_where(pop._work)} ORDER BY ticker"
+        ).result_rows]
+
+    def run(spec, start, end, size, merge_table=None):
+        if merge_table == target and not seen["stopped"] and (part_days is None or chunk_tickers() == [restated]):
             seen["stopped"] = True
             if part_days is not None:
                 part = (datetime.strptime(start, "%Y-%m-%d") + timedelta(days=part_days)).strftime("%Y-%m-%d")
-                real(spec, start, part, size, merge_table=merge_table, force_refresh=force_refresh)
+                real(spec, start, part, size, merge_table=merge_table)
             raise RuntimeError(f"stopped in {target} (test)")
-        return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
+        return real(spec, start, end, size, merge_table=merge_table)
 
     pop._execute_transform_for_chunk_with_recovery = run
     return pop, seen

@@ -43,6 +43,9 @@ ADDITIONAL_SHARADAR_OUTPUTS = [
     "regime_signals_canonical",
     "symbol_technical_features_daily",
 ]
+#: The populate's work set (ADR 0127): a transform reads its chunk from these, not data.
+WORK_RELATIONS = {"lineage_work", "lineage_chunk"}
+
 EXCLUDED_FIELDS = {
     "ticker_classification_daily": {
         "gic_sector": "reserved for an external GICS overlay; excluded from the Sharadar-only model",
@@ -419,7 +422,9 @@ def _load_objects() -> tuple[set[str], dict[str, dict[str, Any]], dict[str, Path
                         f"Transform contains unresolved table inputs for {target}: "
                         f"{sorted(unresolved)}"
                     )
-                actual_sources = [source for source in actual_sources if source != target]
+                actual_sources = [
+                    source for source in actual_sources if source != target and source not in WORK_RELATIONS
+                ]
                 declared_sources = list(config.get("sources") or [])
                 if set(actual_sources) != set(declared_sources):
                     raise ValueError(

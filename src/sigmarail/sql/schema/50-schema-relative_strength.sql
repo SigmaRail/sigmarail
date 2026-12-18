@@ -63,27 +63,9 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength (
     price_relative_ratio_rebased,
     lastupdated
 )
-COMMENT '{"order":50,"target":"relative_strength","sources":["relative_strength_ranks","relative_strength_base"],"chunk_size":"1m","grain":"date","lookback":199,"lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct","blended_pct","rs_rating","momentum_rank","lastupdated"],"relative_strength_base":["yearly_performance","performance_6m","performance_3m","performance_1m","price_relative_ratio"],"relative_strength":["lastupdated"]}}'
+COMMENT '{"order":50,"target":"relative_strength","sources":["relative_strength_ranks","relative_strength_base"],"chunk_size":"1m","grain":"date","lookback":199,"lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct","blended_pct","rs_rating","momentum_rank"],"relative_strength_base":["yearly_performance","performance_6m","performance_3m","performance_1m","price_relative_ratio"]}}'
 AS
 WITH
-updates_dates AS (
-    SELECT COALESCE(s.date, t.date) AS date
-    FROM (
-        SELECT date, max(lastupdated) AS source_last_updated
-        FROM relative_strength_ranks FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        GROUP BY date
-    ) s
-    FULL OUTER JOIN (
-        SELECT date, max(lastupdated) AS target_last_updated
-        FROM relative_strength FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        GROUP BY date
-    ) t ON s.date = t.date
-    WHERE {force_refresh:UInt8} = 1
-       OR t.target_last_updated IS NULL
-       OR s.source_last_updated > t.target_last_updated
-),
 dataset AS (
     SELECT
         b.ticker,
@@ -104,11 +86,10 @@ dataset AS (
     INNER JOIN relative_strength_ranks r FINAL
         ON b.ticker = r.ticker AND b.date = r.date
     WHERE b.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND b.date IN (SELECT date FROM updates_dates)
 ),
 -- The RS averages read the ticker's earlier rs_rating rows, not only the chunk (#726): the 199
--- rows before the chunk, plus every chunk date (not only the updated ones), all from the source
--- relative_strength_ranks. Chunking and incremental runs then give the values of a full run.
+-- rows before the chunk, plus every chunk date, all from the source relative_strength_ranks.
+-- Chunking and incremental runs then give the values of a full run.
 -- LIMIT 199 BY keeps the window exact for a ticker with missing sessions.
 history AS (
     SELECT ticker, date, rs_rating

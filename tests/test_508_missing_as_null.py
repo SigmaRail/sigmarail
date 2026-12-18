@@ -95,7 +95,7 @@ def _world() -> str:
     sql += ("INSERT INTO accumulation_distribution_rating (ticker,date,accumulation_distribution_rating,"
             f"volume_score,pocket_pivot_score,volume_ratio_score,obv_score) VALUES ('AAA','{DAY}',75,30,0,15,10);\n")
     sql += f"INSERT INTO market_regime_signals_daily (date,weekly_allocation_fraction) VALUES ('{DAY}',0.8);\n"
-    params = {"chunk_start_date": str(DAY), "chunk_end_date": str(DAY), "force_refresh": 1}
+    params = {"chunk_start_date": str(DAY), "chunk_end_date": str(DAY)}
     for name in TRANSFORMS:
         sql += chunk_insert_sql(parse_transform((SCHEMA / name).read_text()), params) + ";\n"
     return sql

@@ -69,10 +69,7 @@ SETTINGS index_granularity = 8192;
 -- Derived Weekly Metrics Transform
 -- Populates weekly_metrics_derived with derived indicators calculated from the base weekly_metrics table.
 -- This includes EMAs, MACD, Bollinger Bands, momentum, performance, volatility, and oscillator metrics.
--- Expects SQL variables: chunk_start_date, chunk_end_date, force_refresh
---
--- ENHANCED: Only processes tickers where source data is newer than target data
--- This prevents unnecessary recalculation of weekly derived metrics for tickers that haven't changed
+-- Expects SQL variables: chunk_start_date, chunk_end_date
 --
 DROP VIEW IF EXISTS xform_weekly_metrics_derived;
 
@@ -126,7 +123,7 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics_derived (
     stage_duration,
     stage_transition_state
 )
-COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics","ema_weekly"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["lastupdated","high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","weekly_tr"],"ema_weekly":["ema12w","ema26w"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
+COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics","ema_weekly"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","weekly_tr"],"ema_weekly":["ema12w","ema26w"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
 AS
 WITH
 -- Fold the recovered eight-state weekly calculation in its original ordered
@@ -247,40 +244,6 @@ WITH
             ),
         acc
     ) AS stage_fold_step,
--- Check freshness per ticker - only process tickers where source data is newer
-ticker_freshness_check AS (
-    SELECT
-        wmd.ticker,
-        count() as target_row_count,
-        max(wmd.lastupdated) as target_last_updated
-    FROM weekly_metrics_derived wmd FINAL
-    WHERE wmd.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-    GROUP BY wmd.ticker
-),
--- Get source freshness per ticker
-source_freshness_check AS (
-    SELECT
-        wm.ticker,
-        count() as source_row_count,
-        max(wm.lastupdated) as source_last_updated
-    FROM weekly_metrics wm FINAL
-    WHERE wm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-    GROUP BY wm.ticker
-),
--- Determine which tickers need updating
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1  -- New ticker
-            WHEN {force_refresh:UInt8} = 1 THEN 1  -- Force historical backfill after schema or calculation changes
-            WHEN s.source_row_count > t.target_row_count THEN 1  -- Missing rows in target for this chunk
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
 -- Step 1: Get base weekly data and add lagged values needed for subsequent calculations.
 base_data AS (
     SELECT
@@ -304,12 +267,8 @@ base_data AS (
             SELECT ticker, date, ema12w, ema26w
             FROM ema_weekly FINAL
             WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-              AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
         ) AS ew ON ew.ticker = wm.ticker AND ew.date = wm.date
         WHERE wm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-        AND wm.ticker IN (
-            SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
-        )
     )
 ),
 
@@ -345,7 +304,6 @@ macd_signal_series AS (
             FROM ema_weekly FINAL
             WHERE date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
               AND ema12w IS NOT NULL AND ema26w IS NOT NULL
-              AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
         )
     )
 ),
@@ -448,15 +406,12 @@ stage_seed_state AS (
     FROM weekly_metrics_derived AS wmd
     WHERE wmd.date < toMonday(CAST({chunk_start_date:String}, 'Date'))
       AND tupleElement(wmd.stage_transition_state, 5) = 1
-      AND wmd.ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
     GROUP BY wmd.ticker
 ),
 stage_tickers AS (
     SELECT DISTINCT sc.ticker
     FROM stage_conditions AS sc
-    INNER JOIN tickers_needing_update AS tnu ON sc.ticker = tnu.ticker
-    WHERE tnu.needs_update = 1
-      AND sc.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date'))
+    WHERE sc.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date'))
                       AND toMonday(CAST({chunk_end_date:String}, 'Date'))
 ),
 -- Stage transition inputs are only this chunk's completed weekly bars. The
@@ -474,7 +429,6 @@ stage_hist_base AS (
     FROM weekly_metrics FINAL
     WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date'))
                    AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-      AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
 ),
 stage_bar_arrays AS (
     SELECT

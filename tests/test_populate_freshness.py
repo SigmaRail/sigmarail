@@ -43,36 +43,54 @@ def test_get_freshness_skips_when_target_timestamp_none():
     pop.client.query.assert_not_called()
 
 
-def test_chunk_sql_params_force_refresh_when_sql_supports_it():
+_SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema"
+
+
+def test_chunk_sql_params_names_only_the_chunk_dates_for_an_unscoped_view():
     pop = DataPopulator.__new__(DataPopulator)
-    sql = "SELECT 1 WHERE {force_refresh:UInt8} = 1"
-    assert pop._chunk_sql_params(sql, "2026-06-01", "2026-06-12", force_refresh=True) == {
+    pop._work = None
+    sql = "SELECT 1 WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}"
+    assert pop._chunk_sql_params(sql, "2026-06-01", "2026-06-12") == {
         "chunk_start_date": "2026-06-01",
         "chunk_end_date": "2026-06-12",
-        "force_refresh": 1,
     }
-    assert pop._chunk_sql_params(sql, "2026-06-01", "2026-06-12", force_refresh=False)[
-        "force_refresh"
-    ] == 0
 
 
-def test_daily_fundamentals_sql_injects_force_refresh():
+def test_daily_fundamentals_takes_no_force_refresh():
+    """ADR 0127 rule 8: the view keeps no freshness switch; the work table decides."""
     pop = DataPopulator.__new__(DataPopulator)
-    sql = (
-        Path(__file__).resolve().parents[1]
-        / "src" / "sigmarail" / "sql"
-        / "schema"
-        / "15-schema-daily_fundamentals.sql"
-    ).read_text(encoding="utf-8")
-    params = pop._chunk_sql_params(sql, "2024-02-01", "2024-02-29", force_refresh=True)
-    assert params["force_refresh"] == 1
-
-
-def test_chunk_sql_params_omits_force_refresh_without_placeholder():
-    pop = DataPopulator.__new__(DataPopulator)
-    sql = "SELECT 1 WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}"
-    params = pop._chunk_sql_params(sql, "2026-06-01", "2026-06-12", force_refresh=True)
+    pop._work = None
+    sql = (_SCHEMA / "15-schema-daily_fundamentals.sql").read_text(encoding="utf-8")
+    spec = parse_transform(sql, name="daily-fundamentals")
+    assert "force_refresh" not in spec.param_names
+    params = pop._chunk_sql_params(spec, "2024-02-01", "2024-02-29")
     assert "force_refresh" not in params
+
+
+def test_chunk_sql_params_adds_the_work_chunk_for_a_scoped_view():
+    pop = DataPopulator.__new__(DataPopulator)
+    spec = parse_transform(
+        (_SCHEMA / "212-schema-ema_daily.sql").read_text(encoding="utf-8"), name="ema-daily"
+    )
+    assert "work_chunk" in spec.param_names
+    pop._work = {"work_build": "b1", "work_target": "ema_daily", "work_round": 1,
+                 "work_chunk": 3, "work_parts": 2, "work_part": 1}
+    assert pop._chunk_sql_params(spec, "2026-06-01", "2026-06-12") == {
+        "chunk_start_date": "2026-06-01",
+        "chunk_end_date": "2026-06-12",
+        "work_build": "b1", "work_target": "ema_daily", "work_round": 1,
+        "work_chunk": 3, "work_parts": 2, "work_part": 1,
+    }
+
+
+def test_chunk_sql_params_refuses_a_scoped_view_outside_a_planned_chunk():
+    pop = DataPopulator.__new__(DataPopulator)
+    pop._work = None
+    spec = parse_transform(
+        (_SCHEMA / "212-schema-ema_daily.sql").read_text(encoding="utf-8"), name="ema-daily"
+    )
+    with pytest.raises(ValueError, match="lineage_work"):
+        pop._chunk_sql_params(spec, "2026-06-01", "2026-06-12")
 
 
 def test_transform_can_scope_partition_local_final_setting():

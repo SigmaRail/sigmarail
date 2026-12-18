@@ -65,39 +65,9 @@ CREATE VIEW IF NOT EXISTS xform_mrt_derived (
     cash_posture,
     lastupdated
 )
-COMMENT '{"order":19,"target":"mrt_derived","sources":["mrt","tickers"],"chunk_size":"6m","grain":"date","lookback":"2000d","lookahead_sessions":0,"benchmarks":[],"reads":{"mrt":["roa","roe","roic","revenue","fcf","ncfo","capex","depamor","capex_abs","lastupdated"],"tickers":["ticker","sector","industry"],"mrt_derived":["lastupdated"]}}'
+COMMENT '{"order":19,"target":"mrt_derived","sources":["mrt","tickers"],"chunk_size":"6m","grain":"date","lookback":"2000d","lookahead_sessions":0,"benchmarks":[],"reads":{"mrt":["roa","roe","roic","revenue","fcf","ncfo","capex","depamor","capex_abs"],"tickers":["ticker","sector","industry"]}}'
 AS
 WITH
-ticker_freshness_check AS (
-    SELECT
-        d.ticker,
-        count() as target_row_count,
-        max(d.lastupdated) as target_last_updated
-    FROM mrt_derived d FINAL
-    WHERE d.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY d.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM mrt FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 2000 DAY AND {chunk_end_date:String}
-    GROUP BY ticker
-),
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
 mrt_history AS (
     SELECT
         ticker,
@@ -113,7 +83,6 @@ mrt_history AS (
         capex_abs
     FROM mrt FINAL
     WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 2000 DAY AND {chunk_end_date:String}
-      AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
 ),
 tickers_info AS (
     SELECT ticker, industry, sector FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')

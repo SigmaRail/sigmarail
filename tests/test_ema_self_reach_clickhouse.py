@@ -32,6 +32,7 @@ from sigmarail.refresh_scope import transform_lineage
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import parse_transform
 from tests.test_ema_state_table import reference
+from tests.support.query_size import SizeGuard
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -124,7 +125,8 @@ def db(sigmarail_clickhouse_service):
     tables = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(tables) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    state = split_sql_statements((SCHEMA / "211-schema-build_state.sql").read_text())
+    state = [*split_sql_statements((SCHEMA / "000-schema-lineage_work.sql").read_text()),
+             *split_sql_statements((SCHEMA / "211-schema-build_state.sql").read_text())]
     for statement in [*tables, sequence, *state, *split_sql_statements(DAILY.read_text())]:
         client.command(statement)
     client.command("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
@@ -142,7 +144,7 @@ def _populator(client):
     from sigmarail.populate import DataPopulator
 
     pop = DataPopulator()
-    pop.client = client
+    pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None
     pop._refresh_screens = lambda: None
     pop._lineage_today = TODAY
@@ -169,8 +171,8 @@ def _stale(client) -> dict:
     specs = pop._get_transform_specs(["ema_daily"])
     driver = lineage.Driver(pop, specs, specs, TODAY, TODAY, bodies=pop._view_bodies(), log=lambda line: None)
     (node,) = driver.nodes
-    found = lineage.find_stale(client, node, driver._inputs(node))
-    return {(t, f"{s:%Y-%m}"): cause for (t, s, _), cause in found.causes.items()}
+    rows = lineage.query_staleness(client, node, driver._inputs(node))
+    return {(t, f"{s:%Y-%m}"): cause for t, s, _, cause, _ in rows}
 
 
 def _stored(client, ticker: str) -> list[tuple]:
@@ -274,6 +276,6 @@ def test_recording_the_self_input_keeps_the_source_fingerprints_the_view_read(db
     # As step 1 read them: an older sep, and the self input from before the chunk wrote the piece before.
     state[0][8] = {**state[0][8], "sep": state[0][8]["sep"] + 1, "ema_daily": state[0][8]["ema_daily"] + 1}
 
-    driver._record_self_inputs(node, driver._inputs(node), state)
+    driver._record_self_inputs(node, driver._inputs(node), state, lineage.Chunk(date(2024, 6, 1), date(2024, 6, 30)))
 
     assert _stale(db) == {("SPL", "2024-06"): "input:sep"}

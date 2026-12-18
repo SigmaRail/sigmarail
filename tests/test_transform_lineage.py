@@ -14,6 +14,10 @@ The ClickHouse checks are two:
   the first check cannot: a column missing from a subquery resolves to an outer
   alias of the same name (most views end with ``now() AS lastupdated``).
 
+A scoped view also reads its chunk's tickers from ``lineage_work`` through
+``lineage_chunk`` (ADR 0127 rule 4). That is the populate's work set, not a data
+input, so both checks give it to every view and no COMMENT declares it.
+
 Static tests check that windows (``ROWS n PRECEDING``, ``lagInFrame``,
 ``- INTERVAL n DAY``) fit inside the declared ``lookback`` and that quoted
 tickers match ``benchmarks``.
@@ -30,17 +34,30 @@ from typing import Callable, Dict, List, Optional, Tuple
 import pytest
 
 from sigmarail.refresh_scope import LINEAGE_KEYS, Lookback, transform_lineage
-from sigmarail.transform_sql import TransformSpec, _param_literal, _strip_sql_comments, discover_transform_specs
+from sigmarail.transform_sql import (
+    TransformSpec,
+    _param_literal,
+    _strip_sql_comments,
+    discover_transform_specs,
+    parse_transform,
+)
+from tests.support.lineage_work import create_lineage_work
 
 MODULES = ["analyst_estimates"]
+
+#: The populate's work set, which a scoped view reads its tickers from; not lineage.
+WORK_TABLES = {"lineage_work", "lineage_chunk"}
 
 #: A value for each view parameter, so EXPLAIN can expand the view.
 PARAM_SAMPLES = {
     "chunk_start_date": "2024-01-01",
     "chunk_end_date": "2024-01-31",
-    "scope_all": 1,
-    "scope_tickers": ["AAPL"],
-    "force_refresh": 0,
+    "work_build": "test-build",
+    "work_target": "test",
+    "work_round": 1,
+    "work_chunk": 1,
+    "work_parts": 1,
+    "work_part": 0,
 }
 
 #: Without these, ClickHouse resolves a column missing from a subquery's own
@@ -132,8 +149,8 @@ def test_lineage_values():
     assert lineage.lookback == Lookback("sessions", 0)
     assert lineage.lookahead_sessions == 21
     assert lineage.reads["screener_price_tech_daily"].by_date
-    # It reads its stored universe averages back in a scoped run.
-    assert lineage.self_read.columns == ("ew_universe_ret_5d", "ew_universe_ret_21d")
+    # It computes its universe averages from every ticker's prices; it reads nothing back.
+    assert lineage.self_read is None
 
     assert _by_view("xform_sata_score").lineage.lookback == Lookback("days", 45)
     assert _by_view("xform_daily_metrics").lineage.lookback == Lookback("sessions", 350)
@@ -153,7 +170,10 @@ def test_by_date_reads_are_the_cross_sectional_ones():
         if read.by_date
     }
     assert by_date == {
-        ("xform_stage_analysis", "daily_metrics"),  # relative_strength_vs_sector
+        # relative_strength_vs_sector ranks every ticker in its sector, whichever the chunk writes
+        ("xform_stage_analysis", "daily_metrics"),
+        ("xform_stage_analysis", "relative_strength"),
+        ("xform_stage_analysis", "ticker_classification_daily"),
         ("xform_screener_forward_returns_daily", "screener_price_tech_daily"),  # ew_universe_ret_*
     }
 
@@ -328,6 +348,7 @@ def check_declared_reads(
     """
     admin.command(f"DROP DATABASE IF EXISTS `{narrowed_db}` SYNC")
     admin.command(f"CREATE DATABASE `{narrowed_db}`")
+    create_lineage_work(narrowed)
     lineage = spec.lineage
     for table, read in lineage.reads.items():
         if table not in schema:
@@ -394,6 +415,8 @@ def undeclared_logged_reads(spec: TransformSpec, logged: Dict[str, set], schema)
     reads = spec.lineage.reads
     out = []
     for table, columns in sorted(logged.items()):
+        if table in WORK_TABLES:
+            continue
         if table not in reads:
             out.append(f"{table} (table)")
             continue
@@ -433,6 +456,7 @@ def lineage_check(global_client):
 
         check.logged_reads = lambda specs: logged_reads(schema_client, schema_db, specs)
         check.schema = schema
+        check.schema_client = schema_client
         yield check
     finally:
         schema_client.close()
@@ -458,11 +482,23 @@ def test_an_undeclared_column_read_fails(lineage_check: Callable):
 
 
 def test_an_undeclared_table_read_fails(lineage_check: Callable):
-    """The view's freshness check reads its own target; without that read declared, it fails."""
+    """A view whose COMMENT leaves out a table it reads does not resolve."""
     spec = copy.deepcopy(_by_view("xform_relative_strength"))
-    del spec.config["reads"]["relative_strength"]
+    del spec.config["reads"]["relative_strength_base"]
+    spec.config["sources"].remove("relative_strength_base")
     error = lineage_check(spec)
-    assert error and "relative_strength" in error
+    assert error and "relative_strength_base" in error
+
+
+def test_the_work_table_is_not_a_declared_read(lineage_check: Callable):
+    """A scoped view resolves and logs clean without declaring lineage_work (ADR 0127 rule 4)."""
+    spec = _by_view("xform_ema_daily")
+    assert "work_chunk" in spec.param_names
+    assert not WORK_TABLES & set(spec.lineage.reads)
+    assert lineage_check(spec) is None
+    logged = lineage_check.logged_reads([spec])[spec.view_name]
+    assert WORK_TABLES & set(logged), "the view reads its tickers from the work table"
+    assert undeclared_logged_reads(spec, logged, lineage_check.schema) == []
 
 
 def test_every_logged_read_is_declared(lineage_check: Callable):
@@ -476,11 +512,29 @@ def test_every_logged_read_is_declared(lineage_check: Callable):
     assert not failures, "views read columns their COMMENT does not declare:\n" + "\n".join(failures)
 
 
+#: A view whose CTE reads daily_metrics.lastupdated while its output is ``now() AS lastupdated``.
+ALIAS_PROBE_SQL = """CREATE OR REPLACE VIEW xform_alias_probe (ticker, date, sata_score, lastupdated)
+COMMENT '{"order":999,"target":"sata_score","sources":["daily_metrics"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["close"]}}'
+AS
+WITH
+source_freshness AS (
+    SELECT ticker, max(lastupdated) AS source_last_updated
+    FROM daily_metrics FINAL
+    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+    GROUP BY ticker
+)
+SELECT d.ticker, d.date, toUInt8(d.`close` > 0) AS sata_score, now() AS lastupdated
+FROM daily_metrics AS d FINAL
+INNER JOIN source_freshness AS f ON d.ticker = f.ticker
+WHERE d.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+  AND f.source_last_updated > toDateTime(0)
+"""
+
+
 def test_a_read_hidden_by_an_outer_alias_is_caught(lineage_check: Callable):
-    """sata_score's freshness check reads daily_metrics.lastupdated; its output is ``now() AS lastupdated``."""
-    spec = copy.deepcopy(_by_view("xform_sata_score"))
-    reads = spec.config["reads"]
-    reads["daily_metrics"] = [c for c in reads["daily_metrics"] if c != "lastupdated"]
+    """The CTE reads daily_metrics.lastupdated, undeclared; the output is ``now() AS lastupdated``."""
+    spec = parse_transform(ALIAS_PROBE_SQL)
+    lineage_check.schema_client.command(spec.create_ddl)
     # The narrowed EXPLAIN resolves the missing column to the outer alias...
     assert lineage_check(spec) is None
     # ...and the logged reads catch it.

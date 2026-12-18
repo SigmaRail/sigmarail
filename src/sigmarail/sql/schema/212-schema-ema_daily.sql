@@ -44,8 +44,6 @@ SETTINGS index_granularity = 8192;
 --
 -- Memory: a whole-series pass holds every row of its tickers, so a full-history build runs in
 -- ticker batches (ADR 0060 rule 4): "ticker_batch" in the COMMENT, under "max_memory_usage".
--- {force_refresh:UInt8} = 1 writes every ticker in the chunk even when its stored rows are as new
--- as its source rows; it does not discard the stored seed.
 DROP VIEW IF EXISTS xform_ema_daily;
 
 CREATE VIEW IF NOT EXISTS xform_ema_daily (
@@ -56,7 +54,7 @@ CREATE VIEW IF NOT EXISTS xform_ema_daily (
     ema50d,
     lastupdated
 )
-COMMENT '{"order":1,"target":"ema_daily","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":60,"self_reach":1,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close","lastupdated"],"tickers":["ticker"],"sfp":["close","lastupdated"],"daily_price_sequence":["date"],"ema_daily":["close","ema21d","ema50d","lastupdated"]}}'
+COMMENT '{"order":1,"target":"ema_daily","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":60,"self_reach":1,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close"],"tickers":["ticker"],"sfp":["close"],"daily_price_sequence":["date"],"ema_daily":["close","ema21d","ema50d"]}}'
 AS
 WITH
 -- Lower bound of the seed lookup: the 60th session before the chunk.
@@ -71,41 +69,30 @@ seed_window AS (
 ),
 -- The ticker's price rows between the seed bound and the chunk end.
 recent_rows AS (
-    SELECT ticker, date, toFloat64(assumeNotNull(`close`)) AS x, lastupdated
+    SELECT ticker, date, toFloat64(assumeNotNull(`close`)) AS x
     FROM (
-        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`, p.lastupdated AS lastupdated
+        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
           AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
-        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`, p.lastupdated AS lastupdated
+        SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
           AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     )
     WHERE date IN (SELECT date FROM daily_price_sequence FINAL)
 ),
--- Tickers with price rows in the chunk whose stored rows are missing or older than the source.
+-- Tickers with price rows in the chunk.
 chunk_tickers AS (
-    SELECT s.ticker AS ticker
-    FROM (
-        SELECT ticker, count() AS n, max(lastupdated) AS source_updated
-        FROM recent_rows
-        WHERE date >= toDate({chunk_start_date:String})
-        GROUP BY ticker
-    ) AS s
-    LEFT JOIN (
-        SELECT ticker, count() AS n, max(lastupdated) AS stored_updated
-        FROM ema_daily FINAL
-        WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
-        GROUP BY ticker
-    ) AS e ON e.ticker = s.ticker
-    WHERE {force_refresh:UInt8} = 1 OR e.n = 0 OR s.n > e.n OR s.source_updated > e.stored_updated
+    SELECT ticker
+    FROM recent_rows
+    WHERE date >= toDate({chunk_start_date:String})
+    GROUP BY ticker
 ),
 prev_row AS (
     SELECT ticker, max(date) AS prev_date, argMax(x, date) AS prev_x
@@ -122,7 +109,7 @@ seed AS (
         FROM ema_daily FINAL
         WHERE date >= (SELECT seed_from FROM seed_window)
           AND date < toDate({chunk_start_date:String})
-          AND ({scope_all:UInt8} = 1 OR ticker IN {scope_tickers:Array(String)})
+          AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     ) AS e ON e.ticker = p.ticker AND e.date = p.prev_date
     WHERE e.ema21d IS NOT NULL AND e.ema50d IS NOT NULL AND e.`close` = p.prev_x
 ),
@@ -140,14 +127,14 @@ whole_series AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
           AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
         UNION ALL
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
-          AND ({scope_all:UInt8} = 1 OR p.ticker IN {scope_tickers:Array(String)})
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
           AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
     )
     WHERE date IN (SELECT date FROM daily_price_sequence FINAL)

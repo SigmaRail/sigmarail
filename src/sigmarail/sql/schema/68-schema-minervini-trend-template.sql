@@ -62,51 +62,8 @@ CREATE VIEW IF NOT EXISTS xform_minervini_trend_template (
     tt_all_conditions_enhanced,
     tt_buy_signal
 )
-COMMENT '{"order":68,"target":"minervini_trend_template","sources":["daily_metrics_derived","relative_strength"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics_derived":["lastupdated","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high"],"relative_strength":["rs_rating","lastupdated"],"minervini_trend_template":["lastupdated"]}}'
+COMMENT '{"order":68,"target":"minervini_trend_template","sources":["daily_metrics_derived","relative_strength"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics_derived":["sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high"],"relative_strength":["rs_rating"]}}'
 AS
-WITH
--- Determine freshness of existing records
-ticker_freshness_check AS (
-    SELECT
-        mtt.ticker,
-        count() AS target_row_count,
-        max(mtt.lastupdated) AS target_last_updated
-    FROM minervini_trend_template mtt FINAL
-    WHERE mtt.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY mtt.ticker
-),
--- Source freshness from daily_metrics_derived and relative_strength
-source_freshness_check AS (
-    SELECT
-        src.ticker,
-        count() AS source_row_count,
-        max(src.lastupdated) AS source_last_updated
-    FROM (
-        SELECT ticker, lastupdated
-        FROM daily_metrics_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-
-        UNION ALL
-
-        SELECT ticker, lastupdated
-        FROM relative_strength FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    ) src
-    GROUP BY src.ticker
-),
--- Decide which tickers require recalculation
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) AS ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END AS needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-)
 SELECT
     metrics.ticker,
     metrics.date,
@@ -215,8 +172,5 @@ FROM (
     FROM daily_metrics_derived dmd FINAL
     LEFT JOIN relative_strength rs FINAL
         ON dmd.ticker = rs.ticker AND dmd.date = rs.date
-    INNER JOIN tickers_needing_update tnu
-        ON dmd.ticker = tnu.ticker
     WHERE dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND tnu.needs_update = 1
 ) AS metrics;

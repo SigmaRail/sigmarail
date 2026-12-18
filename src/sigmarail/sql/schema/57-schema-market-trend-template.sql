@@ -28,52 +28,18 @@ SETTINGS index_granularity = 8192;
 -- This script calculates the weekly market trend scorecard for the S&P 500 index.
 -- Expects ClickHouse parameters: chunk_start_date, chunk_end_date
 --
--- ENHANCED: Only processes dates where source data is newer than target data
--- This prevents unnecessary recalculation of trend template for dates that haven't changed
---
 -- CLOSED WEEKS ONLY: Aligns with weekly_metrics (Mon + 4 days <= max trading date).
 --
 DROP VIEW IF EXISTS xform_market_trend_template;
 
 CREATE VIEW IF NOT EXISTS xform_market_trend_template
-COMMENT '{"order":57,"target":"market_trend_template","sources":["weekly_metrics","daily_price_sequence"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":["SPY"],"reads":{"weekly_metrics":["lastupdated","close","sma30w","sma40w"],"daily_price_sequence":[],"market_trend_template":["lastupdated"]}}'
+COMMENT '{"order":57,"target":"market_trend_template","sources":["weekly_metrics","daily_price_sequence"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":["SPY"],"reads":{"weekly_metrics":["close","sma30w","sma40w"],"daily_price_sequence":[]}}'
 AS
 WITH
--- Check freshness per date - only process dates where source data is newer
-date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) as target_last_updated
-    FROM market_trend_template FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-    GROUP BY date
-),
--- Get source freshness per date
-source_date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) as source_last_updated
-    FROM weekly_metrics FINAL
-    WHERE ticker = 'SPY'
-      AND date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-    GROUP BY date
-),
--- Determine which dates need updating
-dates_needing_update AS (
-    SELECT
-        COALESCE(s.date, t.date) as date,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1  -- New date
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_date_freshness_check s
-    FULL OUTER JOIN date_freshness_check t ON s.date = t.date
-),
 -- 1. Get base data and calculate raw magnitudes.
 --    The state/duration chain below is path-dependent: a market-trend state can
 --    persist far longer than any read pad. Read the full SPY weekly history
---    (one ticker, ~1.9k rows) and apply the freshness filter at emit instead.
+--    (one ticker, ~1.9k rows) and apply the chunk range at emit instead.
 spy_weekly_data AS (
     SELECT
         date,
@@ -129,8 +95,8 @@ state_groups AS (
     FROM state_changes
 ),
 -- 5. Calculate the duration within each group over the FULL history — ClickHouse
---    evaluates window functions on the post-WHERE row set, so the emit-range and
---    freshness filters must live in the outer SELECT, not alongside the OVERs.
+--    evaluates window functions on the post-WHERE row set, so the emit-range
+--    filter must live in the outer SELECT, not alongside the OVERs.
 scored AS (
     SELECT
         date,
@@ -168,5 +134,4 @@ SELECT
     now() as lastupdated
 FROM scored
 WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-  AND date + toIntervalDay(4) <= (SELECT max(date) FROM daily_price_sequence FINAL)
-  AND date IN (SELECT date FROM dates_needing_update WHERE needs_update = 1);
+  AND date + toIntervalDay(4) <= (SELECT max(date) FROM daily_price_sequence FINAL);

@@ -22,6 +22,7 @@ from sigmarail import fingerprints as fpm
 from sigmarail import lineage
 from sigmarail.lineage_audit import audit
 from sigmarail.populate import CHUNK_SIZE_LADDER as LADDER
+from tests.support.query_size import SizeGuard
 
 pytestmark = pytest.mark.integration
 
@@ -70,9 +71,10 @@ def _create_database(admin, database, views):
     for table in SOURCES + TARGETS:
         admin.command(f"CREATE TABLE {database}.{table} AS {SOURCE_DB}.{table}")
     client = _connect(database)
-    schema = next(path for path in get_schema_files() if path.name == "211-schema-build_state.sql")
-    for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
-        client.command(statement)
+    for name in ("000-schema-lineage_work.sql", "211-schema-build_state.sql"):
+        schema = next(path for path in get_schema_files() if path.name == name)
+        for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
+            client.command(statement)
     for name, ddl in views.items():
         client.command(f"DROP VIEW IF EXISTS {name}")
         client.command(ddl)
@@ -111,7 +113,7 @@ def _populator(client, today=TODAY, hook=None, bodies=None):
     from sigmarail.populate import DataPopulator
 
     pop = DataPopulator()
-    pop.client = client
+    pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None  # keep the isolated client
     pop._refresh_screens = lambda: None  # no stored screens in this database
     pop._lineage_today = today
@@ -304,7 +306,7 @@ def test_split_rebuilds_only_the_split_ticker_and_the_dates_it_moves(db):
     recorder = _run(client)
     for target in TICKER_TARGETS:
         chunks = recorder.of(target)
-        assert chunks and all(c.tickers == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
     assert "daily_price_sequence" not in recorder.targets(), "it reads only sep's keys"
     breadth = recorder.of("broad_market_breadth")
     assert breadth, "breadth reads the split ticker's prices across tickers"
@@ -342,14 +344,14 @@ def _stopping_populator(client, step, target):
     if step == "partial_insert":
         real = DataPopulator._execute_transform_for_chunk_with_recovery.__get__(pop)
 
-        def partial(spec, start, end, size, merge_table=None, force_refresh=False):
+        def partial(spec, start, end, size, merge_table=None):
             if merge_table == target:
                 first, last = date.fromisoformat(start), date.fromisoformat(end)
                 real(spec, start, (first + (last - first) / 2).isoformat(), size,
-                     merge_table=merge_table, force_refresh=force_refresh)
+                     merge_table=merge_table)
                 recorder.stopped = True
                 raise RuntimeError(f"stopped part way through {target} (test)")
-            return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
+            return real(spec, start, end, size, merge_table=merge_table)
 
         pop._execute_transform_for_chunk_with_recovery = partial
     return pop, recorder
@@ -385,14 +387,14 @@ def test_a_manual_run_leaves_its_downstream_stale_for_the_next_run(db):
     ticker, first, last = _restated_ticker(client)
     _split(client, ticker, first + (last - first) / 2)
     manual = _run(client, metrics_to_process=["daily_metrics"], force_refresh=True, tickers=[ticker])
-    assert manual.targets() == {"daily_metrics"} and all(c.tickers == (ticker,) for c in manual.of("daily_metrics"))
+    assert manual.targets() == {"daily_metrics"} and all(_tickers(client, c) == (ticker,) for c in manual.of("daily_metrics"))
 
     stale = _stale(client)
     assert "daily_metrics" not in stale, "the manual run recorded its pieces"
     assert stale.get("daily_metrics_derived"), "what reads it is stale"
     nightly = _run(client)
     assert "daily_metrics" not in nightly.targets()
-    assert all(c.tickers == (ticker,) for c in nightly.of("daily_metrics_derived"))
+    assert all(_tickers(client, c) == (ticker,) for c in nightly.of("daily_metrics_derived"))
     _assert_matches_fresh(db)
 
 
@@ -408,7 +410,7 @@ def test_a_closeadj_change_stops_at_readers_that_do_not_read_it(db):
         parameters={"t": ticker, "d": last - timedelta(days=90)},
     )
     recorder = _run(client)
-    assert recorder.of("daily_metrics") and all(c.tickers == (ticker,) for c in recorder.of("daily_metrics"))
+    assert recorder.of("daily_metrics") and all(_tickers(client, c) == (ticker,) for c in recorder.of("daily_metrics"))
     assert "broad_market_breadth" not in recorder.targets(), "breadth reads close and its averages, not closeadj"
     assert "broad_market_constituents" not in recorder.targets()
     _assert_matches_fresh(db)
@@ -663,6 +665,14 @@ def _ladder_waits(waits):
     return [w for w in waits if w != DELETE_POLL_SECONDS]
 
 
+def _tickers(client, chunk):
+    """The tickers a chunk rebuilds, read from its rows in lineage_work; None for every ticker."""
+    if not chunk.scoped:
+        return None
+    rows = client.query(f"SELECT DISTINCT ticker FROM lineage_work WHERE {chunk.work.where()} ORDER BY ticker")
+    return tuple(row[0] for row in rows.result_rows)
+
+
 def _first_chunk(pop, target):
     return next(chunk for name, chunk in pop._lineage_hook.chunks if name == target)
 
@@ -684,7 +694,7 @@ def test_a_memory_failure_on_a_chunk_is_retried_and_the_run_completes(db, no_wai
     pop = _failing_run(client, failing)
 
     chunk = _first_chunk(pop, target)
-    assert chunk.tickers == ((ticker,) if one_ticker else None)
+    assert chunk.scoped is one_ticker
     days = (chunk.end - chunk.start).days + 1
     assert _smaller(days) is not None, f"a {days}-day chunk is split, not waited on"
     assert len(failing.failed) == 1
@@ -902,7 +912,7 @@ def test_a_chunk_that_still_fails_after_every_retry_writes_no_state_and_stays_st
         pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
 
     chunk = _first_chunk(pop, "daily_metrics")
-    assert chunk.tickers == (ticker,)
+    assert chunk.scoped
     days = (chunk.end - chunk.start).days + 1
     sizes = [days]
     while _smaller(sizes[-1]) is not None:

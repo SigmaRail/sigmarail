@@ -437,9 +437,6 @@ def piece_fingerprints(client, sql: str, settings: Optional[Mapping[str, object]
 #: close to a 2 GB limit on two threads (#415), so a source is read in slices of this many years.
 SOURCE_YEARS_PER_QUERY = 4
 
-#: Pieces deleted per statement when a source no longer has them.
-DELETE_PIECES_PER_STATEMENT = 500
-
 _DATE_TYPES = re.compile(r"^(Date|Date32)$")
 
 
@@ -587,18 +584,47 @@ def _stored_pieces(client, table: str, kind: str, where: str = "") -> Dict[tuple
     return {tuple(row[:3]): (row[3], dict(row[4])) for row in client.query(sql).result_rows}
 
 
-def _delete_pieces(client, table: str, kind: str, keys: Sequence[tuple]) -> None:
-    keys = list(keys)
-    for start in range(0, len(keys), DELETE_PIECES_PER_STATEMENT):
-        batch = keys[start:start + DELETE_PIECES_PER_STATEMENT]
-        tuples = ", ".join(
-            f"({quote_string(ticker)}, {_date_literal(first)}, {_date_literal(last)})"
-            for ticker, first, last in batch
-        )
-        client.command(
-            f"DELETE FROM build_state WHERE `table` = {quote_string(table)} AND kind = {quote_string(kind)} "
-            f"AND (ticker, period_start, period_end) IN ({tuples})"
-        )
+def _delete_pieces(client, table: str, kind: str, where: str = "") -> None:
+    """Delete the stored pieces of one kind, or those that match ``where``; no key list is sent."""
+    client.command(
+        f"DELETE FROM build_state WHERE `table` = {quote_string(table)} AND kind = {quote_string(kind)}"
+        + (f" AND ({where})" if where else "")
+    )
+
+
+def _piece_keys_sql(
+    table: str, kind: str, today: date, date_column: Optional[str], final: bool, where: str
+) -> str:
+    """SQL for the (ticker, period_start, period_end) of every piece the source has in ``where``."""
+    date_ident = quote_identifier(date_column or "date")
+    no_period = _date_literal(NO_PERIOD)
+    if kind == "ticker_period":
+        ticker, start, end = "toString(ticker)", period_start_sql(date_ident, today), period_end_sql("_period_start", today)
+    elif kind == "date":
+        ticker, start, end = "''", f"toDate({date_ident})", "_period_start"
+    elif kind == "ticker":
+        ticker, start, end = "toString(ticker)", no_period, no_period
+    else:
+        ticker, start, end = "''", no_period, no_period
+    inner = (
+        f"SELECT {ticker} AS _ticker, {start} AS _period_start FROM {quote_identifier(table)}"
+        f"{' FINAL' if final else ''}" + (f" WHERE {where}" if where else "")
+    )
+    return f"SELECT DISTINCT _ticker, _period_start, {end} AS _period_end FROM ({inner})"
+
+
+def _delete_vanished(
+    client, table: str, kind: str, today: date, date_column: Optional[str], final: bool,
+    where: str, state_where: str,
+) -> None:
+    """Delete the stored pieces in a slice that the source no longer has.
+
+    ClickHouse selects them: the pieces stored in ``state_where`` whose key the source's rows in
+    ``where`` do not give, so the statement stays small however many pieces vanished.
+    """
+    keys = _piece_keys_sql(table, kind, today, date_column, final, where)
+    condition = f"(ticker, period_start, period_end) NOT IN ({keys})"
+    _delete_pieces(client, table, kind, f"{state_where} AND {condition}" if state_where else condition)
 
 
 def partition_local_final(client, table: str, keys: Sequence[str], settings=None) -> bool:
@@ -747,10 +773,10 @@ def fingerprint_source(
     # Pieces of a kind the source no longer has (no reader needs its date pieces any more).
     for kind in PIECE_KINDS:
         if kind not in kinds:
-            unused = list(_stored_pieces(client, plan.table, kind))
+            unused = len(_stored_pieces(client, plan.table, kind))
             if unused:
-                _delete_pieces(client, plan.table, kind, unused)
-                stats.removed += len(unused)
+                _delete_pieces(client, plan.table, kind)
+                stats.removed += unused
 
     bounds = None
     if date_column:
@@ -793,7 +819,9 @@ def fingerprint_source(
                         column_names=list(FINGERPRINT_COLUMNS),
                     )
                 if removed:
-                    _delete_pieces(client, plan.table, name, removed)
+                    _delete_vanished(
+                        client, plan.table, name, today, date_column, final, where, state_where
+                    )
                 stats.checked += len(fresh)
                 stats.changed += len(changed)
                 stats.removed += len(removed)
@@ -803,7 +831,12 @@ def fingerprint_source(
         for name in slice_kinds:
             leftovers = [key for key in _stored_pieces(client, plan.table, name) if key not in seen[name]]
             if leftovers:
-                _delete_pieces(client, plan.table, name, leftovers)
+                # Every range read is one span (the chunks are contiguous): delete what lies outside it.
+                if chunks and chunks[0] is not None:
+                    lo, hi = _date_literal(chunks[0][0]), _date_literal(chunks[-1][1])
+                    _delete_pieces(client, plan.table, name, f"NOT (period_start BETWEEN {lo} AND {hi})")
+                else:
+                    _delete_pieces(client, plan.table, name)
                 stats.removed += len(leftovers)
     stats.seconds = time.monotonic() - started
     return stats

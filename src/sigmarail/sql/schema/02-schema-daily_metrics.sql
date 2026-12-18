@@ -65,10 +65,7 @@ SETTINGS index_granularity = 8192;
 -- RATIONALE:
 --   - Avoid dividend/spinoff adjustments distorting chart-based signals (breakouts/MAs/ATR) and keep
 --     indicator semantics consistent with the stored OHLCV series used for backtesting and execution.
--- Expects ClickHouse parameters: chunk_start_date, chunk_end_date
---
--- ENHANCED: Only processes tickers where source data is newer than target data
--- This prevents unnecessary recalculation of daily metrics for tickers that haven't changed
+-- Expects ClickHouse parameters: chunk_start_date, chunk_end_date, and the work_* numbers that name the chunk's tickers in lineage_work
 --
 DROP VIEW IF EXISTS xform_daily_metrics;
 
@@ -110,61 +107,12 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics (
     atr_21,
     atr_14_pct
 )
-COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","grain":"ticker","lookback":350,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","closeunadj","lastupdated"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj","closeunadj","lastupdated"],"daily_price_sequence":["trade_day_num"],"daily_metrics":["lastupdated"]}}'
+COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","grain":"ticker","lookback":350,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","closeunadj"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj","closeunadj"],"daily_price_sequence":["trade_day_num"]}}'
 AS
 -- This CTE is the core of the new, scalable lookback logic.
 -- It uses the global daily_price_sequence to determine the exact start date
 -- for a 350-trading-day lookback window.
 WITH
--- Check freshness per ticker - only process tickers where source data is newer
-ticker_freshness_check AS (
-    SELECT
-        dm.ticker,
-        count() as target_row_count,
-        max(dm.lastupdated) as target_last_updated
-    FROM daily_metrics dm FINAL
-    WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
-    GROUP BY dm.ticker
-),
--- Get source freshness per ticker using Sharadar's TICKERS labels. Accept both
--- legacy dataset codes and API request labels returned by current TICKERS data.
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM (
-        SELECT p.ticker, p.lastupdated
-        FROM sep AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN {chunk_start_date:String} AND toDate({chunk_end_date:String})
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
-        UNION ALL
-        SELECT p.ticker, p.lastupdated
-        FROM sfp AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN {chunk_start_date:String} AND toDate({chunk_end_date:String})
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
-    ) s
-    GROUP BY ticker
-),
--- Determine which tickers need updating
--- {force_refresh:UInt8}=1 bypasses per-ticker freshness (needed after split rewrites:
--- max(lastupdated) over a chunk can hide stale dates for the same ticker).
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN {force_refresh:UInt8} = 1 THEN 1
-            WHEN t.target_last_updated IS NULL THEN 1  -- New ticker
-            WHEN s.source_row_count > t.target_row_count THEN 1  -- Missing rows in target for this chunk
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
 lookback_window AS (
     SELECT
         -- Get the trade day number for the start of the current processing chunk.
@@ -224,7 +172,7 @@ price_data_with_adjustments AS (
         FROM sep AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
         WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
         SELECT
             p.ticker,
@@ -239,14 +187,10 @@ price_data_with_adjustments AS (
         FROM sfp AS p FINAL
         INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
         WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+          AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     ) p
     -- Join with the global trade day sequence (trade_day_num).
     JOIN daily_price_sequence s FINAL ON p.date = s.date
-    -- NEW: Only process tickers that need updating
-    WHERE p.ticker IN (
-        SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
-    )
 ),
 price_data_with_true_range AS (
     SELECT

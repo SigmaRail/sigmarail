@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-VIEW_FILE = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema" / "007-schema-daily_prices.sql"
+SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema"
+VIEW_FILE = SCHEMA / "007-schema-daily_prices.sql"
+WORK_FILE = SCHEMA / "000-schema-lineage_work.sql"
+ALL = ("AAA", "NOLB", "FUND", "DUAL", "ETFX", "OLDF")
+# The view reads its tickers from the populate's work table (ADR 0127): one chunk, numbered 1.
+WORK_ARGS = "work_build='t', work_target='daily_prices', work_round=1, work_chunk=1, work_parts=1, work_part=0"
 
 _SYNTHETIC = """
 CREATE TABLE tickers (ticker String, `table` String, lastupdated DateTime) ENGINE=ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);
@@ -37,11 +42,23 @@ def _view_sql() -> str:
     return text[text.index("CREATE VIEW"):]
 
 
-def _spine(scope: str = "1, scope_tickers=[]") -> dict:
+def _work(tickers) -> str:
+    """The work table, and the chunk that names ``tickers``."""
+    values = ", ".join(
+        f"('t', 'daily_prices', 1, 1, '{t}', '2024-01-01', '2024-12-31', 'test', '2024-01-01', '2024-12-31')"
+        for t in tickers
+    )
+    return (
+        WORK_FILE.read_text() + "\nINSERT INTO lineage_work (build_id, target, round, chunk_no, ticker, "
+        f"period_start, period_end, cause, chunk_start, chunk_end) VALUES {values};\n"
+    )
+
+
+def _spine(tickers=ALL) -> dict:
     query = (
-        _SYNTHETIC + _view_sql() + "\n"
+        _SYNTHETIC + _work(tickers) + _view_sql() + "\n"
         "SELECT ticker, source_table, count(), min(close), max(close) FROM xform_daily_prices("
-        "chunk_start_date='2024-01-01', chunk_end_date='2024-12-31', scope_all=" + scope + ") "
+        "chunk_start_date='2024-01-01', chunk_end_date='2024-12-31', " + WORK_ARGS + ") "
         "GROUP BY ticker, source_table ORDER BY ticker, source_table FORMAT TSV;"
     )
     out = subprocess.run(
@@ -70,8 +87,8 @@ def test_every_sep_and_sfp_row_is_in_the_spine_whatever_tickers_says():
 
 
 @_needs_local
-def test_a_scoped_refresh_keeps_the_same_routing():
-    rows = _spine("0, scope_tickers=['FUND','NOLB']")
+def test_a_chunk_of_some_tickers_keeps_the_same_routing():
+    rows = _spine(("FUND", "NOLB"))
     assert set(rows) == {("FUND", "SFP"), ("NOLB", "SEP")}
 
 
@@ -90,11 +107,11 @@ def test_the_spine_view_on_the_test_clickhouse(global_client):
     admin.command(f"CREATE DATABASE {database}")
     try:
         client = clickhouse_connect.get_client(host=host, port=port, username="default", password="", database=database)
-        for statement in split_sql_statements(_SYNTHETIC + _view_sql()):
+        for statement in split_sql_statements(_SYNTHETIC + _work(ALL) + _view_sql()):
             client.command(statement)
         rows = client.query(
             "SELECT ticker, source_table, count() FROM xform_daily_prices(chunk_start_date='2024-01-01', "
-            "chunk_end_date='2024-12-31', scope_all=1, scope_tickers=[]) GROUP BY ticker, source_table"
+            "chunk_end_date='2024-12-31', " + WORK_ARGS + ") GROUP BY ticker, source_table"
         ).result_rows
         client.close()
     finally:
