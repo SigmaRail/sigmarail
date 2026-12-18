@@ -53,14 +53,14 @@ SELECT
     p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj
 FROM sep AS p FINAL
 WHERE p.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+  AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
   -- A fund's row on a date SFP also has comes from SFP.
   AND NOT (
       p.ticker IN (SELECT ticker FROM tickers FINAL WHERE `table` IN ('SFP', 'funds'))
       AND (p.ticker, p.date) IN (
           SELECT ticker, date FROM sfp FINAL
           WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-            AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+            AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
       )
   )
 UNION ALL
@@ -72,13 +72,13 @@ SELECT
     p.open, p.high, p.low, p.close, p.volume, p.closeadj, p.closeunadj
 FROM sfp AS p FINAL
 WHERE p.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, p.ticker))
+  AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
   -- Any other ticker's row on a date SEP also has comes from SEP.
   AND NOT (
       p.ticker NOT IN (SELECT ticker FROM tickers FINAL WHERE `table` IN ('SFP', 'funds'))
       AND (p.ticker, p.date) IN (
           SELECT ticker, date FROM sep FINAL
           WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-            AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+            AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
       )
   );

@@ -112,7 +112,7 @@ SETTINGS index_granularity = 8192;
 -- sector ranks and art_cash_posture_disagree (per calendar period, by today's labels), and
 -- today's TICKERS name, sector and industry. Each is read from its period end, as before.
 -- Not point in time: they stay out of the version 3 catalog.
--- Expects ClickHouse params: chunk_start_date, chunk_end_date, force_refresh
+-- Expects ClickHouse params: chunk_start_date, chunk_end_date
 --
 DROP VIEW IF EXISTS xform_daily_fundamentals_restated;
 
@@ -211,67 +211,8 @@ CREATE VIEW IF NOT EXISTS xform_daily_fundamentals_restated (
     art_capex_to_ocf_sector_rank,
     art_cash_posture_disagree
 )
-COMMENT '{"order":26,"target":"daily_fundamentals_restated","sources":["daily_metrics","mrt","mrt_derived","mrq","mrq_derived","mry","mry_derived","ary_derived_restated","art_derived_restated","tickers"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated"],"mrt":["roa","roe","roic","revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","assetsavg","equityavg","invcapavg","currentratio","de","grossmargin","netmargin","ncfo","capex","depamor","fxusd","capex_abs","lastupdated"],"mrt_derived":["roa_yoy_growth","roe_yoy_growth","roic_yoy_growth","roa_industry_rank","roe_industry_rank","roic_industry_rank","roa_sector_rank","roe_sector_rank","roic_sector_rank","ocf_margin","fcf_margin","capex_to_ocf","fcf_to_ocf","capex_to_da","fcf_recon_gap","capex_yoy_growth","capex_vs_5y","capex_to_ocf_industry_rank","capex_to_ocf_sector_rank","cash_posture","lastupdated"],"mrq":["revenue","gp","ebit","ebitda","netinccmn","epsdil","grossmargin","netmargin","ebitdamargin","currentratio","de","fcf","lastupdated"],"mrq_derived":["grossmargin_industry_rank","grossmargin_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank","lastupdated"],"mry":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","dps","grossmargin","netmargin","ebitdamargin","lastupdated"],"mry_derived":["revenue_yoy_growth","revenue_yoy_growth_industry_rank","revenue_yoy_growth_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank","lastupdated"],"ary_derived_restated":["revenue_yoy_growth_industry_rank","revenue_yoy_growth_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank","lastupdated"],"art_derived_restated":["capex_to_ocf_industry_rank","capex_to_ocf_sector_rank","cash_posture_disagree","lastupdated"],"tickers":["name","sector","industry","ticker"],"daily_fundamentals_restated":["lastupdated"]}}'
+COMMENT '{"order":26,"target":"daily_fundamentals_restated","sources":["daily_metrics","mrt","mrt_derived","mrq","mrq_derived","mry","mry_derived","ary_derived_restated","art_derived_restated","tickers"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":[],"mrt":["roa","roe","roic","revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","assetsavg","equityavg","invcapavg","currentratio","de","grossmargin","netmargin","ncfo","capex","depamor","fxusd","capex_abs"],"mrt_derived":["roa_yoy_growth","roe_yoy_growth","roic_yoy_growth","roa_industry_rank","roe_industry_rank","roic_industry_rank","roa_sector_rank","roe_sector_rank","roic_sector_rank","ocf_margin","fcf_margin","capex_to_ocf","fcf_to_ocf","capex_to_da","fcf_recon_gap","capex_yoy_growth","capex_vs_5y","capex_to_ocf_industry_rank","capex_to_ocf_sector_rank","cash_posture"],"mrq":["revenue","gp","ebit","ebitda","netinccmn","epsdil","grossmargin","netmargin","ebitdamargin","currentratio","de","fcf"],"mrq_derived":["grossmargin_industry_rank","grossmargin_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank"],"mry":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","dps","grossmargin","netmargin","ebitdamargin"],"mry_derived":["revenue_yoy_growth","revenue_yoy_growth_industry_rank","revenue_yoy_growth_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank"],"ary_derived_restated":["revenue_yoy_growth_industry_rank","revenue_yoy_growth_sector_rank","netmargin_industry_rank","netmargin_sector_rank","ebitdamargin_industry_rank","ebitdamargin_sector_rank"],"art_derived_restated":["capex_to_ocf_industry_rank","capex_to_ocf_sector_rank","cash_posture_disagree"],"tickers":["name","sector","industry","ticker"]}}'
 AS
-WITH
-ticker_freshness_check AS (
-    SELECT
-        df.ticker,
-        count() as target_row_count,
-        max(df.lastupdated) as target_last_updated
-    FROM daily_fundamentals_restated df FINAL
-    WHERE df.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY df.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM (
-        SELECT ticker, lastupdated FROM daily_metrics FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mrt FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mrt_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mrq FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mrq_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mry FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM mry_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM ary_derived_restated FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM art_derived_restated FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    ) s
-    GROUP BY ticker
-),
--- {force_refresh:UInt8}=1 rewrites the chunk even when no source row is dated in it.
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN {force_refresh:UInt8} = 1 THEN 1
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-)
 SELECT
     dm.ticker AS ticker,
     dm.date AS date,
@@ -368,7 +309,6 @@ SELECT
     art_derived_restated.cash_posture_disagree AS art_cash_posture_disagree
 FROM daily_metrics dm FINAL
 INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON dm.ticker = t.ticker
-INNER JOIN tickers_needing_update tnu ON dm.ticker = tnu.ticker
 ASOF LEFT JOIN mrt FINAL ON dm.ticker = mrt.ticker AND dm.date >= mrt.date
 ASOF LEFT JOIN mrt_derived FINAL ON dm.ticker = mrt_derived.ticker AND dm.date >= mrt_derived.date
 ASOF LEFT JOIN mrq FINAL ON dm.ticker = mrq.ticker AND dm.date >= mrq.date
@@ -377,5 +317,4 @@ ASOF LEFT JOIN mry FINAL ON dm.ticker = mry.ticker AND dm.date >= mry.date
 ASOF LEFT JOIN mry_derived FINAL ON dm.ticker = mry_derived.ticker AND dm.date >= mry_derived.date
 ASOF LEFT JOIN ary_derived_restated FINAL ON dm.ticker = ary_derived_restated.ticker AND dm.date >= ary_derived_restated.date
 ASOF LEFT JOIN art_derived_restated FINAL ON dm.ticker = art_derived_restated.ticker AND dm.date >= art_derived_restated.date
-WHERE dm.date >= toDate({chunk_start_date:String}) AND dm.date <= toDate({chunk_end_date:String})
-AND tnu.needs_update = 1;
+WHERE dm.date >= toDate({chunk_start_date:String}) AND dm.date <= toDate({chunk_end_date:String});

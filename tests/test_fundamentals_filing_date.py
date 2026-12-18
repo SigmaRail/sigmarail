@@ -470,7 +470,7 @@ def _daily(filings, sessions, columns):
         SF1_DDL, DAILY_METRICS_DDL, _sessions("AAPL", sessions), *filings,
         fill(AS_REPORTED["arq"]), fill(AS_REPORTED["ary"]), fill(AS_REPORTED["art"]),
         fill(ARQ_DERIVED), fill(ARY_DERIVED), fill(ART_DERIVED),
-        fill(DAILY, params=", force_refresh=1"),
+        fill(DAILY),
     ]
     return {r[0]: r[1:] for r in rows(setup, f"SELECT date, {columns} FROM daily_fundamentals FINAL ORDER BY date")}
 
@@ -577,7 +577,7 @@ def test_the_restated_table_and_the_delivery_run_together():
         fill(AS_REPORTED["arq"]), fill(AS_REPORTED["ary"]), fill(AS_REPORTED["art"]),
         fill(ARQ_DERIVED), fill(ARY_DERIVED), fill(ART_DERIVED),
         fill("172-schema-ary_derived_restated.sql"), fill("173-schema-art_derived_restated.sql"),
-        fill(DAILY, params=", force_refresh=1"), fill(RESTATED, params=", force_refresh=1"),
+        fill(DAILY), fill(RESTATED),
         fill(DELIVERY),
     ]
     got = rows(setup, "SELECT date, arq_revenue, arq_datekey, mrt_roe, sector, art_capex_to_ocf_industry_rank "

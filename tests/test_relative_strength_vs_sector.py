@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from sigmarail.database import get_project_root
+from tests.support.lineage_work import create_lineage_work, work_params
 
 SEED_DATE = date(1990, 1, 5)
 CHUNK = ("1990-01-05", "1990-01-05")
@@ -37,6 +38,7 @@ def _transform_path() -> Path:
 @pytest.fixture(scope="module")
 def mart(global_client):
     client = global_client
+    create_lineage_work(client)
 
     all_tickers = tuple(SECA) + tuple(SECB) + tuple(SECT) + tuple(EXTRA)
     for table in ("relative_strength", "daily_metrics",
@@ -80,7 +82,8 @@ def mart(global_client):
     run_transform_file(
         client,
         _transform_path(),
-        {"chunk_start_date": CHUNK[0], "chunk_end_date": CHUNK[1], "scope_all": 1, "scope_tickers": [""]},
+        {"chunk_start_date": CHUNK[0], "chunk_end_date": CHUNK[1],
+         **work_params(client, all_tickers, *CHUNK)},
     )
     res = client.query(
         """
@@ -117,3 +120,18 @@ def test_null_perf_member_is_null_and_excluded(mart) -> None:
     # SA_NULLPERF excluded from the denominator: SecA still has exactly 6
     # non-NULL members (SA_A1..A6), keeping the floor and spread exact.
     assert _close(mart["SA_A3"], 40.0)
+
+
+def test_a_one_ticker_chunk_still_ranks_against_the_whole_sector(mart, global_client) -> None:
+    """The chunk names the tickers written; the percentile ranks every sector member (ADR 0127)."""
+    from sigmarail.transform_sql import _param_literal, parse_transform
+
+    spec = parse_transform(_transform_path().read_text(encoding="utf-8"), path=_transform_path())
+    params = {"chunk_start_date": CHUNK[0], "chunk_end_date": CHUNK[1],
+              **work_params(global_client, ["SA_A3"], *CHUNK)}
+    args = ", ".join(f"{p}={_param_literal(params[p], spec.param_types[p])}" for p in spec.param_names)
+    rows = global_client.query(
+        f"SELECT ticker, relative_strength_vs_sector FROM {spec.view_name}({args})"
+    ).result_rows
+    assert [r[0] for r in rows] == ["SA_A3"]
+    assert _close(rows[0][1], 40.0)

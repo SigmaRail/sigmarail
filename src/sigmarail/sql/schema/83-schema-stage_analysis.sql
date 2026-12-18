@@ -68,9 +68,6 @@ SETTINGS index_granularity = 8192;
 --   - This avoids dividend-adjustment artifacts in stage transitions and keeps behavior consistent with core OHLCV.
 --   - closeadj remains available as a passthrough field for analytics, but does not drive stage logic.
 --
--- ENHANCED: Only processes tickers where source data is newer than target data
--- This prevents unnecessary recalculation of stage analysis for tickers that haven't changed
---
 -- SMOOTHING & CHUNK LOOKBACK:
 --   - smoothed_allocation is a 5-day SMA of allocation_fraction, computed with a
 --     PARTITION BY ticker ORDER BY date ROWS BETWEEN 4 PRECEDING AND CURRENT ROW window.
@@ -96,7 +93,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_stage_analysis;
 
 CREATE VIEW IF NOT EXISTS xform_stage_analysis
-COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1,"grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":{"columns":["open","high","low","close","volume","closeadj","sma50d","sma200d","avg_vol_20d","atr_14"],"by":"date"},"weekly_metrics_derived":["sma30w_slope","sma50w_slope","stage_code"],"weekly_metrics":["sma10w","sma30w","sma50w"],"daily_metrics_derived":["sma200d_trend","sma50d_slope_20d","perf_1m","perf_3m","perf_6m","stage_code","stage_duration"],"relative_strength":["performance_3m","rs_rating"],"ticker_classification_daily":["sector"],"stage_analysis":["relative_strength_vs_sector"]}}'
+COMMENT '{"order":64,"target":"stage_analysis","sources":["daily_metrics","weekly_metrics_derived","weekly_metrics","daily_metrics_derived","relative_strength","ticker_classification_daily"],"chunk_size":"3m","do_not_merge_across_partitions_select_final":1,"grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":{"columns":["open","high","low","close","volume","closeadj","sma50d","sma200d","avg_vol_20d","atr_14"],"by":"date"},"weekly_metrics_derived":["sma30w_slope","sma50w_slope","stage_code"],"weekly_metrics":["sma10w","sma30w","sma50w"],"daily_metrics_derived":["sma200d_trend","sma50d_slope_20d","perf_1m","perf_3m","perf_6m","stage_code","stage_duration"],"relative_strength":{"columns":["performance_3m","rs_rating"],"by":"date"},"ticker_classification_daily":{"columns":["sector"],"by":"date"}}}'
 AS
 WITH
 chunk_stock_first AS (
@@ -104,7 +101,7 @@ chunk_stock_first AS (
     FROM daily_metrics FINAL
     WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -14)
                    AND toDate({chunk_end_date:String})
-                   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+                   AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     GROUP BY ticker
 ),
 weekly_derived_recent AS (
@@ -117,7 +114,7 @@ weekly_derived_recent AS (
     FROM weekly_metrics_derived FINAL
     WHERE date <= addDays(toDate({chunk_end_date:String}), -4)
       AND date >= addDays(toDate({chunk_start_date:String}), -25)
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ),
 weekly_derived_missing AS (
     SELECT stock.ticker
@@ -165,7 +162,7 @@ weekly_sma_recent AS (
     FROM weekly_metrics FINAL
     WHERE date <= addDays(toDate({chunk_end_date:String}), -4)
       AND date >= addDays(toDate({chunk_start_date:String}), -25)
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ),
 weekly_sma_missing AS (
     SELECT stock.ticker
@@ -194,6 +191,45 @@ weekly_sma_seed AS (
         WHERE date < addDays(toDate({chunk_start_date:String}), -25)
           AND ticker IN (SELECT ticker FROM weekly_sma_missing)
         GROUP BY ticker
+    )
+),
+-- Percentile of the ticker's 3m performance among its PIT sector peers
+-- (0-100). NULL when the sector is unclassified, when fewer than 5 sector
+-- members have perf_3m, or when the ticker's own perf_3m is NULL. ASC ordering
+-- puts NULL perfs last; the denominator counts only members with perf_3m so
+-- NULLs never stretch valid members' percentiles. Ranked over every ticker,
+-- whichever tickers the chunk writes. PIT sector labels: no lookahead from
+-- current-state tickers.
+sector_rank AS (
+    SELECT
+        ticker,
+        date,
+        if(
+            sector IS NULL OR sector = ''
+            OR countIf(performance_3m IS NOT NULL) OVER (PARTITION BY date, sector) < 5
+            OR performance_3m IS NULL,
+            NULL,
+            (row_number() OVER (PARTITION BY date, sector ORDER BY performance_3m ASC, ticker ASC) - 1)
+            / greatest(countIf(performance_3m IS NOT NULL) OVER (PARTITION BY date, sector) - 1, 1)
+            * 100
+        ) AS relative_strength_vs_sector
+    FROM (
+        SELECT dm.ticker AS ticker, dm.date AS date, rs.performance_3m AS performance_3m, cls.sector AS sector
+        FROM (
+            SELECT ticker, date
+            FROM daily_metrics FINAL
+            WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -14) AND toDate({chunk_end_date:String})
+        ) AS dm
+        LEFT JOIN (
+            SELECT ticker, date, performance_3m
+            FROM relative_strength FINAL
+            WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -14) AND toDate({chunk_end_date:String})
+        ) AS rs ON (dm.ticker = rs.ticker) AND (dm.date = rs.date)
+        ASOF LEFT JOIN (
+            SELECT ticker, date, sector
+            FROM ticker_classification_daily FINAL
+            WHERE date <= toDate({chunk_end_date:String})
+        ) AS cls ON (cls.ticker = dm.ticker) AND (dm.date >= cls.date)
     )
 ),
 weekly_sma_inputs AS (
@@ -353,24 +389,7 @@ SELECT
     -- sector members have perf_3m, or when the ticker's own perf_3m is NULL.
     -- ASC ordering puts NULL perfs last; the denominator counts only members
     -- with perf_3m so NULLs never stretch valid members' percentiles.
-    -- A ticker-scoped run (restated tickers before the refresh plan's action
-    -- date) sees only those tickers, so it keeps the stored percentile, which
-    -- a rescale of earlier history does not change (ADR 0032).
-    if({scope_all:UInt8} = 0,
-       stored_sa.relative_strength_vs_sector,
-       if(
-        cls.sector IS NULL OR cls.sector = ''
-        OR countIf(rs.performance_3m IS NOT NULL) OVER (PARTITION BY stock.date, cls.sector) < 5
-        OR rs.performance_3m IS NULL,
-        NULL,
-        (row_number() OVER (
-            PARTITION BY stock.date, cls.sector
-            ORDER BY rs.performance_3m ASC, stock.ticker ASC
-        ) - 1)
-        / greatest(countIf(rs.performance_3m IS NOT NULL) OVER (PARTITION BY stock.date, cls.sector) - 1, 1)
-        * 100
-       )
-    ) AS relative_strength_vs_sector,
+    sector_rank.relative_strength_vs_sector AS relative_strength_vs_sector,
 
     -- Compatibility duration fields now reflect the canonical detailed stage.
     toUInt16(least(coalesce(derived.stage_duration, 0), toUInt32(65535))) AS days_in_stage,
@@ -467,25 +486,12 @@ ASOF LEFT JOIN (
     ORDER BY ticker, available_date
 ) AS weekly_sma ON (stock.ticker = weekly_sma.ticker) AND (stock.date >= weekly_sma.available_date)
 LEFT JOIN relative_strength AS rs FINAL ON (stock.ticker = rs.ticker) AND (stock.date = rs.date)
-LEFT JOIN (
-    SELECT ticker, date, relative_strength_vs_sector
-    FROM stage_analysis FINAL
-    WHERE {scope_all:UInt8} = 0
-      AND has({scope_tickers:Array(String)}, ticker)
-      AND date BETWEEN addDays(toDate({chunk_start_date:String}), -14) AND toDate({chunk_end_date:String})
-) AS stored_sa ON (stock.ticker = stored_sa.ticker) AND (stock.date = stored_sa.date)
--- PIT sector labels for relative_strength_vs_sector (#168) — no lookahead
--- from current-state tickers.
-ASOF LEFT JOIN (
-    SELECT ticker, date, sector
-    FROM ticker_classification_daily FINAL
-    WHERE date <= toDate({chunk_end_date:String})
-) AS cls ON (cls.ticker = stock.ticker) AND (stock.date >= cls.date)
+LEFT JOIN sector_rank ON (stock.ticker = sector_rank.ticker) AND (stock.date = sector_rank.date)
 -- Read 10 trading-day lookback beyond the chunk so the 5-day smoothing window
 -- inside the subquery is always fully populated for the rows we actually INSERT.
 WHERE stock.date >= addDays(toDate({chunk_start_date:String}), -14)
   AND stock.date <= toDate({chunk_end_date:String})
-  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, stock.ticker))
+  AND stock.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ) AS scored
 -- Outer filter drops the lookback rows so only the real chunk range is inserted.
 WHERE scored.date >= toDate({chunk_start_date:String});

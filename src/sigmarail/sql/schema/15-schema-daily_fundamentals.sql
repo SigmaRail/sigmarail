@@ -95,7 +95,7 @@ SETTINGS index_granularity = 8192;
 -- session (session date > row date), and the base values of the filing that row names. With no
 -- filing before the session every field of the dimension is unknown. Reads no TICKERS label and
 -- no restated (MR) value: those are in daily_fundamentals_restated (rule 5).
--- Expects ClickHouse params: chunk_start_date, chunk_end_date, force_refresh
+-- Expects ClickHouse params: chunk_start_date, chunk_end_date
 --
 DROP VIEW IF EXISTS xform_daily_fundamentals;
 
@@ -176,61 +176,8 @@ CREATE VIEW IF NOT EXISTS xform_daily_fundamentals (
     art_grossmargin,
     art_netmargin
 )
-COMMENT '{"order":25,"target":"daily_fundamentals","sources":["daily_metrics","arq","arq_derived","ary","ary_derived","art","art_derived"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated"],"arq":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","grossmargin","netmargin","ebitdamargin","currentratio","de","date","reportperiod","lastupdated"],"arq_derived":["datekey","filings","revenue_growth_yoy","eps_growth_yoy","fcf_growth_yoy","netincome_growth_yoy","eps_growth_qoq","eps_acceleration_qoq","revenue_growth_qoq","revenue_acceleration_qoq","eps_acceleration_q2","eps_acceleration_q3","revenue_acceleration_q2","revenue_acceleration_q3","pmi_up_q2","pmi_up_q3","date","reportperiod","lastupdated"],"ary":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","dps","grossmargin","netmargin","ebitdamargin","currentratio","de","date","reportperiod","lastupdated"],"ary_derived":["datekey","filings","revenue_yoy_growth","eps_growth_yoy","eps_growth_3y_cagr","eps_acceleration_fy","revenue_growth_3y_cagr","revenue_acceleration_fy","date","reportperiod","lastupdated"],"art":["ncfo","capex","depamor","fxusd","capex_abs","fcf","revenue","roic","roe","currentratio","grossmargin","netmargin","date","reportperiod","lastupdated"],"art_derived":["datekey","filings","ocf_margin","fcf_margin","capex_to_ocf","fcf_to_ocf","capex_to_da","fcf_recon_gap","capex_yoy_growth","capex_vs_5y","cash_posture","date","reportperiod","lastupdated"],"daily_fundamentals":["lastupdated"]}}'
+COMMENT '{"order":25,"target":"daily_fundamentals","sources":["daily_metrics","arq","arq_derived","ary","ary_derived","art","art_derived"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":[],"arq":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","grossmargin","netmargin","ebitdamargin","currentratio","de","date","reportperiod"],"arq_derived":["datekey","filings","revenue_growth_yoy","eps_growth_yoy","fcf_growth_yoy","netincome_growth_yoy","eps_growth_qoq","eps_acceleration_qoq","revenue_growth_qoq","revenue_acceleration_qoq","eps_acceleration_q2","eps_acceleration_q3","revenue_acceleration_q2","revenue_acceleration_q3","pmi_up_q2","pmi_up_q3","date","reportperiod"],"ary":["revenue","gp","ebit","ebitda","netinccmn","epsdil","fcf","dps","grossmargin","netmargin","ebitdamargin","currentratio","de","date","reportperiod"],"ary_derived":["datekey","filings","revenue_yoy_growth","eps_growth_yoy","eps_growth_3y_cagr","eps_acceleration_fy","revenue_growth_3y_cagr","revenue_acceleration_fy","date","reportperiod"],"art":["ncfo","capex","depamor","fxusd","capex_abs","fcf","revenue","roic","roe","currentratio","grossmargin","netmargin","date","reportperiod"],"art_derived":["datekey","filings","ocf_margin","fcf_margin","capex_to_ocf","fcf_to_ocf","capex_to_da","fcf_recon_gap","capex_yoy_growth","capex_vs_5y","cash_posture","date","reportperiod"]}}'
 AS
-WITH
-ticker_freshness_check AS (
-    SELECT
-        df.ticker,
-        count() as target_row_count,
-        max(df.lastupdated) as target_last_updated
-    FROM daily_fundamentals df FINAL
-    WHERE df.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY df.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM (
-        SELECT ticker, lastupdated FROM daily_metrics FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM arq FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM arq_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM ary FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM ary_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM art FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        UNION ALL
-        SELECT ticker, lastupdated FROM art_derived FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    ) s
-    GROUP BY ticker
-),
--- {force_refresh:UInt8}=1 rewrites the chunk even when no source row is dated in it.
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN {force_refresh:UInt8} = 1 THEN 1
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-)
 SELECT
     dm.ticker AS ticker,
     dm.date AS date,
@@ -308,7 +255,6 @@ SELECT
     art.grossmargin AS art_grossmargin,
     art.netmargin AS art_netmargin
 FROM daily_metrics dm FINAL
-INNER JOIN tickers_needing_update tnu ON dm.ticker = tnu.ticker
 ASOF LEFT JOIN arq_derived FINAL ON dm.ticker = arq_derived.ticker AND dm.date > arq_derived.date
 LEFT JOIN arq FINAL ON arq.ticker = arq_derived.ticker AND arq.date = arq_derived.datekey AND arq.reportperiod = arq_derived.reportperiod
 ASOF LEFT JOIN ary_derived FINAL ON dm.ticker = ary_derived.ticker AND dm.date > ary_derived.date
@@ -316,5 +262,4 @@ LEFT JOIN ary FINAL ON ary.ticker = ary_derived.ticker AND ary.date = ary_derive
 ASOF LEFT JOIN art_derived FINAL ON dm.ticker = art_derived.ticker AND dm.date > art_derived.date
 LEFT JOIN art FINAL ON art.ticker = art_derived.ticker AND art.date = art_derived.datekey AND art.reportperiod = art_derived.reportperiod
 WHERE dm.date >= toDate({chunk_start_date:String}) AND dm.date <= toDate({chunk_end_date:String})
-AND tnu.needs_update = 1
 SETTINGS join_use_nulls = 1;

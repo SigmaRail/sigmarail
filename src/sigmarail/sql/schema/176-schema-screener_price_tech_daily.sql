@@ -400,19 +400,19 @@ FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
    AND dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
+   AND dmd.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN ema_daily AS ed FINAL
     ON dm.ticker = ed.ticker AND dm.date = ed.date
    AND ed.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR ed.ticker IN {scope_tickers:Array(String)})
+   AND ed.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN daily_prices AS dp FINAL
     ON dm.ticker = dp.ticker AND dm.date = dp.date
    AND dp.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dp.ticker))
+   AND dp.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN daily AS dly FINAL
     ON dm.ticker = dly.ticker AND dm.date = dly.date
    AND dly.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dly.ticker))
+   AND dly.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN (
     -- 40 calendar days of preload give every row in the chunk a full 20-session window.
     SELECT
@@ -423,7 +423,7 @@ LEFT JOIN (
         ) AS adv20_dollar
     FROM daily_metrics FINAL
     WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -40) AND toDate({chunk_end_date:String})
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ) AS dv
     ON dm.ticker = dv.ticker AND dm.date = dv.date
 LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
@@ -438,7 +438,7 @@ ASOF LEFT JOIN (
     SELECT ticker, date, sector, industry, exchange, category, famaindustry, sicsector, sicindustry, observed_on
     FROM ticker_classification_daily FINAL
     WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     UNION ALL
     SELECT
         ticker,
@@ -453,7 +453,7 @@ ASOF LEFT JOIN (
         argMax(observed_on, (date, lastupdated)) AS last_observed_on
     FROM ticker_classification_daily
     WHERE date < toDate({chunk_start_date:String})
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     GROUP BY ticker
 ) AS c
     ON c.ticker = dm.ticker AND dm.date >= c.date
@@ -495,13 +495,13 @@ LEFT JOIN (
 LEFT JOIN relative_strength AS rs FINAL
     ON dm.ticker = rs.ticker AND dm.date = rs.date
    AND rs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, rs.ticker))
+   AND rs.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN industry_group_strength AS igs FINAL
     ON dm.date = igs.date AND c.sicindustry = igs.industry
    AND igs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 LEFT JOIN minervini_trend_template AS mttt FINAL
     ON dm.ticker = mttt.ticker AND dm.date = mttt.date
    AND mttt.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, mttt.ticker))
+   AND mttt.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker));
+  AND dm.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}));

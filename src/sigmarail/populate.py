@@ -33,7 +33,8 @@ from sigmarail.config import (
     get_database_config,
     get_project_root,
 )
-from sigmarail.build_id import BUILD_ID_COLUMN, new_build_id
+from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text, new_build_id
+from sigmarail.fingerprints import quote_string
 from sigmarail.transform_sql import (
     TransformSpec,
     chunk_insert_sql,
@@ -170,8 +171,11 @@ class DataPopulator:
     # Before the earliest SEP/SFP session (1997-12-31); a full-history
     # refresh starts here.
     FULL_HISTORY_START = '1997-01-01'
-    # Ticker list for the chunk being run; None means every ticker.
-    _chunk_scope: Optional[List[str]] = None
+    # The chunk being run, as the work_* view parameters naming its rows in lineage_work
+    # (ADR 0127); None for a transform that takes no ticker scope.
+    _work: Optional[Dict[str, Any]] = None
+    # A memory failure splits a chunk's tickers by hash into at most this many parts.
+    MAX_HASH_PARTS = 64
     # Read transform definitions from source files instead of the catalog
     # (--plan, which must not register views).
     use_file_specs = False
@@ -210,7 +214,7 @@ class DataPopulator:
         self.client = get_client()
         if not self.client:
             raise RuntimeError(f"Failed to get ClickHouse client for mode '{app_config.mode}'")
-        self._chunk_scope = None
+        self._work = None
         self.use_file_specs = False
         # Written into every row this run inserts (ADR 0068 rule 10).
         self.build_id = new_build_id()
@@ -357,28 +361,19 @@ class DataPopulator:
         sql_or_spec,
         chunk_start: str,
         chunk_end: str,
-        *,
-        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         params: Dict[str, Any] = {
             'chunk_start_date': chunk_start,
             'chunk_end_date': chunk_end,
         }
-        if isinstance(sql_or_spec, TransformSpec):
-            declares_force_refresh = (
-                'force_refresh' in sql_or_spec.param_names
-                if sql_or_spec.shape == 'view'
-                else '{force_refresh' in sql_or_spec.body
-            )
-            if declares_force_refresh:
-                params['force_refresh'] = 1 if force_refresh else 0
-            if 'scope_tickers' in sql_or_spec.param_names:
-                scoped = self._chunk_scope is not None
-                params['scope_all'] = 0 if scoped else 1
-                # A non-empty placeholder keeps the literal typed as Array(String).
-                params['scope_tickers'] = list(self._chunk_scope) if scoped else ['']
-        elif '{force_refresh' in sql_or_spec:
-            params['force_refresh'] = 1 if force_refresh else 0
+        if isinstance(sql_or_spec, TransformSpec) and 'work_chunk' in sql_or_spec.param_names:
+            # The view reads its tickers from lineage_work by these numbers (ADR 0127 rule 3).
+            if self._work is None:
+                raise ValueError(
+                    f"{self._transform_label(sql_or_spec)} reads its tickers from lineage_work; "
+                    "it runs only as a planned chunk"
+                )
+            params.update(self._work)
         return params
 
     def _chunk_dates_already_populated(
@@ -718,7 +713,7 @@ class DataPopulator:
         for attempt in range(len(waits) + 1):
             try:
                 logger.debug(f"    Executing SQL: {label} (no parameters)")
-                params = self._chunk_sql_params(sql_or_spec, '', '', force_refresh=True)
+                params = self._chunk_sql_params(sql_or_spec, '', '')
                 sql_content = self._transform_run_sql(sql_or_spec, params)
                 self.client.command(sql_content, settings=self._populate_query_settings(sql_or_spec))
                 logger.info(f"    Successfully executed: {label}")
@@ -859,7 +854,13 @@ class DataPopulator:
     def _chunk_text(self, sql_or_spec, chunk_start: str, chunk_end: str) -> str:
         """``daily_metrics, 2020-05-15 to 2020-05-21 (7 days, 120 tickers)`` for cause lines."""
         days = (_to_date(chunk_end) - _to_date(chunk_start)).days + 1
-        tickers = "all tickers" if self._chunk_scope is None else f"{len(self._chunk_scope):,} tickers"
+        work = self._work
+        if work is None:
+            tickers = "all tickers"
+        else:
+            tickers = f"work round {work['work_round']} chunk {work['work_chunk']}"
+            if work['work_parts'] > 1:
+                tickers += f", ticker part {work['work_part'] + 1} of {work['work_parts']}"
         return (f"{self._table_name(sql_or_spec)}, {chunk_start} to {chunk_end} "
                 f"({days} {'day' if days == 1 else 'days'}, {tickers})")
 
@@ -938,7 +939,6 @@ class DataPopulator:
         chunk_end: str,
         original_chunk_size: int,
         merge_table: Optional[str] = None,
-        force_refresh: bool = False,
         _server_restarts: int = 0,
     ) -> bool:
         """Execute a SQL transform for a specific chunk with error recovery.
@@ -947,9 +947,7 @@ class DataPopulator:
         If the server goes away, wait for it and run the chunk again from the top (#379).
         """
         label = self._transform_label(sql_or_spec)
-        params = self._chunk_sql_params(
-            sql_or_spec, chunk_start, chunk_end, force_refresh=force_refresh
-        )
+        params = self._chunk_sql_params(sql_or_spec, chunk_start, chunk_end)
         sql_content = self._transform_run_sql(sql_or_spec, params)
         # View shape renders params as view-invocation literals — no client-side
         # substitution. Legacy insert shape still uses server parameters.
@@ -989,7 +987,7 @@ class DataPopulator:
                     return False
                 return self._execute_transform_for_chunk_with_recovery(
                     sql_or_spec, chunk_start, chunk_end, original_chunk_size,
-                    merge_table=merge_table, force_refresh=force_refresh,
+                    merge_table=merge_table,
                     _server_restarts=_server_restarts + 1,
                 )
 
@@ -1005,15 +1003,13 @@ class DataPopulator:
                 self._release_memory()
                 time.sleep(3)  # Allow cleanup to complete
 
-                if self._ticker_separable(sql_or_spec):
-                    scope = (list(self._chunk_scope) if self._chunk_scope is not None
-                             else self._source_tickers(chunk_start, chunk_end))
-                    if len(scope) > 1:
-                        self.retries += 1
-                        return self._execute_transform_with_ticker_halves(
-                            sql_or_spec, chunk_start, chunk_end, original_chunk_size, scope,
-                            merge_table=merge_table, force_refresh=force_refresh,
-                        )
+                if self._work is not None and self._work['work_parts'] < self.MAX_HASH_PARTS \
+                        and self._work_part_tickers() > 1:
+                    self.retries += 1
+                    return self._execute_transform_in_hash_parts(
+                        sql_or_spec, chunk_start, chunk_end, original_chunk_size,
+                        merge_table=merge_table,
+                    )
 
                 smaller_chunk_size = self._get_smaller_chunk_size(original_chunk_size)
 
@@ -1029,7 +1025,6 @@ class DataPopulator:
                         chunk_start,
                         chunk_end,
                         smaller_chunk_size,
-                        force_refresh=force_refresh,
                     )
                 else:
                     # Already at 1-day chunks - can't reduce further, must retry with delays
@@ -1098,64 +1093,142 @@ class DataPopulator:
         return False
 
     def _ticker_separable(self, sql_or_spec) -> bool:
-        """A per-ticker transform that takes a ticker scope: its rows for a set of tickers
-        are the same whether they are written together or in parts (ADR 0031 grains)."""
+        """A per-ticker transform that reads its tickers from lineage_work: its rows for a set
+        of tickers are the same whether they are written together or in parts (ADR 0031 grains)."""
         return (
             isinstance(sql_or_spec, TransformSpec)
             and transform_grain(sql_or_spec.config) == 'ticker'
-            and 'scope_tickers' in sql_or_spec.param_names
+            and 'work_chunk' in sql_or_spec.param_names
         )
 
-    def _source_tickers(self, start: str, end: str) -> List[str]:
-        """Every SEP/SFP ticker with a row within a margin of ``[start, end]``.
-
-        A superset of the tickers a per-ticker transform writes on those dates: its rows
-        come from the ticker's own sessions (a weekly row is dated by its Monday).
-        """
-        result = self.client.query(
-            "SELECT DISTINCT ticker FROM ("
-            " SELECT ticker FROM sep WHERE date BETWEEN {lo:Date} AND {hi:Date}"
-            " UNION ALL SELECT ticker FROM sfp WHERE date BETWEEN {lo:Date} AND {hi:Date}"
-            ") ORDER BY ticker",
-            parameters={
-                'lo': _to_date(start) - timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
-                'hi': _to_date(end) + timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
-            },
+    def _work_where(self, work: Dict[str, Any]) -> str:
+        return (
+            f"build_id = {quote_string(work['work_build'])} AND target = {quote_string(work['work_target'])} "
+            f"AND round = {int(work['work_round'])} AND chunk_no = {int(work['work_chunk'])} "
+            f"AND cityHash64(ticker) % {int(work['work_parts'])} = {int(work['work_part'])}"
         )
-        return [str(row[0]) for row in result.result_rows]
 
-    def _execute_transform_with_ticker_halves(
+    def _work_part_tickers(self) -> int:
+        """Tickers in the running chunk's part."""
+        return int(self.client.query(
+            f"SELECT uniqExact(ticker) FROM lineage_work WHERE {self._work_where(self._work)}"
+        ).result_rows[0][0])
+
+    def _execute_transform_in_hash_parts(
         self,
         sql_or_spec,
         chunk_start: str,
         chunk_end: str,
         chunk_size: int,
-        scope: List[str],
         merge_table: Optional[str] = None,
-        force_refresh: bool = False,
     ) -> bool:
-        """After a memory error, run the same dates for each half of the tickers (#238).
+        """After a memory error, run the same dates for each half of the chunk's tickers (#238).
 
-        Memory falls with the ticker count; a date split would leave every ticker's
-        lookback in each part. One ticker that still fails falls back to date splitting.
+        The halves are hash parts (ADR 0127 rule 5): a part ``p`` of ``n`` splits into parts
+        ``p`` and ``p + n`` of ``2n``, so no ticker list is sent. Memory falls with the ticker
+        count; a date split would leave every ticker's lookback in each part. A part of one
+        ticker that still fails falls back to date splitting.
         """
-        middle = len(scope) // 2
+        outer = self._work
+        parts, part = outer['work_parts'], outer['work_part']
         populate_retry.say(
             f"    🔄 Retrying {self._table_name(sql_or_spec)} {chunk_start} to {chunk_end} "
-            f"in two halves of {middle:,} and {len(scope) - middle:,} tickers."
+            f"in two halves of its tickers (parts {part + 1} and {part + parts + 1} of {2 * parts})."
         )
-        outer = self._chunk_scope
         try:
-            for half in (scope[:middle], scope[middle:]):
-                self._chunk_scope = half
+            for half in (part, part + parts):
+                self._work = {**outer, 'work_parts': 2 * parts, 'work_part': half}
                 if not self._execute_transform_for_chunk_with_recovery(
-                    sql_or_spec, chunk_start, chunk_end, chunk_size,
-                    merge_table=merge_table, force_refresh=force_refresh,
+                    sql_or_spec, chunk_start, chunk_end, chunk_size, merge_table=merge_table,
                 ):
                     return False
         finally:
-            self._chunk_scope = outer
+            self._work = outer
         return True
+
+    def _run_work_chunks(
+        self,
+        spec,
+        label: str,
+        chunks: Sequence[Tuple[str, str]],
+        days: int,
+        merge_table: Optional[str],
+        *,
+        tickers: Optional[Sequence[str]] = None,
+        batch: Optional[int] = None,
+        cause: str = 'plain',
+    ) -> None:
+        """Run date ``chunks`` of a transform outside the lineage driver (ADR 0127 rule 7).
+
+        A transform that reads its tickers from lineage_work gets its pieces there first: one
+        survey row per ticker (``tickers``, or every SEP/SFP ticker near the dates), then one
+        planned row per ticker and date chunk, numbered by ``batch`` tickers per chunk. Each
+        chunk then runs by its number. Any other transform runs the dates as they are.
+        """
+        if not chunks:
+            return
+        if not self._ticker_separable(spec):
+            for chunk_start, chunk_end in chunks:
+                logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
+                if not self._execute_transform_for_chunk_with_recovery(
+                    spec, chunk_start, chunk_end, days, merge_table=merge_table,
+                ):
+                    raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+            return
+        build, target = build_id_text(self.build_id), spec.target
+        survey = lineage.next_round(self.client, build, target)
+        lo, hi = _to_date(chunks[0][0]), _to_date(chunks[-1][1])
+        columns = ['build_id', 'target', 'round', 'chunk_no', 'ticker', 'period_start', 'period_end',
+                   'cause', 'chunk_start', 'chunk_end']
+        if tickers is not None:
+            # Tickers a person typed or the refresh plan found: sent as data, not query text.
+            self.client.insert('lineage_work', [
+                [build, target, survey, 0, str(t), lo, hi, cause, lo, hi] for t in sorted(set(tickers))
+            ], column_names=columns)
+        else:
+            margin = timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS)
+            self.client.command(
+                f"INSERT INTO lineage_work ({', '.join(columns)}) "
+                f"SELECT {quote_string(build)}, {quote_string(target)}, {survey}, 0, ticker, "
+                f"toDate('{lo}'), toDate('{hi}'), {quote_string(cause)}, toDate('{lo}'), toDate('{hi}') "
+                "FROM (SELECT DISTINCT ticker FROM ("
+                f" SELECT ticker FROM sep WHERE date BETWEEN toDate('{lo - margin}') AND toDate('{hi + margin}')"
+                f" UNION ALL SELECT ticker FROM sfp WHERE date BETWEEN toDate('{lo - margin}') AND toDate('{hi + margin}')))"
+            )
+        survey_where = lineage.work_where(build, target, survey)
+        count = int(self.client.query(
+            f"SELECT uniqExact(ticker) FROM lineage_work WHERE {survey_where}"
+        ).result_rows[0][0])
+        if not count:
+            logger.info("  %s: no tickers to run", label)
+            return
+        per = batch or count
+        batches = -(-count // per)
+        planned = survey + 1
+        for n, (chunk_start, chunk_end) in enumerate(chunks):
+            self.client.command(
+                f"INSERT INTO lineage_work ({', '.join(columns)}) "
+                f"SELECT {quote_string(build)}, {quote_string(target)}, {planned}, "
+                f"{n * batches + 1} + intDiv(row_number() OVER (ORDER BY ticker) - 1, {per}), ticker, "
+                f"toDate('{chunk_start}'), toDate('{chunk_end}'), {quote_string(cause)}, "
+                f"toDate('{chunk_start}'), toDate('{chunk_end}') "
+                f"FROM (SELECT DISTINCT ticker FROM lineage_work WHERE {survey_where})"
+            )
+        logger.info("  %s: %s ticker(s) in %s batch(es) over %s date chunk(s)", label, count, batches, len(chunks))
+        for no in range(1, len(chunks) * batches + 1):
+            chunk_start, chunk_end = chunks[(no - 1) // batches]
+            work = lineage.Work(build, target, planned, no)
+            logger.info("    Chunk %s: %s to %s", no, chunk_start, chunk_end)
+            self._work = work.params()
+            try:
+                ok = self._execute_transform_for_chunk_with_recovery(
+                    spec, chunk_start, chunk_end, days, merge_table=merge_table,
+                )
+            finally:
+                self._work = None
+            if not ok:
+                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+            lineage.mark_done(self.client, work)
 
     def _run_all_tickers(
         self,
@@ -1165,7 +1238,6 @@ class DataPopulator:
         end: str,
         chunk_size_days: int,
         merge_table: Optional[str],
-        force_refresh: bool,
     ) -> bool:
         """Run ``[start, end]`` for every ticker in ticker batches over long chunks, if it pays.
 
@@ -1176,26 +1248,11 @@ class DataPopulator:
             return False
         if (_to_date(end) - _to_date(start)).days < self.BATCHED_RANGE_DAYS:
             return False
-        tickers = self._source_tickers(start, end)
         days = self._scoped_chunk_days(spec, chunk_size_days)
-        batches = [tickers[b:b + self.SCOPED_TICKER_BATCH] for b in range(0, len(tickers), self.SCOPED_TICKER_BATCH)]
-        logger.info(
-            "  %s: all %s ticker(s) %s to %s in %s batch(es), %s-day chunks",
-            label, len(tickers), start, end, len(batches), days,
+        self._run_work_chunks(
+            spec, label, self._determine_processing_chunks(start, end, days), days, merge_table,
+            batch=self.SCOPED_TICKER_BATCH,
         )
-        for n, batch in enumerate(batches, 1):
-            self._chunk_scope = batch
-            try:
-                for chunk_start, chunk_end in self._determine_processing_chunks(start, end, days):
-                    logger.info("    Batch %s/%s (%s tickers), chunk %s to %s",
-                                n, len(batches), len(batch), chunk_start, chunk_end)
-                    if not self._execute_transform_for_chunk_with_recovery(
-                        spec, chunk_start, chunk_end, days,
-                        merge_table=merge_table, force_refresh=force_refresh,
-                    ):
-                        raise Exception(f"Failed to execute {label} for batch {n}, chunk {chunk_start} to {chunk_end}")
-            finally:
-                self._chunk_scope = None
         return True
 
     def _execute_transform_with_smaller_chunks(
@@ -1204,7 +1261,6 @@ class DataPopulator:
         chunk_start: str,
         chunk_end: str,
         smaller_chunk_size: int,
-        force_refresh: bool = False,
     ) -> bool:
         """Execute a transform by breaking it into smaller chunks."""
         try:
@@ -1220,7 +1276,6 @@ class DataPopulator:
                     small_chunk_end,
                     smaller_chunk_size,
                     merge_table=self._transform_target_table(sql_or_spec),
-                    force_refresh=force_refresh,
                 ):
                     return False
 
@@ -1644,7 +1699,7 @@ class DataPopulator:
             self.run_specs = list(sql_files)
             explicit_start = start_date
             manual = bool(explicit_start or force_refresh)
-            self._chunk_scope = None
+            self._work = None
             self._manual_scope = sorted(set(tickers)) if tickers else None
             if self._manual_scope:
                 if not manual:
@@ -1652,7 +1707,7 @@ class DataPopulator:
                 unscoped = [
                     self._transform_label(spec) for spec in sql_files
                     if transform_grain(spec.config) != 'ticker'
-                    or 'scope_tickers' not in getattr(spec, 'param_names', ())
+                    or 'work_chunk' not in getattr(spec, 'param_names', ())
                     or self._get_chunk_size_for_transform(spec) is None
                 ]
                 if unscoped:
@@ -1885,26 +1940,17 @@ class DataPopulator:
         if scope:
             # A ticker-scoped repair: few tickers, so long date chunks.
             scoped_days = self._scoped_chunk_days(spec, chunk_size_days)
-            for b in range(0, len(scope), self.SCOPED_TICKER_BATCH):
-                self._chunk_scope = scope[b:b + self.SCOPED_TICKER_BATCH]
-                try:
-                    for chunk_start, chunk_end in self._determine_processing_chunks(file_start, end_date, scoped_days):
-                        logger.info("    Processing %s ticker(s), chunk %s to %s",
-                                    len(self._chunk_scope), chunk_start, chunk_end)
-                        if not self._execute_transform_for_chunk_with_recovery(
-                            spec, chunk_start, chunk_end, scoped_days,
-                            merge_table=merge_table, force_refresh=True,
-                        ):
-                            raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
-                finally:
-                    self._chunk_scope = None
+            self._run_work_chunks(
+                spec, label, self._determine_processing_chunks(file_start, end_date, scoped_days),
+                scoped_days, merge_table, tickers=scope, batch=self.SCOPED_TICKER_BATCH, cause='manual',
+            )
             self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
             return
 
         # A forced refresh rewrites every chunk, so long ranges can run in ticker batches.
         if force_refresh and self._run_all_tickers(
-            spec, label, file_start, end_date, chunk_size_days, merge_table, force_refresh,
+            spec, label, file_start, end_date, chunk_size_days, merge_table,
         ):
             self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
@@ -1912,6 +1958,7 @@ class DataPopulator:
 
         chunks = self._determine_processing_chunks(file_start, end_date, chunk_size_days)
         logger.info(f"  Processing {label} in {len(chunks)} chunks of {chunk_size_days} days")
+        todo = []
         for chunk_start, chunk_end in chunks:
             if (
                 not force_refresh
@@ -1923,16 +1970,9 @@ class DataPopulator:
                     f"({merge_table} already has trading days in range)"
                 )
                 continue
-            logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
-            if not self._execute_transform_for_chunk_with_recovery(
-                spec,
-                chunk_start,
-                chunk_end,
-                chunk_size_days,
-                merge_table=merge_table,
-                force_refresh=force_refresh,
-            ):
-                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+            todo.append((chunk_start, chunk_end))
+        self._run_work_chunks(spec, label, todo, chunk_size_days, merge_table,
+                              cause='manual' if force_refresh else 'plain')
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
 
@@ -2066,37 +2106,19 @@ class DataPopulator:
             # calendar period: weekly_metrics reads its sources only up to
             # the Monday of chunk_end, so the last full week before a Monday
             # date_start was written from that Monday alone (#402).
-            scoped_end = end_date
             scoped_chunk_days = self._scoped_chunk_days(spec, chunk_size_days)
-            for b in range(0, len(ticker_scope), self.SCOPED_TICKER_BATCH):
-                batch = ticker_scope[b:b + self.SCOPED_TICKER_BATCH]
-                self._chunk_scope = batch
-                try:
-                    for chunk_start, chunk_end in self._determine_processing_chunks(
-                        history_start, scoped_end, scoped_chunk_days
-                    ):
-                        logger.info(
-                            "    Processing %s restated ticker(s), chunk %s to %s",
-                            len(batch), chunk_start, chunk_end,
-                        )
-                        if not self._execute_transform_for_chunk_with_recovery(
-                            spec, chunk_start, chunk_end, scoped_chunk_days,
-                            merge_table=merge_table, force_refresh=True,
-                        ):
-                            raise Exception(
-                                f"Failed to execute {label} for restated tickers, chunk {chunk_start} to {chunk_end}"
-                            )
-                finally:
-                    self._chunk_scope = None
+            self._run_work_chunks(
+                spec, label,
+                self._determine_processing_chunks(history_start, end_date, scoped_chunk_days),
+                scoped_chunk_days, merge_table, tickers=ticker_scope, batch=self.SCOPED_TICKER_BATCH,
+                cause='restated',
+            )
 
-        if not self._run_all_tickers(spec, label, date_start, end_date, chunk_size_days, merge_table, True):
-            for chunk_start, chunk_end in self._determine_processing_chunks(date_start, end_date, chunk_size_days):
-                logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
-                if not self._execute_transform_for_chunk_with_recovery(
-                    spec, chunk_start, chunk_end, chunk_size_days,
-                    merge_table=merge_table, force_refresh=True,
-                ):
-                    raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        if not self._run_all_tickers(spec, label, date_start, end_date, chunk_size_days, merge_table):
+            self._run_work_chunks(
+                spec, label, self._determine_processing_chunks(date_start, end_date, chunk_size_days),
+                chunk_size_days, merge_table,
+            )
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
 

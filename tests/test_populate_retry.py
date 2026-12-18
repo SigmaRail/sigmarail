@@ -55,7 +55,7 @@ def test_a_transform_file_is_named_by_the_table_it_writes(tmp_path):
     path = tmp_path / "90-xform_breadth.sql"
     path.write_text("-- @transform-config\n-- target: breadth_target\n\nINSERT INTO breadth_target SELECT 1\n")
     populator = DataPopulator.__new__(DataPopulator)
-    populator._chunk_scope = None
+    populator._work = None
 
     assert populator._table_name(path) == "breadth_target"
     assert populator._chunk_text(path, "2024-01-01", "2024-01-07") == (

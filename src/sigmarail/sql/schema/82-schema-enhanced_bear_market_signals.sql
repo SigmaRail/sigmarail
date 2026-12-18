@@ -22,9 +22,6 @@ COMMENT 'Enhanced bear market detection with severity levels and diagnostic info
 -- Enhanced Bear Market Classification Implementation V2
 -- This transform adds more sophisticated bear market detection with better confirmation logic
 --
--- ENHANCED: Only processes dates where source data is newer than target data
--- This prevents unnecessary recalculation of bear market signals for dates that haven't changed
---
 -- NORMALIZATION POLICY (Option A):
 --   - Bear market classification uses split-adjusted SPY close (daily_metrics.close) vs split-adjusted SMAs.
 --   - This avoids dividend-adjustment artifacts in regime thresholds and keeps behavior consistent with core technicals.
@@ -40,40 +37,8 @@ CREATE VIEW IF NOT EXISTS xform_enhanced_bear_market_signals (
     primary_condition,
     confirmation_conditions
 )
-COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":["SPY"],"reads":{"daily_metrics":["lastupdated","close","sma200d"],"daily_metrics_derived":["lastupdated","sma50d_trend","sma200d_trend","sma50d_slope_20d"],"broad_market_breadth":["pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"],"enhanced_bear_market_signals":["lastupdated"]}}'
+COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":["SPY"],"reads":{"daily_metrics":["close","sma200d"],"daily_metrics_derived":["sma50d_trend","sma200d_trend","sma50d_slope_20d"],"broad_market_breadth":["pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"]}}'
 AS
-WITH
--- Check freshness per date - only process dates where source data is newer
-date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) as target_last_updated
-    FROM enhanced_bear_market_signals FINAL
-    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY date
-),
--- Get source freshness per date
-source_date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) as source_last_updated
-    FROM daily_metrics FINAL
-    WHERE ticker = 'SPY'
-      AND date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY date
-),
--- Determine which dates need updating
-dates_needing_update AS (
-    SELECT
-        COALESCE(s.date, t.date) as date,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1  -- New date
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_date_freshness_check s
-    FULL OUTER JOIN date_freshness_check t ON s.date = t.date
-)
 SELECT
     spy.date AS date,
     -- Enhanced bear market detection with better confirmation
@@ -181,9 +146,6 @@ SELECT
 FROM daily_metrics spy FINAL
 LEFT JOIN daily_metrics_derived derived FINAL ON spy.date = derived.date AND spy.ticker = derived.ticker
 LEFT JOIN broad_market_breadth breadth FINAL ON spy.date = breadth.date
--- NEW: Only process dates that need updating
-INNER JOIN dates_needing_update dnu ON spy.date = dnu.date
 WHERE spy.ticker = 'SPY'
   AND spy.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-  AND dnu.needs_update = 1
 ORDER BY spy.date;

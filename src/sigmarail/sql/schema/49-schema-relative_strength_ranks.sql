@@ -63,26 +63,9 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength_ranks (
     momentum_rank,
     lastupdated
 )
-COMMENT '{"order":49,"target":"relative_strength_ranks","sources":["relative_strength_base"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_base":["yearly_performance","performance_6m","performance_3m","performance_1m","performance_9m","performance_q1","performance_q2","performance_q3","performance_q4","price_relative_ratio","lastupdated"],"relative_strength_ranks":["lastupdated"]}}'
+COMMENT '{"order":49,"target":"relative_strength_ranks","sources":["relative_strength_base"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_base":["yearly_performance","performance_6m","performance_3m","performance_1m","performance_9m","performance_q1","performance_q2","performance_q3","performance_q4","price_relative_ratio","lastupdated"]}}'
 AS
 WITH
-updates_dates AS (
-    SELECT COALESCE(s.date, t.date) AS date
-    FROM (
-        SELECT date, max(lastupdated) AS source_last_updated
-        FROM relative_strength_base FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        GROUP BY date
-    ) s
-    FULL OUTER JOIN (
-        SELECT date, max(lastupdated) AS target_last_updated
-        FROM relative_strength_ranks FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        GROUP BY date
-    ) t ON s.date = t.date
-    WHERE t.target_last_updated IS NULL
-       OR s.source_last_updated > t.target_last_updated
-),
 base AS (
     -- One row per (ticker, date): pre-#174 base may carry dual-pool rows whose
     -- perf values are identical anyway; argMax(lastupdated) mirrors the
@@ -102,7 +85,6 @@ base AS (
         argMax(price_relative_ratio, lastupdated) AS price_relative_ratio
     FROM relative_strength_base FINAL
     WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND date IN (SELECT date FROM updates_dates)
     GROUP BY ticker, date
 ),
 -- Single shared universe (the shared Sharadar universe): percentiles are computed across

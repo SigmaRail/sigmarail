@@ -152,6 +152,19 @@ def _tables_ddl() -> str:
             + DERIVED.read_text() + "\n")
 
 
+#: The chunk the scoped views read their tickers from (ADR 0127): every ticker, numbered 1.
+WORK = {"work_build": "t", "work_target": "test", "work_round": 1, "work_chunk": 1, "work_parts": 1, "work_part": 0}
+
+
+def _work(tickers) -> str:
+    """The populate's work table, with one chunk naming ``tickers`` over every date."""
+    values = ",".join(f"('t','test',1,1,'{t}','1900-01-01','2299-12-31','test','1900-01-01','2299-12-31')"
+                      for t in tickers)
+    return ((SCHEMA / "000-schema-lineage_work.sql").read_text() + "\n"
+            "INSERT INTO lineage_work (build_id,target,round,chunk_no,ticker,period_start,period_end,cause,"
+            f"chunk_start,chunk_end) VALUES {values};\n")
+
+
 def _prices(ticker: str) -> str:
     values = ",".join(f"('{ticker}','{d}',{c},{c},{c},{c},1000,{c},{c})" for d, c in _rows(ticker))
     return (f"INSERT INTO {TABLE[ticker]} (ticker,date,open,high,low,close,volume,closeadj,closeunadj) "
@@ -159,7 +172,7 @@ def _prices(ticker: str) -> str:
 
 
 def _world() -> str:
-    sql = _tables_ddl()
+    sql = _work(TABLE) + _tables_ddl()
     sql += ("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
             "('SEP','1','AAA',now()),('SEP','2','LIN',now()),('SEP','3','SHR',now()),('SFP','4','FND',now());\n")
     sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(
@@ -170,8 +183,7 @@ def _world() -> str:
 
 
 def _chunk(path: Path, start: date, end: date) -> str:
-    params = {"chunk_start_date": str(start), "chunk_end_date": str(end), "force_refresh": 1,
-              "scope_all": 1, "scope_tickers": [""]}
+    params = {"chunk_start_date": str(start), "chunk_end_date": str(end), **WORK}
     return chunk_insert_sql(parse_transform(path.read_text()), params, build_id=1) + ";\n"
 
 
@@ -363,7 +375,7 @@ def test_weekly_metrics_has_no_emas_and_reads_a_plain_window():
     spec = parse_transform(WEEKLY.read_text())
     assert not set(LENGTHS) & set(spec.columns)
     assert spec.config["lookback"] == "406d"
-    assert spec.config["reads"].get("weekly_metrics", []) == ["lastupdated"]  # only its own write stamp
+    assert "weekly_metrics" not in spec.config["reads"]  # no freshness read of its own rows (ADR 0127)
     # The longest rolling window (52 weeks) fits inside 406 calendar days.
     longest = max(int(n) for n in re.findall(r"ROWS BETWEEN (\d+) PRECEDING", spec.body))
     assert (longest + 1) * 7 <= 406

@@ -10,8 +10,9 @@ rolling mean of the ticker's ``rs_rating`` rows, NULLs skipped as ``avg`` skips 
 
 - one chunk for the whole year;
 - monthly chunks, as the populate runs it (``chunk_size: 1m``);
-- monthly chunks, then an incremental run in which only the last three dates' ranks changed;
-  the other rows must not be rewritten.
+- monthly chunks, then an incremental run over the last three dates, whose ranks changed;
+  the chunk names only those dates (the populate's work table plans it, ADR 0127), so the
+  other rows are not rewritten, and the averages still read the rows before them.
 
 The window counts every ranked session (``relative_strength_ranks``, where ``rs_rating``
 lives), including one with no base row; such a date gets no ``relative_strength`` row itself.
@@ -111,10 +112,10 @@ def _delete(client, table: str) -> None:
     )
 
 
-def _run(client, start: str, end: str, force: int) -> None:
+def _run(client, start: str, end: str) -> None:
     from sigmarail.transform_sql import run_transform_file
 
-    run_transform_file(client, TRANSFORM, {"chunk_start_date": start, "chunk_end_date": end, "force_refresh": force})
+    run_transform_file(client, TRANSFORM, {"chunk_start_date": start, "chunk_end_date": end})
 
 
 def _stored(client) -> dict[tuple[str, date], dict[str, float]]:
@@ -180,7 +181,7 @@ def test_the_window_rows_are_what_the_test_means(client) -> None:
 def test_one_chunk_matches_a_rolling_mean(client) -> None:
     ch, rows = client
     _delete(ch, "relative_strength")
-    _run(ch, YEAR[0].isoformat(), YEAR[1].isoformat(), force=1)
+    _run(ch, YEAR[0].isoformat(), YEAR[1].isoformat())
     assert _mismatches(_stored(ch), _expected(rows)) == []
 
 
@@ -188,7 +189,7 @@ def test_monthly_chunks_match_a_full_run(client) -> None:
     ch, rows = client
     _delete(ch, "relative_strength")
     for start, end in _months():
-        _run(ch, start, end, force=1)
+        _run(ch, start, end)
     assert _mismatches(_stored(ch), _expected(rows)) == []
 
 
@@ -196,7 +197,7 @@ def test_an_incremental_run_reads_the_rows_before_the_dates_it_updates(client) -
     ch, rows = client
     _delete(ch, "relative_strength")
     for start, end in _months():
-        _run(ch, start, end, force=1)
+        _run(ch, start, end)
 
     before = _lastupdated(ch)
 
@@ -207,8 +208,7 @@ def test_an_incremental_run_reads_the_rows_before_the_dates_it_updates(client) -
     }
     later = {t: series[-3:] for t, series in changed.items()}
     _seed(ch, later, _server_now(ch) + timedelta(hours=1))
-    december = _months()[-1]
-    _run(ch, december[0], december[1], force=0)
+    _run(ch, SESSIONS[-3].isoformat(), YEAR[1].isoformat())
 
     got = _stored(ch)
     assert _mismatches(got, _expected(changed)) == []

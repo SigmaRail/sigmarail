@@ -94,4 +94,4 @@ LEFT ANY JOIN screener_factor_daily AS fa FINAL
     ON px.ticker = fa.ticker AND px.date = fa.date
 LEFT ANY JOIN spy_atr AS spy ON spy.date = px.date
 WHERE px.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, px.ticker));
+  AND px.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}));

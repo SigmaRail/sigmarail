@@ -53,7 +53,6 @@ from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
 from sigmarail.populate_retry import RetryingClient
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
-from sigmarail.splice_price_history import query_size_settings
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +83,6 @@ DATE_PIECE_SLICE_DAYS = 366
 
 #: How far before a chunk's start a view may write rows (a week's Monday is at most 6 days back).
 CHUNK_EARLY_DAYS = 31
-
-#: Conditions per DELETE statement.
-DELETE_BATCH = 200
 
 #: Most rounds a self-reach cascade runs in one run; what is left stays stale for the next run.
 SELF_REACH_ROUNDS = 400
@@ -158,9 +154,6 @@ class Node:
     #: A per-ticker target that a date-grain or ``by: date`` reader reads keeps date pieces too.
     date_pieces: bool = False
     has_build_id: bool = True
-    #: The view skips rows its target already holds at the source's timestamp, and takes no
-    #: ``force_refresh``: a chunk's rows and state are deleted before it runs (see _build_chunk).
-    gated: bool = False
     #: Written once and never rewritten: the driver deletes none of its rows (SNAPSHOT_TABLES).
     snapshot: bool = False
 
@@ -219,22 +212,16 @@ def build_nodes(
                 sets.append(canonical)
         params = set(getattr(spec, "param_names", ()) or ())
         body = (bodies or {}).get(spec.view_name) or spec.body
-        stamps = {"lastupdated", "last_populated", str((spec.config or {}).get("target_timestamp_column") or "")}
-        self_read = lineage.self_read
-        gated = bool(self_read and stamps & set(self_read.columns)) and "force_refresh" not in params
         nodes.append(Node(
             spec=spec, lineage=lineage, target=spec.target, kind=kind, date_column=date_column,
             keys=keys, columns=columns, final=final,
-            scoped=kind == "ticker_period" and "scope_tickers" in params,
+            scoped=kind == "ticker_period" and "work_chunk" in params,
             ranged=kind != "table" and "chunk_start_date" in params,
             code_fp=code_fingerprint(body), column_sets=sets,
             date_pieces=by_date and kind == "ticker_period",
-            has_build_id=BUILD_ID_COLUMN in names, gated=gated,
+            has_build_id=BUILD_ID_COLUMN in names,
             snapshot=spec.target in SNAPSHOT_TABLES,
         ))
-        if nodes[-1].gated and nodes[-1].snapshot:
-            # A gated view's chunk deletes its rows before it runs: that would wipe a snapshot.
-            raise ValueError(f"{spec.target}: a snapshot table can't be gated (its rows are never deleted)")
     return nodes
 
 
@@ -303,17 +290,6 @@ def _in_list(values: Iterable[str]) -> str:
     return ", ".join(quote_string(v) for v in values)
 
 
-def keys_sql(keys: Iterable[Key]) -> str:
-    """A subquery of explicit piece keys."""
-    tuples = ", ".join(
-        f"({quote_string(t)}, {date_literal(s)}, {date_literal(e)})" for t, s, e in keys
-    )
-    return (
-        "SELECT tupleElement(k, 1) AS ticker, tupleElement(k, 2) AS period_start, "
-        f"tupleElement(k, 3) AS period_end FROM (SELECT arrayJoin([{tuples}]) AS k)"
-    )
-
-
 def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
     """The node's expected piece keys, from its sources' pieces in ``build_state``."""
     rec = f"SELECT ticker, period_start, period_end {_state(node.target, node.kind)}"
@@ -355,7 +331,7 @@ def staleness_sql(
     inputs: Sequence[SourceInput],
     *,
     restrict: Optional[str] = None,
-    keys: Optional[Iterable[Key]] = None,
+    pieces: Optional[str] = None,
     all_rows: bool = False,
     orphans: bool = True,
 ) -> str:
@@ -364,7 +340,8 @@ def staleness_sql(
     Rows are ``(ticker, period_start, period_end, cause, input_fp)``; ``cause`` is ``new``,
     ``code``, ``input:<source>``, ``orphan``, or ``''`` for a current piece (only with
     ``all_rows``). ``restrict`` narrows the expected pieces (a chunk or a manual range) and
-    ``keys`` replaces them; neither reports orphans.
+    ``pieces``, a subquery of ``(ticker, period_start, period_end)``, replaces them; with either,
+    no orphans are reported.
     """
     lineage = node.lineage
     lb = lineage.lookback
@@ -375,7 +352,7 @@ def staleness_sql(
         lo = f"toDate32(period_start) - {days}"
     la = lineage.lookahead_sessions
     hi = WINDOW_MAX if la is None else f"toDate32(period_end) + {sessions_to_days(la)}"
-    base = keys_sql(keys) if keys is not None else expected_sql(node, inputs)
+    base = pieces if pieces is not None else expected_sql(node, inputs)
     where = f" WHERE {restrict}" if restrict else ""
     ctes = [f"e AS (SELECT ticker, period_start, period_end, {lo} AS lo, {hi} AS hi FROM ({base}){where})"]
     ctes.append(
@@ -444,7 +421,7 @@ def staleness_sql(
         f"LEFT JOIN rec USING (ticker, period_start, period_end))"
         + ("" if all_rows else " WHERE cause != ''")
     )
-    if orphans and restrict is None and keys is None:
+    if orphans and restrict is None and pieces is None:
         body += (
             " UNION ALL SELECT ticker, period_start, period_end, 'orphan' AS cause, "
             "CAST(map(), 'Map(String, UInt64)') AS inputs FROM rec "
@@ -453,38 +430,16 @@ def staleness_sql(
     return "WITH " + ", ".join(ctes) + " " + body
 
 
-@dataclass
-class Staleness:
-    node: Node
-    causes: Dict[Key, str]
-    orphans: List[Key]
-
-    def counts(self) -> Dict[str, int]:
-        counts: Dict[str, int] = defaultdict(int)
-        for cause in self.causes.values():
-            counts[cause] += 1
-        if self.orphans:
-            counts["orphan"] = len(self.orphans)
-        return dict(counts)
-
-
 def query_staleness(client, node: Node, inputs: Sequence[SourceInput], settings=None, **options) -> List[tuple]:
     sql = staleness_sql(node, inputs, **options)
-    # Explicit keys are inlined: a chunk of a few thousand pieces passes the default max_query_size.
-    return client.query(
-        sql, settings={**dict(settings or {}), **QUERY_SETTINGS, **query_size_settings(sql)}
-    ).result_rows
+    return client.query(sql, settings={**dict(settings or {}), **QUERY_SETTINGS}).result_rows
 
 
-def find_stale(client, node: Node, inputs: Sequence[SourceInput], settings=None) -> Staleness:
-    causes: Dict[Key, str] = {}
-    orphans: List[Key] = []
-    for ticker, start, end, cause, _ in query_staleness(client, node, inputs, settings):
-        if cause == "orphan":
-            orphans.append((ticker, start, end))
-        else:
-            causes[(ticker, start, end)] = cause
-    return Staleness(node, causes, sorted(orphans))
+def stale_counts(client, node: Node, inputs: Sequence[SourceInput], settings=None) -> Dict[str, int]:
+    """Stale pieces by cause, counted in ClickHouse."""
+    sql = f"SELECT cause, count() FROM ({staleness_sql(node, inputs)}) GROUP BY cause"
+    rows = client.query(sql, settings={**dict(settings or {}), **QUERY_SETTINGS}).result_rows
+    return {cause: n for cause, n in rows}
 
 
 def summarise(counts: Mapping[str, int]) -> str:
@@ -514,10 +469,37 @@ def summarise(counts: Mapping[str, int]) -> str:
 
 
 @dataclass(frozen=True)
+class Work:
+    """One chunk's rows in ``lineage_work`` (ADR 0127): its tickers are read from there."""
+
+    build: str
+    target: str
+    round: int
+    no: int
+
+    def where(self) -> str:
+        return (f"build_id = {quote_string(self.build)} AND target = {quote_string(self.target)} "
+                f"AND round = {int(self.round)} AND chunk_no = {int(self.no)}")
+
+    def tickers(self) -> str:
+        """A subquery of the chunk's tickers. Mutations read the table: they don't resolve a
+        parameterized view."""
+        return f"SELECT ticker FROM lineage_work WHERE {self.where()}"
+
+    def params(self) -> Dict[str, Any]:
+        """The view parameters that select the chunk through ``lineage_chunk``."""
+        return {"work_build": self.build, "work_target": self.target, "work_round": int(self.round),
+                "work_chunk": int(self.no), "work_parts": 1, "work_part": 0}
+
+
+@dataclass(frozen=True)
 class Chunk:
     start: date
     end: date
-    tickers: Optional[Tuple[str, ...]] = None
+    #: The chunk's rows in ``lineage_work``.
+    work: Optional[Work] = None
+    #: The view runs only the chunk's tickers (a scoped per-ticker view); else every ticker.
+    scoped: bool = False
 
 
 def split_range(start: date, end: date, days: Optional[int], *, per_ticker: bool, today: date) -> List[Tuple[date, date]]:
@@ -545,54 +527,11 @@ def merge_ranges(ranges: Iterable[Tuple[date, date]], gap_days: int = 0) -> List
     return [(a, b) for a, b in merged]
 
 
-def plan_chunks(
-    node: Node,
-    keys: Iterable[Key],
-    today: date,
-    *,
-    chunk_days: Optional[int],
-    scoped_days: Optional[int] = None,
-    ticker_batch: int = 250,
-) -> List[Chunk]:
-    """Group stale pieces into the chunks the view runs (rule 9).
-
-    A scoped per-ticker view runs ticker batches, one batch per stale span, over date chunks of
-    ``scoped_days``; an unscoped one runs every ticker over the merged stale spans; a date-grain
-    one runs the stale dates, merged across gaps of a week. A view without date parameters
-    rewrites its whole target in one chunk.
-    """
-    keys = list(keys)
-    if not keys:
-        return []
-    if not node.ranged:
-        return [Chunk(*WHOLE_RANGE)]
-    if node.per_ticker and node.scoped:
-        spans: Dict[Tuple[date, date], List[str]] = defaultdict(list)
-        by_ticker: Dict[str, List[Key]] = defaultdict(list)
-        for key in keys:
-            by_ticker[key[0]].append(key)
-        for ticker, own in by_ticker.items():
-            spans[(min(k[1] for k in own), max(k[2] for k in own))].append(ticker)
-        chunks = []
-        for (start, end), tickers in sorted(spans.items()):
-            tickers = sorted(tickers)
-            for lo, hi in split_range(start, end, scoped_days or chunk_days, per_ticker=True, today=today):
-                for i in range(0, len(tickers), ticker_batch):
-                    chunks.append(Chunk(lo, hi, tuple(tickers[i:i + ticker_batch])))
-        return chunks
-    gap = 0 if node.per_ticker else DATE_GAP_DAYS
-    return [
-        Chunk(lo, hi)
-        for start, end in merge_ranges(((k[1], k[2]) for k in keys), gap)
-        for lo, hi in split_range(start, end, chunk_days, per_ticker=node.per_ticker, today=today)
-    ]
-
-
 def chunk_restrict(chunk: Chunk) -> str:
     """The chunk's pieces among a node's expected pieces."""
     where = f"period_start >= {date_literal(chunk.start)} AND period_end <= {date_literal(chunk.end)}"
-    if chunk.tickers is not None:
-        where += f" AND ticker IN ({_in_list(chunk.tickers)})"
+    if chunk.scoped and chunk.work is not None:
+        where += f" AND ticker IN ({chunk.work.tickers()})"
     return where
 
 
@@ -615,9 +554,144 @@ def chunk_rows(node: Node, chunk: Chunk) -> str:
     where = (
         f"{quote_identifier(node.date_column)} BETWEEN {date_literal(chunk.start)} AND {date_literal(chunk.end)}"
     )
-    if chunk.tickers is not None:
-        where += f" AND toString(`ticker`) IN ({_in_list(chunk.tickers)})"
+    if chunk.scoped and chunk.work is not None:
+        where += f" AND toString(`ticker`) IN ({chunk.work.tickers()})"
     return where
+
+
+# --- planning in SQL (ADR 0127) ----------------------------------------------------------------
+
+WORK_COLUMNS = ("build_id, target, round, chunk_no, ticker, period_start, period_end, cause, "
+                "chunk_start, chunk_end")
+
+
+def work_where(build: str, target: str, round_: int) -> str:
+    return (f"build_id = {quote_string(build)} AND target = {quote_string(target)} "
+            f"AND round = {int(round_)}")
+
+
+def split_sql(lo: str, hi: str, days: Optional[int], *, per_ticker: bool, today: date) -> str:
+    """:func:`split_range` as a ClickHouse expression: an ``Array(Tuple(Date, Date))``."""
+    if not days:
+        return f"[({lo}, {hi})]"
+    d = int(days)
+    stop = f"least(addDays(acc.1, {d - 1}), {hi})"
+    if per_ticker:
+        cutoff = date_literal(fpm.month_pieces_from(today))
+        stop = (f"least(if({stop} >= {cutoff}, toLastDayOfMonth({stop}), "
+                f"makeDate(toYear({stop}), 12, 31)), {hi})")
+    return (
+        f"arrayFold((acc, i) -> if(acc.1 > {hi}, acc, (addDays({stop}, 1), "
+        f"arrayPushBack(acc.2, (acc.1, {stop})))), "
+        f"range(toUInt32(intDiv(dateDiff('day', {lo}, {hi}), {d}) + 1)), "
+        f"({lo}, CAST([], 'Array(Tuple(Date, Date))'))).2"
+    )
+
+
+def survey_sql(source_sql: str, build: str, target: str, round_: int, cause: Optional[str] = None) -> str:
+    """Store the rows of a staleness query as one round of unplanned pieces (chunk 0)."""
+    cause_sql = quote_string(cause) if cause else "cause"
+    return (
+        f"INSERT INTO lineage_work ({WORK_COLUMNS}) "
+        f"SELECT {quote_string(build)}, {quote_string(target)}, {int(round_)}, 0, ticker, "
+        f"period_start, period_end, {cause_sql}, period_start, period_end FROM ({source_sql})"
+    )
+
+
+def plan_work_sql(
+    node: Node,
+    build: str,
+    target: str,
+    source_round: int,
+    round_: int,
+    today: date,
+    *,
+    chunk_days: Optional[int],
+    scoped_days: Optional[int] = None,
+    ticker_batch: int = 250,
+) -> str:
+    """Group a survey round's stale pieces into the chunks the view runs (rule 9), as one
+    INSERT into round ``round_``: the chunk grouping of ADR 0068 rule 9, in SQL.
+
+    A scoped per-ticker view runs ticker batches, one batch per stale span, over date chunks of
+    ``scoped_days``; an unscoped one runs every ticker over the merged stale spans; a date-grain
+    one runs the stale dates, merged across gaps of a week. A view without date parameters
+    rewrites its whole target in one chunk.
+    """
+    head = f"INSERT INTO lineage_work ({WORK_COLUMNS}) "
+    ids = f"{quote_string(build)}, {quote_string(target)}, {int(round_)}"
+    p = (f"p AS (SELECT ticker, period_start, period_end, cause FROM lineage_work FINAL "
+         f"WHERE {work_where(build, target, source_round)} AND cause != 'orphan')")
+    if not node.ranged:
+        lo, hi = (date_literal(d) for d in WHOLE_RANGE)
+        return (head + f"WITH {p} SELECT {ids}, 1, ticker, period_start, period_end, cause, {lo}, {hi} FROM p")
+    pick = "arrayFirstIndex(x -> x.1 <= period_start AND period_start <= x.2, rs)"
+    if node.per_ticker and node.scoped:
+        split = split_sql("lo", "hi", scoped_days or chunk_days, per_ticker=True, today=today)
+        return head + (
+            f"WITH {p}, "
+            "t AS (SELECT ticker, lo, hi, intDiv(row_number() OVER (PARTITION BY lo, hi ORDER BY ticker) - 1, "
+            f"{int(ticker_batch)}) AS batch FROM (SELECT ticker, min(period_start) AS lo, "
+            "max(period_end) AS hi FROM p GROUP BY ticker)), "
+            f"s AS (SELECT lo, hi, {split} AS rs FROM (SELECT DISTINCT lo, hi FROM t)), "
+            "a AS (SELECT ticker, period_start, period_end, cause, lo, hi, batch, "
+            f"{pick} AS ri, rs[ri] AS rg FROM p INNER JOIN t USING (ticker) INNER JOIN s USING (lo, hi)) "
+            f"SELECT {ids}, toUInt32(dense_rank() OVER (ORDER BY lo, hi, ri, batch)), ticker, period_start, "
+            "period_end, cause, rg.1, rg.2 FROM a"
+        )
+    gap = 0 if node.per_ticker else DATE_GAP_DAYS
+    split = split_sql("lo", "hi", chunk_days, per_ticker=node.per_ticker, today=today)
+    return head + (
+        f"WITH {p}, "
+        "d AS (SELECT period_start, period_end, max(toNullable(period_end)) OVER (ORDER BY period_start, "
+        "period_end ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev "
+        "FROM (SELECT DISTINCT period_start, period_end FROM p)), "
+        "g AS (SELECT period_start, period_end, sum(fresh) OVER (ORDER BY period_start, period_end "
+        "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS grp FROM (SELECT period_start, period_end, "
+        f"toUInt32(prev IS NULL OR dateDiff('day', assumeNotNull(prev), period_start) > {gap + 1}) AS fresh FROM d)), "
+        f"r AS (SELECT grp, {split} AS rs FROM (SELECT grp, min(period_start) AS lo, max(period_end) AS hi "
+        "FROM g GROUP BY grp)), "
+        f"a AS (SELECT ticker, period_start, period_end, cause, grp, {pick} AS ri, rs[ri] AS rg "
+        "FROM p INNER JOIN g USING (period_start, period_end) INNER JOIN r USING (grp)) "
+        f"SELECT {ids}, toUInt32(dense_rank() OVER (ORDER BY grp, ri)), ticker, period_start, period_end, "
+        "cause, rg.1, rg.2 FROM a"
+    )
+
+
+def work_chunks(client, node: Node, build: str, target: str, round_: int, settings=None) -> List[Tuple[Chunk, int]]:
+    """The chunks of a planned round, each with its piece count, in run order."""
+    rows = client.query(
+        "SELECT chunk_no, min(chunk_start), max(chunk_end), count() FROM lineage_work FINAL "
+        f"WHERE {work_where(build, target, round_)} AND chunk_no > 0 GROUP BY chunk_no ORDER BY chunk_no",
+        settings=dict(settings or {}),
+    ).result_rows
+    return [
+        (Chunk(start, end, Work(build, target, round_, no), node.scoped), count)
+        for no, start, end, count in rows
+    ]
+
+
+def work_counts(client, build: str, target: str, round_: int) -> Dict[str, int]:
+    rows = client.query(
+        f"SELECT cause, count() FROM lineage_work FINAL WHERE {work_where(build, target, round_)} "
+        "GROUP BY cause"
+    ).result_rows
+    return {cause: n for cause, n in rows}
+
+
+def next_round(client, build: str, target: str) -> int:
+    return int(client.query(
+        f"SELECT max(round) FROM lineage_work WHERE build_id = {quote_string(build)} "
+        f"AND target = {quote_string(target)}"
+    ).result_rows[0][0]) + 1
+
+
+def mark_done(client, work: Work) -> None:
+    """Re-insert a chunk's rows with ``done_at``: the populate never deletes them (rule 1)."""
+    client.command(
+        f"INSERT INTO lineage_work ({WORK_COLUMNS}, planned_at, done_at) "
+        f"SELECT {WORK_COLUMNS}, planned_at, now64(3) FROM lineage_work WHERE {work.where()}"
+    )
 
 
 # --- writing state ---------------------------------------------------------------------------
@@ -629,12 +703,6 @@ STATE_COLUMNS = ["table", "kind", "ticker", "period_start", "period_end", "fp", 
 def empty_fingerprint(client) -> int:
     """``fp`` of a piece with no rows: the hash of an empty array of row hashes."""
     return client.query("SELECT cityHash64(CAST([], 'Array(UInt64)'))").result_rows[0][0]
-
-
-def delete_where(client, table: str, conditions: Sequence[str]) -> None:
-    for start in range(0, len(conditions), DELETE_BATCH):
-        batch = conditions[start:start + DELETE_BATCH]
-        client.command(f"DELETE FROM {quote_identifier(table)} WHERE " + " OR ".join(f"({c})" for c in batch))
 
 
 def drop_unscheduled_state(client, keep: Iterable[str], log: Callable[[str], None]) -> List[str]:
@@ -764,7 +832,7 @@ class Driver:
         self.log(f"🧭 Lineage plan (periods as of {self.effective}):")
         results = []
         for node in self.nodes:
-            counts = find_stale(self.client, node, self._inputs(node), self.settings).counts()
+            counts = stale_counts(self.client, node, self._inputs(node), self.settings)
             self.log(f"🧭   {node.target}: {summarise(counts)}")
             results.append(NodeResult(node.target, counts))
         self.log("🧭 Counts are what build_state shows now: a transform below one that rebuilds "
@@ -798,75 +866,97 @@ class Driver:
         return results
 
     def _run_node(self, node: Node, manual, result: NodeResult) -> None:
-        """One transform's stale pieces, chunk by chunk; ``result`` counts as it goes."""
+        """One transform's stale pieces, chunk by chunk; ``result`` counts as it goes.
+
+        The pieces and the chunks are rows of ``lineage_work`` (ADR 0127): a survey round holds
+        what the staleness query found, the round after it the planned chunks. Python reads
+        only one summary row per chunk.
+        """
         inputs = self._inputs(node)
         date_ranges: List[Tuple[date, date]] = []
+        survey = next_round(self.client, self.build_text, node.target)
         if manual is None:
-            stale = find_stale(self.client, node, inputs, self.settings)
-            counts = stale.counts()
-            if stale.orphans:
-                date_ranges += self._delete_orphans(node, stale.orphans)
-                stale = find_stale(self.client, node, inputs, self.settings)
-            keys = list(stale.causes)
+            self._survey(node, staleness_sql(node, inputs), survey)
+            counts = {c: n for c, n in work_counts(self.client, self.build_text, node.target, survey).items() if c}
+            if counts.get("orphan"):
+                date_ranges += self._delete_orphans(node, survey, counts["orphan"])
+                survey += 1
+                self._survey(node, staleness_sql(node, inputs, orphans=False), survey)
         else:
-            keys = self._manual_pieces(node, inputs, manual)
-            counts = {"manual": len(keys)} if keys else {}
-        result.counts, result.pieces = counts, len(keys)
+            start, end, tickers = manual
+            where = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
+            if tickers:
+                # A few tickers the person typed on the command line.
+                where += f" AND ticker IN ({_in_list(tickers)})"
+            self._survey(node, staleness_sql(node, inputs, restrict=where, all_rows=True), survey, "manual")
+            counts = work_counts(self.client, self.build_text, node.target, survey)
+        result.counts = counts
         self.log(f"🧱 {node.target}: {summarise(counts)}")
-        for chunk in self._chunks(node, keys):
-            written = self._build_chunk(node, inputs, chunk)
-            result.chunks += 1
-            date_ranges.append((written.start, written.end))
-        if node.lineage.self_reach and node.per_ticker and keys:
-            date_ranges += self._follow_self_reach(node, inputs, keys, result)
+        planned = self._run_round(node, inputs, survey, result, date_ranges)
+        if node.lineage.self_reach and node.per_ticker and planned:
+            self._follow_self_reach(node, inputs, planned, result, date_ranges)
         if node.date_pieces:
             self._refresh_date_pieces(node, date_ranges)
 
-    def _follow_self_reach(self, node: Node, inputs, keys: Sequence[Key], result: NodeResult) -> List[Tuple[date, date]]:
+    def _survey(self, node: Node, source_sql: str, round_: int, cause: Optional[str] = None) -> None:
+        self.client.command(
+            survey_sql(source_sql, self.build_text, node.target, round_, cause),
+            settings={**dict(self.settings), **QUERY_SETTINGS},
+        )
+
+    def _run_round(self, node: Node, inputs, survey: int, result: NodeResult,
+                   ranges: List[Tuple[date, date]]) -> Optional[int]:
+        """Plan a survey round's pieces into chunks (the next round) and build them, adding each
+        chunk's written range to ``ranges``; the planned round, or None when there was nothing."""
+        planned = survey + 1
+        chunk_days = self.pop._get_chunk_size_for_transform(node.spec)
+        scoped_days = self.pop._scoped_chunk_days(node.spec, chunk_days or 0) if node.scoped else None
+        self.client.command(
+            plan_work_sql(node, self.build_text, node.target, survey, planned, self.effective,
+                          chunk_days=chunk_days, scoped_days=scoped_days,
+                          ticker_batch=self.pop.SCOPED_TICKER_BATCH),
+            settings=dict(self.settings),
+        )
+        chunks = work_chunks(self.client, node, self.build_text, node.target, planned, self.settings)
+        if not chunks:
+            return None
+        for chunk, count in chunks:
+            written = self._build_chunk(node, inputs, chunk)
+            mark_done(self.client, chunk.work)
+            result.chunks += 1
+            result.pieces += count
+            ranges.append((written.start, written.end))
+        return planned
+
+    def _follow_self_reach(self, node: Node, inputs, planned: int, result: NodeResult,
+                           ranges: List[Tuple[date, date]]) -> None:
         """Rebuild the pieces a rebuilt piece stales through the view's own previous row.
 
-        Each round reads the staleness of the tickers the round before rebuilt and rebuilds what
+        Each pass surveys the staleness of the tickers the round before rebuilt and rebuilds what
         it finds, in date order: a piece whose stored values changed stales the next piece, and
         one whose values did not ends its ticker's cascade (ADR 0124 rule 3, ADR 0068 rule 6).
         """
-        ranges: List[Tuple[date, date]] = []
-        tickers = sorted({key[0] for key in keys})
         carried = f"input:{node.target}"
         for _ in range(SELF_REACH_ROUNDS):
-            restrict = f"ticker IN ({_in_list(tickers)})"
-            rows = query_staleness(self.client, node, inputs, self.settings, restrict=restrict, orphans=False)
-            found = [tuple(row[:3]) for row in rows]
+            restrict = (f"ticker IN (SELECT ticker FROM lineage_work WHERE "
+                        f"{work_where(self.build_text, node.target, planned)} AND chunk_no > 0)")
+            survey = planned + 1
+            self._survey(node, staleness_sql(node, inputs, restrict=restrict, orphans=False), survey)
+            found = work_counts(self.client, self.build_text, node.target, survey)
             if not found:
-                return ranges
-            for row in rows:
-                result.counts[row[3]] = result.counts.get(row[3], 0) + 1
-            result.pieces += len(found)
-            self.log(f"🧱 {node.target}: {len(found):,} piece(s) of {len({k[0] for k in found}):,} "
+                return
+            for cause, n in found.items():
+                result.counts[cause] = result.counts.get(cause, 0) + n
+            tickers = self.client.query(
+                f"SELECT uniqExact(ticker) FROM lineage_work WHERE {work_where(self.build_text, node.target, survey)}"
+            ).result_rows[0][0]
+            self.log(f"🧱 {node.target}: {sum(found.values()):,} piece(s) of {tickers:,} "
                      f"ticker(s) carried forward ({carried})")
-            for chunk in self._chunks(node, found):
-                written = self._build_chunk(node, inputs, chunk)
-                result.chunks += 1
-                ranges.append((written.start, written.end))
-            tickers = sorted({key[0] for key in found})
+            planned = self._run_round(node, inputs, survey, result, ranges)
+            if planned is None:
+                return
         self.log(f"🧱 {node.target}: the cascade stopped after {SELF_REACH_ROUNDS} rounds; "
                  "what is left stays stale for the next run")
-        return ranges
-
-    def _manual_pieces(self, node, inputs, manual) -> List[Key]:
-        start, end, tickers = manual
-        where = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
-        if tickers:
-            where += f" AND ticker IN ({_in_list(tickers)})"
-        rows = query_staleness(self.client, node, inputs, self.settings, restrict=where, all_rows=True)
-        return [tuple(row[:3]) for row in rows]
-
-    def _chunks(self, node: Node, keys: Sequence[Key]) -> List[Chunk]:
-        chunk_days = self.pop._get_chunk_size_for_transform(node.spec)
-        scoped_days = self.pop._scoped_chunk_days(node.spec, chunk_days or 0) if node.scoped else None
-        return plan_chunks(
-            node, keys, self.effective, chunk_days=chunk_days, scoped_days=scoped_days,
-            ticker_batch=self.pop.SCOPED_TICKER_BATCH,
-        )
 
     def _build_chunk(self, node: Node, inputs: Sequence[SourceInput], chunk: Chunk) -> Chunk:
         """One chunk in rule 7's order: inputs, rows, dropped keys, fingerprints, state."""
@@ -884,24 +974,14 @@ class Driver:
                 f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} AND kind = 'date' "
                 f"AND period_start BETWEEN {date_literal(early)} AND {date_literal(chunk.end)}"
             )
-        if node.gated and not node.snapshot:
-            # The view writes only rows its target lacks or holds older than their source, and
-            # the key delete below would then remove the rows it skipped. Its chunk's state rows
-            # go first, so that a stop from here on leaves the pieces new, then its rows.
-            where = chunk_restrict(chunk) if node.ranged else "1"
-            self.client.command(
-                f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} "
-                f"AND kind = {quote_string(node.kind)} AND {where}"
-            )
-            self.client.command(f"DELETE FROM {quote_identifier(node.target)} WHERE {chunk_rows(node, chunk)}")
         # 2. The rows, through the view.
         self._hook("insert", node, chunk)
-        self.pop._chunk_scope = list(chunk.tickers) if chunk.tickers is not None else None
+        self.pop._work = chunk.work.params() if chunk.scoped and chunk.work is not None else None
         try:
             if node.ranged:
                 ok = self.pop._execute_transform_for_chunk_with_recovery(
                     node.spec, chunk.start.isoformat(), chunk.end.isoformat(),
-                    (chunk.end - chunk.start).days + 1, merge_table=node.target, force_refresh=True,
+                    (chunk.end - chunk.start).days + 1, merge_table=node.target,
                 )
             else:
                 # A view without date parameters writes its whole target in one INSERT. It is not
@@ -911,7 +991,7 @@ class Driver:
                 # next run inserts again under its own build_id.
                 ok = self.pop._execute_transform_without_params(node.spec)
         finally:
-            self.pop._chunk_scope = None
+            self.pop._work = None
         if not ok:
             raise RuntimeError(f"{node.target}: chunk {chunk.start} to {chunk.end} failed")
         # 3. Keys the chunk no longer produces: every row in its range this run did not write.
@@ -933,7 +1013,7 @@ class Driver:
             # build_id, so its state row names the build of every row it covers (rule 7).
             # build_id is not fingerprinted; a stop here leaves this chunk stale, and the
             # rerun stamps the piece again.
-            early = Chunk(written.start, chunk.start - timedelta(days=1), chunk.tickers)
+            early = Chunk(written.start, chunk.start - timedelta(days=1), chunk.work, chunk.scoped)
             others = f"{chunk_rows(node, early)} AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
             # Usually the previous chunk of this run wrote the piece: then there is nothing to stamp.
             count = self.client.query(
@@ -946,10 +1026,17 @@ class Driver:
                     settings={"mutations_sync": 2},
                 )
         stored = self._fingerprint(node, chunk_rows(node, written))
-        extra = [key for key in stored if key not in recorded_inputs]
-        if extra:
-            for row in query_staleness(self.client, node, inputs, self.settings, keys=extra, all_rows=True):
-                recorded_inputs[tuple(row[:3])] = dict(row[4])
+        if any(key not in recorded_inputs for key in stored):
+            # Pieces the view wrote before the chunk: their inputs. The keys are those of the
+            # rows in the written range, as stored: such a piece may have no state yet (an
+            # orphan's state was deleted), so it is not among the expected pieces.
+            keys = fpm._piece_keys_sql(node.target, node.kind, self.effective, node.date_column,
+                                       False, chunk_rows(node, written))
+            written_pieces = ("SELECT _ticker AS ticker, _period_start AS period_start, "
+                              f"_period_end AS period_end FROM ({keys})")
+            for row in query_staleness(self.client, node, inputs, self.settings,
+                                       pieces=written_pieces, all_rows=True):
+                recorded_inputs.setdefault(tuple(row[:3]), dict(row[4]))
         # 5. The state rows, in two inserts so that a test can stop between them.
         empty = self._empty_fp()
         empty_cols = {fpm.column_set_key(s): empty for s in node.column_sets}
@@ -966,10 +1053,10 @@ class Driver:
             if batch:
                 self.client.insert("build_state", batch, column_names=STATE_COLUMNS)
         if node.lineage.self_reach and node.per_ticker:
-            self._record_self_inputs(node, inputs, state)
+            self._record_self_inputs(node, inputs, state, written)
         return written
 
-    def _record_self_inputs(self, node: Node, inputs, state: List[list]) -> None:
+    def _record_self_inputs(self, node: Node, inputs, state: List[list], written: Chunk) -> None:
         """Record, for each piece of the chunk, the previous piece the chunk itself just stored.
 
         Step 1 read every input before the computation, but the view computed each piece after
@@ -978,10 +1065,10 @@ class Driver:
         fingerprints step 1 read, which are the rows the view actually read. The state rows whose
         self input differs are written again.
         """
-        keys = [tuple(row[2:5]) for row in state]
+        restrict = chunk_restrict(written) if node.ranged else None
         current = {
             tuple(row[:3]): dict(row[4])
-            for row in query_staleness(self.client, node, inputs, self.settings, keys=keys,
+            for row in query_staleness(self.client, node, inputs, self.settings, restrict=restrict,
                                        all_rows=True, orphans=False)
         }
         again = []
@@ -1003,7 +1090,7 @@ class Driver:
         dc = quote_identifier(node.date_column)
         rows = self.client.query(
             f"SELECT min(toDate({dc})), count() FROM {quote_identifier(node.target)} "
-            f"WHERE {chunk_rows(node, Chunk(chunk.start - timedelta(days=CHUNK_EARLY_DAYS), chunk.start - timedelta(days=1), chunk.tickers))} "
+            f"WHERE {chunk_rows(node, Chunk(chunk.start - timedelta(days=CHUNK_EARLY_DAYS), chunk.start - timedelta(days=1), chunk.work, chunk.scoped))} "
             f"AND {BUILD_ID_COLUMN} = {int(self.build_id)}",
             settings=dict(self.settings),
         ).result_rows[0]
@@ -1012,34 +1099,46 @@ class Driver:
             return chunk
         start = fpm.piece_period(first, self.effective)[0] if node.per_ticker else first
         self.log(f"🧱 {node.target}: the chunk from {chunk.start} also wrote rows from {first}")
-        return Chunk(start, chunk.end, chunk.tickers)
+        return Chunk(start, chunk.end, chunk.work, chunk.scoped)
 
-    def _delete_orphans(self, node: Node, orphans: Sequence[Key]) -> List[Tuple[date, date]]:
-        """Delete orphan pieces' rows, then their state rows and any state row they overlap."""
-        ranges, data, state = [], [], []
-        for ticker, start, end in orphans:
-            if node.kind == "table":
-                data.append("1")
-            else:
-                cond = f"{quote_identifier(node.date_column)} BETWEEN {date_literal(start)} AND {date_literal(end)}"
-                if node.per_ticker:
-                    cond = f"toString(`ticker`) = {quote_string(ticker)} AND {cond}"
-                data.append(cond)
-            state.append(
-                f"`table` = {quote_string(node.target)} AND kind = {quote_string(node.kind)} AND "
-                f"ticker = {quote_string(ticker)} AND period_end >= {date_literal(start)} "
-                f"AND period_start <= {date_literal(end)}"
-            )
-            ranges.append((start, end))
+    def _delete_orphans(self, node: Node, survey: int, count: int) -> List[Tuple[date, date]]:
+        """Delete the survey's orphan pieces' rows, then their state rows and any state row of
+        the same ticker that overlaps one.
+
+        The orphans are rows of ``lineage_work``: the deletes read them by subquery."""
+        orphans = (f"FROM lineage_work WHERE {work_where(self.build_text, node.target, survey)} "
+                   "AND cause = 'orphan'")
         if not node.snapshot:  # a snapshot's rows outlive their pieces (SNAPSHOT_TABLES)
-            delete_where(self.client, node.target, sorted(set(data)))
-        delete_where(self.client, "build_state", state)
+            if node.kind == "table":
+                cond = "1"
+            else:
+                day = f"toDate({quote_identifier(node.date_column)})"
+                if node.per_ticker:
+                    cond = (f"(toString(`ticker`), {fpm.period_start_sql(day, self.effective)}) IN "
+                            f"(SELECT ticker, period_start {orphans})")
+                else:
+                    cond = f"{day} IN (SELECT period_start {orphans})"
+            self.client.command(f"DELETE FROM {quote_identifier(node.target)} WHERE {cond}")
+        state = f"`table` = {quote_string(node.target)} AND kind = {quote_string(node.kind)}"
+        # The orphans' state rows and any of the same ticker whose period overlaps one (a month
+        # inside a merged year): ClickHouse selects them with a join on the work rows.
+        overlapping = (
+            f"SELECT s.ticker, s.period_start, s.period_end FROM build_state AS s FINAL "
+            f"INNER JOIN (SELECT ticker, period_start, period_end {orphans}) AS o ON o.ticker = s.ticker "
+            f"WHERE s.`table` = {quote_string(node.target)} AND s.kind = {quote_string(node.kind)} "
+            "AND s.period_end >= o.period_start AND s.period_start <= o.period_end"
+        )
+        self.client.command(
+            f"DELETE FROM build_state WHERE {state} AND (ticker, period_start, period_end) IN ({overlapping})"
+        )
         if node.snapshot:
-            self.log(f"🧹 {node.target}: deleted the build state of {len(orphans):,} orphan piece(s); "
+            self.log(f"🧹 {node.target}: deleted the build state of {count:,} orphan piece(s); "
                      "its rows are kept (snapshot)")
         else:
-            self.log(f"🧹 {node.target}: deleted {len(orphans):,} orphan piece(s)")
-        return ranges
+            self.log(f"🧹 {node.target}: deleted {count:,} orphan piece(s)")
+        return [tuple(row) for row in self.client.query(
+            f"SELECT DISTINCT period_start, period_end {orphans} ORDER BY period_start"
+        ).result_rows]
 
     def _check_snapshot(self, node: Node, chunk: Chunk) -> None:
         """Fail when the newest data date's snapshot, if in this chunk, misses many tickers (#996).
@@ -1102,17 +1201,20 @@ class Driver:
                         [[node.target, "date", *k, fresh[k][0], fresh[k][1]] for k in changed],
                         column_names=list(fpm.FINGERPRINT_COLUMNS),
                     )
-                removed = [k for k in stored if k not in fresh]
-                if removed:
-                    fpm._delete_pieces(self.client, node.target, "date", removed)
+                if any(k not in fresh for k in stored):
+                    fpm._delete_vanished(
+                        self.client, node.target, "date", self.effective, node.date_column, False,
+                        f"{dc} BETWEEN {date_literal(lo)} AND {date_literal(hi)}",
+                        f"period_start BETWEEN {date_literal(lo)} AND {date_literal(hi)}",
+                    )
 
     # -- rollover (rule 11) --
 
     def all_current(self) -> bool:
         for node in self.nodes:
-            stale = find_stale(self.client, node, self._inputs(node), self.settings)
-            if stale.causes or stale.orphans:
-                self.log(f"🗓️ Rollover waits: {node.target} has {summarise(stale.counts())}")
+            counts = stale_counts(self.client, node, self._inputs(node), self.settings)
+            if counts:
+                self.log(f"🗓️ Rollover waits: {node.target} has {summarise(counts)}")
                 return False
         return True
 
@@ -1154,11 +1256,11 @@ class Driver:
                 settings={"mutations_sync": 2},
             )
         merged = self._fingerprint(node, in_year)
-        months = list(fpm._stored_pieces(
-            self.client, node.target, "ticker_period",
+        month_where = (
             f"period_start >= {date_literal(first)} AND period_end <= {date_literal(last)} "
-            "AND dateDiff('day', period_start, period_end) < 31",
-        ))
+            "AND dateDiff('day', period_start, period_end) < 31"
+        )
+        months = list(fpm._stored_pieces(self.client, node.target, "ticker_period", month_where))
         rows = [[node.target, "ticker_period", *k, fp, cols, node.code_fp, {}, self.build_text]
                 for k, (fp, cols) in merged.items()]
         # A ticker whose month pieces were all empty (the view writes no rows for it) keeps an
@@ -1171,7 +1273,7 @@ class Driver:
         if rows:
             self.client.insert("build_state", rows, column_names=STATE_COLUMNS)
         if months:
-            fpm._delete_pieces(self.client, node.target, "ticker_period", months)
+            fpm._delete_pieces(self.client, node.target, "ticker_period", month_where)
 
     def _rewrite_inputs(self, node: Node) -> None:
         """Rewrite the recorded inputs of a node's pieces from the merged keys, keeping the rest."""

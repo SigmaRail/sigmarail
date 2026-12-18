@@ -69,7 +69,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_forward_returns_daily (
     ew_universe_ret_21d,
     lastupdated
 )
-COMMENT '{"order":132,"target":"screener_forward_returns_daily","sources":["screener_price_tech_daily"],"chunk_size":"3m","grain":"ticker","lookahead_sessions":21,"lookback":0,"benchmarks":[],"reads":{"screener_price_tech_daily":{"columns":["close","closeadj"],"by":"date"},"screener_forward_returns_daily":["ew_universe_ret_5d","ew_universe_ret_21d"]}}'
+COMMENT '{"order":132,"target":"screener_forward_returns_daily","sources":["screener_price_tech_daily"],"chunk_size":"3m","grain":"ticker","lookahead_sessions":21,"lookback":0,"benchmarks":[],"reads":{"screener_price_tech_daily":{"columns":["close","closeadj"],"by":"date"}}}'
 AS
 WITH
   toDate({chunk_start_date:String}) AS cs,
@@ -77,6 +77,8 @@ WITH
   -- +40 calendar days covers >21 trading bars of forward lookahead
   addDays(ce, 40) AS fwd_end,
 
+-- Every ticker's prices: the universe averages need the whole cross-section,
+-- whichever tickers the chunk writes.
 prices AS (
   SELECT
     ticker,
@@ -85,13 +87,6 @@ prices AS (
     coalesce(toFloat64(closeadj), toFloat64(`close`)) AS px_adj
   FROM screener_price_tech_daily FINAL
   WHERE date BETWEEN cs AND fwd_end
-    AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
-    AND ticker IN (
-      SELECT DISTINCT ticker
-      FROM screener_price_tech_daily
-      WHERE date BETWEEN cs AND ce
-        AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
-    )
 ),
 
 fwd AS (
@@ -125,18 +120,12 @@ rets AS (
   WHERE date BETWEEN cs AND ce
 ),
 
--- A ticker-scoped run rewrites restated tickers on dates before the refresh
--- plan's action date, where no window crosses a corporate action. Universe
--- averages there are unchanged, so they are read back, not recomputed from
--- the scoped tickers alone (ADR 0032).
-stored_ew AS (
+universe_ew AS (
   SELECT
     date,
-    any(ew_universe_ret_5d) AS ew_universe_ret_5d,
-    any(ew_universe_ret_21d) AS ew_universe_ret_21d
-  FROM screener_forward_returns_daily FINAL
-  WHERE {scope_all:UInt8} = 0
-    AND date BETWEEN cs AND ce
+    toFloat32(avg(fwd_ret_5d)) AS ew_universe_ret_5d,
+    toFloat32(avg(fwd_ret_21d)) AS ew_universe_ret_21d
+  FROM rets
   GROUP BY date
 )
 
@@ -146,14 +135,11 @@ SELECT
   toFloat32(r.px) AS close,
   toFloat32(r.fwd_ret_5d) AS fwd_ret_5d,
   toFloat32(r.fwd_ret_21d) AS fwd_ret_21d,
-  if({scope_all:UInt8} = 1,
-     toFloat32(avg(r.fwd_ret_5d) OVER (PARTITION BY r.date)),
-     stored.ew_universe_ret_5d) AS ew_universe_ret_5d,
-  if({scope_all:UInt8} = 1,
-     toFloat32(avg(r.fwd_ret_21d) OVER (PARTITION BY r.date)),
-     stored.ew_universe_ret_21d) AS ew_universe_ret_21d,
+  ew.ew_universe_ret_5d AS ew_universe_ret_5d,
+  ew.ew_universe_ret_21d AS ew_universe_ret_21d,
   now() AS lastupdated
 FROM rets AS r
-LEFT JOIN stored_ew AS stored ON stored.date = r.date
+LEFT JOIN universe_ew AS ew ON ew.date = r.date
+WHERE r.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ORDER BY date, ticker
 SETTINGS do_not_merge_across_partitions_select_final = 1;

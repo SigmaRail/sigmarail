@@ -14,7 +14,8 @@ SEP/SFP rows and every value is checked against a plain Python fold and pandas
 * a ticker whose history was restated by a split after the first build fails the stored-close
   check, recomputes from its first bar, and has every stored row rewritten with the new closes;
 * a week is stored only once closed, and with its last session's close;
-* a rerun of a stored chunk writes nothing unless ``force_refresh`` is 1.
+* a rerun of a stored chunk returns the chunk's rows again: the populate's work table, not the
+  view, decides what is rebuilt (ADR 0127).
 
 The SQL runs in ``clickhouse local`` when the binary is installed (no server, no Docker); CI's
 integration job runs the same checks on its managed ClickHouse.
@@ -151,8 +152,28 @@ def _tables_ddl() -> list[str]:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return [*wanted, sequence, *split_sql_statements(DAILY.read_text()),
+    return [*_work(), *wanted, sequence, *split_sql_statements(DAILY.read_text()),
             *split_sql_statements(WEEKLY.read_text())]
+
+
+#: The chunks the views read their tickers from (ADR 0127): chunk 1 holds every ticker, and
+#: each ticker batch of a full build is a chunk of its own.
+ALL_TICKERS = ("AAA", "LIN", "WLN", "SPL", "SHR", "FND", "ODD")
+BATCHES = (("AAA", "FND"), ("SPL", "ODD"))
+
+
+def _work() -> list[str]:
+    chunks = [ALL_TICKERS, *BATCHES]
+    values = ",".join(f"('t','test',1,{n},'{t}','1900-01-01','2299-12-31','test','1900-01-01','2299-12-31')"
+                      for n, tickers in enumerate(chunks, start=1) for t in tickers)
+    return [*split_sql_statements((SCHEMA / "000-schema-lineage_work.sql").read_text()),
+            "INSERT INTO lineage_work (build_id,target,round,chunk_no,ticker,period_start,period_end,cause,"
+            f"chunk_start,chunk_end) VALUES {values}"]
+
+
+def _work_params(chunk: int) -> dict:
+    return {"work_build": "t", "work_target": "test", "work_round": 1, "work_chunk": chunk,
+            "work_parts": 1, "work_part": 0}
 
 
 def _load(start: int, upto: int, restated: bool, stamp: str) -> list[str]:
@@ -179,16 +200,15 @@ def _world_tickers() -> str:
             "('SEP','4','SPL',now()),('SEP','5','SHR',now()),('SFP','6','FND',now()),('SFP','7','ODD',now())")
 
 
-def _insert(path: Path, start: date, end: date, build_id: int, force: int = 0,
-            scope: list[str] | None = None) -> str:
-    params = {"chunk_start_date": str(start), "chunk_end_date": str(end), "force_refresh": force,
-              "scope_all": 0 if scope else 1, "scope_tickers": scope or [""]}
+def _insert(path: Path, start: date, end: date, build_id: int, chunk: int = 1) -> str:
+    params = {"chunk_start_date": str(start), "chunk_end_date": str(end), **_work_params(chunk)}
     return chunk_insert_sql(parse_transform(path.read_text()), params, build_id=build_id)
 
 
-def _view_count(view: str, start: date, end: date, force: int) -> str:
+def _view_count(view: str, start: date, end: date) -> str:
+    args = ", ".join(f"{k}={v!r}" for k, v in _work_params(1).items())
     return (f"SELECT 'count', toString(count()) FROM {view}(chunk_start_date='{start}', chunk_end_date='{end}', "
-            f"force_refresh={force}, scope_all=1, scope_tickers=[''])")
+            f"{args})")
 
 
 def _read(label: str) -> list[str]:
@@ -212,8 +232,8 @@ def full_build() -> list[str]:
 def scoped_build() -> list[str]:
     """The whole history in ticker batches, as a full build runs: two batches, one per table each."""
     script = [*_tables_ddl(), _world_tickers(), *_load(0, len(SESSIONS), True, "2021-01-01 00:00:00")]
-    for batch in (["AAA", "FND"], ["SPL", "ODD"]):
-        script += [_insert(DAILY, START, END, 1, scope=batch), _insert(WEEKLY, START, END, 1, scope=batch)]
+    for chunk, _batch in enumerate(BATCHES, start=2):
+        script += [_insert(DAILY, START, END, 1, chunk), _insert(WEEKLY, START, END, 1, chunk)]
     return script + _read("scoped")
 
 
@@ -231,8 +251,7 @@ def extended_build() -> list[str]:
         script.append(_insert(DAILY, day, min(day + timedelta(days=6), END), 2))
         day += timedelta(days=7)
     script.append(_insert(WEEKLY, first_new, END, 2))
-    script.append(_view_count("xform_ema_daily", day - timedelta(days=7), END, 0))
-    script.append(_view_count("xform_ema_daily", day - timedelta(days=7), END, 1))
+    script.append(_view_count("xform_ema_daily", day - timedelta(days=7), END))
     return script + _read("extended")
 
 
@@ -391,20 +410,19 @@ def check_weeks_are_stored_closed_and_whole(run):
     assert aaa["close"] != _close("AAA", CUT - 1, cut, True)
 
 
-def check_a_stored_chunk_is_not_rewritten_without_force(run):
-    # After the extension the last weekly chunk is stored and no source row is newer: the view
-    # returns no rows. With force_refresh = 1 it returns the chunk's rows of the five seeded
+def check_a_rerun_returns_the_chunks_rows(run):
+    # After the extension the last weekly chunk is stored and no source row is newer. The view
+    # has no freshness gate (ADR 0127): run again, it returns the chunk's rows of the five seeded
     # tickers (AAA, LIN, WLN, SPL, FND) and all 30 rows of SHR: with fewer than 50 rows its
     # ema50d is still NULL, so it has no seed and folds its whole (short) series every run.
     got = run(extended_build())
-    stored, forced = got["count"]
+    [rerun] = got["count"]
     last_chunk_start = SESSIONS[CUT] + timedelta(days=1)
     while last_chunk_start + timedelta(days=7) <= END:
         last_chunk_start += timedelta(days=7)
     sessions = sum(1 for d in SESSIONS if last_chunk_start <= d <= END)
-    assert stored == 0
     assert sessions == 2
-    assert forced == 5 * 2 + 30
+    assert rerun == 5 * 2 + 30
 
 
 def check_a_ticker_batch_writes_only_its_tickers(run):
@@ -422,7 +440,7 @@ CHECKS = [check_straight_lines_give_the_hand_worked_values, check_every_ticker_m
           check_a_ticker_batch_writes_only_its_tickers,
           check_the_extension_equals_the_full_build,
           check_seeded_tickers_fold_only_new_rows_and_a_restated_ticker_rewrites_its_history,
-          check_weeks_are_stored_closed_and_whole, check_a_stored_chunk_is_not_rewritten_without_force]
+          check_weeks_are_stored_closed_and_whole, check_a_rerun_returns_the_chunks_rows]
 
 
 def test_the_reference_is_the_seeded_ewm():

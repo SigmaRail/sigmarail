@@ -3,6 +3,7 @@
   "project": "SigmaRail",
   "database": "sigmarail",
   "files": [
+    "000-schema-lineage_work.sql",
     "01-schema-data-tables.sql",
     "02-schema-daily_metrics.sql",
     "03-schema-daily_metrics_derived.sql",

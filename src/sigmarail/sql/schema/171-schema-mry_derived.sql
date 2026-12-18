@@ -39,44 +39,13 @@ CREATE VIEW IF NOT EXISTS xform_mry_derived (
     ebitdamargin_sector_rank,
     lastupdated
 )
-COMMENT '{"order":20,"target":"mry_derived","sources":["mry","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":0,"benchmarks":[],"reads":{"mry":["revenue","netmargin","ebitdamargin","lastupdated"],"tickers":["ticker","sector","industry"],"mry_derived":["lastupdated"]}}'
+COMMENT '{"order":20,"target":"mry_derived","sources":["mry","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":0,"benchmarks":[],"reads":{"mry":["revenue","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry"]}}'
 AS
 WITH
-ticker_freshness_check AS (
-    SELECT
-        d.ticker,
-        count() as target_row_count,
-        max(d.lastupdated) as target_last_updated
-    FROM mry_derived d FINAL
-    WHERE d.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY d.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM mry FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
-    GROUP BY ticker
-),
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
 mry_history AS (
     SELECT ticker, date, revenue, netmargin, ebitdamargin
     FROM mry FINAL
     WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
-      AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
 ),
 tickers_info AS (
     SELECT ticker, industry, sector FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')

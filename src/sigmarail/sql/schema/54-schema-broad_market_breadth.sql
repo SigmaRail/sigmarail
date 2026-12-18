@@ -26,9 +26,6 @@ COMMENT 'Stores daily market breadth indicators for a custom broad market univer
 -- Managed transform view for target: broad_market_breadth
 -- Populates the daily broad_market_breadth table
 --
--- ENHANCED: Only processes dates where source data is newer than target data
--- This prevents unnecessary recalculation of market breadth for dates that haven't changed
---
 -- NORMALIZATION POLICY (Option A):
 --   - Breadth percentages (above SMA, near 52w high/low) are computed using split-adjusted daily_metrics.close.
 --   - This keeps market breadth consistent with the core technical signal series used elsewhere.
@@ -46,39 +43,9 @@ CREATE VIEW IF NOT EXISTS xform_broad_market_breadth (
     pct_above_sma50d_sma5,
     pct_above_sma200d_sma5
 )
-COMMENT '{"order":54,"target":"broad_market_breadth","sources":["daily_metrics","broad_market_constituents"],"chunk_size":"12m","target_timestamp_column":"last_populated","grain":"date","lookback":4,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated","close","sma20d","sma50d","sma200d","high_52w","low_52w"],"broad_market_constituents":[],"broad_market_breadth":["last_populated"]}}'
+COMMENT '{"order":54,"target":"broad_market_breadth","sources":["daily_metrics","broad_market_constituents"],"chunk_size":"12m","target_timestamp_column":"last_populated","grain":"date","lookback":4,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["close","sma20d","sma50d","sma200d","high_52w","low_52w"],"broad_market_constituents":[]}}'
 AS
 WITH
--- Check freshness per date - only process dates where source data is newer
-date_freshness_check AS (
-    SELECT
-        date,
-        max(last_populated) as target_last_updated
-    FROM broad_market_breadth FINAL
-    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY date
-),
--- Get source freshness per date
-source_date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) as source_last_updated
-    FROM daily_metrics FINAL
-    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY date
-),
--- Determine which dates need updating
-dates_needing_update AS (
-    SELECT
-        COALESCE(s.date, t.date) as date,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1  -- New date
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_date_freshness_check s
-    FULL OUTER JOIN date_freshness_check t ON s.date = t.date
-),
 MarketBreadthDaily AS (
     SELECT
         dm.date AS calc_date,
@@ -90,10 +57,7 @@ MarketBreadthDaily AS (
         countIf(dm.sma200d IS NOT NULL AND dm.`close` > dm.sma200d) / nullIf(countIf(dm.sma200d IS NOT NULL), 0) AS pct_above_sma200d
     FROM daily_metrics AS dm FINAL
     JOIN broad_market_constituents AS bmc ON dm.ticker = bmc.ticker AND dm.date = bmc.date
-    -- NEW: Only process dates that need updating
-    INNER JOIN dates_needing_update dnu ON dm.date = dnu.date
     WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND dnu.needs_update = 1
     GROUP BY dm.date
 ),
 Smoothed AS (
