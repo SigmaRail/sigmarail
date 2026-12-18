@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-16
 - **Context doc:** [populate-lineage.md](../architecture/populate-lineage.md) sections 3–4. Amends [0057](0057-stored-ema50d.md) rule 3 and [0060](0060-folds-and-confirmed-facts.md) rule 1 for EMAs; adds one lineage declaration to [0068](0068-lineage-fingerprints.md) rule 4; keeps [0022](0022-structure-bands-and-extension.md) (exact recursion, no fixed window) and [0059](0059-technical-fact-tables.md) rule 3 (one grain per table). These are metrics intermediates, not `tech_*` fact tables, so 0059 rules 4–5 don't apply. Issues #1259, #1265, #1266, #1268; pull request #1267.
-- **Need:** owner, 2026-12-16, [#1265](https://github.com/SigmaRail/sigmarail/issues/1265#issuecomment-7767664438): stored-state extension is the lead design, and "The record that follows E4 must add that declaration (a self-reference with a one-period reach)". The EMA fold is what makes `daily_metrics` and `weekly_metrics` declare `lookback: "all"` (#1259 finding 1), so one changed column rebuilds every row.
+- **Need:** owner, 2026-12-16, [#1265](https://github.com/SigmaRail/sigmarail/issues/1265#issuecomment-7767664438): stored-state extension is the lead design, and the record that follows E4 adds a lineage declaration for a view's own previous row per ticker (a self-reference with a one-period reach). The EMA fold is what makes `daily_metrics` and `weekly_metrics` declare `lookback: "all"` (#1259 finding 1), so one changed column rebuilds every row.
 - **Cost:** two tables (`metrics_ema_daily`, `metrics_ema_weekly`), one transform family, one lineage key in `lineage.py` and the driver, parity tests. Rows: one per ticker and session (daily) or week (weekly), as today. Bytes and run time: see Measured.
 
 ## Decision

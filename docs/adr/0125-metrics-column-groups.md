@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-16
 - **Context doc:** [populate-lineage.md](../architecture/populate-lineage.md) sections 3–4; the column audit in [#1259](https://github.com/SigmaRail/sigmarail/issues/1259). Applies [0059](0059-technical-fact-tables.md) rule 3 (one grain and one refresh class per stored table) to the four intermediates; uses [0068](0068-lineage-fingerprints.md) unchanged (code fingerprint per view, early cutoff) and [0124](0124-ema-state-tables.md) for the EMA group. Issues #1259, #1265.
-- **Need:** owner plan of 2026-12-15 in [#1265](https://github.com/SigmaRail/sigmarail/issues/1265): "split the intermediates by column group", with separate tables and transforms for the complex pieces, tested on staging data first. #1259 finding 2: adding one 50-session column to `daily_metrics_derived` stales all 26.9 GB of it, then 36.2 GB of `screener_price_tech_daily`.
+- **Need:** owner plan of 2026-12-15 in [#1265](https://github.com/SigmaRail/sigmarail/issues/1265): split the intermediates by column group, with separate tables and transforms for the complex pieces, tested on staging data first. #1259 finding 2: adding one 50-session column to `daily_metrics_derived` stales all 26.9 GB of it, then 36.2 GB of `screener_price_tech_daily`.
 - **Cost:** about 15 group tables and transforms replacing four; one reassembly join per `screener_*` build chunk; four plain views keeping the old names. Disk: columns move rather than copy, plus each group's key columns (measured in #1265). Maintenance: more, smaller views.
 
 ## Decision
