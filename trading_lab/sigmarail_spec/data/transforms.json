@@ -3266,8 +3266,6 @@
         "sma200_lag_30d",
         "ema21d",
         "ema50d",
-        "ema30d",
-        "ema130d",
         "high_5d",
         "high_30d",
         "high_90d",
@@ -3500,7 +3498,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "3eb86a4e8e5a9691db811a0d772e2a1654f09c6e4b376a7a6bda1338ac245fb3",
+      "sql_sha256": "3f96be2947db683b6eb4e35d3ac0f8522436dd05fefcbc3adc8f79eaccb069c5",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },

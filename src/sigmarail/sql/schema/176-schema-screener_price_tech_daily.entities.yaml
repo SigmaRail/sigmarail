@@ -271,24 +271,6 @@ entities:
     column: ema50d
     table: screener_price_tech_daily
   computability: sigmarail_native
-- id: sigmarail.mart.screener_price_tech_daily.ema30d
-  kind: concept
-  title: 30-day exponential moving average (price)
-  unit: price
-  definition: "Not built yet: always unknown."
-  binds:
-    column: ema30d
-    table: screener_price_tech_daily
-  computability: sigmarail_native
-- id: sigmarail.mart.screener_price_tech_daily.ema130d
-  kind: concept
-  title: 130-day exponential moving average (price)
-  unit: price
-  definition: "Not built yet: always unknown."
-  binds:
-    column: ema130d
-    table: screener_price_tech_daily
-  computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.high_5d
   kind: concept
   title: 5-day high (price)

@@ -66,9 +66,9 @@ def test_ema50d_is_a_split_adjusted_field_of_ema_daily_and_the_screener():
     assert "screener_price_tech_daily.ema50d" in lineage
 
 
-def test_the_unbuilt_daily_emas_leave_daily_metrics_and_stay_on_the_screener():
-    # ADR 0126 rule 4: daily_metrics.ema30d and ema130d (never built) are removed from the Spec;
-    # the screener still serves its always-unknown columns.
+def test_the_unbuilt_daily_emas_leave_the_spec():
+    # ADR 0126 rule 4: ema30d and ema130d (never built) are removed from daily_metrics and, as
+    # amended 2026-12-17, from screener_price_tech_daily.
     fields = json.loads((DATA / "fields.json").read_text())["fields"]
     tables = {(f["table"], f["name"]) for f in fields}
     for name in ("ema21d", "ema50d", "ema30d", "ema130d"):
@@ -76,7 +76,7 @@ def test_the_unbuilt_daily_emas_leave_daily_metrics_and_stay_on_the_screener():
     for name in ("ema12w", "ema20w", "ema26w"):
         assert ("weekly_metrics", name) not in tables
         assert ("ema_weekly", name) in tables
-    assert {("screener_price_tech_daily", "ema30d"), ("screener_price_tech_daily", "ema130d")} <= tables
+    assert not {name for _, name in tables} & {"ema30d", "ema130d"}
 
 
 def test_a_strategy_screens_and_trails_on_ema50d():

@@ -462,7 +462,7 @@ describe("returned fields are the table's columns (#833)", () => {
   });
 
   test("+ Column doesn't offer a field the data doesn't compute yet (#889 review)", async () => {
-    const ema = authoring.fields.find((f) => f.ns === "row" && f.name === "ema130d")!;
+    const ema = authoring.fields.find((f) => f.ns === "row" && f.name === "ema50d")!;
     ema.built = false;
     try {
       renderPage();
@@ -471,7 +471,7 @@ describe("returned fields are the table's columns (#833)", () => {
       fireEvent.change(screen.getByLabelText("Find a field"), { target: { value: "ema" } });
       const choices = within(screen.getByTestId("add-column-choices"));
       // Choices read by their served titles; the exact name is in the hover (#1004).
-      expect(choices.queryByText("130-day exponential moving average (price)")).toBeNull();
+      expect(choices.queryByText("50-day exponential moving average (price)")).toBeNull();
       expect(choices.getByText("21-day exponential moving average (price)").closest("button")).toHaveAttribute("title", expect.stringMatching(/Exact name: ema21d$/));
     } finally {
       delete ema.built;
