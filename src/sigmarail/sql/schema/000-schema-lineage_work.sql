@@ -24,6 +24,8 @@ COMMENT 'Populate work set (ADR 0127): the pieces each chunk of a run rebuilds. 
 
 -- A chunk's tickers, or one hash part of them after a memory failure (ADR 0127 rules 3 and 5):
 -- part k of p parts holds the tickers with cityHash64(ticker) % p = k.
+DROP VIEW IF EXISTS lineage_chunk;
+
 CREATE VIEW IF NOT EXISTS lineage_chunk AS
 SELECT DISTINCT ticker
 FROM lineage_work

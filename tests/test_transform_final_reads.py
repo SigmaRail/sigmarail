@@ -17,7 +17,7 @@ SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "sc
 #: (file, table) -> why duplicates cannot change the result.
 REVIEWED_WITHOUT_FINAL = {
     ("05-schema-weekly-metrics-derived.sql", "weekly_metrics_derived"): "argMax by (date, lastupdated) selects the latest version",
-    ("202-schema-screener_forward_returns_daily.sql", "screener_price_tech_daily"): "SELECT DISTINCT ticker",
+    ("000-schema-lineage_work.sql", "lineage_work"): "SELECT DISTINCT ticker",
     ("176-schema-screener_price_tech_daily.sql", "ticker_classification_daily"):
         "each ticker's latest snapshot before the chunk is argMax by (date, lastupdated)",
     ("205-schema-ticker_classification_daily.sql", "daily_metrics"): "max(date) is unaffected by duplicates",
