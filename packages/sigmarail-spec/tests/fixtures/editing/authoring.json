@@ -2540,16 +2540,6 @@
     },
     {
       "ns": "row",
-      "name": "ema130d",
-      "type": "number",
-      "basis": "split_adjusted",
-      "description": "130-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
-      "title": "130-day exponential moving average (price)",
-      "unit": "price",
-      "meaning": "Not built yet: always unknown."
-    },
-    {
-      "ns": "row",
       "name": "ema21d",
       "type": "number",
       "basis": "split_adjusted",
@@ -2557,16 +2547,6 @@
       "title": "21-day exponential moving average (price)",
       "unit": "price",
       "meaning": "The 21-session exponential average of the split-adjusted close (weight 2/22), started from the 21-session simple average; unknown for a stock's first 20 sessions."
-    },
-    {
-      "ns": "row",
-      "name": "ema30d",
-      "type": "number",
-      "basis": "split_adjusted",
-      "description": "30-day EMA. Not built: always NULL (ADR 0057, ADR 0126)",
-      "title": "30-day exponential moving average (price)",
-      "unit": "price",
-      "meaning": "Not built yet: always unknown."
     },
     {
       "ns": "row",
