@@ -20,13 +20,16 @@ SETTINGS index_granularity = 8192;
 --
 -- CLOSED WEEKS ONLY: Same rule as weekly_metrics (Mon + 4 days <= max trading date).
 --
+-- MEMBERS: a ticker counts from its start date through its last member day; a current
+-- member (end unknown, NULL) counts on every week from its start (ADR 0130).
+--
 DROP VIEW IF EXISTS xform_broad_market_breadth_weekly;
 
 CREATE VIEW IF NOT EXISTS xform_broad_market_breadth_weekly (
     date,
     pct_sp500_above_sma40w
 )
-COMMENT '{"order":56,"target":"broad_market_breadth_weekly","sources":["weekly_metrics","sp500_membership_periods","daily_price_sequence"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"weekly_metrics":["close","sma40w"],"sp500_membership_periods":["member_end_date"],"daily_price_sequence":[]}}'
+COMMENT '{"order":56,"target":"broad_market_breadth_weekly","sources":["weekly_metrics","sp500_membership_periods","daily_price_sequence"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"weekly_metrics":["close","sma40w"],"sp500_membership_periods":["ticker","member_start_date","member_end_date"],"daily_price_sequence":[]}}'
 AS
 WITH
 sp500_weekly_metrics AS (
@@ -36,7 +39,8 @@ sp500_weekly_metrics AS (
         wm.sma40w
     FROM weekly_metrics AS wm FINAL
     INNER JOIN sp500_membership_periods AS sp FINAL ON wm.ticker = sp.ticker
-        AND wm.date >= sp.member_start_date AND wm.date < sp.member_end_date
+        AND wm.date >= sp.member_start_date
+        AND (sp.member_end_date IS NULL OR wm.date <= sp.member_end_date)
     WHERE
         wm.date BETWEEN toMonday(toDate({chunk_start_date:String})) AND toMonday(toDate({chunk_end_date:String}))
         AND wm.sma40w IS NOT NULL

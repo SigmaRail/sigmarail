@@ -31,6 +31,7 @@
     "55-schema-industry-group-strength.sql",
     "56-schema-broad-market-breadth-weekly.sql",
     "57-schema-market-trend-template.sql",
+    "58-schema-breadth_mcclellan_daily.sql",
     "61-schema-sata-score.sql",
     "68-schema-minervini-trend-template.sql",
     "80-schema-market_regime_signals.sql",

@@ -3256,6 +3256,246 @@
     {
       "column": "build_id",
       "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.breadth_mcclellan_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "breadth_mcclellan_daily.build_id",
+      "table": "breadth_mcclellan_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "date",
+      "description": "Trading date the series are calculated for",
+      "id": "sigmarail.field.breadth_mcclellan_daily.date.date",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Trading date the series are calculated for",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.date",
+        "kind": "concept",
+        "title": "Date",
+        "unit": "date"
+      },
+      "name": "date",
+      "sql": "breadth_mcclellan_daily.date",
+      "table": "breadth_mcclellan_daily",
+      "type": "Date"
+    },
+    {
+      "column": "last_populated",
+      "description": "Timestamp when this record was calculated and inserted",
+      "id": "sigmarail.field.breadth_mcclellan_daily.last_populated.last_populated",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Timestamp when this record was calculated and inserted",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.last_populated",
+        "kind": "concept",
+        "title": "last populated"
+      },
+      "name": "last_populated",
+      "sql": "breadth_mcclellan_daily.last_populated",
+      "table": "breadth_mcclellan_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "mco",
+      "description": "The 19-session minus the 39-session exponential average of (advancing − declining) ÷ (advancing + declining). It is a ratio, not multiplied by 1,000, so it will not match charts that use that scale. Unknown until the 39th session with an advancing or declining stock.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mco.mco",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The 19-session minus the 39-session exponential average of (advancing − declining) ÷ (advancing + declining). It is a ratio, not multiplied by 1,000, so it will not match charts that use that scale. Unknown until the 39th session with an advancing or declining stock.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mco",
+        "kind": "concept",
+        "title": "McClellan oscillator",
+        "unit": "ratio"
+      },
+      "name": "mco",
+      "sql": "breadth_mcclellan_daily.mco",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mco_net",
+      "description": "The 19-session minus the 39-session exponential average of advancing minus declining stocks, in stocks. Unknown until the 39th session with counts.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mco_net.mco_net",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The 19-session minus the 39-session exponential average of advancing minus declining stocks, in stocks. Unknown until the 39th session with counts.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mco_net",
+        "kind": "concept",
+        "title": "McClellan oscillator on net counts",
+        "unit": "count"
+      },
+      "name": "mco_net",
+      "sql": "breadth_mcclellan_daily.mco_net",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mco_z",
+      "description": "How many standard deviations the oscillator is from its mean over its last 2,520 values, this session included. Unknown until there are 504 values, or when the values do not vary.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mco_z.mco_z",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many standard deviations the oscillator is from its mean over its last 2,520 values, this session included. Unknown until there are 504 values, or when the values do not vary.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mco_z",
+        "kind": "concept",
+        "title": "McClellan oscillator z-score",
+        "unit": "ratio"
+      },
+      "name": "mco_z",
+      "sql": "breadth_mcclellan_daily.mco_z",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mcsi",
+      "description": "The running sum of the McClellan oscillator since its first value. Its level depends on the date the sum starts, so compare its direction, its 10-session average or its z-score, not its level.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mcsi.mcsi",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The running sum of the McClellan oscillator since its first value. Its level depends on the date the sum starts, so compare its direction, its 10-session average or its z-score, not its level.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mcsi",
+        "kind": "concept",
+        "title": "McClellan summation index",
+        "unit": "ratio"
+      },
+      "name": "mcsi",
+      "sql": "breadth_mcclellan_daily.mcsi",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mcsi_sma10",
+      "description": "The mean of the last 10 summation index values. Unknown until there are 10.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_sma10.mcsi_sma10",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The mean of the last 10 summation index values. Unknown until there are 10.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mcsi_sma10",
+        "kind": "concept",
+        "title": "Summation index 10-session average",
+        "unit": "ratio"
+      },
+      "name": "mcsi_sma10",
+      "sql": "breadth_mcclellan_daily.mcsi_sma10",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mcsi_z",
+      "description": "How many standard deviations the summation index is from its mean over its last 2,520 values, this session included. A different start date shifts every value alike, which this score does not see. Unknown until there are 504 values, or when the values do not vary.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_z.mcsi_z",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many standard deviations the summation index is from its mean over its last 2,520 values, this session included. A different start date shifts every value alike, which this score does not see. Unknown until there are 504 values, or when the values do not vary.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mcsi_z",
+        "kind": "concept",
+        "title": "Summation index z-score",
+        "unit": "ratio"
+      },
+      "name": "mcsi_z",
+      "sql": "breadth_mcclellan_daily.mcsi_z",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "universe",
+      "description": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.universe.universe",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.universe",
+        "kind": "concept",
+        "title": "Universe",
+        "unit": "text"
+      },
+      "name": "universe",
+      "sql": "breadth_mcclellan_daily.universe",
+      "table": "breadth_mcclellan_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "advancers",
+      "description": "How many stocks in the universe closed above the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+      "id": "sigmarail.field.broad_market_breadth.advancers.advancers",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks in the universe closed above the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+        "id": "sigmarail.mart.broad_market_breadth.advancers",
+        "kind": "concept",
+        "title": "Advancing stocks",
+        "unit": "count"
+      },
+      "name": "advancers",
+      "sql": "broad_market_breadth.advancers",
+      "table": "broad_market_breadth",
+      "type": "UInt32"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
       "id": "sigmarail.field.broad_market_breadth.build_id.build_id",
       "lineage_roots": [],
       "metadata": {},
@@ -3271,6 +3511,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3286,12 +3527,82 @@
       "type": "Date"
     },
     {
+      "column": "decliners",
+      "description": "How many stocks in the universe closed below the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+      "id": "sigmarail.field.broad_market_breadth.decliners.decliners",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks in the universe closed below the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+        "id": "sigmarail.mart.broad_market_breadth.decliners",
+        "kind": "concept",
+        "title": "Declining stocks",
+        "unit": "count"
+      },
+      "name": "decliners",
+      "sql": "broad_market_breadth.decliners",
+      "table": "broad_market_breadth",
+      "type": "UInt32"
+    },
+    {
+      "column": "down4",
+      "description": "How many stocks in the universe lost 4% or more on the session, dividends included.",
+      "id": "sigmarail.field.broad_market_breadth.down4.down4",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks in the universe lost 4% or more on the session, dividends included.",
+        "id": "sigmarail.mart.broad_market_breadth.down4",
+        "kind": "concept",
+        "title": "Stocks down 4% or more",
+        "unit": "count"
+      },
+      "name": "down4",
+      "sql": "broad_market_breadth.down4",
+      "table": "broad_market_breadth",
+      "type": "UInt32"
+    },
+    {
+      "column": "down_volume",
+      "description": "Shares traded by the declining stocks on the session, summed, adjusted for splits. Unknown if any of their volumes is unknown.",
+      "id": "sigmarail.field.broad_market_breadth.down_volume.down_volume",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Shares traded by the declining stocks on the session, summed, adjusted for splits.",
+        "id": "sigmarail.mart.broad_market_breadth.down_volume",
+        "kind": "concept",
+        "title": "Declining volume",
+        "unit": "shares"
+      },
+      "name": "down_volume",
+      "sql": "broad_market_breadth.down_volume",
+      "table": "broad_market_breadth",
+      "type": "Nullable(Float64)"
+    },
+    {
       "column": "last_populated",
       "description": "Timestamp when this record was calculated and inserted",
       "id": "sigmarail.field.broad_market_breadth.last_populated.last_populated",
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3307,12 +3618,82 @@
       "type": "DateTime('America/New_York')"
     },
     {
+      "column": "net_advances",
+      "description": "Advancing stocks minus declining stocks. The broad market holds more or fewer stocks over the years, so its count is not comparable across decades; the S&P 500 holds about 500.",
+      "id": "sigmarail.field.broad_market_breadth.net_advances.net_advances",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Advancing stocks minus declining stocks. The broad market holds more or fewer stocks over the years, so its count is not comparable across decades; the S&P 500 holds about 500.",
+        "id": "sigmarail.mart.broad_market_breadth.net_advances",
+        "kind": "concept",
+        "title": "Net advancing stocks",
+        "unit": "count"
+      },
+      "name": "net_advances",
+      "sql": "broad_market_breadth.net_advances",
+      "table": "broad_market_breadth",
+      "type": "Int32"
+    },
+    {
+      "column": "new_highs_52w",
+      "description": "How many stocks in the universe traded at or above their highest high, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+      "id": "sigmarail.field.broad_market_breadth.new_highs_52w.new_highs_52w",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks in the universe traded at or above their highest high, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+        "id": "sigmarail.mart.broad_market_breadth.new_highs_52w",
+        "kind": "concept",
+        "title": "Stocks at a 52-week high",
+        "unit": "count"
+      },
+      "name": "new_highs_52w",
+      "sql": "broad_market_breadth.new_highs_52w",
+      "table": "broad_market_breadth",
+      "type": "UInt32"
+    },
+    {
+      "column": "new_lows_52w",
+      "description": "How many stocks in the universe traded at or below their lowest low, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+      "id": "sigmarail.field.broad_market_breadth.new_lows_52w.new_lows_52w",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks in the universe traded at or below their lowest low, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+        "id": "sigmarail.mart.broad_market_breadth.new_lows_52w",
+        "kind": "concept",
+        "title": "Stocks at a 52-week low",
+        "unit": "count"
+      },
+      "name": "new_lows_52w",
+      "sql": "broad_market_breadth.new_lows_52w",
+      "table": "broad_market_breadth",
+      "type": "UInt32"
+    },
+    {
       "column": "pct_above_sma200d",
       "description": "Percentage of stocks in the custom universe above their 200-day SMA",
       "id": "sigmarail.field.broad_market_breadth.pct_above_sma200d.pct_above_sma200d",
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3334,6 +3715,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3355,6 +3737,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3376,6 +3759,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3397,6 +3781,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3418,6 +3803,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3439,6 +3825,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3460,6 +3847,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3481,6 +3869,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3502,6 +3891,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -3515,6 +3905,98 @@
       "sql": "broad_market_breadth.pct_new_lows",
       "table": "broad_market_breadth",
       "type": "Float64"
+    },
+    {
+      "column": "unchanged",
+      "description": "How many stocks in the universe closed level with the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+      "id": "sigmarail.field.broad_market_breadth.unchanged.unchanged",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks in the universe closed level with the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+        "id": "sigmarail.mart.broad_market_breadth.unchanged",
+        "kind": "concept",
+        "title": "Unchanged stocks",
+        "unit": "count"
+      },
+      "name": "unchanged",
+      "sql": "broad_market_breadth.unchanged",
+      "table": "broad_market_breadth",
+      "type": "UInt32"
+    },
+    {
+      "column": "universe",
+      "description": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+      "id": "sigmarail.field.broad_market_breadth.universe.universe",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+        "id": "sigmarail.mart.broad_market_breadth.universe",
+        "kind": "concept",
+        "title": "Universe",
+        "unit": "text"
+      },
+      "name": "universe",
+      "sql": "broad_market_breadth.universe",
+      "table": "broad_market_breadth",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "up4",
+      "description": "How many stocks in the universe gained 4% or more on the session, dividends included.",
+      "id": "sigmarail.field.broad_market_breadth.up4.up4",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks in the universe gained 4% or more on the session, dividends included.",
+        "id": "sigmarail.mart.broad_market_breadth.up4",
+        "kind": "concept",
+        "title": "Stocks up 4% or more",
+        "unit": "count"
+      },
+      "name": "up4",
+      "sql": "broad_market_breadth.up4",
+      "table": "broad_market_breadth",
+      "type": "UInt32"
+    },
+    {
+      "column": "up_volume",
+      "description": "Shares traded by the advancing stocks on the session, summed, adjusted for splits. Unknown if any of their volumes is unknown.",
+      "id": "sigmarail.field.broad_market_breadth.up_volume.up_volume",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Shares traded by the advancing stocks on the session, summed, adjusted for splits.",
+        "id": "sigmarail.mart.broad_market_breadth.up_volume",
+        "kind": "concept",
+        "title": "Advancing volume",
+        "unit": "shares"
+      },
+      "name": "up_volume",
+      "sql": "broad_market_breadth.up_volume",
+      "table": "broad_market_breadth",
+      "type": "Nullable(Float64)"
     },
     {
       "column": "build_id",
@@ -10596,6 +11078,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -10617,6 +11100,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -10649,6 +11133,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -10670,6 +11155,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -10691,6 +11177,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -10729,6 +11216,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {
@@ -17784,6 +18272,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17810,6 +18299,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17825,6 +18315,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17840,6 +18331,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17855,6 +18347,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17870,6 +18363,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17885,6 +18379,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17900,6 +18395,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17915,6 +18411,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17930,6 +18427,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17945,6 +18443,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17960,6 +18459,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17975,6 +18475,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -17990,6 +18491,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18005,6 +18507,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18020,6 +18523,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18035,6 +18539,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18050,6 +18555,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18065,6 +18571,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18080,6 +18587,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18095,6 +18603,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18110,6 +18619,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18125,6 +18635,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18140,6 +18651,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18155,6 +18667,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -18170,6 +18683,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "metadata": {},
@@ -24452,14 +24966,15 @@
     },
     {
       "column": "member_end_date",
-      "description": "The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.",
+      "description": "The last day the company was an S&P 500 member. Unknown while it is still a member.",
       "id": "sigmarail.field.sp500_membership_periods.member_end_date.member_end_date",
       "lineage_roots": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.",
+        "definition": "The last day the company was an S&P 500 member. Unknown while it is still a member.",
         "id": "sigmarail.mart.sp500_membership_periods.member_end_date",
         "kind": "concept",
         "title": "member end date"
@@ -24467,18 +24982,19 @@
       "name": "member_end_date",
       "sql": "sp500_membership_periods.member_end_date",
       "table": "sp500_membership_periods",
-      "type": "Date"
+      "type": "Nullable(Date)"
     },
     {
       "column": "member_start_date",
-      "description": "The date the ticker was added to the S&P 500.",
+      "description": "The first day of the membership period: the day the company was added, or, where no add is recorded, the date of the membership list that first names it.",
       "id": "sigmarail.field.sp500_membership_periods.member_start_date.member_start_date",
       "lineage_roots": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The date the ticker was added to the S&P 500.",
+        "definition": "The first day of the membership period: the day the company was added, or, where no add is recorded, the date of the membership list that first names it.",
         "id": "sigmarail.mart.sp500_membership_periods.member_start_date",
         "kind": "concept",
         "title": "member start date"
@@ -24489,18 +25005,39 @@
       "type": "Date"
     },
     {
-      "column": "ticker",
-      "description": "Ticker Symbol, matching sp500 table.",
-      "id": "sigmarail.field.sp500_membership_periods.ticker.ticker",
+      "column": "permaticker",
+      "description": "The vendor's identifier for the company. It stays the same when the company's ticker changes.",
+      "id": "sigmarail.field.sp500_membership_periods.permaticker.permaticker",
       "lineage_roots": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Ticker Symbol, matching sp500 table.",
+        "definition": "The vendor's identifier for the company. It stays the same when the company's ticker changes.",
+        "id": "sigmarail.mart.sp500_membership_periods.permaticker",
+        "kind": "concept",
+        "title": "Company ID"
+      },
+      "name": "permaticker",
+      "sql": "sp500_membership_periods.permaticker",
+      "table": "sp500_membership_periods",
+      "type": "String"
+    },
+    {
+      "column": "ticker",
+      "description": "The ticker the company's price history is filed under: its current or last ticker, which may differ from the one the S&P 500 list used on that date.",
+      "id": "sigmarail.field.sp500_membership_periods.ticker.ticker",
+      "lineage_roots": [
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The ticker the company's price history is filed under: its current or last ticker, which may differ from the one the S&P 500 list used on that date.",
         "id": "sigmarail.mart.sp500_membership_periods.ticker",
         "kind": "concept",
-        "title": "ticker"
+        "title": "Ticker"
       },
       "name": "ticker",
       "sql": "sp500_membership_periods.ticker",

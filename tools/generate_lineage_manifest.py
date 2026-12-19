@@ -27,6 +27,7 @@ CORE_OUTPUTS = [
 ]
 ADDITIONAL_SHARADAR_OUTPUTS = [
     "asset_returns_daily",
+    "breadth_mcclellan_daily",  # McClellan series per universe (ADR 0130)
     "ema_daily",  # EMA state table (ADR 0124)
     "ema_weekly",  # EMA state table (ADR 0124)
     "daily_valuation",  # the stock summary reads it (ADR 0069); no transform does since #983
