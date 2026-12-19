@@ -159,6 +159,50 @@ def test_the_stamp_sends_its_chunk_condition_as_prewhere_on_a_key():
     assert f"FROM `daily_metrics` FINAL WHERE {where}) GROUP BY" in sql
 
 
+def _leftovers(node):
+    """The rows a chunk's delete removes, and the statements sent: a count, then the delete if it found any."""
+    sent = []
+
+    class Client:
+        def __init__(self, count):
+            self.count = count
+
+        def query(self, sql, settings=None):
+            sent.append(sql)
+            return SimpleNamespace(result_rows=[(self.count,)])
+
+        def command(self, sql):
+            sent.append(sql)
+
+    driver = object.__new__(lineage.Driver)
+    driver.settings, driver.build_id = {}, "7"
+    rows = driver._not_rewritten(node, "W")
+    for count in (0, 3):
+        driver.client = Client(count)
+        driver._delete_rows(node, rows)
+    return rows, sent
+
+
+def test_a_plain_merge_tree_deletes_every_row_an_earlier_build_wrote():
+    rows, sent = _leftovers(_node())
+    assert rows == "W AND build_id != 7"
+    assert sent == [f"SELECT count() FROM `daily_metrics` WHERE {rows}"] * 2 + [f"DELETE FROM `daily_metrics` WHERE {rows}"]
+
+
+def test_a_replacing_target_deletes_only_keys_this_run_did_not_write():
+    # The insert replaces a rewritten key when ClickHouse merges the parts: no mutation for it.
+    rows, _ = _leftovers(replace(_node(), replacing=True))
+    assert rows == ("W AND build_id != 7 AND (`ticker`, `date`) NOT IN "
+                    "(SELECT `ticker`, `date` FROM `daily_metrics` WHERE W AND build_id = 7)")
+
+
+def test_a_versioned_target_also_deletes_a_row_that_would_outrank_the_rewrite():
+    rows, _ = _leftovers(replace(_node(), replacing=True, version="lastupdated"))
+    assert rows.startswith("W AND build_id != 7 AND (`ticker`, `date`, `lastupdated`) NOT IN (")
+    assert "max(`lastupdated`) AS v FROM `daily_metrics` WHERE W AND build_id = 7 GROUP BY `ticker`, `date`" in rows
+    assert rows.endswith("WHERE old.v <= new.v)"), "kept only where the rewrite wins the merge"
+
+
 def test_the_code_fingerprint_ignores_layout_and_comments():
     one = lineage.code_fingerprint("SELECT a,\n  b -- note\nFROM t;")
     assert one == lineage.code_fingerprint("SELECT a, b FROM t")

@@ -393,6 +393,26 @@ def table_shape(client, table: str, database: Optional[str] = None) -> tuple[lis
     return keys, final
 
 
+def replacing_version(client, table: str, database: Optional[str] = None) -> tuple[bool, Optional[str]]:
+    """Whether ``table`` is a ReplacingMergeTree, and its version column if it names one.
+
+    A merge keeps one row per sorting key: the highest version, or the last inserted when
+    there is no version column or the versions tie.
+    """
+    database_expr = "currentDatabase()" if database is None else quote_string(database)
+    rows = client.query(
+        "SELECT engine, engine_full FROM system.tables "
+        f"WHERE database = {database_expr} AND name = {quote_string(table)}"
+    ).result_rows
+    if not rows or rows[0][0] not in ("ReplacingMergeTree", "ReplicatedReplacingMergeTree"):
+        return False, None
+    match = re.match(r"^\w*ReplacingMergeTree\(([^)]*)\)", rows[0][1])
+    args = [a.strip().strip("`") for a in match.group(1).split(",")] if match else []
+    # Replicated engines name their ZooKeeper path and replica first.
+    args = [a for a in args if a and not a.startswith("'")]
+    return True, (args[0] if args else None)
+
+
 def table_fingerprint_query(
     client,
     table: str,

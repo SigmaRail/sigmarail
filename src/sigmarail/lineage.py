@@ -156,6 +156,10 @@ class Node:
     has_build_id: bool = True
     #: Written once and never rewritten: the driver deletes none of its rows (SNAPSHOT_TABLES).
     snapshot: bool = False
+    #: A ReplacingMergeTree target: an insert replaces the row of the same key on merge.
+    replacing: bool = False
+    #: Its version column, when it names one.
+    version: Optional[str] = None
 
     @property
     def per_ticker(self) -> bool:
@@ -187,6 +191,7 @@ def build_nodes(
         lineage = transform_lineage(spec.config, spec.target)
         columns = fpm.table_columns(client, spec.target)
         keys, final = fpm.table_shape(client, spec.target)
+        replacing, version = fpm.replacing_version(client, spec.target)
         _, date_column = fpm._piece_shape(columns, keys)
         names = {c.name for c in columns}
         if not date_column:
@@ -221,6 +226,7 @@ def build_nodes(
             date_pieces=by_date and kind == "ticker_period",
             has_build_id=BUILD_ID_COLUMN in names,
             snapshot=spec.target in SNAPSHOT_TABLES,
+            replacing=replacing, version=version,
         ))
     return nodes
 
@@ -994,20 +1000,13 @@ class Driver:
             self.pop._work = None
         if not ok:
             raise RuntimeError(f"{node.target}: chunk {chunk.start} to {chunk.end} failed")
-        # 3. Keys the chunk no longer produces: every row in its range this run did not write.
+        # 3. Keys the chunk no longer produces: rows in its range whose key this run did not write.
         self._hook("delete", node, chunk)
         if node.snapshot:
             # The view wrote only a date with no snapshot yet; earlier runs' rows are the record.
             self._check_snapshot(node, chunk)
         elif node.has_build_id:
-            # A rebuilt chunk usually writes every key again, leaving nothing to delete. A
-            # DELETE is a mutation over every part of the table (about 30 s on daily_prices)
-            # even when it matches no row, so count the rows first.
-            gone = f"{chunk_rows(node, chunk)} AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
-            if self.client.query(
-                f"SELECT count() FROM {quote_identifier(node.target)} WHERE {gone}", settings=dict(self.settings)
-            ).result_rows[0][0]:
-                self.client.command(f"DELETE FROM {quote_identifier(node.target)} WHERE {gone}")
+            self._delete_rows(node, self._not_rewritten(node, chunk_rows(node, chunk)))
         # 4. Fingerprints of what was stored, from the first piece this run wrote into: a view
         # may write rows dated before the chunk (a weekly row dated on its week's Monday).
         self._hook("fingerprint", node, chunk)
@@ -1018,7 +1017,7 @@ class Driver:
             # build_id is not fingerprinted; a stop here leaves this chunk stale, and the
             # rerun stamps the piece again.
             early = Chunk(written.start, chunk.start - timedelta(days=1), chunk.work, chunk.scoped)
-            others = f"{chunk_rows(node, early)} AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
+            others = self._not_rewritten(node, chunk_rows(node, early))
             # Usually the previous chunk of this run wrote the piece: then there is nothing to stamp.
             count = self.client.query(
                 f"SELECT count() FROM {quote_identifier(node.target)} WHERE {others}", settings=dict(self.settings)
@@ -1086,6 +1085,43 @@ class Driver:
                 again.append([*row[:8], recorded, row[9]])
         if again:
             self.client.insert("build_state", again, column_names=STATE_COLUMNS)
+
+    def _not_rewritten(self, node: Node, where: str) -> str:
+        """Rows matching ``where`` that this run did not replace.
+
+        On a ReplacingMergeTree target an earlier row whose key this run wrote again needs
+        no delete when the new row wins the merge: its version is at least as high, or the
+        table has no version, where the last insert wins. ClickHouse drops the earlier row
+        when it merges the parts, and every read the driver makes uses FINAL. What is left
+        is the keys this run did not write (ADR 0068 rule 7) and rows that would outrank
+        this run's. On any other engine an insert replaces nothing, so every earlier row is.
+        """
+        this = int(self.build_id)
+        rows = f"{where} AND {BUILD_ID_COLUMN} != {this}"
+        if not node.replacing:
+            return rows
+        target = quote_identifier(node.target)
+        key = ", ".join(quote_identifier(k) for k in node.keys)
+        if not node.version:
+            return f"{rows} AND ({key}) NOT IN (SELECT {key} FROM {target} WHERE {where} AND {BUILD_ID_COLUMN} = {this})"
+        version = quote_identifier(node.version)
+        return (
+            f"{rows} AND ({key}, {version}) NOT IN (SELECT {key}, old.v FROM "
+            f"(SELECT {key}, {version} AS v FROM {target} WHERE {rows}) AS old "
+            f"INNER JOIN (SELECT {key}, max({version}) AS v FROM {target} "
+            f"WHERE {where} AND {BUILD_ID_COLUMN} = {this} GROUP BY {key}) AS new USING ({key}) "
+            f"WHERE old.v <= new.v)"
+        )
+
+    def _delete_rows(self, node: Node, where: str) -> None:
+        """Delete the target's rows matching ``where``, when there are any.
+
+        A DELETE is a mutation over the table's parts even when it matches nothing (about
+        30 s a chunk on daily_prices), and a rebuilt chunk usually leaves nothing to delete.
+        """
+        target = quote_identifier(node.target)
+        if self.client.query(f"SELECT count() FROM {target} WHERE {where}", settings=dict(self.settings)).result_rows[0][0]:
+            self.client.command(f"DELETE FROM {target} WHERE {where}")
 
     def _written_range(self, node: Node, chunk: Chunk) -> Chunk:
         """The chunk, widened to the whole piece of any row this run wrote before its start."""
