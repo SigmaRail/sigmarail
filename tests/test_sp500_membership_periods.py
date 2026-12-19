@@ -1,14 +1,21 @@
-"""``sp500_membership_periods`` and its weekly reader (ADR 0023 rule 1, ADR 0130).
+"""``sp500_membership_periods`` and its weekly reader (ADR 0023 rule 1, ADR 0130 rule 3).
 
-Membership on a date D is the latest membership list on or before D (quarter-end
-'historical' rows, then the daily 'current' rows) with the 'added' and 'removed' events
-dated after that list, up to and including D, applied to it. Each run of member dates is
-one period:
+Membership is per company (``tickers.permaticker``). Each list or event ticker on its date
+maps to one ``stocks`` row of ``tickers``: its own row priced on the date; else the one row
+naming it in ``relatedtickers`` priced on the date (several: the one with the sp500 name,
+then the one whose own ticker appears in sp500); else its own row whose prices begin
+later; else it is unknown and opens no period.
+
+A company is a member on D when any of its tickers is: the latest membership list on or
+before D (quarter-end 'historical' rows, then the daily 'current' rows) with the 'added'
+and 'removed' events dated after that list, up to and including D, applied to it. Each run
+of member dates is one period:
 
 * a removal ends the period the day before it (the last member day);
-* a ticker on a list with no add recorded starts on that list's date;
-* a ticker dropped by a list with no removal recorded ends the day before that list;
-* a ticker still a member on the latest date has an unknown end (NULL, principles 3-4);
+* a ticker with an add and a removal on one date is removed;
+* a company on a list with no add recorded starts on that list's date;
+* a company dropped by a list with no removal recorded ends the day before that list;
+* a company still a member on the latest date has an unknown end (NULL, principles 3-4);
 * events before the first list open no period (membership there is unknown).
 
 The server runs with ``join_use_nulls = 0``, as ``clickhouse local`` does here, so an
@@ -37,41 +44,79 @@ SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
 pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
 #: Quarter-end lists, then daily lists from 2020-07-08.
+#: OLDA is relabelled NEWA (both on the 06-30 list). REU is EchoStar-like: its own stocks row
+#: is another company priced only from 2021, so it maps through ECO's related tickers. SPIN is
+#: listed before its first price. PS has three related rows (Paramount-like). AMB has two
+#: related rows that both appear in sp500. GHOST has no tickers row.
 LISTS = {
-    ("2020-03-31", "historical"): ["CUR", "OUT", "BACK", "GONE", "MISS"],
-    ("2020-06-30", "historical"): ["CUR", "BACK", "NEW", "GONE"],
+    ("2020-03-31", "historical"): ["CUR", "OUT", "BACK", "GONE", "MISS", "OLDA", "REU", "PS", "AMB",
+                                   "GHOST", "FLIP"],
+    ("2020-06-30", "historical"): ["CUR", "BACK", "NEW", "GONE", "OLDA", "NEWA", "REU", "SPIN", "PS"],
     # A quarter-end list on a date that also has a daily list: the daily list is used.
-    ("2020-09-30", "historical"): ["CUR", "BACK", "NEW", "LATE", "STALE"],
-    ("2020-07-08", "current"): ["CUR", "BACK", "NEW", "LATE"],
-    ("2020-09-30", "current"): ["CUR", "BACK", "NEW", "LATE"],
+    ("2020-09-30", "historical"): ["CUR", "BACK", "NEW", "LATE", "STALE", "NEWA", "ECO", "SPIN", "PS"],
+    ("2020-07-08", "current"): ["CUR", "BACK", "NEW", "LATE", "NEWA", "ECO", "SPIN", "PS"],
+    ("2020-09-30", "current"): ["CUR", "BACK", "NEW", "LATE", "NEWA", "ECO", "SPIN", "PS"],
 }
+
+#: sp500 names that differ from the ticker (every other row is named after its ticker).
+SP500_NAMES = {"PS": "PARA SKY CORP"}
 
 #: (date, action, ticker). CUR has no events (a member from before the history).
 #: OUT leaves on Monday 2020-05-04 (between lists). BACK leaves on 2020-04-06 and is re-added
 #: on 2020-05-11. NEW is added between lists. MISS is dropped by the 06-30 list with no
 #: removal recorded. LATE is added after the last quarter-end list and before the first
-#: daily list; GONE is removed then. PRE's events are all before the first list.
+#: daily list; GONE is removed then. FLIP has an add and a removal on one date. PRE, SK, C1
+#: and C2 have events only before the first list.
 EVENTS = [
     ("2019-01-02", "added", "PRE"),
+    ("2019-01-02", "added", "SK"),
+    ("2019-01-02", "added", "C1"),
+    ("2019-01-02", "added", "C2"),
     ("2019-06-03", "removed", "PRE"),
     ("2020-03-31", "added", "OUT"),  # on a list's date: already in that list
     ("2020-04-06", "removed", "BACK"),
     ("2020-04-14", "added", "NEW"),
+    ("2020-04-20", "added", "FLIP"),
+    ("2020-04-20", "removed", "FLIP"),
     ("2020-05-04", "removed", "OUT"),
     ("2020-05-11", "added", "BACK"),
     ("2020-07-06", "added", "LATE"),
     ("2020-07-07", "removed", "GONE"),
 ]
 
+#: stocks rows of tickers: (ticker, permaticker, name, relatedtickers, firstpricedate,
+#: lastpricedate). Each plain ticker is its own company, priced over the whole test.
+PRICED = ("2000-01-03", "2030-12-31")
+STOCKS = [(t, f"P{t}", t, "", *PRICED)
+          for t in ["CUR", "OUT", "BACK", "GONE", "MISS", "NEW", "LATE", "STALE", "PRE", "FLIP"]] + [
+    ("NEWA", "PA", "NEWA", "OLDA", *PRICED),
+    ("REU", "PX", "OTHER CO", "", "2021-01-04", "2030-12-31"),
+    ("ECO", "PE", "ECO", "REU", *PRICED),
+    ("SPIN", "PSPIN", "SPIN", "", "2020-07-01", "2030-12-31"),
+    # PS: no name equals "PARA SKY CORP"; only SK appears in sp500.
+    ("SK", "PSK", "SKY CORP", "PS PRA", *PRICED),
+    ("PRA", "PPRA", "SKY CORP", "PS SK", *PRICED),
+    ("PRP", "PPRP", "SKY CORP", "PS SK", *PRICED),
+    # AMB: two related rows, both in sp500 and neither with its name: unknown.
+    ("C1", "PC1", "C ONE", "AMB", *PRICED),
+    ("C2", "PC2", "C TWO", "AMB", *PRICED),
+]
+
+#: (permaticker, ticker, start, end). No AMB or GHOST period.
 PERIODS = [
-    ("BACK", "2020-03-31", "2020-04-05"),
-    ("BACK", "2020-05-11", None),
-    ("CUR", "2020-03-31", None),
-    ("GONE", "2020-03-31", "2020-07-06"),
-    ("LATE", "2020-07-06", None),
-    ("MISS", "2020-03-31", "2020-06-29"),
-    ("NEW", "2020-04-14", None),
-    ("OUT", "2020-03-31", "2020-05-03"),
+    ("PA", "NEWA", "2020-03-31", None),
+    ("PBACK", "BACK", "2020-03-31", "2020-04-05"),
+    ("PBACK", "BACK", "2020-05-11", None),
+    ("PCUR", "CUR", "2020-03-31", None),
+    ("PE", "ECO", "2020-03-31", None),
+    ("PFLIP", "FLIP", "2020-03-31", "2020-04-19"),
+    ("PGONE", "GONE", "2020-03-31", "2020-07-06"),
+    ("PLATE", "LATE", "2020-07-06", None),
+    ("PMISS", "MISS", "2020-03-31", "2020-06-29"),
+    ("PNEW", "NEW", "2020-04-14", None),
+    ("POUT", "OUT", "2020-03-31", "2020-05-03"),
+    ("PSK", "SK", "2020-03-31", None),
+    ("PSPIN", "SPIN", "2020-06-30", None),
 ]
 
 
@@ -83,11 +128,16 @@ def _ddl(path: str, table: str) -> str:
 
 
 def _membership_world() -> str:
-    sql = _ddl("01-schema-data-tables.sql", "sp500")
+    sql = _ddl("01-schema-data-tables.sql", "sp500") + _ddl("01-schema-data-tables.sql", "tickers")
     sql += (SCHEMA / "21-schema-sp500_membership_periods.sql").read_text() + "\n"
     rows = EVENTS + [(d, a, t) for (d, a), tickers in LISTS.items() for t in tickers]
-    sql += "INSERT INTO sp500 (date, action, ticker) VALUES " + ",".join(
-        f"('{d}','{a}','{t}')" for d, a, t in rows) + ";\n"
+    sql += "INSERT INTO sp500 (date, action, ticker, name) VALUES " + ",".join(
+        f"('{d}','{a}','{t}','{SP500_NAMES.get(t, t)}')" for d, a, t in rows) + ";\n"
+    sql += ("INSERT INTO tickers (`table`, ticker, permaticker, name, relatedtickers, firstpricedate, "
+            "lastpricedate) VALUES " + ",".join(
+                f"('stocks','{t}','{p}','{n}','{r}','{f}','{la}')" for t, p, n, r, f, la in STOCKS)
+            # Another table's row for a list ticker is not a stocks row and maps nothing.
+            + ",('funds','GHOST','PFUND','GHOST','','2000-01-03','2030-12-31');\n")
     spec = parse_transform((SCHEMA / "21-schema-sp500_membership_periods.sql").read_text())
     return sql + chunk_insert_sql(spec, {}) + ";\n"
 
@@ -99,11 +149,11 @@ def _run(script: str) -> list[list[str]]:
     return [line.split("\t") for line in out.stdout.strip().splitlines()]
 
 
-def test_periods_follow_the_latest_list_and_the_events_after_it():
-    rows = _run(_membership_world() + "SELECT ticker, toString(member_start_date), "
+def test_periods_follow_the_latest_list_and_the_events_after_it_per_company():
+    rows = _run(_membership_world() + "SELECT permaticker, ticker, toString(member_start_date), "
                 "ifNull(toString(member_end_date), 'NULL'), toTypeName(member_end_date) "
-                "FROM sp500_membership_periods FINAL ORDER BY ticker, member_start_date FORMAT TSV;\n")
-    assert [(t, s, None if e == "NULL" else e) for t, s, e, _ in rows] == PERIODS
+                "FROM sp500_membership_periods FINAL ORDER BY permaticker, member_start_date FORMAT TSV;\n")
+    assert [(p, t, s, None if e == "NULL" else e) for p, t, s, e, _ in rows] == PERIODS
     assert {kind for *_, kind in rows} == {"Nullable(Date)"}
 
 
@@ -139,8 +189,9 @@ def _sessions(start: date, end: date) -> list[date]:
 
 def test_weekly_breadth_counts_the_last_member_day_and_current_members():
     sql = split_sql_statements((SCHEMA / "21-schema-sp500_membership_periods.sql").read_text())[0] + ";\n"
-    sql += "INSERT INTO sp500_membership_periods (ticker, member_start_date, member_end_date) VALUES " + ",".join(
-        f"('{t}','{s}',{'NULL' if e is None else repr(e)})" for t, s, e in WEEKLY_PERIODS) + ";\n"
+    sql += ("INSERT INTO sp500_membership_periods (permaticker, ticker, member_start_date, member_end_date) "
+            "VALUES " + ",".join(f"('P{t}','{t}','{s}',{'NULL' if e is None else repr(e)})"
+                                 for t, s, e in WEEKLY_PERIODS) + ";\n")
     sql += _ddl("04-schema-weekly-metrics.sql", "weekly_metrics")
     sql += split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0] + ";\n"
     sql += (SCHEMA / "56-schema-broad-market-breadth-weekly.sql").read_text() + "\n"

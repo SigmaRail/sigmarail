@@ -1,10 +1,19 @@
 version: 1
 source: 21-schema-sp500_membership_periods.sql
 entities:
+- id: sigmarail.mart.sp500_membership_periods.permaticker
+  kind: concept
+  title: permaticker
+  definition: 'The company: tickers.permaticker, the vendor''s identifier for an issuer, which stays the
+    same when its ticker changes.'
+  binds:
+    column: permaticker
+    table: sp500_membership_periods
+  computability: sigmarail_native
 - id: sigmarail.mart.sp500_membership_periods.ticker
   kind: concept
   title: ticker
-  definition: Ticker Symbol, matching sp500 table.
+  definition: 'The ticker the company''s prices carry: its stocks row in tickers.'
   binds:
     column: ticker
     table: sp500_membership_periods
@@ -12,7 +21,7 @@ entities:
 - id: sigmarail.mart.sp500_membership_periods.member_start_date
   kind: concept
   title: member start date
-  definition: 'The first day of the membership period: the day the ticker was added, or, where no add
+  definition: 'The first day of the membership period: the day the company was added, or, where no add
     is recorded, the date of the membership list that first names it.'
   binds:
     column: member_start_date
@@ -21,7 +30,7 @@ entities:
 - id: sigmarail.mart.sp500_membership_periods.member_end_date
   kind: concept
   title: member end date
-  definition: The last day the ticker was an S&P 500 member. Unknown while it is still a member.
+  definition: The last day the company was an S&P 500 member. Unknown while it is still a member.
   binds:
     column: member_end_date
     table: sp500_membership_periods

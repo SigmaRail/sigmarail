@@ -167,24 +167,28 @@
       "chunk_size": null,
       "id": "sigmarail.transform.sp500_membership_periods",
       "inputs": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "lineage_roots": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "lookahead_sessions": "all",
       "order": 0,
       "outputs": [
+        "permaticker",
         "ticker",
         "member_start_date",
         "member_end_date"
       ],
       "reads": {
-        "sp500": []
+        "sp500": [],
+        "tickers": []
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/21-schema-sp500_membership_periods.sql",
-      "sql_sha256": "d5cca94d762104029c5d777dfa6b7c2c158fb3ebcd3b4215ff8ec9efebff4c28",
+      "sql_sha256": "e7bc3171826355e467656df591a05ae872422943a9beb96eb077c430d602ab75",
       "target": "sp500_membership_periods",
       "view": "xform_sp500_membership_periods"
     },

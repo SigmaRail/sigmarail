@@ -995,7 +995,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },

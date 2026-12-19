@@ -1003,7 +1003,8 @@
       "frequency": "unspecified",
       "schema_ref": "sigmarail-spec://v1/data/schema",
       "source_ids": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "table": "sp500_membership_periods",
       "time_key": null
