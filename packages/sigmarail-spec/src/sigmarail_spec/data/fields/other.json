@@ -24492,7 +24492,7 @@
     },
     {
       "column": "permaticker",
-      "description": "The company: tickers.permaticker, the vendor's identifier for an issuer, which stays the same when its ticker changes.",
+      "description": "The vendor's identifier for the company. It stays the same when the company's ticker changes.",
       "id": "sigmarail.field.sp500_membership_periods.permaticker.permaticker",
       "lineage_roots": [
         "sp500",
@@ -24500,10 +24500,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The company: tickers.permaticker, the vendor's identifier for an issuer, which stays the same when its ticker changes.",
+        "definition": "The vendor's identifier for the company. It stays the same when the company's ticker changes.",
         "id": "sigmarail.mart.sp500_membership_periods.permaticker",
         "kind": "concept",
-        "title": "permaticker"
+        "title": "Company ID"
       },
       "name": "permaticker",
       "sql": "sp500_membership_periods.permaticker",
@@ -24512,7 +24512,7 @@
     },
     {
       "column": "ticker",
-      "description": "The ticker the company's prices carry: its stocks row in tickers.",
+      "description": "The ticker the company's price history is filed under: its current or last ticker, which may differ from the one the S&P 500 list used on that date.",
       "id": "sigmarail.field.sp500_membership_periods.ticker.ticker",
       "lineage_roots": [
         "sp500",
@@ -24520,10 +24520,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The ticker the company's prices carry: its stocks row in tickers.",
+        "definition": "The ticker the company's price history is filed under: its current or last ticker, which may differ from the one the S&P 500 list used on that date.",
         "id": "sigmarail.mart.sp500_membership_periods.ticker",
         "kind": "concept",
-        "title": "ticker"
+        "title": "Ticker"
       },
       "name": "ticker",
       "sql": "sp500_membership_periods.ticker",

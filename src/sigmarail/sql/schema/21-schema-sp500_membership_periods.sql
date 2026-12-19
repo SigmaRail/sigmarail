@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS sp500_membership_periods
 (
-    `permaticker` String COMMENT 'The company: tickers.permaticker, the vendor''s identifier for an issuer, which stays the same when its ticker changes.',
-    `ticker` LowCardinality(String) COMMENT 'The ticker the company''s prices carry: its stocks row in tickers.',
+    `permaticker` String COMMENT 'The vendor''s identifier for the company. It stays the same when the company''s ticker changes.',
+    `ticker` LowCardinality(String) COMMENT 'The ticker the company''s price history is filed under: its current or last ticker, which may differ from the one the S&P 500 list used on that date.',
     `member_start_date` Date COMMENT 'The first day of the membership period: the day the company was added, or, where no add is recorded, the date of the membership list that first names it.',
     `member_end_date` Nullable(Date) COMMENT 'The last day the company was an S&P 500 member. Unknown while it is still a member.',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'

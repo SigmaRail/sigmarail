@@ -23447,7 +23447,7 @@
       "columns": [
         {
           "classification": "sharadar_derived",
-          "comment": "The company: tickers.permaticker, the vendor's identifier for an issuer, which stays the same when its ticker changes.",
+          "comment": "The vendor's identifier for the company. It stays the same when the company's ticker changes.",
           "id": "sigmarail.field.sp500_membership_periods.permaticker.permaticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23459,7 +23459,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "The ticker the company's prices carry: its stocks row in tickers.",
+          "comment": "The ticker the company's price history is filed under: its current or last ticker, which may differ from the one the S&P 500 list used on that date.",
           "id": "sigmarail.field.sp500_membership_periods.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [

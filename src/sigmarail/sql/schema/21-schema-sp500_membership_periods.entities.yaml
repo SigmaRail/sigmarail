@@ -3,17 +3,17 @@ source: 21-schema-sp500_membership_periods.sql
 entities:
 - id: sigmarail.mart.sp500_membership_periods.permaticker
   kind: concept
-  title: permaticker
-  definition: 'The company: tickers.permaticker, the vendor''s identifier for an issuer, which stays the
-    same when its ticker changes.'
+  title: Company ID
+  definition: The vendor's identifier for the company. It stays the same when the company's ticker changes.
   binds:
     column: permaticker
     table: sp500_membership_periods
   computability: sigmarail_native
 - id: sigmarail.mart.sp500_membership_periods.ticker
   kind: concept
-  title: ticker
-  definition: 'The ticker the company''s prices carry: its stocks row in tickers.'
+  title: Ticker
+  definition: 'The ticker the company''s price history is filed under: its current or last ticker, which
+    may differ from the one the S&P 500 list used on that date.'
   binds:
     column: ticker
     table: sp500_membership_periods
