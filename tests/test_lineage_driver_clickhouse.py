@@ -464,7 +464,9 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     client = db["client"]
     ticker, _, _ = _restated_ticker(client)
     renamed = f"{ticker}NEW"
-    for table in ("sep", "tickers"):
+    # The membership table is a source here: its rows carry the ticker the company's prices carry
+    # (ADR 0130 decision 1), so a rename moves them with sep and tickers.
+    for table in ("sep", "tickers", "sp500_membership_periods"):
         client.command(
             # Filter in a subquery: in the outer WHERE, `ticker` would mean the REPLACE alias.
             f"INSERT INTO {table} SELECT * REPLACE ({{n:String}} AS ticker) "
