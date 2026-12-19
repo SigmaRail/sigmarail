@@ -1000,10 +1000,14 @@ class Driver:
             # The view wrote only a date with no snapshot yet; earlier runs' rows are the record.
             self._check_snapshot(node, chunk)
         elif node.has_build_id:
-            self.client.command(
-                f"DELETE FROM {quote_identifier(node.target)} WHERE {chunk_rows(node, chunk)} "
-                f"AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
-            )
+            # A rebuilt chunk usually writes every key again, leaving nothing to delete. A
+            # DELETE is a mutation over every part of the table (about 30 s on daily_prices)
+            # even when it matches no row, so count the rows first.
+            gone = f"{chunk_rows(node, chunk)} AND {BUILD_ID_COLUMN} != {int(self.build_id)}"
+            if self.client.query(
+                f"SELECT count() FROM {quote_identifier(node.target)} WHERE {gone}", settings=dict(self.settings)
+            ).result_rows[0][0]:
+                self.client.command(f"DELETE FROM {quote_identifier(node.target)} WHERE {gone}")
         # 4. Fingerprints of what was stored, from the first piece this run wrote into: a view
         # may write rows dated before the chunk (a weekly row dated on its week's Monday).
         self._hook("fingerprint", node, chunk)
