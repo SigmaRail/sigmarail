@@ -6,15 +6,17 @@ legacy table codes (SEP/SFP/SF1) still work on ``GET /data/{table}``.
 
 from __future__ import annotations
 
+import csv
 import io
 import logging
 import re
+import shutil
 import time
 import zipfile
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, TypeVar
 
 import pandas as pd
 import requests
@@ -27,7 +29,8 @@ def read_vendor_csv(source: Any, **kwargs: Any) -> pd.DataFrame:
 
     pandas reads ``NA``, ``NULL``, ``None``, ``nan`` and similar as missing by default, which
     turns real symbols such as ``NA`` (Nano Labs) into an empty ticker when the frame is written
-    back out. Every reader of a vendor CSV uses this instead of ``pd.read_csv``.
+    back out. Every reader of a vendor CSV uses this instead of ``pd.read_csv``; nothing read this
+    way is written back to a vendor file (``write_vendor_csv`` writes the served text).
     """
     return pd.read_csv(source, keep_default_na=False, na_values=[""], **kwargs)
 
@@ -95,6 +98,46 @@ RETRY_AFTER_MAX_SECONDS = 120.0
 _T = TypeVar("_T")
 
 _API_KEY_IN_TEXT = re.compile(r"(api_key=)[^&\s\"']+")
+
+
+def read_served_text(path: Path) -> str:
+    """A downloaded vendor CSV's text exactly as it was written, line endings included."""
+    with open(path, encoding="utf-8", newline="") as fh:
+        return fh.read()
+
+
+def _count_csv_rows(text: str) -> int:
+    return sum(1 for record in csv.reader(io.StringIO(text, newline="")) if record)
+
+
+def write_vendor_csv(output_path: Path, texts: Iterable[str]) -> int:
+    """Write served vendor CSV texts as one file and return its row count.
+
+    Every value is written as the vendor sent it: the first text's header, then each text's rows
+    unchanged. Nothing is parsed and written back, so a value such as ``NA`` or ``N/A`` is stored
+    as served. A text whose header differs from the first's fails the download.
+    """
+    header: Optional[str] = None
+    rows = 0
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8", newline="") as out:
+        for text in texts:
+            head, newline, body = text.partition("\n")
+            if not head.strip():
+                continue
+            if header is None:
+                header = head.rstrip("\r")
+                out.write(head + (newline or "\n"))
+            elif head.rstrip("\r") != header:
+                raise SharadarDownloadError(
+                    f"Sharadar download {output_path.name}: parts have different columns "
+                    f"({header!r} and {head.rstrip(chr(13))!r})")
+            if body.strip():
+                if not body.endswith("\n"):
+                    body += "\n"
+                out.write(body)
+                rows += _count_csv_rows(body)
+    return rows
 
 
 class _RedactApiKey(logging.Filter):
@@ -221,6 +264,18 @@ def api_table_name(code: str) -> str:
     if raw.upper().startswith("SHARADAR/"):
         raw = raw.split("/", 1)[1]
     return raw.upper()
+
+
+_CSV_HEADER = re.compile(r"[a-z0-9_]+(,[a-z0-9_]+)*\r?")
+
+
+def _csv_text(response: requests.Response) -> str:
+    """The CSV body as served. A body whose first line is not a header of column names (an
+    error page or message) is unreadable, so ``_get`` retries it."""
+    text = response.content.decode("utf-8")  # UnicodeDecodeError is a ValueError
+    if text and not _CSV_HEADER.fullmatch(text.partition("\n")[0]):
+        raise ValueError("body is not CSV with a header row")
+    return text
 
 
 def _json_object(response: requests.Response) -> Dict[str, Any]:
@@ -418,12 +473,13 @@ def _split(table: str, params: Dict[str, Any],
 
 
 def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
-                                 split_tickers: Optional[TickerSource] = None) -> List[pd.DataFrame]:
+                                 split_tickers: Optional[TickerSource] = None) -> List[str]:
     """Fetch ``query``'s rows with requests that each come back in one page (#915).
 
     A full page may be cut short, so it is thrown away and the request split (``_split``); a
     full page that cannot be split, or more than ``MAX_REQUESTS_PER_DOWNLOAD`` requests, fails.
-    The pieces are disjoint, so no row is fetched twice.
+    The pieces are disjoint, so no row is fetched twice. Each piece is returned as the CSV text
+    the API served; its rows are read only to count them.
     """
     limit = int(query["limit"])
     known: List[Sequence[str]] = []
@@ -433,7 +489,7 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
             known.append(list(split_tickers() or []) if split_tickers else [])
         return known[0]
 
-    frames: List[pd.DataFrame] = []
+    texts: List[str] = []
     pending = [query]
     made = splits = rows_total = 0
     while pending:
@@ -446,17 +502,17 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
         if made:
             time.sleep(0.05)
         made += 1
-        payload = _get(url, piece, timeout=120, what=what, parse=_json_object)
-        rows = payload.get("data") or []
+        text = _get(url, piece, timeout=120, what=what, parse=_csv_text)
+        rows = list(csv.DictReader(io.StringIO(text, newline="")))
         if len(rows) < limit:
             if rows:
-                frames.append(pd.DataFrame(rows))
+                texts.append(text)
                 rows_total += len(rows)
             continue
         parts = _split(table, piece, stored_tickers if split_tickers else None)
         field = INVESTOR_FIELD.get(table)
         if parts is not None and field and f"{field}.lt" in parts[0] and f"{field}.lt" not in piece:
-            if any(isinstance(row, dict) and row.get(field) in (None, "") for row in rows):
+            if any(row.get(field) in (None, "") for row in rows):
                 # A range filter keeps no null, so these rows would be in neither piece.
                 logger.error("Sharadar request %s has rows with no %s; an %s split would drop them",
                              what, field, field)
@@ -473,7 +529,7 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
         pending.extend(reversed(parts))
     logger.info("Downloaded %s rows of %s in %s one-page request(s) (%s split(s))",
                 rows_total, table, made, splits)
-    return frames
+    return texts
 
 
 def download_table_with_pagination(
@@ -541,21 +597,16 @@ def _download_table(
             f"{table}: skip/offset paging is not allowed; the API's row order is not stable "
             "across pages (#915). Narrow the request instead.")
     query["api_key"] = api_key
-    query["format"] = query.get("format") or "json"
+    query["format"] = "csv"  # the vendor's own text, written to the file unchanged
     query["limit"] = int(query.get("limit") or page_limit)
 
-    all_frames = _download_in_one_page_pieces(url, table, query, split_tickers)
-    if not all_frames:
+    texts = _download_in_one_page_pieces(url, table, query, split_tickers)
+    rows = write_vendor_csv(output_path, texts)
+    if not rows:
         logger.warning("No data was downloaded for %s with the given parameters.", table)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame().to_csv(output_path, index=False)
         return 0
-
-    df = pd.concat(all_frames, ignore_index=True)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(output_path, index=False)
-    logger.info("Successfully downloaded %s rows and saved to %s", len(df), output_path)
-    return len(df)
+    logger.info("Successfully downloaded %s rows and saved to %s", rows, output_path)
+    return rows
 
 
 def _download_bulk_zip(
@@ -581,20 +632,20 @@ def _download_bulk_zip(
             names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
             if not names:
                 raise RuntimeError(f"Bulk zip for {url} contained no CSV")
-            with zf.open(names[0]) as fh:
-                df = read_vendor_csv(fh)
+            with zf.open(names[0]) as fh, open(output_path, "wb") as out:
+                shutil.copyfileobj(fh, out)  # the served file, byte for byte
     else:
-        text = response.text
-        if text.lstrip().startswith("{"):
+        if raw.lstrip().startswith(b"{"):
             raise RuntimeError(
                 f"Bulk years={years} did not return a zip (got JSON). "
                 "Check subscription history entitlement."
             )
-        df = read_vendor_csv(io.StringIO(text))
+        output_path.write_bytes(raw)
 
-    df.to_csv(output_path, index=False)
-    logger.info("Bulk download saved %s rows to %s", len(df), output_path)
-    return len(df)
+    with open(output_path, encoding="utf-8", newline="") as fh:
+        rows = max(0, sum(1 for record in csv.reader(fh) if record) - 1)
+    logger.info("Bulk download saved %s rows to %s", rows, output_path)
+    return rows
 
 
 def resolve_sharadar_auth(cfg: Optional[SharadarConfig] = None) -> SharadarConfig:
