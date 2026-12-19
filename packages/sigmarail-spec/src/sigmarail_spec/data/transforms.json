@@ -183,12 +183,20 @@
         "member_end_date"
       ],
       "reads": {
-        "sp500": [],
-        "tickers": []
+        "sp500": [
+          "name"
+        ],
+        "tickers": [
+          "firstpricedate",
+          "lastpricedate",
+          "name",
+          "relatedtickers",
+          "ticker"
+        ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/21-schema-sp500_membership_periods.sql",
-      "sql_sha256": "30c3dd8f25fd1ee79f7cc49aa2b341993d2dc914948d2264430daa3c478c5360",
+      "sql_sha256": "8b7ff6881f5dc2a1551d8d90df9b2d1abf110b760d09642bd29a208000da3158",
       "target": "sp500_membership_periods",
       "view": "xform_sp500_membership_periods"
     },
@@ -2187,7 +2195,8 @@
         "daily_price_sequence": [],
         "sp500_membership_periods": [
           "member_end_date",
-          "member_start_date"
+          "member_start_date",
+          "ticker"
         ],
         "weekly_metrics": [
           "close",
@@ -2196,7 +2205,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/56-schema-broad-market-breadth-weekly.sql",
-      "sql_sha256": "a7025b37ee6a3b7d8d474ae9563e3e563388909ae4798a646f3df664743ca20c",
+      "sql_sha256": "81a830321d1f7325319bc0e59adf927fc5daa3bff7d93571ff9ae764a5fa79e9",
       "target": "broad_market_breadth_weekly",
       "view": "xform_broad_market_breadth_weekly"
     },
