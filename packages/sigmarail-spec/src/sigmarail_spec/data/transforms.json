@@ -188,7 +188,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/21-schema-sp500_membership_periods.sql",
-      "sql_sha256": "b6bb64b5db3f4fa19ec20db3dbeec4f152c89afbc07a7de55a09bf320156efd6",
+      "sql_sha256": "30c3dd8f25fd1ee79f7cc49aa2b341993d2dc914948d2264430daa3c478c5360",
       "target": "sp500_membership_periods",
       "view": "xform_sp500_membership_periods"
     },
