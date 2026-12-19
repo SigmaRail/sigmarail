@@ -30,7 +30,8 @@ SOURCE_DB = "sigmarail_test"
 DB = "t412_lineage"
 BASE_DB = "t412_lineage_base"
 FRESH_DB = "t412_lineage_fresh"
-SOURCES = ("sep", "sfp", "tickers")
+#: sp500_membership_periods: breadth's S&P 500 members (ADR 0130), copied as built in the source database.
+SOURCES = ("sep", "sfp", "tickers", "sp500_membership_periods")
 TARGETS = (
     "broad_market_constituents", "daily_price_sequence", "daily_prices", "daily_metrics",
     "weekly_metrics", "daily_metrics_derived", "broad_market_breadth",
@@ -136,14 +137,9 @@ def _run(client, *, today=TODAY, stop=None, bodies=None, **options):
 #: A load stamp under another name: compared like lastupdated, it would differ on every write.
 STAMPS = {"last_populated"}
 
-#: Columns whose values depend on where a chunk starts: a view bug, not the driver's (#467).
-CHUNK_DEPENDENT = {
-    "broad_market_breadth": {"pct_above_sma20d_sma5", "pct_above_sma50d_sma5", "pct_above_sma200d_sma5"},
-}
-
 
 def _shape(client, table):
-    skip = STAMPS | CHUNK_DEPENDENT.get(table, set())
+    skip = STAMPS
     columns = [c for c in fpm.table_columns(client, table) if c.name not in skip]
     keys, final = fpm.table_shape(client, table)
     return columns, keys, final
@@ -419,7 +415,7 @@ def test_a_closeadj_change_stops_at_readers_that_do_not_read_it(db):
     )
     recorder = _run(client)
     assert recorder.of("daily_metrics") and all(_tickers(client, c) == (ticker,) for c in recorder.of("daily_metrics"))
-    assert "broad_market_breadth" not in recorder.targets(), "breadth reads close and its averages, not closeadj"
+    assert recorder.of("broad_market_breadth"), "breadth counts its moves on closeadj (ADR 0023 rule 2)"
     assert "broad_market_constituents" not in recorder.targets()
     _assert_matches_fresh(db)
 
@@ -468,7 +464,9 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     client = db["client"]
     ticker, _, _ = _restated_ticker(client)
     renamed = f"{ticker}NEW"
-    for table in ("sep", "tickers"):
+    # The membership table is a source here: its rows carry the ticker the company's prices carry
+    # (ADR 0130 decision 1), so a rename moves them with sep and tickers.
+    for table in ("sep", "tickers", "sp500_membership_periods"):
         client.command(
             # Filter in a subquery: in the outer WHERE, `ticker` would mean the REPLACE alias.
             f"INSERT INTO {table} SELECT * REPLACE ({{n:String}} AS ticker) "

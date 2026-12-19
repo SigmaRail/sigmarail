@@ -1,6 +1,7 @@
 {
   "additional_sharadar_outputs": [
     "asset_returns_daily",
+    "breadth_mcclellan_daily",
     "ema_daily",
     "ema_weekly",
     "daily_valuation",
@@ -221,6 +222,7 @@
     "55-schema-industry-group-strength.sql",
     "56-schema-broad-market-breadth-weekly.sql",
     "57-schema-market-trend-template.sql",
+    "58-schema-breadth_mcclellan_daily.sql",
     "61-schema-sata-score.sql",
     "68-schema-minervini-trend-template.sql",
     "80-schema-market_regime_signals.sql",
@@ -2423,12 +2425,180 @@
       "columns": [
         {
           "classification": "sharadar_derived",
+          "comment": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.universe.universe",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "universe",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Trading date the series are calculated for",
+          "id": "sigmarail.field.breadth_mcclellan_daily.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The 19-session minus the 39-session exponential average of (advancing − declining) ÷ (advancing + declining). It is a ratio, not multiplied by 1,000, so it will not match charts that use that scale. Unknown until the 39th session with an advancing or declining stock.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mco.mco",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "mco",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The 19-session minus the 39-session exponential average of advancing minus declining stocks, in stocks. Unknown until the 39th session with counts.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mco_net.mco_net",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "mco_net",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The running sum of the McClellan oscillator since its first value. Its level depends on the date the sum starts, so compare its direction, its 10-session average or its z-score, not its level.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mcsi.mcsi",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "mcsi",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The mean of the last 10 summation index values. Unknown until there are 10.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_sma10.mcsi_sma10",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "mcsi_sma10",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many standard deviations the oscillator is from its mean over its last 2,520 values, this session included. Unknown until there are 504 values, or when the values do not vary.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mco_z.mco_z",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "mco_z",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many standard deviations the summation index is from its mean over its last 2,520 values, this session included. A different start date shifts every value alike, which this score does not see. Unknown until there are 504 values, or when the values do not vary.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_z.mcsi_z",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "mcsi_z",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Timestamp when this record was calculated and inserted",
+          "id": "sigmarail.field.breadth_mcclellan_daily.last_populated.last_populated",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "last_populated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.breadth_mcclellan_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        }
+      ],
+      "direct_inputs": [
+        "broad_market_breadth"
+      ],
+      "kind": "derived",
+      "name": "breadth_mcclellan_daily",
+      "schema_file": "src/sigmarail/sql/schema/58-schema-breadth_mcclellan_daily.sql",
+      "sharadar_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "transform_id": "sigmarail.transform.breadth_mcclellan_daily"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
+          "comment": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+          "id": "sigmarail.field.broad_market_breadth.universe.universe",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "universe",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "sharadar_derived",
           "comment": "Trading date for which the breadth metrics are calculated",
           "id": "sigmarail.field.broad_market_breadth.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "date",
@@ -2442,6 +2612,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_above_sma20d",
@@ -2455,6 +2626,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_above_sma50d",
@@ -2468,6 +2640,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_above_sma200d",
@@ -2481,6 +2654,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_above_sma20d_sma5",
@@ -2494,6 +2668,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_above_sma50d_sma5",
@@ -2507,6 +2682,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_above_sma200d_sma5",
@@ -2520,6 +2696,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_new_highs",
@@ -2533,6 +2710,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_new_lows",
@@ -2546,6 +2724,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_near_52w_low",
@@ -2559,10 +2738,151 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "pct_near_52w_high",
           "type": "Float64"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks in the universe closed above the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+          "id": "sigmarail.field.broad_market_breadth.advancers.advancers",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "advancers",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks in the universe closed below the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+          "id": "sigmarail.field.broad_market_breadth.decliners.decliners",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "decliners",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks in the universe closed level with the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+          "id": "sigmarail.field.broad_market_breadth.unchanged.unchanged",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "unchanged",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Shares traded by the advancing stocks on the session, summed, adjusted for splits. Unknown if any of their volumes is unknown.",
+          "id": "sigmarail.field.broad_market_breadth.up_volume.up_volume",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "up_volume",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Shares traded by the declining stocks on the session, summed, adjusted for splits. Unknown if any of their volumes is unknown.",
+          "id": "sigmarail.field.broad_market_breadth.down_volume.down_volume",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "down_volume",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks in the universe traded at or above their highest high, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+          "id": "sigmarail.field.broad_market_breadth.new_highs_52w.new_highs_52w",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "new_highs_52w",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks in the universe traded at or below their lowest low, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+          "id": "sigmarail.field.broad_market_breadth.new_lows_52w.new_lows_52w",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "new_lows_52w",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks in the universe gained 4% or more on the session, dividends included.",
+          "id": "sigmarail.field.broad_market_breadth.up4.up4",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "up4",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks in the universe lost 4% or more on the session, dividends included.",
+          "id": "sigmarail.field.broad_market_breadth.down4.down4",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "down4",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Advancing stocks minus declining stocks. The broad market holds more or fewer stocks over the years, so its count is not comparable across decades; the S&P 500 holds about 500.",
+          "id": "sigmarail.field.broad_market_breadth.net_advances.net_advances",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "name": "net_advances",
+          "type": "Int32"
         },
         {
           "classification": "sharadar_derived",
@@ -2572,6 +2892,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "last_populated",
@@ -2589,7 +2910,9 @@
       ],
       "direct_inputs": [
         "daily_metrics",
-        "broad_market_constituents"
+        "broad_market_constituents",
+        "sp500_membership_periods",
+        "daily_price_sequence"
       ],
       "kind": "derived",
       "name": "broad_market_breadth",
@@ -2597,6 +2920,7 @@
       "sharadar_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "transform_id": "sigmarail.transform.broad_market_breadth"
@@ -7343,6 +7667,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "date",
@@ -7356,6 +7681,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "is_bear_market_enhanced",
@@ -7369,6 +7695,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "bear_severity",
@@ -7382,6 +7709,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "bear_market_score",
@@ -7395,6 +7723,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "primary_condition",
@@ -7408,6 +7737,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "confirmation_conditions",
@@ -7443,6 +7773,7 @@
       "sharadar_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "transform_id": "sigmarail.transform.enhanced_bear_market_signals"
@@ -12561,6 +12892,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "ticker",
@@ -12574,6 +12906,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "date",
@@ -12587,6 +12920,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma200_macro_raw",
@@ -12600,6 +12934,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma200_macro",
@@ -12613,6 +12948,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_breadth200_raw",
@@ -12626,6 +12962,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_breadth200",
@@ -12639,6 +12976,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_breadth50_raw",
@@ -12652,6 +12990,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_breadth50",
@@ -12665,6 +13004,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_vix_raw",
@@ -12678,6 +13018,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_vix",
@@ -12691,6 +13032,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_thrust_raw",
@@ -12704,6 +13046,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_thrust",
@@ -12717,6 +13060,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_risk_off_raw",
@@ -12730,6 +13074,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_risk_off",
@@ -12743,6 +13088,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma200_self_raw",
@@ -12756,6 +13102,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma200_self",
@@ -12769,6 +13116,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma50_self_raw",
@@ -12782,6 +13130,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma50_self",
@@ -12795,6 +13144,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma_stack_self_raw",
@@ -12808,6 +13158,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_ma_stack_self",
@@ -12821,6 +13172,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_stage_self_raw",
@@ -12834,6 +13186,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_stage_self",
@@ -12847,6 +13200,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_mom_6m_self_raw",
@@ -12860,6 +13214,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_mom_6m_self",
@@ -12873,6 +13228,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_rvol_self_raw",
@@ -12886,6 +13242,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "name": "s_rvol_self",
@@ -12923,6 +13280,7 @@
       "sharadar_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "transform_id": "sigmarail.transform.regime_signals_canonical"
@@ -23447,36 +23805,51 @@
       "columns": [
         {
           "classification": "sharadar_derived",
-          "comment": "Ticker Symbol, matching sp500 table.",
+          "comment": "The vendor's identifier for the company. It stays the same when the company's ticker changes.",
+          "id": "sigmarail.field.sp500_membership_periods.permaticker.permaticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "sp500",
+            "tickers"
+          ],
+          "name": "permaticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The ticker the company's price history is filed under: its current or last ticker, which may differ from the one the S&P 500 list used on that date.",
           "id": "sigmarail.field.sp500_membership_periods.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sp500"
+            "sp500",
+            "tickers"
           ],
           "name": "ticker",
           "type": "LowCardinality(String)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "The date the ticker was added to the S&P 500.",
+          "comment": "The first day of the membership period: the day the company was added, or, where no add is recorded, the date of the membership list that first names it.",
           "id": "sigmarail.field.sp500_membership_periods.member_start_date.member_start_date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sp500"
+            "sp500",
+            "tickers"
           ],
           "name": "member_start_date",
           "type": "Date"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.",
+          "comment": "The last day the company was an S&P 500 member. Unknown while it is still a member.",
           "id": "sigmarail.field.sp500_membership_periods.member_end_date.member_end_date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
-            "sp500"
+            "sp500",
+            "tickers"
           ],
           "name": "member_end_date",
-          "type": "Date"
+          "type": "Nullable(Date)"
         },
         {
           "classification": "operational_metadata",
@@ -23489,13 +23862,15 @@
         }
       ],
       "direct_inputs": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "kind": "derived",
       "name": "sp500_membership_periods",
       "schema_file": "src/sigmarail/sql/schema/21-schema-sp500_membership_periods.sql",
       "sharadar_roots": [
-        "sp500"
+        "sp500",
+        "tickers"
       ],
       "transform_id": "sigmarail.transform.sp500_membership_periods"
     },
