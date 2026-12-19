@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from tests.support.fundamentals_local import needs_local, rows
+from tests import test_breadth_by_universe as breadth
+from tests import test_breadth_mcclellan_daily as mcclellan
 from tests.test_sp500_membership_periods import _membership_world
 
 OPERATIONS = Path(__file__).resolve().parents[1] / "src/sigmarail/sql/operations"
@@ -160,3 +162,54 @@ def test_check_5_lists_the_sessions_each_reader_changed():
     assert got == [("enhanced_bear_market_signals", "1", "2020-01-03", "2020-01-03", "['2020-01-03']"),
                    ("market_context_daily", "1", "2020-01-06", "2020-01-06", "['2020-01-06']"),
                    ("regime_signals_canonical", "1", "2020-01-03", "2020-01-03", "['2020-01-03']")]
+
+
+@needs_local
+def test_check_1_counts_periods_open_periods_and_companies():
+    # The membership test's 17 periods (PERIODS): 9 with no end yet, 16 companies (PBACK twice).
+    assert rows([_membership_world()], CHECK["1"]) == [("17", "9", "16")]
+
+
+def _counts_loaded() -> str:
+    view = breadth._view_sql()
+    return breadth._counts_world() + breadth._breadth_table(view) + breadth._chunk(view, breadth.S[0], breadth.S[-1])
+
+
+@needs_local
+def test_check_6_gives_sessions_and_the_fewest_and_most_moved_per_universe():
+    # From WANT in test_breadth_by_universe: advancers + decliners + unchanged per session is
+    # 0, 5, 5, 4, 4, 4, 4 for the broad market and 0, 2, 2, 2, 3, 3, 2 for the S&P 500; all
+    # seven sessions (2024-01-01 to 2024-01-09) fall in the last year.
+    assert rows([_counts_loaded()], CHECK["6"]) == [
+        ("broad_market", "7", "2024-01-01", "2024-01-09", "0", "5"),
+        ("sp500", "7", "2024-01-01", "2024-01-09", "0", "3")]
+
+
+@needs_local
+def test_check_8_finds_the_stored_session_equal_to_the_view_and_a_changed_share_not():
+    check = "SET param_check_date = '2024-01-09';\n" + CHECK["8"]
+    assert rows([_counts_loaded()], check) == [("broad_market", "2024-01-09", "1"), ("sp500", "2024-01-09", "1")]
+    # A stored 5-session average of the S&P 500's 50-day share that no longer matches the view.
+    changed = ("ALTER TABLE broad_market_breadth UPDATE pct_above_sma50d_sma5 = ifNull(pct_above_sma50d_sma5, 0) + 0.5 "
+               "WHERE universe = 'sp500' AND date = '2024-01-09' SETTINGS mutations_sync = 2;\n")
+    assert rows([_counts_loaded(), changed], check) == [
+        ("broad_market", "2024-01-09", "1"), ("sp500", "2024-01-09", "0")]
+
+
+@needs_local
+def test_check_7_counts_unknown_sessions_and_shows_the_last_sessions_own_values():
+    # The McClellan test's worlds: 39 sessions of 60 up and 50 down. The S&P 500's 40th has no
+    # mover: mco and mcsi are unknown there, and net steps to 10 - 1 - (10 - 0.5) = -0.5. The
+    # broad market's 40th is the same as the others: every series is 0 there. Fewer than 504
+    # sessions: no z-score.
+    days = mcclellan._sessions(40)
+    world = mcclellan._world([("sp500", d, 60, 50) for d in days[:39]] + [("sp500", days[39], 0, 0)]
+                             + [("broad_market", d, 60, 50) for d in days])
+    view = mcclellan._view()
+    got = rows([world, view + "\n", mcclellan._chunk(view, days[0], days[-1])], CHECK["7"])
+    assert [r[:7] for r in got] == [("broad_market", "40", str(days[39]), "38", "38", "38", "40"),
+                                    ("sp500", "40", str(days[39]), "38", "39", "39", "40")]
+    (*_, b_mco, b_net, b_mcsi, b_z), (*_, s_mco, s_net, s_mcsi, s_z) = got
+    assert [abs(float(x)) < 1e-9 for x in (b_mco, b_net, b_mcsi)] == [True, True, True] and b_z == "\\N"
+    assert (s_mco, s_mcsi, s_z) == ("\\N", "\\N", "\\N")
+    assert float(s_net) == pytest.approx(-0.5, rel=1e-12)

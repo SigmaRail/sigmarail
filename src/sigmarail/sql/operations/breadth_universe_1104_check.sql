@@ -320,27 +320,38 @@ ORDER BY universe;
 -- sessions each series is unknown on. mco_net is unknown on the first 38 sessions with
 -- counts; mco and mcsi on the first 38 sessions with a known ratio and on sessions with no
 -- movers; the z-scores below 504 sessions. The latest values are for a person to read
--- against a chart of the index.
-SELECT universe, count() AS sessions, max(date) AS last,
-       countIf(mco_net IS NULL) AS mco_net_unknown, countIf(mco IS NULL) AS mco_unknown,
-       countIf(mcsi IS NULL) AS mcsi_unknown, countIf(mco_z IS NULL) AS mco_z_unknown,
-       argMax(mco, date) AS latest_mco, argMax(mco_net, date) AS latest_mco_net,
-       argMax(mcsi, date) AS latest_mcsi, argMax(mco_z, date) AS latest_mco_z
-FROM breadth_mcclellan_daily FINAL
-GROUP BY universe
+-- against a chart of the index; each is the last session's own value, unknown if it is unknown
+-- there (argMax over a tuple: argMax alone skips unknown values and would show an older one).
+SELECT universe, sessions, last, mco_net_unknown, mco_unknown, mcsi_unknown, mco_z_unknown,
+       latest.1 AS latest_mco, latest.2 AS latest_mco_net, latest.3 AS latest_mcsi, latest.4 AS latest_mco_z
+FROM (
+    SELECT universe, count() AS sessions, max(date) AS last,
+           countIf(mco_net IS NULL) AS mco_net_unknown, countIf(mco IS NULL) AS mco_unknown,
+           countIf(mcsi IS NULL) AS mcsi_unknown, countIf(mco_z IS NULL) AS mco_z_unknown,
+           argMax(tuple(mco, mco_net, mcsi, mco_z), date) AS latest
+    FROM breadth_mcclellan_daily FINAL
+    GROUP BY universe
+)
 ORDER BY universe;
 
 -- Check 8. One recent session recomputed from the view and compared with the stored row, per
--- universe: every column should be equal ('equal' = 1 for both universes).
-SELECT v.universe AS universe, v.date AS date,
+-- universe: every count and share (within 1e-9) should be equal, unknown where the other is
+-- unknown ('equal' = 1 for both universes). The view names the session calc_date.
+SELECT v.universe AS universe, v.calc_date AS date,
        toUInt8(v.advancers = s.advancers AND v.decliners = s.decliners AND v.unchanged = s.unchanged
                AND v.net_advances = s.net_advances AND v.up4 = s.up4 AND v.down4 = s.down4
                AND v.new_highs_52w = s.new_highs_52w AND v.new_lows_52w = s.new_lows_52w
                AND (v.up_volume = s.up_volume OR (v.up_volume IS NULL AND s.up_volume IS NULL))
                AND (v.down_volume = s.down_volume OR (v.down_volume IS NULL AND s.down_volume IS NULL))
-               AND abs(v.pct_above_sma20d_sma5 - s.pct_above_sma20d_sma5) <= 1e-9
-               AND abs(v.pct_above_sma200d - s.pct_above_sma200d) <= 1e-9) AS equal
+               AND ifNull(abs(v.pct_near_52w_high - s.pct_near_52w_high) <= 1e-9, v.pct_near_52w_high IS NULL AND s.pct_near_52w_high IS NULL)
+               AND ifNull(abs(v.pct_near_52w_low - s.pct_near_52w_low) <= 1e-9, v.pct_near_52w_low IS NULL AND s.pct_near_52w_low IS NULL)
+               AND ifNull(abs(v.pct_above_sma20d - s.pct_above_sma20d) <= 1e-9, v.pct_above_sma20d IS NULL AND s.pct_above_sma20d IS NULL)
+               AND ifNull(abs(v.pct_above_sma50d - s.pct_above_sma50d) <= 1e-9, v.pct_above_sma50d IS NULL AND s.pct_above_sma50d IS NULL)
+               AND ifNull(abs(v.pct_above_sma200d - s.pct_above_sma200d) <= 1e-9, v.pct_above_sma200d IS NULL AND s.pct_above_sma200d IS NULL)
+               AND ifNull(abs(v.pct_above_sma20d_sma5 - s.pct_above_sma20d_sma5) <= 1e-9, v.pct_above_sma20d_sma5 IS NULL AND s.pct_above_sma20d_sma5 IS NULL)
+               AND ifNull(abs(v.pct_above_sma50d_sma5 - s.pct_above_sma50d_sma5) <= 1e-9, v.pct_above_sma50d_sma5 IS NULL AND s.pct_above_sma50d_sma5 IS NULL)
+               AND ifNull(abs(v.pct_above_sma200d_sma5 - s.pct_above_sma200d_sma5) <= 1e-9, v.pct_above_sma200d_sma5 IS NULL AND s.pct_above_sma200d_sma5 IS NULL)) AS equal
 FROM xform_broad_market_breadth(chunk_start_date = {check_date:String}, chunk_end_date = {check_date:String}) AS v
 INNER JOIN (SELECT * FROM broad_market_breadth FINAL WHERE date = toDate({check_date:String})) AS s
-    ON s.universe = v.universe AND s.date = v.date
+    ON s.universe = v.universe AND s.date = v.calc_date
 ORDER BY universe;
