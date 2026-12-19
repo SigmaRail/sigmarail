@@ -26,6 +26,9 @@ from sigmarail.config import (
 from sigmarail.sharadar_client import (
     TICKERS_QUERY_TABLE,
     download_table_with_pagination,
+    read_served_text,
+    read_vendor_csv,
+    write_vendor_csv,
 )
 from sigmarail.heal_price_breaks import heal_restated_edges, restated_edges_in_downloads
 from sigmarail.splice_price_history import (
@@ -93,13 +96,31 @@ def earliest_date_from_csv(csv_path: Path, date_field: Optional[str]) -> Optiona
     try:
         if csv_path.stat().st_size == 0:
             return None
-        series = pd.read_csv(csv_path, usecols=[date_field], dtype=str)[date_field]
+        series = read_vendor_csv(csv_path, usecols=[date_field], dtype=str)[date_field]
         if series.empty:
             return None
         return str(series.min())
     except (ValueError, KeyError, pd.errors.EmptyDataError) as exc:
         logger.debug("Could not read earliest date from %s: %s", csv_path, exc)
         return None
+
+
+def _join_parts(output_path: Path, parts: Sequence[Path]) -> int:
+    """Join per-request part files into ``output_path`` as served text, then remove the parts.
+
+    The rows are appended unchanged under one header (``write_vendor_csv``), so no value is
+    parsed and written back.
+    """
+    try:
+        present = [p for p in parts if p.is_file() and p.stat().st_size > 0]
+        return write_vendor_csv(output_path, (read_served_text(p) for p in present))
+    finally:
+        _remove(parts)
+
+
+def _remove(parts: Sequence[Path]) -> None:
+    for part in parts:
+        part.unlink(missing_ok=True)
 
 
 def format_download_earliest_date(
@@ -413,35 +434,28 @@ class DataLoader:
         if table_name == 'TICKERS':
             return self._download_tickers_sep_and_sfp(output_path, base_params, tickers=tickers)
 
-        frames: List[pd.DataFrame] = []
+        parts: List[Path] = []
         total = 0
-        for ticker in tickers:
-            part_path = output_path.with_name(
-                f"{output_path.stem}.{ticker.lower()}{output_path.suffix}"
-            )
-            part_params = dict(base_params or {})
-            part_params["ticker"] = ticker
-            n = download_table_with_pagination(
-                code=table_name,
-                output_path=part_path,
-                api_key=self.api_key,
-                params=part_params,
-                base_url=self.base_url,
-            )
-            total += n
-            if part_path.is_file() and part_path.stat().st_size > 0:
-                try:
-                    frames.append(pd.read_csv(part_path))
-                except pd.errors.EmptyDataError:
-                    pass
-            if part_path.exists():
-                part_path.unlink(missing_ok=True)
-
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        if frames:
-            pd.concat(frames, ignore_index=True).to_csv(output_path, index=False)
-        else:
-            pd.DataFrame().to_csv(output_path, index=False)
+        try:
+            for ticker in tickers:
+                part_path = output_path.with_name(
+                    f"{output_path.stem}.{ticker.lower()}{output_path.suffix}"
+                )
+                part_params = dict(base_params or {})
+                part_params["ticker"] = ticker
+                n = download_table_with_pagination(
+                    code=table_name,
+                    output_path=part_path,
+                    api_key=self.api_key,
+                    params=part_params,
+                    base_url=self.base_url,
+                )
+                total += n
+                parts.append(part_path)
+        except BaseException:
+            _remove(parts)
+            raise
+        _join_parts(output_path, parts)
         logger.info(
             "Scoped download %s tickers=%s rows=%s -> %s",
             table_name,
@@ -458,41 +472,36 @@ class DataLoader:
         *,
         tickers: Optional[Sequence[str]] = None,
     ) -> int:
-        """Download Sharadar TICKERS for stocks(SEP) + funds(SFP), concat to one CSV."""
-        frames: List[pd.DataFrame] = []
+        """Download Sharadar TICKERS for stocks(SEP) + funds(SFP), joined into one CSV."""
+        parts: List[Path] = []
         total = 0
-        scoped = parse_ticker_list(tickers)
-        for legacy_table, query_table in TICKERS_QUERY_TABLE.items():
-            targets = scoped or [None]
-            for ticker in targets:
-                suffix = f".{legacy_table.lower()}"
-                if ticker:
-                    suffix += f".{ticker.lower()}"
-                part_path = output_path.with_name(f"{output_path.stem}{suffix}{output_path.suffix}")
-                part_params = dict(base_params or {})
-                part_params["table"] = query_table
-                if ticker:
-                    part_params["ticker"] = ticker
-                n = download_table_with_pagination(
-                    code="TICKERS",
-                    output_path=part_path,
-                    api_key=self.api_key,
-                    params=part_params,
-                    base_url=self.base_url,
-                    split_tickers=self._stored_tickers,
-                )
-                total += n
-                if part_path.is_file() and part_path.stat().st_size > 0:
-                    try:
-                        frames.append(pd.read_csv(part_path))
-                    except pd.errors.EmptyDataError:
-                        pass
-                if part_path.exists():
-                    part_path.unlink(missing_ok=True)
-        if frames:
-            pd.concat(frames, ignore_index=True).to_csv(output_path, index=False)
-        else:
-            output_path.touch()
+        try:
+            scoped = parse_ticker_list(tickers)
+            for legacy_table, query_table in TICKERS_QUERY_TABLE.items():
+                targets = scoped or [None]
+                for ticker in targets:
+                    suffix = f".{legacy_table.lower()}"
+                    if ticker:
+                        suffix += f".{ticker.lower()}"
+                    part_path = output_path.with_name(f"{output_path.stem}{suffix}{output_path.suffix}")
+                    part_params = dict(base_params or {})
+                    part_params["table"] = query_table
+                    if ticker:
+                        part_params["ticker"] = ticker
+                    n = download_table_with_pagination(
+                        code="TICKERS",
+                        output_path=part_path,
+                        api_key=self.api_key,
+                        params=part_params,
+                        base_url=self.base_url,
+                        split_tickers=self._stored_tickers,
+                    )
+                    total += n
+                    parts.append(part_path)
+        except BaseException:
+            _remove(parts)
+            raise
+        _join_parts(output_path, parts)
         logger.info(
             "TICKERS stocks+funds (SEP+SFP) download complete: %s rows -> %s",
             total,
@@ -594,7 +603,7 @@ class DataLoader:
                                 continue
                         else:
                             # For regular CSV files, read the first row to check for content
-                            df_peek = pd.read_csv(file_path, nrows=1)
+                            df_peek = read_vendor_csv(file_path, nrows=1)
                             if df_peek.empty:
                                 logger.warning(f"  - Skipping empty file: {file_path.name}")
                                 continue

@@ -23,6 +23,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
+from sigmarail.sharadar_client import read_vendor_csv
+
 logger = logging.getLogger(__name__)
 
 PRICE_TABLES = frozenset({"sep", "sfp"})
@@ -504,7 +506,7 @@ def splice_older_bars_from_csv(
         return 0
 
     try:
-        new_df = pd.read_csv(path, usecols=["ticker", "date", "close", "closeadj"])
+        new_df = read_vendor_csv(path, usecols=["ticker", "date", "close", "closeadj"])
     except (ValueError, pd.errors.EmptyDataError) as exc:
         logger.warning("splice: could not read %s: %s", path, exc)
         return 0

@@ -56,6 +56,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
+from sigmarail.sharadar_client import read_vendor_csv
+
 from sigmarail.splice_price_history import (
     HOLD_DIR,
     PRICE_TABLES,
@@ -122,7 +124,7 @@ def factors_for_csv(client: Any, table: str, csv_path: Path) -> Tuple[List[Splic
     """The splice factors the nightly would compute for this download, and the
     tickers with no stored row on their oldest served date (reads only)."""
     try:
-        frame = pd.read_csv(csv_path, usecols=["ticker", "date", "close", "closeadj"])
+        frame = read_vendor_csv(csv_path, usecols=["ticker", "date", "close", "closeadj"])
     except (ValueError, pd.errors.EmptyDataError):
         return [], []
     if frame.empty:
