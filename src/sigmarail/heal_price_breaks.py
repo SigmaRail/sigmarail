@@ -1,10 +1,14 @@
-"""Heal seams in stored sep/sfp history that a restated window left unspliced.
+"""After each sep/sfp load, put the stored rows older than each ticker's load on its basis.
 
-The vendor serves about five years. When a restated window is loaded without
-the splice (the splice failed, was skipped, or the load ran without one), the
-rows from the window's first date are on the new basis and every older row is
-still on the old one. The seam shows as a step that no corporate action
-explains, measured against ``closeunadj``, which no restatement changes:
+The vendor serves about five years. When it restates a ticker it re-sends the
+ticker's served rows, and the stored rows older than those stay on the previous
+basis. This is the only code that rescales stored bars, and it runs once per
+load, after every sep/sfp download (the renamed symbols' too) is loaded and
+before populate.
+
+Each ticker's edge is its oldest row in the load, from the API or the bulk
+file alike. At the edge the step that no corporate action explains is measured
+against ``closeunadj``, which no restatement changes:
 
 * price step ``px = (close/closeunadj)(d) / (close/closeunadj)(prev)``. Only a
   split moves this ratio, so on a day with no split it must be 1.
@@ -13,28 +17,27 @@ explains, measured against ``closeunadj``, which no restatement changes:
   ``actions``. Only a dividend moves ``closeadj/close``, by exactly that
   amount, so R must be 1.
 
-A seam at ``d`` is healed by scaling every older row the way the nightly
-splice does: OHLC by ``px``, volume by ``1/px`` and ``closeadj`` by ``px * R``,
-``closeunadj`` unchanged. Both measures are then 1 at ``d``. Days with a
-split or spinoff are reported and left alone.
+A seam is closed by scaling only that ticker's rows dated before its edge:
+OHLC by ``px``, volume by ``1/px`` and ``closeadj`` by ``px * R``,
+``closeunadj`` and ``lastupdated`` unchanged. Rows in the load are never
+written. An edge on a split or spinoff day is reported and left alone; so is
+a ticker with no stored row in the LOOKBACK_DAYS before its edge.
 
-The load runs :func:`heal_restated_edges` after every sep/sfp load, on the
-first date of each restated ticker's window, so a seam is closed whether or
-not the splice ran. A splice that ran leaves no step there and nothing is
-written. ``python -m sigmarail.heal_price_breaks --dates ...`` heals seams
-already stored; it only reads without ``--apply``.
+``python -m sigmarail.heal_price_breaks`` measures the downloads in the data
+folder (it only reads without ``--apply``), or finishes a held heal with
+``--resume-held``.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import math
 import sys
 from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -43,9 +46,13 @@ from sigmarail.sharadar_client import read_vendor_csv
 from sigmarail.splice_price_history import (
     HOLD_DIR,
     PRICE_TABLES,
+    SpliceError,
     SpliceFactor,
     _escape_str,
     apply_factors_with_hold,
+    apply_splice_factors,
+    held_splices,
+    read_held_splice,
 )
 
 logger = logging.getLogger(__name__)
@@ -205,105 +212,115 @@ def heal(
     hold_dir: Path,
     target: Optional[str] = None,
 ) -> int:
-    """Scale the rows older than each seam. One date at a time, newest first.
+    """Scale each seam's ticker's rows older than its edge, in one rescale.
 
-    A ticker appears once per write: two factors for one ticker in a single
-    INSERT would each write a version of the same rows. Scaling the rows
-    before a later seam scales both sides of an earlier one, so the earlier
-    seam's factor is unchanged and the order is safe.
+    A ticker has one edge per load, so it appears once: two factors for one
+    ticker in a single INSERT would each write a version of the same rows.
     """
-    by_date: Dict[str, List[SpliceFactor]] = {}
-    for seam in seams:
-        by_date.setdefault(seam.date, []).append(seam.factor())
-    written = 0
-    for day in sorted(by_date, reverse=True):
-        written += apply_factors_with_hold(
-            client, table, by_date[day], csv_path=None, hold_dir=hold_dir, target=target
-        )
-    return written
+    tickers = [s.ticker for s in seams]
+    if len(tickers) != len(set(tickers)):
+        raise ValueError(f"{table}: a ticker has more than one edge in this heal")
+    return apply_factors_with_hold(client, table, [s.factor() for s in seams], hold_dir=hold_dir, target=target)
 
 
-def heal_restated_edges(
+def heal_load_edges(
     client: Any, table: str, edges: Sequence[Tuple[str, str]], *, hold_dir: Path
 ) -> List[Seam]:
-    """After a load: close any seam left at the first date of each restated window."""
-    seams, _ = find_seams(client, table, edges)
+    """After the load: close any seam at each ticker's oldest loaded row."""
+    seams, skipped = find_seams(client, table, edges)
+    if skipped:
+        logger.warning("heal: %s edge(s) in %s on a split or spinoff day left alone (e.g. %s @ %s)",
+                       len(skipped), table, skipped[0][0], skipped[0][1])
     if seams:
         logger.warning(
-            "heal: %s seam(s) in %s at restated windows (e.g. %s @ %s px=%.6f R=%.6f); scaling older rows",
+            "heal: %s seam(s) in %s at the load's edges (e.g. %s @ %s px=%.6f R=%.6f); scaling older rows",
             len(seams), table, seams[0].ticker, seams[0].date, seams[0].px, seams[0].r,
         )
         heal(client, table, seams, hold_dir=hold_dir)
     else:
-        logger.info("heal: no seams in %s at %s restated window(s)", table, len(edges))
+        logger.info("heal: no seams in %s at %s edge(s)", table, len(edges))
     return seams
 
 
-def restated_edges_from_csv(client: Any, table: str, csv_path: Path) -> List[Tuple[str, str]]:
-    """(ticker, first date) of each ticker in a download whose first date is already stored.
-
-    A ticker whose first downloaded date is new is an ordinary daily row, not a
-    restated window, and has no seam to check.
-    """
-    from sigmarail.splice_price_history import fetch_ch_overlap_rows
-
-    path = Path(csv_path)
-    if not path.is_file() or path.stat().st_size == 0:
-        return []
-    try:
-        df = read_vendor_csv(path, usecols=["ticker", "date"])
-    except (ValueError, pd.errors.EmptyDataError):
-        return []
-    if df.empty:
-        return []
-    df["ticker"] = df["ticker"].astype(str).str.strip().str.upper()
-    df["date"] = df["date"].astype(str).str.slice(0, 10)
-    first = df.groupby("ticker", sort=False)["date"].min()
-    stored = fetch_ch_overlap_rows(client, table, list(first.items()))
-    return sorted({(str(t).upper(), str(d)[:10]) for t, d, *_ in stored})
+def load_edges(paths: Sequence[Path]) -> List[Tuple[str, str]]:
+    """(ticker, oldest date) of each ticker across one table's downloads in this load."""
+    first: Dict[str, str] = {}
+    for path in paths:
+        path = Path(path)
+        if not path.is_file() or path.stat().st_size == 0:
+            continue
+        try:
+            df = read_vendor_csv(path, usecols=["ticker", "date"])
+        except (ValueError, pd.errors.EmptyDataError):
+            continue
+        if df.empty:
+            continue
+        tickers = df["ticker"].astype(str).str.strip().str.upper()
+        days = df["date"].astype(str).str.slice(0, 10)
+        for ticker, day in pd.DataFrame({"t": tickers, "d": days}).groupby("t")["d"].min().items():
+            if ticker not in first or day < first[ticker]:
+                first[ticker] = day
+    return sorted(first.items())
 
 
-def restated_edges_in_downloads(
-    client: Any, data_dir: Path, tables: Optional[Sequence[str]] = None
+def downloads(data_dir: Path, table: str) -> List[Path]:
+    """The table's downloads in the data folder: every file this load inserted."""
+    return sorted(Path(data_dir).glob(f"SHARADAR_{table.upper()}_*.csv*"))
+
+
+def edges_in_downloads(
+    data_dir: Path, tables: Optional[Sequence[str]] = None
 ) -> Dict[str, List[Tuple[str, str]]]:
-    """Restated edges for every sep/sfp download the load is about to insert. Read before the load."""
+    """Each sep/sfp table's load edges, from its downloads in the data folder."""
     wanted = ({t.lower() for t in tables} if tables else set(PRICE_TABLES)) & PRICE_TABLES
-    out: Dict[str, List[Tuple[str, str]]] = {}
-    for table in sorted(wanted):
-        edges: set = set()
-        for fp in sorted(Path(data_dir).glob(f"SHARADAR_{table.upper()}_*.csv")):
-            edges.update(restated_edges_from_csv(client, table, fp))
-        out[table] = sorted(edges)
-    return out
+    return {table: load_edges(downloads(data_dir, table)) for table in sorted(wanted)}
 
 
-def edges_on_dates(client: Any, table: str, days: Iterable[str], tickers: Sequence[str] = ()) -> List[Tuple[str, str]]:
-    """Every stored (ticker, date) on the given dates, or only for ``tickers``."""
-    out: List[Tuple[str, str]] = []
-    names = ", ".join(f"'{_escape_str(t.upper())}'" for t in tickers)
-    for day in days:
-        where = f"date = toDate('{date.fromisoformat(day).isoformat()}')"
-        if names:
-            where += f" AND ticker IN ({names})"
-        rows = client.query(f"SELECT DISTINCT ticker FROM {table} WHERE {where}").result_rows
-        out.extend((str(r[0]).upper(), day) for r in rows)
-    return out
+def resume_held(client: Any, hold_dir: Path, *, apply: bool) -> List[str]:
+    """Finish each held heal: write the windows it had not written, then remove its marker.
+
+    Without ``apply`` it only describes them. A marker is removed only after
+    every window is written, so a failure leaves it held and is safe to retry.
+    """
+    lines: List[str] = []
+    for marker in held_splices(hold_dir):
+        held = read_held_splice(marker)
+        remaining = [w for w in held["windows"] if w not in held["windows_written"]]
+        lines.append(
+            f"{marker.name}: {held['table']} ({held['target']}), {len(held['factors'])} factor(s), "
+            f"{len(held['windows_written'])} of {len(held['windows'])} window(s) written, {len(remaining)} to write"
+        )
+        if not apply:
+            continue
+        try:
+            apply_splice_factors(
+                client, held["table"], held["factors"], target=held["target"],
+                windows=held["windows"], skip=held["windows_written"],
+            )
+        except SpliceError as exc:
+            # Record what this attempt wrote, so a retry never scales those windows again.
+            data = json.loads(marker.read_text(encoding="utf-8"))
+            data["windows_written"] = [[a.isoformat(), b.isoformat()] for a, b in exc.windows_written]
+            data["error"] = str(exc)
+            marker.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            raise
+        marker.unlink()
+        lines.append(f"  finished: wrote {len(remaining)} window(s), removed the marker")
+    return lines
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     from sigmarail.config import create_shared_parser, process_shared_args
 
     parser = argparse.ArgumentParser(
-        description="Heal sep/sfp seams a restated window left unspliced. Reads only without --apply.",
+        description=(
+            "Measure, at each ticker's oldest row in the sep/sfp downloads in the data folder, the seam "
+            "to the stored rows before it, and heal it. Reads only without --apply."
+        ),
         parents=[create_shared_parser()],
     )
-    parser.add_argument("--dates", nargs="+", required=True, help="Seam dates to check (YYYY-MM-DD)")
     parser.add_argument("--tables", nargs="+", default=["sep", "sfp"], help="sep and/or sfp (default both)")
-    parser.add_argument("--tickers", nargs="+", default=[], help="Only these tickers")
-    parser.add_argument(
-        "--seam-only", action="store_true",
-        help="Heal only steps where the two rows carry different lastupdated dates (rows from two loads)",
-    )
+    parser.add_argument("--resume-held", action="store_true", help="Finish the heals held after a failure")
     parser.add_argument(
         "--apply", action="store_true",
         help="Write the scaled rows. Snapshot sep and sfp first so the heal can be undone.",
@@ -316,20 +333,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     loader = DataLoader()
     client = loader.client
     hold = Path(loader.data_dir) / HOLD_DIR
-    tables = sorted({t.lower() for t in args.tables} & PRICE_TABLES)
-    days = sorted({date.fromisoformat(d).isoformat() for d in args.dates})
-    print(f"Heal price seams on {', '.join(days)}: {'APPLY' if args.apply else 'DRY RUN (no writes)'}", flush=True)
+    if args.resume_held:
+        try:
+            lines = resume_held(client, hold, apply=args.apply)
+        except Exception as exc:
+            print(f"RESUME FAILED: {exc}", flush=True)
+            return 1
+        print("\n".join(lines) or "No held heals.", flush=True)
+        return 0
+    print(f"Heal price seams at the load's edges: {'APPLY' if args.apply else 'DRY RUN (no writes)'}", flush=True)
     status = 0
-    for table in tables:
-        seams, skipped = find_seams(client, table, edges_on_dates(client, table, days, args.tickers))
-        if args.seam_only:
-            seams = [s for s in seams if s.seam_lastupdated]
-        for day in days:
-            on_day = [s for s in seams if s.date == day]
-            print(f"{table} {day}: {len(on_day)} seam(s), "
-                  f"{sum(1 for _, d in skipped if d == day)} skipped for a split or spinoff", flush=True)
-            for s in sorted(on_day, key=lambda s: abs(s.px - 1) + abs(s.r - 1), reverse=True)[:15]:
-                print(f"  {s.ticker:<8} px={s.px:.6f} R={s.r:.6f}", flush=True)
+    for table, edges in edges_in_downloads(Path(loader.data_dir), args.tables).items():
+        seams, skipped = find_seams(client, table, edges)
+        print(f"{table}: {len(edges)} edge(s), {len(seams)} seam(s), "
+              f"{len(skipped)} skipped for a split or spinoff", flush=True)
+        for s in sorted(seams, key=lambda s: abs(s.px - 1) + abs(s.r - 1), reverse=True)[:15]:
+            print(f"  {s.ticker:<8} {s.date} px={s.px:.6f} R={s.r:.6f}", flush=True)
         if args.apply and seams:
             try:
                 n = heal(client, table, seams, hold_dir=hold)
@@ -338,8 +357,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 status = 1
                 continue
             print(f"{table}: wrote {n} window(s) for {len(seams)} seam(s)", flush=True)
-    if args.apply:
-        print("Next: sigmarail-populate --metrics all --mode prod --plan, then without --plan (ADR 0032).", flush=True)
     return status
 
 
