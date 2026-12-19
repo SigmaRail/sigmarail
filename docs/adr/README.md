@@ -150,7 +150,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0125](0125-metrics-column-groups.md) | Metrics intermediates are split into column groups, each with its own fingerprint and lookback | Proposed | no | `daily_metrics`, `daily_metrics_derived`, `weekly_metrics`, `weekly_metrics_derived`, a new intermediate column, `screener_*` reassembly |
 | [0126](0126-emas-leave-daily-and-weekly-metrics.md) | The stored EMAs leave daily_metrics and weekly_metrics, which read plain windows | Accepted (2026-12-16, #1272); rule 4 amended 2026-12-17 (screener `ema30d`, `ema130d` removed) | yes (#1272) | `ema_daily`, `ema_weekly`, EMA columns, `daily_metrics` or `weekly_metrics` lookback, `self_reach` |
 | [0127](0127-lineage-work-table.md) | The populate's work set lives in a ClickHouse table, and Python names chunks by number | Accepted (2026-12-17, #1278); amends 0068 rule 9 | no | `sigmarail-populate` chunk planning, `lineage_work`, `scope_tickers`, staleness re-checks, memory retries, self-reach rounds |
-| [0131](0131-one-heal-after-the-price-load.md) | One heal after the price load, from each ticker's oldest loaded row | Proposed | no | `sigmarail-load` price heal, `heal_price_breaks`, `splice_price_history`, the sep/sfp incremental cursor |
+| [0131](0131-one-heal-after-the-price-load.md) | One heal after the price load, from each ticker's oldest loaded row | Accepted (2026-12-19, #1296) | yes (#1296) | `sigmarail-load` price heal, `heal_price_breaks`, `splice_price_history`, the sep/sfp incremental cursor |
 
 ### Application boundaries and MCP
 
