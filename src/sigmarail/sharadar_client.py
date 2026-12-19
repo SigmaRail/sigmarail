@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import re
 import shutil
@@ -266,23 +267,45 @@ def api_table_name(code: str) -> str:
     return raw.upper()
 
 
-_CSV_HEADER = re.compile(r"[a-z0-9_]+(,[a-z0-9_]+)*\r?")
+def _page_rows(response: requests.Response) -> List[Dict[str, Any]]:
+    """The page's rows, every value the text the vendor served.
+
+    The vendor's CSV leaves a value with a comma in it unquoted (``ENEL FINANCE AMERICA, LLC``),
+    so pages are read as JSON. Numbers are kept as their served text, not made floats, and a
+    string such as ``NA`` stays that string; only a null has no text.
+    """
+    payload = json.loads(response.content.decode("utf-8"), parse_float=str, parse_int=str)
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise ValueError("JSON body is not an object with a data list")
+    rows = payload["data"]
+    if not all(isinstance(row, dict) for row in rows):
+        raise ValueError("JSON data holds a value that is not a row")
+    return rows
 
 
-def _csv_text(response: requests.Response) -> str:
-    """The CSV body as served. A body whose first line is not a header of column names (an
-    error page or message) is unreadable, so ``_get`` retries it."""
-    text = response.content.decode("utf-8")  # UnicodeDecodeError is a ValueError
-    if text and not _CSV_HEADER.fullmatch(text.partition("\n")[0]):
-        raise ValueError("body is not CSV with a header row")
-    return text
+def _cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (dict, list)):
+        raise ValueError(f"JSON cell is not a value: {value!r}")
+    return value
 
 
-def _json_object(response: requests.Response) -> Dict[str, Any]:
-    payload = response.json()
-    if not isinstance(payload, dict):
-        raise ValueError("JSON body is not an object")
-    return payload
+def _rows_csv_text(rows: List[Dict[str, Any]], what: str) -> str:
+    """The page as CSV text: the first row's columns as the header, each value as served,
+    quoted where CSV needs it. A row with other columns fails the download."""
+    columns = list(rows[0])
+    out = io.StringIO(newline="")
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(columns)
+    for row in rows:
+        if list(row) != columns:
+            raise SharadarDownloadError(f"Sharadar request {what}: rows have different columns "
+                                        f"({columns!r} and {list(row)!r})")
+        writer.writerow([_cell(row[c]) for c in columns])
+    return out.getvalue()
 
 
 def _today() -> date:
@@ -478,8 +501,8 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
 
     A full page may be cut short, so it is thrown away and the request split (``_split``); a
     full page that cannot be split, or more than ``MAX_REQUESTS_PER_DOWNLOAD`` requests, fails.
-    The pieces are disjoint, so no row is fetched twice. Each piece is returned as the CSV text
-    the API served; its rows are read only to count them.
+    The pieces are disjoint, so no row is fetched twice. Each piece is returned as CSV text
+    holding the values the API served (``_rows_csv_text``).
     """
     limit = int(query["limit"])
     known: List[Sequence[str]] = []
@@ -502,11 +525,10 @@ def _download_in_one_page_pieces(url: str, table: str, query: Dict[str, Any],
         if made:
             time.sleep(0.05)
         made += 1
-        text = _get(url, piece, timeout=120, what=what, parse=_csv_text)
-        rows = list(csv.DictReader(io.StringIO(text, newline="")))
+        rows = _get(url, piece, timeout=120, what=what, parse=_page_rows)
         if len(rows) < limit:
             if rows:
-                texts.append(text)
+                texts.append(_rows_csv_text(rows, what))
                 rows_total += len(rows)
             continue
         parts = _split(table, piece, stored_tickers if split_tickers else None)
@@ -597,7 +619,7 @@ def _download_table(
             f"{table}: skip/offset paging is not allowed; the API's row order is not stable "
             "across pages (#915). Narrow the request instead.")
     query["api_key"] = api_key
-    query["format"] = "csv"  # the vendor's own text, written to the file unchanged
+    query["format"] = "json"  # the vendor's CSV leaves commas in values unquoted
     query["limit"] = int(query.get("limit") or page_limit)
 
     texts = _download_in_one_page_pieces(url, table, query, split_tickers)

@@ -8,6 +8,8 @@ tests run against a synthetic in-memory vendor that shuffles every answer and re
 
 from __future__ import annotations
 
+import json
+
 import random
 import re
 from datetime import date, timedelta
@@ -26,15 +28,13 @@ TODAY = date(2026, 12, 10)
 
 
 class _Response:
-    """Answers in CSV, as the client asks for; a null is an empty cell."""
+    """Answers in JSON, as the client asks for."""
 
     def __init__(self, status: int, rows=None, reason: str = "", columns=()):
         self.status_code = status
         self.reason = reason or {200: "OK", 400: "Bad Request"}.get(status, "")
-        lines = [",".join(columns)] + [
-            ",".join("" if row.get(c) is None else str(row[c]) for c in columns) for row in rows or []
-        ]
-        self.content = ("\r\n".join(lines) + "\r\n").encode() if columns else b""
+        data = [{c: row.get(c) for c in columns} for row in rows or []]
+        self.content = json.dumps({"count": len(data), "data": data}).encode()
 
 
 def _vendor_key(value) -> str:
