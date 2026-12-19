@@ -37,7 +37,7 @@ CREATE VIEW IF NOT EXISTS xform_enhanced_bear_market_signals (
     primary_condition,
     confirmation_conditions
 )
-COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":["SPY"],"reads":{"daily_metrics":["close","sma200d"],"daily_metrics_derived":["sma50d_trend","sma200d_trend","sma50d_slope_20d"],"broad_market_breadth":["pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"]}}'
+COMMENT '{"order":79,"target":"enhanced_bear_market_signals","sources":["daily_metrics","daily_metrics_derived","broad_market_breadth"],"chunk_size":"6m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":["SPY"],"reads":{"daily_metrics":["close","sma200d"],"daily_metrics_derived":["sma50d_trend","sma200d_trend","sma50d_slope_20d"],"broad_market_breadth":["universe","pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"]}}'
 AS
 SELECT
     spy.date AS date,
@@ -145,7 +145,7 @@ SELECT
 
 FROM daily_metrics spy FINAL
 LEFT JOIN daily_metrics_derived derived FINAL ON spy.date = derived.date AND spy.ticker = derived.ticker
-LEFT JOIN broad_market_breadth breadth FINAL ON spy.date = breadth.date
+LEFT JOIN broad_market_breadth breadth FINAL ON spy.date = breadth.date AND breadth.universe = 'broad_market'
 WHERE spy.ticker = 'SPY'
   AND spy.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 ORDER BY spy.date;
