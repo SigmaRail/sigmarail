@@ -1,9 +1,10 @@
 # Canonical laptop runtime for the SigmaRail main checkout.
 # The UI, Django API, Apollo MCP, Postgres, and Redis run as separate services.
-# ClickHouse runs on the dedicated database laptop (#389), reached over the Thunderbolt
-# Bridge at 10.77.0.2. SIGMARAIL_CLICKHOUSE_ADDR overrides it: the laptop's tailnet node
-# sigmarail-clickhouse (100.119.55.109) when the cable is out, or host.docker.internal to
-# fall back to the native server on this Mac.
+# ClickHouse runs on the dedicated database laptop (#389). Services reach it through
+# clickhouse-route (#1269): the Thunderbolt Bridge at 10.77.0.2 while the cable is up, the
+# laptop's tailnet node sigmarail-clickhouse (100.119.55.109) when it is not.
+# SIGMARAIL_CLICKHOUSE_ADDR overrides the route, e.g. host.docker.internal for a native
+# server on this Mac. The ssh path in src/sigmarail/part_files.py stays on the cable address.
 name: sigmarail
 
 services:
@@ -32,6 +33,21 @@ services:
       - "127.0.0.1:6379:6379"
     volumes:
       - sigmarail_redis_data:/data
+
+  # #1269: one address for ClickHouse. HAProxy prefers the cable and falls back to the laptop's
+  # tailnet node when the cable fails its health check, then returns to the cable. Only new
+  # connections move; a query running when a path drops fails and its caller retries.
+  # 127.0.0.1:8768 serves the public /clickhouse/mcp funnel path (the MCP runs on the laptop).
+  clickhouse-route:
+    image: haproxy:3.0-alpine
+    restart: unless-stopped
+    environment:
+      CH_CABLE_ADDR: ${SIGMARAIL_CLICKHOUSE_CABLE_ADDR:-10.77.0.2}
+      CH_TAILNET_ADDR: ${SIGMARAIL_CLICKHOUSE_TAILNET_ADDR:-100.119.55.109}
+    volumes:
+      - ./clickhouse-route.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "127.0.0.1:8768:8768"
 
   backend:
     image: sigmarail/backend:main
@@ -67,7 +83,7 @@ services:
       AWS_EC2_METADATA_DISABLED: "true"
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend,turnip.tail850cb1.ts.net
       CSRF_TRUSTED_ORIGINS: http://localhost:4300,http://127.0.0.1:4300,https://turnip.tail850cb1.ts.net:8445
-      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-clickhouse-route}
       SIGMARAIL_RUNTIME_API_CONTAINER_PORT: "80"
       SIGMARAIL_RUNTIME_API_HOST_PORT: "5001"
       SIGMARAIL_RUNTIME_TAILSCALE_HOST: turnip.tail850cb1.ts.net
@@ -138,7 +154,7 @@ services:
       SIGMARAIL_LEAN_WORKSPACE_ROOT: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean
       SIGMARAIL_REPO_ROOT: /workspace
       SIGMARAIL_TRADING_LAB_SOURCE: /workspace/trading_lab
-      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-clickhouse-route}
       # The LEAN engine image, pinned by digest to the image CI's lean-smoke tests
       # (SigmaRail/Lean b1fb2e2513fb, with the Alpaca brokerage, #883 and #916). Without it the
       # runner falls back to the mutable lean-local:latest.
@@ -150,7 +166,7 @@ services:
       SIGMARAIL_BACKTEST_DOCKER_NETWORK: sigmarail_default
       # LEAN backtest containers reach the same ClickHouse address (the runner otherwise
       # resolves host.docker.internal, the native server on this Mac).
-      CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-clickhouse-route}
       # #197: a backtest waits up to 2 hours for the Docker slot, so no LEAN or end-to-end
       # test run shares Docker's memory with it (scripts/docker-slot.sh). The e2e stack's
       # worker leaves this unset: its test run already holds the slot.
@@ -238,7 +254,7 @@ services:
       DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
       REDIS_CONNECTION: redis://redis:6379
       SIGMARAIL_REPO_ROOT: /workspace
-      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-clickhouse-route}
       LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb}
       SIGMARAIL_PAPER_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
       SIGMARAIL_PAPER_BROKER_KEYS: /run/secrets/paper_broker_keys
@@ -247,7 +263,7 @@ services:
       SIGMARAIL_PAPER_LEAN_CONFIG: /workspace/trading_lab/lean_config_template.json
       SIGMARAIL_PAPER_DATA_FOLDER: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}/.sigmarail/lean/data
       SIGMARAIL_PAPER_DOCKER_NETWORK: sigmarail_default
-      CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-clickhouse-route}
       SIGMARAIL_LEAN_OOM_SCORE_ADJ: "-500"
       # Each deployment's engine config, keys included: mode 600 in a mode-700 folder, a host path.
       SIGMARAIL_PAPER_CONFIG_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
@@ -287,7 +303,7 @@ services:
       SIGMARAIL_HOME: /var/lib/sigmarail
       SIGMARAIL_LOG_DIR: /var/lib/sigmarail/logs
       SIGMARAIL_DATA_ROOT: /var/lib/sigmarail/data/prod
-      SIGMARAIL_DATABASE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
+      SIGMARAIL_DATABASE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-clickhouse-route}
       SIGMARAIL_DATABASE_PORT: "9000"
       SIGMARAIL_DATABASE_HTTP_PORT: "8123"
       SIGMARAIL_DATABASE_NAME: sigmarail
