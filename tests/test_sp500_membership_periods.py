@@ -47,13 +47,15 @@ pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clic
 #: OLDA is relabelled NEWA (both on the 06-30 list). REU is EchoStar-like: its own stocks row
 #: is another company priced only from 2021, so it maps through ECO's related tickers. SPIN is
 #: listed before its first price. PS has three related rows (Paramount-like). AMB has two
-#: related rows that both appear in sp500. GHOST has no tickers row. ENDR and LOR are removed
+#: related rows that both appear in sp500. TIE has two related rows priced on the date that tie
+#: (neither has its sp500 name nor appears in sp500), so that step finds none and its own row,
+#: priced from 2021, maps it. GHOST has no tickers row. ENDR and LOR are removed
 #: days after their last price (LOR through its related row LOX). CS is added before its
 #: related row CSX is first priced. The daily lists of 2020-08-14 and 2020-08-17 are
 #: truncated (two names each) and are skipped.
 LISTS = {
     ("2020-03-31", "historical"): ["CUR", "OUT", "BACK", "GONE", "MISS", "OLDA", "REU", "PS", "AMB",
-                                   "GHOST", "FLIP", "ENDR", "LOR"],
+                                   "GHOST", "FLIP", "ENDR", "LOR", "TIE"],
     ("2020-06-30", "historical"): ["CUR", "BACK", "NEW", "GONE", "OLDA", "NEWA", "REU", "SPIN", "PS", "CS"],
     # A quarter-end list on a date that also has a daily list: the daily list is used.
     ("2020-09-30", "historical"): ["CUR", "BACK", "NEW", "LATE", "STALE", "NEWA", "ECO", "SPIN", "PS", "CS"],
@@ -111,6 +113,10 @@ STOCKS = [(t, f"P{t}", t, "", *PRICED)
     # AMB: two related rows, both in sp500 and neither with its name: unknown.
     ("C1", "PC1", "C ONE", "AMB", *PRICED),
     ("C2", "PC2", "C TWO", "AMB", *PRICED),
+    # TIE: two related rows tie, then its own row priced later maps it.
+    ("T1", "PT1", "T ONE", "TIE", *PRICED),
+    ("T2", "PT2", "T TWO", "TIE", *PRICED),
+    ("TIE", "PTIE", "TIE", "", "2021-01-04", "2030-12-31"),
 ]
 
 #: (permaticker, ticker, start, end). No AMB or GHOST period.
@@ -131,6 +137,7 @@ PERIODS = [
     ("POUT", "OUT", "2020-03-31", "2020-05-03"),
     ("PSK", "SK", "2020-03-31", None),
     ("PSPIN", "SPIN", "2020-06-30", None),
+    ("PTIE", "TIE", "2020-03-31", "2020-06-29"),
 ]
 
 
