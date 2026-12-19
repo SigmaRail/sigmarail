@@ -1,17 +1,22 @@
 """``sp500_membership_periods`` and its weekly reader (ADR 0023 rule 1, ADR 0130).
 
-The view turns the ``sp500`` add and remove events into one period per add:
+Membership on a date D is the latest membership list on or before D (quarter-end
+'historical' rows, then the daily 'current' rows) with the 'added' and 'removed' events
+dated after that list, up to and including D, applied to it. Each run of member dates is
+one period:
 
 * a removal ends the period the day before it (the last member day);
-* a re-add without a removal ends the earlier period the day before the re-add;
-* a current member's end is unknown (NULL), never a far-future date (principles 3-4).
+* a ticker on a list with no add recorded starts on that list's date;
+* a ticker dropped by a list with no removal recorded ends the day before that list;
+* a ticker still a member on the latest date has an unknown end (NULL, principles 3-4);
+* events before the first list open no period (membership there is unknown).
 
-The server runs with ``join_use_nulls = 0``, as ``clickhouse local`` does here, so an unmatched
-join gives a default date and not NULL. The view must not depend on that.
+The server runs with ``join_use_nulls = 0``, as ``clickhouse local`` does here, so an
+unmatched join gives a default date and not NULL. The view must not depend on that.
 
-``broad_market_breadth_weekly`` counts a member on each Monday from its start through its last
-member day, and every current member. The SQL runs in ``clickhouse local`` (no server); the
-expected values are worked by hand below.
+``broad_market_breadth_weekly`` counts a member on each Monday from its start through its
+last member day, and every current member. The SQL runs in ``clickhouse local`` (no
+server); the expected values are worked by hand below.
 """
 from __future__ import annotations
 
@@ -31,28 +36,42 @@ SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
 
 pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
-#: (date, action, ticker). CUR stays in; OUT leaves on Tuesday 2020-03-03; BACK leaves on
-#: 2020-02-03 and is re-added on 2020-04-06; SWAP is re-added on 2020-03-02 with no removal
-#: between. The 'current' row is a snapshot row, not an event, and is ignored.
+#: Quarter-end lists, then daily lists from 2020-07-08.
+LISTS = {
+    ("2020-03-31", "historical"): ["CUR", "OUT", "BACK", "GONE", "MISS"],
+    ("2020-06-30", "historical"): ["CUR", "BACK", "NEW", "GONE"],
+    # A quarter-end list on a date that also has a daily list: the daily list is used.
+    ("2020-09-30", "historical"): ["CUR", "BACK", "NEW", "LATE", "STALE"],
+    ("2020-07-08", "current"): ["CUR", "BACK", "NEW", "LATE"],
+    ("2020-09-30", "current"): ["CUR", "BACK", "NEW", "LATE"],
+}
+
+#: (date, action, ticker). CUR has no events (a member from before the history).
+#: OUT leaves on Monday 2020-05-04 (between lists). BACK leaves on 2020-04-06 and is re-added
+#: on 2020-05-11. NEW is added between lists. MISS is dropped by the 06-30 list with no
+#: removal recorded. LATE is added after the last quarter-end list and before the first
+#: daily list; GONE is removed then. PRE's events are all before the first list.
 EVENTS = [
-    ("2020-01-06", "added", "CUR"),
-    ("2020-01-06", "added", "OUT"),
-    ("2020-01-06", "added", "BACK"),
-    ("2020-01-06", "added", "SWAP"),
-    ("2020-02-03", "removed", "BACK"),
-    ("2020-03-02", "added", "SWAP"),
-    ("2020-03-03", "removed", "OUT"),
-    ("2020-04-06", "added", "BACK"),
-    ("2020-06-01", "current", "OUT"),
+    ("2019-01-02", "added", "PRE"),
+    ("2019-06-03", "removed", "PRE"),
+    ("2020-03-31", "added", "OUT"),  # on a list's date: already in that list
+    ("2020-04-06", "removed", "BACK"),
+    ("2020-04-14", "added", "NEW"),
+    ("2020-05-04", "removed", "OUT"),
+    ("2020-05-11", "added", "BACK"),
+    ("2020-07-06", "added", "LATE"),
+    ("2020-07-07", "removed", "GONE"),
 ]
 
 PERIODS = [
-    ("BACK", "2020-01-06", "2020-02-02"),
-    ("BACK", "2020-04-06", None),
-    ("CUR", "2020-01-06", None),
-    ("OUT", "2020-01-06", "2020-03-02"),
-    ("SWAP", "2020-01-06", "2020-03-01"),
-    ("SWAP", "2020-03-02", None),
+    ("BACK", "2020-03-31", "2020-04-05"),
+    ("BACK", "2020-05-11", None),
+    ("CUR", "2020-03-31", None),
+    ("GONE", "2020-03-31", "2020-07-06"),
+    ("LATE", "2020-07-06", None),
+    ("MISS", "2020-03-31", "2020-06-29"),
+    ("NEW", "2020-04-14", None),
+    ("OUT", "2020-03-31", "2020-05-03"),
 ]
 
 
@@ -66,8 +85,9 @@ def _ddl(path: str, table: str) -> str:
 def _membership_world() -> str:
     sql = _ddl("01-schema-data-tables.sql", "sp500")
     sql += (SCHEMA / "21-schema-sp500_membership_periods.sql").read_text() + "\n"
+    rows = EVENTS + [(d, a, t) for (d, a), tickers in LISTS.items() for t in tickers]
     sql += "INSERT INTO sp500 (date, action, ticker) VALUES " + ",".join(
-        f"('{d}','{a}','{t}')" for d, a, t in EVENTS) + ";\n"
+        f"('{d}','{a}','{t}')" for d, a, t in rows) + ";\n"
     spec = parse_transform((SCHEMA / "21-schema-sp500_membership_periods.sql").read_text())
     return sql + chunk_insert_sql(spec, {}) + ";\n"
 
@@ -79,7 +99,7 @@ def _run(script: str) -> list[list[str]]:
     return [line.split("\t") for line in out.stdout.strip().splitlines()]
 
 
-def test_periods_end_the_day_before_a_removal_or_readd_and_stay_open_while_current():
+def test_periods_follow_the_latest_list_and_the_events_after_it():
     rows = _run(_membership_world() + "SELECT ticker, toString(member_start_date), "
                 "ifNull(toString(member_end_date), 'NULL'), toTypeName(member_end_date) "
                 "FROM sp500_membership_periods FINAL ORDER BY ticker, member_start_date FORMAT TSV;\n")
@@ -87,10 +107,21 @@ def test_periods_end_the_day_before_a_removal_or_readd_and_stay_open_while_curre
     assert {kind for *_, kind in rows} == {"Nullable(Date)"}
 
 
+#: Periods written straight into the table for the weekly reader: OUT's last member day is
+#: Monday 2020-03-02; BACK is out from 2020-02-03 to 2020-04-05; SWAP's first period ends the
+#: day before its second starts; CUR and the second BACK and SWAP periods are current.
+WEEKLY_PERIODS = [
+    ("BACK", "2020-01-06", "2020-02-02"),
+    ("BACK", "2020-04-06", None),
+    ("CUR", "2020-01-06", None),
+    ("OUT", "2020-01-06", "2020-03-02"),
+    ("SWAP", "2020-01-06", "2020-03-01"),
+    ("SWAP", "2020-03-02", None),
+]
 #: Weekly closes against the 40-week SMA: CUR and BACK above it, OUT and SWAP below.
 ABOVE = {"CUR": True, "OUT": False, "BACK": True, "SWAP": False}
 MONDAYS = ["2020-01-27", "2020-02-03", "2020-03-02", "2020-03-09", "2020-04-06"]
-#: Members by Monday, worked from PERIODS:
+#: Members by Monday, worked from WEEKLY_PERIODS:
 #: 01-27 all four (2 above of 4); 02-03 BACK out since 02-02 (1 of 3); 03-02 OUT's last member
 #: day, SWAP's second period starts (1 of 3); 03-09 OUT out (1 of 2); 04-06 BACK back (2 of 3).
 WANT = {"2020-01-27": 50.0, "2020-02-03": 100 / 3, "2020-03-02": 100 / 3, "2020-03-09": 50.0,
@@ -107,7 +138,9 @@ def _sessions(start: date, end: date) -> list[date]:
 
 
 def test_weekly_breadth_counts_the_last_member_day_and_current_members():
-    sql = _membership_world()
+    sql = split_sql_statements((SCHEMA / "21-schema-sp500_membership_periods.sql").read_text())[0] + ";\n"
+    sql += "INSERT INTO sp500_membership_periods (ticker, member_start_date, member_end_date) VALUES " + ",".join(
+        f"('{t}','{s}',{'NULL' if e is None else repr(e)})" for t, s, e in WEEKLY_PERIODS) + ";\n"
     sql += _ddl("04-schema-weekly-metrics.sql", "weekly_metrics")
     sql += split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0] + ";\n"
     sql += (SCHEMA / "56-schema-broad-market-breadth-weekly.sql").read_text() + "\n"

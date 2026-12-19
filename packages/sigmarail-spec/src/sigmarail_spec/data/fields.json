@@ -32959,14 +32959,14 @@
     },
     {
       "column": "member_start_date",
-      "description": "The date the ticker was added to the S&P 500.",
+      "description": "The first day of the membership period: the day the ticker was added, or, where no add is recorded, the date of the membership list that first names it.",
       "id": "sigmarail.field.sp500_membership_periods.member_start_date.member_start_date",
       "lineage_roots": [
         "sp500"
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The date the ticker was added to the S&P 500.",
+        "definition": "The first day of the membership period: the day the ticker was added, or, where no add is recorded, the date of the membership list that first names it.",
         "id": "sigmarail.mart.sp500_membership_periods.member_start_date",
         "kind": "concept",
         "title": "member start date"
