@@ -23469,14 +23469,14 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.",
+          "comment": "The last day the ticker was an S&P 500 member. Unknown while it is still a member.",
           "id": "sigmarail.field.sp500_membership_periods.member_end_date.member_end_date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
             "sp500"
           ],
           "name": "member_end_date",
-          "type": "Date"
+          "type": "Nullable(Date)"
         },
         {
           "classification": "operational_metadata",

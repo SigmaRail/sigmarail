@@ -32940,14 +32940,14 @@
     },
     {
       "column": "member_end_date",
-      "description": "The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.",
+      "description": "The last day the ticker was an S&P 500 member. Unknown while it is still a member.",
       "id": "sigmarail.field.sp500_membership_periods.member_end_date.member_end_date",
       "lineage_roots": [
         "sp500"
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The date the ticker was removed from the S&P 500. A far future date (e.g., 2999-12-31) indicates current membership.",
+        "definition": "The last day the ticker was an S&P 500 member. Unknown while it is still a member.",
         "id": "sigmarail.mart.sp500_membership_periods.member_end_date",
         "kind": "concept",
         "title": "member end date"
@@ -32955,7 +32955,7 @@
       "name": "member_end_date",
       "sql": "sp500_membership_periods.member_end_date",
       "table": "sp500_membership_periods",
-      "type": "Date"
+      "type": "Nullable(Date)"
     },
     {
       "column": "member_start_date",
