@@ -30,14 +30,8 @@ from sigmarail.sharadar_client import (
     read_vendor_csv,
     write_vendor_csv,
 )
-from sigmarail.heal_price_breaks import heal_restated_edges, restated_edges_in_downloads
-from sigmarail.splice_price_history import (
-    HOLD_DIR,
-    RESUME_COMMAND,
-    hold_spliced_download,
-    splice_downloaded_price_csvs,
-    splice_older_bars_from_csv,
-)
+from sigmarail.heal_price_breaks import edges_in_downloads, heal_load_edges
+from sigmarail.splice_price_history import HOLD_DIR, PRICE_TABLES
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +162,10 @@ def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
             f"SELECT max({date_field}) FROM "
             f"{get_database_config().database}.{table_name.lower()} FINAL"
         )
+        if table_name.lower() in PRICE_TABLES and date_field == "lastupdated":
+            # The vendor stamps a price row at midnight. Rows an older rescale wrote carry
+            # the time it ran; the watermark is the vendor's, so those are not read.
+            query += f" WHERE {date_field} = toStartOfDay({date_field})"
         result = client.query(query)
         latest_db_update = result.result_rows[0][0] if result.result_rows and result.result_rows[0][0] else None
 
@@ -773,7 +771,6 @@ def apply_new_renames(
     loader: "DataLoader",
     *,
     apply: bool = False,
-    splice: bool = True,
     today: Optional[date] = None,
     lookback_days: int = RENAME_LOOKBACK_DAYS,
 ) -> List[Any]:
@@ -810,9 +807,6 @@ def apply_new_renames(
                 if not count or path is None:
                     continue
                 fetched += count
-                if splice:
-                    inserted = True  # a splice writes scaled bars
-                    splice_older_bars_from_csv(loader.client, table.lower(), path)
                 inserted = True
                 if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
                     raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
@@ -969,9 +963,12 @@ def main() -> int:
         help='Bulk zip history length (sharadar.com). Overrides date filters when set.',
     )
     parser.add_argument(
-        '--no-splice',
+        '--no-heal',
         action='store_true',
-        help='Skip scaling sep/sfp bars older than the download window before load',
+        help=(
+            'Skip the post-load heal: sep/sfp rows older than each ticker\'s oldest loaded row '
+            'stay on their stored basis'
+        ),
     )
 
     parser.add_argument(
@@ -1119,68 +1116,12 @@ def main() -> int:
             else:
                 logger.info("Data download completed.")
 
-            # Scale older-than-window sep/sfp bars before inserting the restated window.
-            if not args.no_splice:
-                try:
-                    splice_counts = splice_downloaded_price_csvs(
-                        loader.client,
-                        loader.data_dir,
-                        tables=args.tables,
-                    )
-                    logger.info("Pre-load price splice: %s", splice_counts)
-                except Exception as e:
-                    # #394: loading the restated window without the splice
-                    # leaves older bars on the previous basis, so stop here.
-                    print(f"PRE-LOAD PRICE SPLICE FAILED: {_redact_sensitive_text(e)}", flush=True)
-                    logger.error(
-                        "Pre-load price splice failed; the load stops before inserting the restated window: %s",
-                        _redact_sensitive_text(e),
-                    )
-                    # Downloads already spliced must be loaded now, or the next
-                    # run would scale their older bars a second time.
-                    for table, path in getattr(e, "spliced", []):
-                        rel = str(Path(path).relative_to(loader.data_dir))
-                        if load_single_csv(rel, table):
-                            logger.info("Loaded already-spliced %s into %s before stopping", rel, table)
-                        else:
-                            marker = hold_spliced_download(table, Path(path), loader.data_dir / HOLD_DIR)
-                            logger.error(
-                                "Already-spliced %s did not load into %s; it is held with %s and every splice "
-                                "is refused until it is loaded with: %s",
-                                rel, table, marker, RESUME_COMMAND,
-                            )
-                    return 1
-
-        # Note the first date of every restated sep/sfp window before it is
-        # loaded: after the load, a seam left there by a missing splice is healed.
-        try:
-            restated_edges = restated_edges_in_downloads(loader.client, loader.data_dir, tables=args.tables)
-        except Exception as e:
-            print(f"RESTATED-WINDOW CHECK FAILED: {_redact_sensitive_text(e)}", flush=True)
-            logger.error("Could not read the restated sep/sfp windows; the load stops: %s", _redact_sensitive_text(e))
-            return 1
-
         # Load CSV files
         logger.info("Starting CSV file loading...")
         if not loader.load_csv_files(tables=args.tables):
             logger.error("Failed to load CSV files")
             return 1
         logger.info("CSV file loading completed.")
-
-        # Every sep/sfp load, spliced or not, ends with no step at a restated
-        # window's first date that closeunadj and actions do not explain.
-        for table, edges in restated_edges.items():
-            if not edges:
-                continue
-            try:
-                heal_restated_edges(loader.client, table, edges, hold_dir=loader.data_dir / HOLD_DIR)
-            except Exception as e:
-                print(f"POST-LOAD SEAM HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
-                logger.error(
-                    "Healing seams in %s after the load failed; older rows may be on the previous basis: %s",
-                    table, _redact_sensitive_text(e),
-                )
-                return 1
 
         # ADR 0024: fetch newly renamed symbols and check (or, with
         # --apply-renames, apply) the recent renames, before backup so the
@@ -1189,7 +1130,7 @@ def main() -> int:
             verb = "Applying" if args.apply_renames else "Checking (read-only)"
             logger.info("%s recent ACTIONS renames against stored price history...", verb)
             try:
-                apply_new_renames(loader, apply=args.apply_renames, splice=not args.no_splice)
+                apply_new_renames(loader, apply=args.apply_renames)
                 logger.info("Rename step completed.")
             except RenameStepError as e:
                 print(f"RENAME STEP FAILED: {e}", flush=True)
@@ -1197,6 +1138,31 @@ def main() -> int:
                 if rename_step_failure_exits(e, args.apply_renames):
                     return 1
                 logger.warning("The read-only rename step changed nothing; continuing so populate runs.")
+
+        # The one rescale of stored bars, after every sep/sfp download (the renamed
+        # symbols' too) is loaded and before populate: at each ticker's oldest row in
+        # the load, a seam to the stored rows before it is closed by scaling only
+        # those older rows. A failure stops here, so populate does not run.
+        if not args.no_heal:
+            try:
+                load_edges = edges_in_downloads(loader.data_dir, tables=args.tables)
+            except Exception as e:
+                print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
+                logger.error("Could not read the sep/sfp downloads' edges; the load stops: %s",
+                             _redact_sensitive_text(e))
+                return 1
+            for table, edges in load_edges.items():
+                if not edges:
+                    continue
+                try:
+                    heal_load_edges(loader.client, table, edges, hold_dir=loader.data_dir / HOLD_DIR)
+                except Exception as e:
+                    print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
+                    logger.error(
+                        "Healing %s after the load failed; rows older than the load may be on the "
+                        "previous basis: %s", table, _redact_sensitive_text(e),
+                    )
+                    return 1
 
         # Backup files if requested
         if args.backup:
