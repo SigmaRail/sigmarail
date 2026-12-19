@@ -74,7 +74,7 @@ WITH
         SELECT ticker AS stock_ticker, permaticker, name AS stock_name, relatedtickers,
                toDateOrNull(firstpricedate) AS first_price, toDateOrNull(lastpricedate) AS last_price
         FROM tickers FINAL
-        WHERE `table` IN ('stocks')
+        WHERE `table` IN ('SEP', 'stocks')
     ),
     sp500_tickers AS (
         SELECT DISTINCT ticker AS stock_ticker, toUInt8(1) AS in_sp500 FROM sp500 FINAL
