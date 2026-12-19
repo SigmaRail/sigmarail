@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import json
+
 import pytest
 import requests
 
@@ -27,7 +29,7 @@ def test_api_table_name_normalizes_internal_codes():
     assert api_table_name("TICKERS") == "TICKERS"
 
 
-def _csv_page(text: str) -> MagicMock:
+def _json_page(text: str) -> MagicMock:
     page = MagicMock()
     page.status_code = 200
     page.content = text.encode("utf-8")
@@ -36,10 +38,10 @@ def _csv_page(text: str) -> MagicMock:
 
 @patch("sigmarail.sharadar_client.requests.get")
 def test_download_pagination_writes_retail_rows_unchanged(mock_get, tmp_path):
-    served = ("ticker,date,open,high,low,close,volume,closeadj,closeunadj,lastupdated\n"
-              "AAPL,2026-08-01,1.0,1.0,1.0,1.0,10,1.0,1.0,2026-08-01\n"
-              "AAPL,2026-08-02,2.0,2.0,2.0,2.0,20,2.0,2.0,2026-08-02\n")
-    mock_get.side_effect = [_csv_page(served)]
+    mock_get.side_effect = [_json_page(
+        '{"count":2,"data":['
+        '{"ticker":"AAPL","date":"2026-08-01","open":1.0,"close":1.10,"volume":10,"lastupdated":"2026-08-01"},'
+        '{"ticker":"AAPL","date":"2026-08-02","open":2.0,"close":2.20,"volume":20,"lastupdated":"2026-08-02"}]}')]
 
     out = tmp_path / "SHARADAR_SEP.csv"
     n = download_table_with_pagination(
@@ -53,17 +55,38 @@ def test_download_pagination_writes_retail_rows_unchanged(mock_get, tmp_path):
     assert n == 2
     assert mock_get.call_count == 1
     sent = mock_get.call_args_list[0].kwargs["params"]
-    assert "skip" not in sent and sent["format"] == "csv"
-    assert out.read_text() == served
+    assert "skip" not in sent and sent["format"] == "json"
+    # Numbers keep the text they were served in (1.10 stays 1.10).
+    assert out.read_text() == ("ticker,date,open,close,volume,lastupdated\n"
+                               "AAPL,2026-08-01,1.0,1.10,10,2026-08-01\n"
+                               "AAPL,2026-08-02,2.0,2.20,20,2026-08-02\n")
     called_url = mock_get.call_args_list[0][0][0]
     assert called_url == "https://api.sharadar.com/v1.0/data/SEP"
     assert "data.nasdaq.com" not in called_url
 
 
 @patch("sigmarail.sharadar_client.requests.get")
+def test_download_quotes_a_served_comma_and_keeps_na_words(mock_get, tmp_path):
+    # The vendor's own CSV would write this name unquoted, which no CSV reader can split.
+    mock_get.side_effect = [_json_page(
+        '{"count":2,"data":['
+        '{"date":"2026-09-30","ticker":"ENLAY","name":"ENEL FINANCE AMERICA, LLC","code":"N/A","value":42.2},'
+        '{"date":"2026-09-30","ticker":"NA","name":"None","code":"NA","value":null}]}')]
+
+    out = tmp_path / "SHARADAR_SF3A.csv"
+    n = download_table_with_pagination("SF3A", out, api_key="k", params={"date": "2026-09-30"},
+                                       base_url="https://api.sharadar.com/v1.0", page_limit=10)
+
+    assert n == 2
+    assert out.read_text() == ('date,ticker,name,code,value\n'
+                               '2026-09-30,ENLAY,"ENEL FINANCE AMERICA, LLC",N/A,42.2\n'
+                               '2026-09-30,NA,None,NA,\n')
+
+
+@patch("sigmarail.sharadar_client.requests.get")
 def test_download_tickers_preserves_source_table_identity(mock_get, tmp_path):
-    served = "table,permaticker,ticker,name,figi\nSEP,1,AAPL,Apple,BBG000\n"
-    mock_get.side_effect = [_csv_page(served)]
+    mock_get.side_effect = [_json_page(
+        '{"data":[{"table":"SEP","permaticker":1,"ticker":"AAPL","name":"Apple","figi":"BBG000"}]}')]
 
     out = tmp_path / "SHARADAR_TICKERS.csv"
     n = download_table_with_pagination(
@@ -74,21 +97,19 @@ def test_download_tickers_preserves_source_table_identity(mock_get, tmp_path):
         base_url="https://api.sharadar.com/v1.0",
     )
     assert n == 1
-    assert out.read_text() == served
+    assert out.read_text() == "table,permaticker,ticker,name,figi\nSEP,1,AAPL,Apple,BBG000\n"
 
 
 # --- retries on transient vendor failures (#542) -------------------------------------------------
 
 class _Response:
-    """A stubbed HTTP response: status, reason and one CSV page."""
+    """A stubbed HTTP response: status, reason and one JSON page."""
 
     def __init__(self, status: int, rows=None, reason: str = ""):
         self.status_code = status
         self.reason = reason or {200: "OK", 503: "Service Unavailable", 401: "Unauthorized"}.get(status, "")
         rows = rows or []
-        columns = list(ROW)
-        lines = [",".join(columns)] + [",".join(str(r[c]) for c in columns) for r in rows]
-        self.content = ("\n".join(lines) + "\n").encode("utf-8")
+        self.content = json.dumps({"count": len(rows), "data": rows}).encode("utf-8")
 
 
 ROW = {"ticker": "AAPL", "date": "2026-12-04", "close": 1.0}
@@ -182,7 +203,7 @@ def test_the_bulk_zip_download_retries_too(mock_get, tmp_path, no_wait):
 # --- follow-ups from the retry review (#562) -----------------------------------------------------
 
 class _BadJson(_Response):
-    """A 200 whose body is an error page, not CSV."""
+    """A 200 whose body is an error page, not JSON."""
 
     def __init__(self, status: int):
         super().__init__(status)
@@ -311,24 +332,32 @@ def test_bulk_zip_download_is_written_byte_for_byte(mock_get, tmp_path):
     assert out.read_bytes() == SERVED.encode("utf-8")
 
 
+SERVED_ROWS = [
+    {"ticker": "NA", "date": "2026-12-10", "action": "split", "contraticker": "N/A", "contraname": "N/A",
+     "value": 1.5},
+    {"ticker": "AAPL", "date": "2026-12-10", "action": "dividend", "contraticker": None,
+     "contraname": "None, Inc.", "value": None},
+    {"ticker": "NULL", "date": "2026-12-11", "action": "listed", "contraticker": "nan", "contraname": "None",
+     "value": 2},
+]
+
+
 @patch("sigmarail.sharadar_client.requests.get")
 def test_paged_download_keeps_served_values_and_one_header(mock_get, tmp_path, monkeypatch):
-    header, rows = SERVED.split("\r\n", 1)
-    first, second, third = rows.rstrip("\r\n").split("\r\n")
+    def page(rows):
+        return _json_page(json.dumps({"count": len(rows), "data": rows}))
+
     # A full page (limit 3) is split into two halves; each half is one short page.
-    full = _csv_page(SERVED)
-    half_a = _csv_page(header + "\r\n" + first + "\r\n" + second + "\r\n")
-    half_b = _csv_page(header + "\r\n" + third + "\r\n")
     monkeypatch.setattr(sharadar_client, "_split", lambda table, piece, tickers: [
         dict(piece, half="a"), dict(piece, half="b")])
-    mock_get.side_effect = [full, half_a, half_b]
+    mock_get.side_effect = [page(SERVED_ROWS), page(SERVED_ROWS[:2]), page(SERVED_ROWS[2:])]
     out = tmp_path / "actions.csv"
 
     n = download_table_with_pagination("ACTIONS", out, "key", {"date.gte": "2026-12-10"},
                                        base_url="https://api.example.test/v1.0", page_limit=3)
 
     assert n == 3 and mock_get.call_count == 3
-    assert out.read_bytes() == SERVED.encode("utf-8")
+    assert out.read_text() == SERVED.replace("\r\n", "\n")
 
 
 def test_parts_with_different_columns_fail_instead_of_mixing(tmp_path):
