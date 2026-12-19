@@ -26,6 +26,7 @@ from sigmarail.config import (
 from sigmarail.sharadar_client import (
     TICKERS_QUERY_TABLE,
     download_table_with_pagination,
+    read_vendor_csv,
 )
 from sigmarail.heal_price_breaks import heal_restated_edges, restated_edges_in_downloads
 from sigmarail.splice_price_history import (
@@ -93,7 +94,7 @@ def earliest_date_from_csv(csv_path: Path, date_field: Optional[str]) -> Optiona
     try:
         if csv_path.stat().st_size == 0:
             return None
-        series = pd.read_csv(csv_path, usecols=[date_field], dtype=str)[date_field]
+        series = read_vendor_csv(csv_path, usecols=[date_field], dtype=str)[date_field]
         if series.empty:
             return None
         return str(series.min())
@@ -431,7 +432,7 @@ class DataLoader:
             total += n
             if part_path.is_file() and part_path.stat().st_size > 0:
                 try:
-                    frames.append(pd.read_csv(part_path))
+                    frames.append(read_vendor_csv(part_path))
                 except pd.errors.EmptyDataError:
                     pass
             if part_path.exists():
@@ -484,7 +485,7 @@ class DataLoader:
                 total += n
                 if part_path.is_file() and part_path.stat().st_size > 0:
                     try:
-                        frames.append(pd.read_csv(part_path))
+                        frames.append(read_vendor_csv(part_path))
                     except pd.errors.EmptyDataError:
                         pass
                 if part_path.exists():
@@ -594,7 +595,7 @@ class DataLoader:
                                 continue
                         else:
                             # For regular CSV files, read the first row to check for content
-                            df_peek = pd.read_csv(file_path, nrows=1)
+                            df_peek = read_vendor_csv(file_path, nrows=1)
                             if df_peek.empty:
                                 logger.warning(f"  - Skipping empty file: {file_path.name}")
                                 continue

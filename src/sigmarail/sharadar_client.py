@@ -21,6 +21,16 @@ import requests
 
 from sigmarail.config import SharadarConfig, get_sharadar_config, normalize_sharadar_base_url
 
+
+def read_vendor_csv(source: Any, **kwargs: Any) -> pd.DataFrame:
+    """Read a vendor CSV keeping every cell's text: only an empty cell is missing.
+
+    pandas reads ``NA``, ``NULL``, ``None``, ``nan`` and similar as missing by default, which
+    turns real symbols such as ``NA`` (Nano Labs) into an empty ticker when the frame is written
+    back out. Every reader of a vendor CSV uses this instead of ``pd.read_csv``.
+    """
+    return pd.read_csv(source, keep_default_na=False, na_values=[""], **kwargs)
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_PAGE_LIMIT = 10_000
@@ -572,7 +582,7 @@ def _download_bulk_zip(
             if not names:
                 raise RuntimeError(f"Bulk zip for {url} contained no CSV")
             with zf.open(names[0]) as fh:
-                df = pd.read_csv(fh)
+                df = read_vendor_csv(fh)
     else:
         text = response.text
         if text.lstrip().startswith("{"):
@@ -580,7 +590,7 @@ def _download_bulk_zip(
                 f"Bulk years={years} did not return a zip (got JSON). "
                 "Check subscription history entitlement."
             )
-        df = pd.read_csv(io.StringIO(text))
+        df = read_vendor_csv(io.StringIO(text))
 
     df.to_csv(output_path, index=False)
     logger.info("Bulk download saved %s rows to %s", len(df), output_path)

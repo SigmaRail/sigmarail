@@ -38,6 +38,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
+from sigmarail.sharadar_client import read_vendor_csv
+
 from sigmarail.splice_price_history import (
     HOLD_DIR,
     PRICE_TABLES,
@@ -249,7 +251,7 @@ def restated_edges_from_csv(client: Any, table: str, csv_path: Path) -> List[Tup
     if not path.is_file() or path.stat().st_size == 0:
         return []
     try:
-        df = pd.read_csv(path, usecols=["ticker", "date"])
+        df = read_vendor_csv(path, usecols=["ticker", "date"])
     except (ValueError, pd.errors.EmptyDataError):
         return []
     if df.empty:

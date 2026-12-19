@@ -294,3 +294,27 @@ def test_urllib3_request_logs_do_not_carry_the_key(caplog):
                    "/v1.0/data/SEP?api_key=secret-key&format=json&limit=1", "HTTP/1.1", 200, None)
     assert "secret-key" not in caplog.text
     assert "api_key=***&format=json" in caplog.text
+
+
+def test_read_vendor_csv_keeps_na_symbol_and_reads_only_empty_cells_as_missing(tmp_path):
+    path = tmp_path / "sep.csv"
+    path.write_text("ticker,date,close\nNA,2026-12-10,1.5\nNAN,2026-12-10,\nNULL,2026-12-10,2\n")
+
+    df = sharadar_client.read_vendor_csv(path)
+
+    assert df["ticker"].tolist() == ["NA", "NAN", "NULL"]
+    assert pd.isna(df.loc[1, "close"])
+
+
+@patch("sigmarail.sharadar_client._get")
+def test_bulk_download_writes_na_ticker_back_as_na(mock_get, tmp_path):
+    response = MagicMock()
+    response.headers = {"Content-Type": "text/csv"}
+    response.content = b"ticker,date,close\nNA,2026-12-10,1.5\n"
+    response.text = response.content.decode()
+    mock_get.return_value = response
+    out = tmp_path / "sep.csv"
+
+    download_table_with_pagination("SEP", out, "key", {"years": "5"}, base_url="https://api.example.test/v1.0")
+
+    assert out.read_text().splitlines()[1].startswith("NA,")
