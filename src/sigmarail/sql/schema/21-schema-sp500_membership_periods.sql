@@ -18,23 +18,29 @@ COMMENT 'Stores resolved S&P 500 membership periods (start and end dates) for ea
 -- Company. The lists and events name a ticker string, and one company can appear under
 -- several over time (ANSS then ANSS1, PSKY then SKYD) while a string can later belong to
 -- another company (SATS). Each list or event ticker on its date D maps to one stocks row of
--- tickers, by the first rule that gives exactly one:
+-- tickers, by the first step that gives exactly one:
 --   1. the stocks row with that ticker, priced on D (firstpricedate <= D <= lastpricedate);
---   2. the stocks rows whose relatedtickers hold the ticker, priced on D: the only one; else
---      the only one whose name equals the sp500 row's name; else, among those with that name
---      (or all of them when none has it), the only one whose own ticker appears in sp500;
---   3. the stocks row with that ticker whose prices begin after D (a listing before the
---      first price, such as a spin-off);
---   4. otherwise the ticker is unknown on D and opens no period.
--- The row gives the company (permaticker) and the ticker its prices carry.
+--   2. a stocks row whose relatedtickers hold the ticker, priced on D;
+--   3. the stocks row with that ticker whose last price is before D (an event or list dated
+--      after the last trading day);
+--   4. a related row whose last price is before D;
+--   5. the row with that ticker, or a related row, whose prices begin after D (a listing
+--      before the first price, such as a spin-off).
+-- Several candidates in one step narrow to the one whose name equals the sp500 row's name,
+-- then, among those (or all, when none has it), to the one whose own ticker appears in sp500.
+-- If that leaves other than exactly one, the step finds none and the next step runs. A
+-- ticker no step maps is unknown on D and opens no period. The row gives the company
+-- (permaticker) and the ticker its prices carry.
 --
 -- Membership. A company is a member on D when any of its tickers is: the latest membership
 -- list on or before D, with the 'added' and 'removed' events dated after that list up to and
 -- including D applied to it. The lists are the quarter-end 'historical' rows, then the daily
--- 'current' rows from the first 'current' date (where both exist the daily list is used). An
--- event on a list's date is already in that list. A ticker with an add and a removal on one
--- date is removed; across a company's tickers on one date, any add keeps it a member (a
--- relabel recorded as the old ticker removed and the new one added).
+-- 'current' rows from the first 'current' date (where both exist the daily list is used). A
+-- list naming fewer than half as many tickers as the last list kept before it is truncated
+-- and skipped, so membership on its date is the list before it plus the events. An event on
+-- a list's date is already in that list. A ticker with an add and a removal on one date is
+-- removed; across a company's tickers on one date, any add keeps it a member (a relabel
+-- recorded as the old ticker removed and the new one added).
 --
 -- Periods. Membership is evaluated at every list date and every event date (the only dates
 -- it can change), and each run of member dates becomes one period. A period ends the day
@@ -64,7 +70,7 @@ WITH
     first_daily_list AS (
         SELECT min(date) AS first_date FROM sp500 FINAL WHERE action = 'current'
     ),
-    list_rows AS (
+    all_list_rows AS (
         SELECT ticker, date AS list_date, any(name) AS name
         FROM sp500 FINAL
         WHERE action = 'current'
@@ -73,8 +79,18 @@ WITH
                     OR (SELECT count() FROM sp500 FINAL WHERE action = 'current') = 0))
         GROUP BY ticker, date
     ),
+    -- The lists kept, in date order: a list naming fewer than half as many tickers as the
+    -- last list kept before it is truncated and skipped.
     list_dates AS (
-        SELECT DISTINCT list_date FROM list_rows
+        SELECT arrayJoin(arrayFold(
+                   (acc, x) -> if(x.2 * 2 >= acc.1, (x.2, arrayPushBack(acc.2, x.1)), acc),
+                   arraySort(groupArray((list_date, n))),
+                   (toUInt64(0), CAST([], 'Array(Date)'))).2) AS list_date
+        FROM (SELECT list_date, count() AS n FROM all_list_rows GROUP BY list_date)
+    ),
+    list_rows AS (
+        SELECT ticker, list_date, name FROM all_list_rows
+        WHERE list_date IN (SELECT list_date FROM list_dates)
     ),
     -- One flag per ticker and date; an add and a removal on one date read as a removal.
     event_rows AS (
@@ -102,56 +118,44 @@ WITH
     sp500_tickers AS (
         SELECT DISTINCT ticker AS stock_ticker, toUInt8(1) AS in_sp500 FROM sp500 FINAL
     ),
-    -- Rule 1: its own stocks row, priced on the date.
-    own_priced AS (
-        SELECT n.ticker AS ticker, n.on_date AS on_date, s.permaticker AS permaticker, toUInt8(1) AS rule
+    -- Every stocks row each ticker could name on each date, with its step.
+    candidates AS (
+        SELECT n.ticker AS ticker, n.on_date AS on_date, s.permaticker AS permaticker,
+               s.stock_ticker AS stock_ticker, toUInt8(s.stock_name = n.name) AS same_name,
+               multiIf(n.on_date < s.first_price, 5,
+                       n.on_date <= s.last_price, if(s.own = 1, 1, 2),
+                       if(s.own = 1, 3, 4)) AS step
         FROM named AS n
-        INNER JOIN stock_rows AS s ON s.stock_ticker = n.ticker
-        WHERE s.first_price <= n.on_date AND n.on_date <= s.last_price
-    ),
-    -- Rule 2: the stocks rows that name it among their related tickers, priced on the date.
-    related_candidates AS (
-        SELECT n.ticker AS ticker, n.on_date AS on_date, r.permaticker AS permaticker,
-               toUInt8(r.stock_name = n.name) AS same_name,
-               ifNull(sp.in_sp500, 0) AS in_sp500
-        FROM named AS n
-        INNER JOIN (SELECT stock_ticker, permaticker, stock_name, first_price, last_price, related
+        INNER JOIN (SELECT stock_ticker AS link, stock_ticker, permaticker, stock_name,
+                           first_price, last_price, toUInt8(1) AS own
+                    FROM stock_rows
+                    UNION ALL
+                    SELECT related AS link, stock_ticker, permaticker, stock_name,
+                           first_price, last_price, toUInt8(0) AS own
                     FROM stock_rows ARRAY JOIN splitByChar(' ', relatedtickers) AS related
-                    WHERE related != '') AS r ON r.related = n.ticker
-        LEFT JOIN sp500_tickers AS sp ON sp.stock_ticker = r.stock_ticker
-        WHERE r.first_price <= n.on_date AND n.on_date <= r.last_price
+                    WHERE related != '' AND related != stock_ticker) AS s ON s.link = n.ticker
     ),
-    related_chosen AS (
-        SELECT ticker, on_date,
+    -- Within a step: the only candidate; else the only one with the sp500 name; else, among
+    -- those with it (or all, when none has it), the only one whose own ticker is in sp500.
+    step_chosen AS (
+        SELECT ticker, on_date, step,
                multiIf(length(all_rows) = 1, all_rows,
                        length(by_name) = 1, by_name,
                        arrayFilter(x -> x.2 = 1, if(length(by_name) > 1, by_name, all_rows))) AS chosen
         FROM (
-            SELECT ticker, on_date,
-                   groupArray((permaticker, in_sp500, same_name)) AS all_rows,
+            SELECT c.ticker AS ticker, c.on_date AS on_date, c.step AS step,
+                   groupUniqArray((c.permaticker, ifNull(sp.in_sp500, 0), c.same_name)) AS all_rows,
                    arrayFilter(x -> x.3 = 1, all_rows) AS by_name
-            FROM related_candidates
-            GROUP BY ticker, on_date
+            FROM candidates AS c
+            LEFT JOIN sp500_tickers AS sp ON sp.stock_ticker = c.stock_ticker
+            GROUP BY c.ticker, c.on_date, c.step
         )
     ),
-    related_one AS (
-        SELECT ticker, on_date, chosen[1].1 AS permaticker, toUInt8(2) AS rule
-        FROM related_chosen
-        WHERE length(chosen) = 1
-    ),
-    -- Rule 3: its own stocks row, whose prices begin after the date.
-    own_before_prices AS (
-        SELECT n.ticker AS ticker, n.on_date AS on_date, s.permaticker AS permaticker, toUInt8(3) AS rule
-        FROM named AS n
-        INNER JOIN stock_rows AS s ON s.stock_ticker = n.ticker
-        WHERE n.on_date < s.first_price
-    ),
-    -- The company of each ticker on each date, by the first rule that gives one.
+    -- The company of each ticker on each date: the first step that gives exactly one.
     company AS (
-        SELECT ticker, on_date, argMin(permaticker, rule) AS permaticker
-        FROM (SELECT * FROM own_priced
-              UNION ALL SELECT * FROM related_one
-              UNION ALL SELECT * FROM own_before_prices)
+        SELECT ticker, on_date, argMin(chosen[1].1, step) AS permaticker
+        FROM step_chosen
+        WHERE length(chosen) = 1
         GROUP BY ticker, on_date
     ),
     list_members AS (

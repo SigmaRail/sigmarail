@@ -47,15 +47,20 @@ pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clic
 #: OLDA is relabelled NEWA (both on the 06-30 list). REU is EchoStar-like: its own stocks row
 #: is another company priced only from 2021, so it maps through ECO's related tickers. SPIN is
 #: listed before its first price. PS has three related rows (Paramount-like). AMB has two
-#: related rows that both appear in sp500. GHOST has no tickers row.
+#: related rows that both appear in sp500. GHOST has no tickers row. ENDR and LOR are removed
+#: days after their last price (LOR through its related row LOX). CS is added before its
+#: related row CSX is first priced. The daily lists of 2020-08-14 and 2020-08-17 are
+#: truncated (two names each) and are skipped.
 LISTS = {
     ("2020-03-31", "historical"): ["CUR", "OUT", "BACK", "GONE", "MISS", "OLDA", "REU", "PS", "AMB",
-                                   "GHOST", "FLIP"],
-    ("2020-06-30", "historical"): ["CUR", "BACK", "NEW", "GONE", "OLDA", "NEWA", "REU", "SPIN", "PS"],
+                                   "GHOST", "FLIP", "ENDR", "LOR"],
+    ("2020-06-30", "historical"): ["CUR", "BACK", "NEW", "GONE", "OLDA", "NEWA", "REU", "SPIN", "PS", "CS"],
     # A quarter-end list on a date that also has a daily list: the daily list is used.
-    ("2020-09-30", "historical"): ["CUR", "BACK", "NEW", "LATE", "STALE", "NEWA", "ECO", "SPIN", "PS"],
-    ("2020-07-08", "current"): ["CUR", "BACK", "NEW", "LATE", "NEWA", "ECO", "SPIN", "PS"],
-    ("2020-09-30", "current"): ["CUR", "BACK", "NEW", "LATE", "NEWA", "ECO", "SPIN", "PS"],
+    ("2020-09-30", "historical"): ["CUR", "BACK", "NEW", "LATE", "STALE", "NEWA", "ECO", "SPIN", "PS", "CS"],
+    ("2020-07-08", "current"): ["CUR", "BACK", "NEW", "LATE", "NEWA", "ECO", "SPIN", "PS", "CS"],
+    ("2020-08-14", "current"): ["CUR", "NEW"],
+    ("2020-08-17", "current"): ["CUR", "NEW"],
+    ("2020-09-30", "current"): ["CUR", "BACK", "NEW", "LATE", "NEWA", "ECO", "SPIN", "PS", "CS"],
 }
 
 #: sp500 names that differ from the ticker (every other row is named after its ticker).
@@ -78,6 +83,9 @@ EVENTS = [
     ("2020-04-14", "added", "NEW"),
     ("2020-04-20", "added", "FLIP"),
     ("2020-04-20", "removed", "FLIP"),
+    ("2020-04-24", "removed", "LOR"),  # LOX's last price is 2020-04-21
+    ("2020-04-28", "added", "CS"),  # CSX is first priced 2020-05-01
+    ("2020-05-08", "removed", "ENDR"),  # ENDR's last price is 2020-05-05
     ("2020-05-04", "removed", "OUT"),
     ("2020-05-11", "added", "BACK"),
     ("2020-07-06", "added", "LATE"),
@@ -89,6 +97,9 @@ EVENTS = [
 PRICED = ("2000-01-03", "2030-12-31")
 STOCKS = [(t, f"P{t}", t, "", *PRICED)
           for t in ["CUR", "OUT", "BACK", "GONE", "MISS", "NEW", "LATE", "STALE", "PRE", "FLIP"]] + [
+    ("ENDR", "PENDR", "ENDR", "", "2000-01-03", "2020-05-05"),
+    ("LOX", "PLOX", "LOR", "LOR", "2000-01-03", "2020-04-21"),
+    ("CSX", "PCSX", "CS", "CS", "2020-05-01", "2030-12-31"),
     ("NEWA", "PA", "NEWA", "OLDA", *PRICED),
     ("REU", "PX", "OTHER CO", "", "2021-01-04", "2030-12-31"),
     ("ECO", "PE", "ECO", "REU", *PRICED),
@@ -107,11 +118,14 @@ PERIODS = [
     ("PA", "NEWA", "2020-03-31", None),
     ("PBACK", "BACK", "2020-03-31", "2020-04-05"),
     ("PBACK", "BACK", "2020-05-11", None),
+    ("PCSX", "CSX", "2020-04-28", None),
     ("PCUR", "CUR", "2020-03-31", None),
     ("PE", "ECO", "2020-03-31", None),
+    ("PENDR", "ENDR", "2020-03-31", "2020-05-07"),
     ("PFLIP", "FLIP", "2020-03-31", "2020-04-19"),
     ("PGONE", "GONE", "2020-03-31", "2020-07-06"),
     ("PLATE", "LATE", "2020-07-06", None),
+    ("PLOX", "LOX", "2020-03-31", "2020-04-23"),
     ("PMISS", "MISS", "2020-03-31", "2020-06-29"),
     ("PNEW", "NEW", "2020-04-14", None),
     ("POUT", "OUT", "2020-03-31", "2020-05-03"),
