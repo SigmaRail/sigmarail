@@ -158,6 +158,22 @@
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
     {
+      "dataset_id": "sigmarail.core.breadth_mcclellan_daily",
+      "table": "breadth_mcclellan_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
       "dataset_id": "sigmarail.core.broad_market_breadth",
       "table": "broad_market_breadth",
       "frequency": "unspecified",

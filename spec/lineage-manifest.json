@@ -31,6 +31,7 @@
     "55-schema-industry-group-strength.sql",
     "56-schema-broad-market-breadth-weekly.sql",
     "57-schema-market-trend-template.sql",
+    "58-schema-breadth_mcclellan_daily.sql",
     "61-schema-sata-score.sql",
     "68-schema-minervini-trend-template.sql",
     "80-schema-market_regime_signals.sql",
@@ -82,6 +83,7 @@
   ],
   "additional_sharadar_outputs": [
     "asset_returns_daily",
+    "breadth_mcclellan_daily",
     "ema_daily",
     "ema_weekly",
     "daily_valuation",
@@ -2233,6 +2235,158 @@
           "type": "UInt64",
           "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
           "id": "sigmarail.field.asset_returns_daily.build_id.build_id",
+          "classification": "operational_metadata",
+          "lineage_roots": [],
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)"
+        }
+      ]
+    },
+    {
+      "name": "breadth_mcclellan_daily",
+      "kind": "derived",
+      "schema_file": "src/sigmarail/sql/schema/58-schema-breadth_mcclellan_daily.sql",
+      "direct_inputs": [
+        "broad_market_breadth"
+      ],
+      "sharadar_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "name": "universe",
+          "type": "LowCardinality(String)",
+          "comment": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.universe.universe",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "date",
+          "type": "Date",
+          "comment": "Trading date the series are calculated for",
+          "id": "sigmarail.field.breadth_mcclellan_daily.date.date",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "mco",
+          "type": "Nullable(Float64)",
+          "comment": "The 19-session minus the 39-session exponential average of (advancing \u2212 declining) \u00f7 (advancing + declining). It is a ratio, not multiplied by 1,000, so it will not match charts that use that scale. Unknown until the 39th session with an advancing or declining stock.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mco.mco",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "mco_net",
+          "type": "Nullable(Float64)",
+          "comment": "The 19-session minus the 39-session exponential average of advancing minus declining stocks, in stocks. Unknown until the 39th session with counts.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mco_net.mco_net",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "mcsi",
+          "type": "Nullable(Float64)",
+          "comment": "The running sum of the McClellan oscillator since its first value. Its level depends on the date the sum starts, so compare its direction, its 10-session average or its z-score, not its level.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mcsi.mcsi",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "mcsi_sma10",
+          "type": "Nullable(Float64)",
+          "comment": "The mean of the last 10 summation index values. Unknown until there are 10.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_sma10.mcsi_sma10",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "mco_z",
+          "type": "Nullable(Float64)",
+          "comment": "How many standard deviations the oscillator is from its mean over its last 2,520 values, this session included. Unknown until there are 504 values, or when the values do not vary.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mco_z.mco_z",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "mcsi_z",
+          "type": "Nullable(Float64)",
+          "comment": "How many standard deviations the summation index is from its mean over its last 2,520 values, this session included. A different start date shifts every value alike, which this score does not see. Unknown until there are 504 values, or when the values do not vary.",
+          "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_z.mcsi_z",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "last_populated",
+          "type": "DateTime('America/New_York')",
+          "comment": "Timestamp when this record was calculated and inserted",
+          "id": "sigmarail.field.breadth_mcclellan_daily.last_populated.last_populated",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "build_id",
+          "type": "UInt64",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.breadth_mcclellan_daily.build_id.build_id",
           "classification": "operational_metadata",
           "lineage_roots": [],
           "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)"

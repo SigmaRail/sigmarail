@@ -3253,6 +3253,223 @@
       "type": "String"
     },
     {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.breadth_mcclellan_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "breadth_mcclellan_daily.build_id",
+      "table": "breadth_mcclellan_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "date",
+      "description": "Trading date the series are calculated for",
+      "id": "sigmarail.field.breadth_mcclellan_daily.date.date",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Trading date the series are calculated for",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.date",
+        "kind": "concept",
+        "title": "Date",
+        "unit": "date"
+      },
+      "name": "date",
+      "sql": "breadth_mcclellan_daily.date",
+      "table": "breadth_mcclellan_daily",
+      "type": "Date"
+    },
+    {
+      "column": "last_populated",
+      "description": "Timestamp when this record was calculated and inserted",
+      "id": "sigmarail.field.breadth_mcclellan_daily.last_populated.last_populated",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Timestamp when this record was calculated and inserted",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.last_populated",
+        "kind": "concept",
+        "title": "last populated"
+      },
+      "name": "last_populated",
+      "sql": "breadth_mcclellan_daily.last_populated",
+      "table": "breadth_mcclellan_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "mco",
+      "description": "The 19-session minus the 39-session exponential average of (advancing − declining) ÷ (advancing + declining). It is a ratio, not multiplied by 1,000, so it will not match charts that use that scale. Unknown until the 39th session with an advancing or declining stock.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mco.mco",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The 19-session minus the 39-session exponential average of (advancing − declining) ÷ (advancing + declining). It is a ratio, not multiplied by 1,000, so it will not match charts that use that scale. Unknown until the 39th session with an advancing or declining stock.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mco",
+        "kind": "concept",
+        "title": "McClellan oscillator",
+        "unit": "ratio"
+      },
+      "name": "mco",
+      "sql": "breadth_mcclellan_daily.mco",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mco_net",
+      "description": "The 19-session minus the 39-session exponential average of advancing minus declining stocks, in stocks. Unknown until the 39th session with counts.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mco_net.mco_net",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The 19-session minus the 39-session exponential average of advancing minus declining stocks, in stocks. Unknown until the 39th session with counts.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mco_net",
+        "kind": "concept",
+        "title": "McClellan oscillator on net counts",
+        "unit": "count"
+      },
+      "name": "mco_net",
+      "sql": "breadth_mcclellan_daily.mco_net",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mco_z",
+      "description": "How many standard deviations the oscillator is from its mean over its last 2,520 values, this session included. Unknown until there are 504 values, or when the values do not vary.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mco_z.mco_z",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many standard deviations the oscillator is from its mean over its last 2,520 values, this session included. Unknown until there are 504 values, or when the values do not vary.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mco_z",
+        "kind": "concept",
+        "title": "McClellan oscillator z-score",
+        "unit": "ratio"
+      },
+      "name": "mco_z",
+      "sql": "breadth_mcclellan_daily.mco_z",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mcsi",
+      "description": "The running sum of the McClellan oscillator since its first value. Its level depends on the date the sum starts, so compare its direction, its 10-session average or its z-score, not its level.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mcsi.mcsi",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The running sum of the McClellan oscillator since its first value. Its level depends on the date the sum starts, so compare its direction, its 10-session average or its z-score, not its level.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mcsi",
+        "kind": "concept",
+        "title": "McClellan summation index",
+        "unit": "ratio"
+      },
+      "name": "mcsi",
+      "sql": "breadth_mcclellan_daily.mcsi",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mcsi_sma10",
+      "description": "The mean of the last 10 summation index values. Unknown until there are 10.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_sma10.mcsi_sma10",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The mean of the last 10 summation index values. Unknown until there are 10.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mcsi_sma10",
+        "kind": "concept",
+        "title": "Summation index 10-session average",
+        "unit": "ratio"
+      },
+      "name": "mcsi_sma10",
+      "sql": "breadth_mcclellan_daily.mcsi_sma10",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "mcsi_z",
+      "description": "How many standard deviations the summation index is from its mean over its last 2,520 values, this session included. A different start date shifts every value alike, which this score does not see. Unknown until there are 504 values, or when the values do not vary.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.mcsi_z.mcsi_z",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many standard deviations the summation index is from its mean over its last 2,520 values, this session included. A different start date shifts every value alike, which this score does not see. Unknown until there are 504 values, or when the values do not vary.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.mcsi_z",
+        "kind": "concept",
+        "title": "Summation index z-score",
+        "unit": "ratio"
+      },
+      "name": "mcsi_z",
+      "sql": "breadth_mcclellan_daily.mcsi_z",
+      "table": "breadth_mcclellan_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "universe",
+      "description": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+      "id": "sigmarail.field.breadth_mcclellan_daily.universe.universe",
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+        "id": "sigmarail.mart.breadth_mcclellan_daily.universe",
+        "kind": "concept",
+        "title": "Universe",
+        "unit": "text"
+      },
+      "name": "universe",
+      "sql": "breadth_mcclellan_daily.universe",
+      "table": "breadth_mcclellan_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
       "column": "advancers",
       "description": "How many stocks in the universe closed above the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
       "id": "sigmarail.field.broad_market_breadth.advancers.advancers",

@@ -2230,6 +2230,44 @@
       "view": "xform_market_trend_template"
     },
     {
+      "chunk_size": "12m",
+      "id": "sigmarail.transform.breadth_mcclellan_daily",
+      "inputs": [
+        "broad_market_breadth"
+      ],
+      "lineage_roots": [
+        "sep",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 58,
+      "outputs": [
+        "universe",
+        "date",
+        "mco",
+        "mco_net",
+        "mcsi",
+        "mcsi_sma10",
+        "mco_z",
+        "mcsi_z"
+      ],
+      "reads": {
+        "broad_market_breadth": [
+          "advancers",
+          "decliners",
+          "net_advances",
+          "universe"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/58-schema-breadth_mcclellan_daily.sql",
+      "sql_sha256": "0515f2f914ec2523bddf877090d879afbd0c51fdf3b462af717bfd6a689a5ff8",
+      "target": "breadth_mcclellan_daily",
+      "view": "xform_breadth_mcclellan_daily"
+    },
+    {
       "chunk_size": "6m",
       "id": "sigmarail.transform.sata_score",
       "inputs": [
