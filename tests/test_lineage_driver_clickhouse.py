@@ -289,6 +289,14 @@ def _correct_close(client, ticker, since):
     )
 
 
+def _drop_day(client, ticker, before):
+    """The vendor withdraws the ticker's last trading day before ``before``; returns that day."""
+    day = _one(client, "SELECT max(date) FROM sep FINAL WHERE ticker = {t:String} AND date < {d:Date}",
+               t=ticker, d=before)
+    client.command("DELETE FROM sep WHERE ticker = {t:String} AND date = {d:Date}", parameters={"t": ticker, "d": day})
+    return day
+
+
 # --- split, restamp ----------------------------------------------------------------------------
 
 
@@ -474,6 +482,45 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=renamed) > 0, table
     assert _one(client, "SELECT count() FROM build_state FINAL WHERE ticker = {t:String}", t=ticker) == 0
+    _assert_matches_fresh(db)
+
+
+def test_a_corrected_row_is_left_for_the_merge_and_only_a_withdrawn_day_is_deleted(db):
+    """A rewritten key needs no delete: the insert replaces the earlier row when ClickHouse
+    merges the parts. Only the day the vendor withdrew, which nothing replaces, is deleted."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    month = date(last.year, last.month - 1, 1)
+    _correct_close(client, ticker, month)
+    sent = FailingClient(client, _starts("DELETE FROM daily_prices"), times=0)
+    _failing_run(client, sent)
+    assert sent.sent == [], "every corrected key was written again"
+    _assert_matches_fresh(db)
+
+    day = _drop_day(client, ticker, date(last.year, last.month, 1))
+    sent = FailingClient(client, _starts("DELETE FROM daily_prices"), times=0)
+    _failing_run(client, sent)
+    assert len(sent.sent) == 1, sent.sent
+    # Read without FINAL: the withdrawn day is gone at once, not at the next merge.
+    assert _one(client, "SELECT count() FROM daily_prices WHERE ticker = {t:String} AND date = {d:Date}",
+                t=ticker, d=day) == 0
+    _assert_matches_fresh(db)
+
+
+def test_a_row_that_would_outrank_the_rewrite_is_deleted(db):
+    """A row the run did not write, with a later lastupdated than the row it writes for the
+    same key, would win the merge: the driver deletes it rather than leave it to ClickHouse."""
+    client = db["client"]
+    ticker, _, _ = _restated_ticker(client)
+    day = _one(client, "SELECT max(date) FROM daily_prices FINAL WHERE ticker = {t:String}", t=ticker)
+    client.command(
+        "INSERT INTO daily_prices SELECT * REPLACE (close * 2 AS close, lastupdated + INTERVAL 1 YEAR AS lastupdated, "
+        "toUInt64(1) AS build_id) FROM (SELECT * FROM daily_prices FINAL WHERE ticker = {t:String} AND date = {d:Date})",
+        parameters={"t": ticker, "d": day},
+    )
+    _correct_close(client, ticker, day)  # the run writes the key again
+    _run(client)
+    assert _one(client, "SELECT count() FROM daily_prices WHERE build_id = 1") == 0
     _assert_matches_fresh(db)
 
 
@@ -718,6 +765,7 @@ def test_a_key_delete_that_fails_on_memory_is_sent_again_when_no_change_is_left_
     client = db["client"]
     ticker, _, last = _restated_ticker(client)
     _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    _drop_day(client, ticker, date(last.year, last.month, 1))  # a key to delete: a rewrite needs none
     failing = FailingClient(client, _starts("DELETE FROM daily_metrics WHERE"), error=MEMORY_341)
     pop = _failing_run(client, failing)
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -125,6 +126,23 @@ def test_floats_inside_containers_are_rounded():
     assert fpm.value_hash_args(fpm.Column("a", "Array(String)")) == ["`a`"]
     with pytest.raises(ValueError, match="key columns"):
         fpm.fingerprint_query("prices", "table", COLUMNS, [])
+
+
+@pytest.mark.parametrize(
+    "engine, engine_full, expected",
+    [
+        ("MergeTree", "MergeTree PARTITION BY x ORDER BY y", (False, None)),
+        ("ReplacingMergeTree", "ReplacingMergeTree ORDER BY (ticker, date)", (True, None)),
+        ("ReplacingMergeTree", "ReplacingMergeTree(lastupdated) PARTITION BY toYYYYMM(date) ORDER BY (ticker, date)",
+         (True, "lastupdated")),
+        ("ReplicatedReplacingMergeTree",
+         "ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/t', '{replica}', `done_at`) ORDER BY k",
+         (True, "done_at")),
+    ],
+)
+def test_replacing_version_reads_the_engine_and_its_version_column(engine, engine_full, expected):
+    client = SimpleNamespace(query=lambda sql: SimpleNamespace(result_rows=[(engine, engine_full)]))
+    assert fpm.replacing_version(client, "t") == expected
 
 
 def test_build_state_is_in_the_schema_manifest():
