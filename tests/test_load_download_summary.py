@@ -42,7 +42,7 @@ def test_main_reports_download_failure_even_when_existing_csvs_load(monkeypatch)
     loader.SHARADAR_TABLES = {"SEP": {"date_field": "lastupdated"}}
     loader.download_data.side_effect = RuntimeError("Sharadar unavailable")
     loader.load_csv_files.return_value = True
-    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-splice"])
+    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-heal"])
 
     with (
         patch("sigmarail.load.DataLoader", return_value=loader),
@@ -68,7 +68,7 @@ def test_the_load_exits_1_when_a_download_runs_out_of_retries(monkeypatch, tmp_p
     calls = []
     monkeypatch.setattr(sharadar_client, "_sleep", lambda seconds: None)
     monkeypatch.setattr(sharadar_client.requests, "get", lambda *a, **k: calls.append(k) or Unavailable())
-    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-splice",
+    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-heal",
                                       "--start-date", "2026-12-04", "--end-date", "2026-12-04"])
     loaded = []
     stale = tmp_path / "data" / "SHARADAR_SEP_2026-12-04.csv"
