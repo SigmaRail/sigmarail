@@ -1,10 +1,10 @@
 # 0131. One heal after the price load, from each ticker's oldest loaded row
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-19, #1296). Owner, 2026-12-19, asked "Do you accept ADR 0131, including removing the --no-splice flag and the repair_price_splice module?": "Yes, accept 0131". The yes covers the removals under ADR 0066 rule 5: `load.py --no-splice` (replaced by `--no-heal`), `repair_price_splice.py`, the pre-load splice and the rename step's splice.
 - **Date:** 2026-12-19
 - **Context doc:** [data-sources.md](../architecture/data-sources.md) (prices); [ADR 0024](0024-price-history-renames.md) rule 1
 - **Need:** owner, 2026-12-19: "we should just have one heal, it should happen after the load and before the populate"; "it should start from the oldest updated row for a ticker in the sep or sfp load".
-- **Cost:** none added. Removes the pre-load splice, the rename step's splice and the repair-splice module. The heal reads one edge row pair per loaded ticker.
+- **Cost:** adds the held-heal record and one command. The record is a JSON file per stopped heal in `splice-held/` under the data folder, named `<table>-<target>-<YYYYMMDD>.json`. It lists the heal's factors (one per healed ticker), its month windows and the windows written: about 100 bytes per healed ticker plus under a kilobyte of windows (48 months each). It needs no upkeep: none exists until a heal stops part-way, and `heal_price_breaks --resume-held --apply` deletes it once every window is written. Removes the pre-load splice, the rename step's splice and the repair-splice module. The heal reads one edge row pair per loaded ticker; its run time on a full load has not been measured.
 
 ## Decision
 
@@ -12,7 +12,7 @@
 2. **Each ticker's edge is its oldest row in this load's downloads.** That is the minimum `date` for the ticker across every `sep`/`sfp` file the load wrote, whether it came from the API or a bulk file. There is no probe of the vendor's window.
 3. **Rows from the edge on are never written.** The heal measures the step between the loaded row at the edge and the stored row before it. Where the basis changed, it rescales only that ticker's stored rows dated before the edge: OHLC × px, volume ÷ px, `closeadj` × px·R. `closeunadj` and each row's `lastupdated` stay as stored. Split and spinoff edges are skipped.
 4. **The incremental cursor reads only the vendor's stamps.** It reads `lastupdated` values at midnight, so a stamp we wrote can never move it.
-5. **A heal that stops part-way is held.** The windows it wrote are recorded. Later loads refuse to heal that table until `heal_price_breaks --resume-held --apply` writes the remaining windows, once each.
+5. **A heal that stops part-way is held.** The windows it wrote are recorded. While any record exists, every later heal, of either table, is refused until `heal_price_breaks --resume-held --apply` writes the remaining windows, once each.
 
 ## Why
 
