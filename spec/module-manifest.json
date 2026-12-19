@@ -168,6 +168,7 @@
       "source_ids": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
@@ -363,6 +364,7 @@
       "source_ids": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
@@ -625,6 +627,7 @@
       "source_ids": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"

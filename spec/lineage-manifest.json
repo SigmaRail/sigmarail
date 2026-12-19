@@ -2245,15 +2245,32 @@
       "schema_file": "src/sigmarail/sql/schema/54-schema-broad_market_breadth.sql",
       "direct_inputs": [
         "daily_metrics",
-        "broad_market_constituents"
+        "broad_market_constituents",
+        "sp500_membership_periods",
+        "daily_price_sequence"
       ],
       "sharadar_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
       "columns": [
+        {
+          "name": "universe",
+          "type": "LowCardinality(String)",
+          "comment": "The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.",
+          "id": "sigmarail.field.broad_market_breadth.universe.universe",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
         {
           "name": "date",
           "type": "Date",
@@ -2263,6 +2280,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2276,6 +2294,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2289,6 +2308,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2302,6 +2322,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2315,6 +2336,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2328,6 +2350,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2341,6 +2364,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2354,6 +2378,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2367,6 +2392,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2380,6 +2406,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2393,6 +2420,147 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "advancers",
+          "type": "UInt32",
+          "comment": "How many stocks in the universe closed above the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+          "id": "sigmarail.field.broad_market_breadth.advancers.advancers",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "decliners",
+          "type": "UInt32",
+          "comment": "How many stocks in the universe closed below the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+          "id": "sigmarail.field.broad_market_breadth.decliners.decliners",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "unchanged",
+          "type": "UInt32",
+          "comment": "How many stocks in the universe closed level with the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.",
+          "id": "sigmarail.field.broad_market_breadth.unchanged.unchanged",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "up_volume",
+          "type": "Nullable(Float64)",
+          "comment": "Shares traded by the advancing stocks on the session, summed, adjusted for splits. Unknown if any of their volumes is unknown.",
+          "id": "sigmarail.field.broad_market_breadth.up_volume.up_volume",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "down_volume",
+          "type": "Nullable(Float64)",
+          "comment": "Shares traded by the declining stocks on the session, summed, adjusted for splits. Unknown if any of their volumes is unknown.",
+          "id": "sigmarail.field.broad_market_breadth.down_volume.down_volume",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "new_highs_52w",
+          "type": "UInt32",
+          "comment": "How many stocks in the universe traded at or above their highest high, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+          "id": "sigmarail.field.broad_market_breadth.new_highs_52w.new_highs_52w",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "new_lows_52w",
+          "type": "UInt32",
+          "comment": "How many stocks in the universe traded at or below their lowest low, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.",
+          "id": "sigmarail.field.broad_market_breadth.new_lows_52w.new_lows_52w",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "up4",
+          "type": "UInt32",
+          "comment": "How many stocks in the universe gained 4% or more on the session, dividends included.",
+          "id": "sigmarail.field.broad_market_breadth.up4.up4",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "down4",
+          "type": "UInt32",
+          "comment": "How many stocks in the universe lost 4% or more on the session, dividends included.",
+          "id": "sigmarail.field.broad_market_breadth.down4.down4",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
+          "name": "net_advances",
+          "type": "Int32",
+          "comment": "Advancing stocks minus declining stocks. The broad market holds more or fewer stocks over the years, so its count is not comparable across decades; the S&P 500 holds about 500.",
+          "id": "sigmarail.field.broad_market_breadth.net_advances.net_advances",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "sep",
+            "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -2406,6 +2574,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -7153,6 +7322,7 @@
       "sharadar_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -7166,6 +7336,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -7179,6 +7350,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -7192,6 +7364,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -7205,6 +7378,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -7218,6 +7392,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -7231,6 +7406,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12357,6 +12533,7 @@
       "sharadar_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -12370,6 +12547,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12383,6 +12561,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12396,6 +12575,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12409,6 +12589,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12422,6 +12603,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12435,6 +12617,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12448,6 +12631,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12461,6 +12645,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12474,6 +12659,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12487,6 +12673,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12500,6 +12687,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12513,6 +12701,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12526,6 +12715,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12539,6 +12729,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12552,6 +12743,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12565,6 +12757,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12578,6 +12771,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12591,6 +12785,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12604,6 +12799,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12617,6 +12813,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12630,6 +12827,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12643,6 +12841,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12656,6 +12855,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12669,6 +12869,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12682,6 +12883,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
@@ -12695,6 +12897,7 @@
           "lineage_roots": [
             "sep",
             "sfp",
+            "sp500",
             "tickers"
           ],
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"

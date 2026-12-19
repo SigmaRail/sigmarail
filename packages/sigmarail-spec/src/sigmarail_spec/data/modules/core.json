@@ -176,6 +176,7 @@
       "source_ids": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "table": "broad_market_breadth",
@@ -371,6 +372,7 @@
       "source_ids": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "table": "enhanced_bear_market_signals",
@@ -633,6 +635,7 @@
       "source_ids": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "table": "regime_signals_canonical",

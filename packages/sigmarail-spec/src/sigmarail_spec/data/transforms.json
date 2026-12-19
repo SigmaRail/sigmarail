@@ -2068,16 +2068,20 @@
       "id": "sigmarail.transform.broad_market_breadth",
       "inputs": [
         "broad_market_constituents",
-        "daily_metrics"
+        "daily_metrics",
+        "daily_price_sequence",
+        "sp500_membership_periods"
       ],
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 54,
       "outputs": [
+        "universe",
         "date",
         "pct_near_52w_high",
         "pct_near_52w_low",
@@ -2086,22 +2090,42 @@
         "pct_above_sma200d",
         "pct_above_sma20d_sma5",
         "pct_above_sma50d_sma5",
-        "pct_above_sma200d_sma5"
+        "pct_above_sma200d_sma5",
+        "advancers",
+        "decliners",
+        "unchanged",
+        "up_volume",
+        "down_volume",
+        "new_highs_52w",
+        "new_lows_52w",
+        "up4",
+        "down4",
+        "net_advances"
       ],
       "reads": {
         "broad_market_constituents": [],
         "daily_metrics": [
           "close",
+          "closeadj",
+          "high",
           "high_52w",
+          "low",
           "low_52w",
           "sma200d",
           "sma20d",
-          "sma50d"
+          "sma50d",
+          "volume"
+        ],
+        "daily_price_sequence": [],
+        "sp500_membership_periods": [
+          "member_end_date",
+          "member_start_date",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/54-schema-broad_market_breadth.sql",
-      "sql_sha256": "d62ad44d4fb55cf8ee50de4ff803938ebfa4461ab0fe2284f5b47db635a28b0b",
+      "sql_sha256": "7a152e9c0f543a8e37fa3d453dde5b2b80e9ab496ab1b437bfccfe4133105167",
       "target": "broad_market_breadth",
       "view": "xform_broad_market_breadth"
     },
@@ -2484,6 +2508,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "lookahead_sessions": 0,
@@ -2884,6 +2909,7 @@
       "lineage_roots": [
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "lookahead_sessions": 0,
