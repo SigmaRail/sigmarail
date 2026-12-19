@@ -2526,7 +2526,8 @@
           "pct_above_sma200d",
           "pct_above_sma200d_sma5",
           "pct_above_sma50d",
-          "pct_above_sma50d_sma5"
+          "pct_above_sma50d_sma5",
+          "universe"
         ],
         "daily_metrics": [
           "close",
@@ -2540,7 +2541,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/82-schema-enhanced_bear_market_signals.sql",
-      "sql_sha256": "3ae31fd8f83e95312919607599cacbb48e33e26f5bc61c2336d44506ac67af4f",
+      "sql_sha256": "11a82e7186920dbc91df4c49bc1fd299309d98e6e3af3eabe414145b11636864",
       "target": "enhanced_bear_market_signals",
       "view": "xform_enhanced_bear_market_signals"
     },
@@ -2666,7 +2667,8 @@
           "pct_above_sma200d",
           "pct_above_sma200d_sma5",
           "pct_above_sma50d",
-          "pct_above_sma50d_sma5"
+          "pct_above_sma50d_sma5",
+          "universe"
         ],
         "daily_metrics": [
           "close",
@@ -2682,7 +2684,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/81-schema-market_regime_signals_daily.sql",
-      "sql_sha256": "23c4224296fd7b31d76d56bd863a01caa99c96fd0130bd50957ea95173d9d168",
+      "sql_sha256": "7db6a88744d7be608ed88f0382387d098acfa993f6d229404c5176a03dfa4c5b",
       "target": "market_regime_signals_daily",
       "view": "xform_market_regime_signals_daily"
     },
@@ -2948,7 +2950,8 @@
           "pct_above_sma200d",
           "pct_above_sma200d_sma5",
           "pct_above_sma50d",
-          "pct_above_sma50d_sma5"
+          "pct_above_sma50d_sma5",
+          "universe"
         ],
         "daily_metrics": [
           "close",
@@ -2972,7 +2975,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/100-schema-regime_signals_canonical.sql",
-      "sql_sha256": "97e525865fd226a4e0fbbb821e0301b1bbed7d7aeb2ea65c6a5fee5e6d496ca0",
+      "sql_sha256": "45fb0d5bd585addcc9586b181bfb01bcff201da33cc3087024ce09ff32dbb339",
       "target": "regime_signals_canonical",
       "view": "xform_regime_signals_canonical"
     },
@@ -3166,7 +3169,8 @@
           "pct_above_sma50d",
           "pct_above_sma50d_sma5",
           "pct_near_52w_high",
-          "pct_near_52w_low"
+          "pct_near_52w_low",
+          "universe"
         ],
         "broad_market_breadth_weekly": [
           "pct_sp500_above_sma40w"
@@ -3243,7 +3247,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/110-schema-market_context_daily.sql",
-      "sql_sha256": "0f56fc54b9e0809ca2c6105b2c88de2a441bfbd796fc058b5aa360e07234c553",
+      "sql_sha256": "8ec876bc85edb09592defac6ac3cdc7e52b177f304a3b8d0582889ab8fa50397",
       "target": "market_context_daily",
       "view": "xform_market_context_daily"
     },

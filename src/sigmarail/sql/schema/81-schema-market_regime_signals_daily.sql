@@ -165,7 +165,7 @@ CREATE VIEW IF NOT EXISTS xform_market_regime_signals_daily (
     clamp_release_eligible,
     tuning_bands
 )
-COMMENT '{"order":81,"target":"market_regime_signals_daily","sources":["daily_metrics","broad_market_breadth","market_regime_signals","daily_price_sequence"],"chunk_size":"6m","grain":"date","benchmarks":["SPY","^VIX"],"lookback":"all","lookahead_sessions":0,"reads":{"daily_metrics":["close","volume","sma50d","sma200d"],"broad_market_breadth":["pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"],"market_regime_signals":["allocation_fraction","allocation_tier"],"daily_price_sequence":[]}}'
+COMMENT '{"order":81,"target":"market_regime_signals_daily","sources":["daily_metrics","broad_market_breadth","market_regime_signals","daily_price_sequence"],"chunk_size":"6m","grain":"date","benchmarks":["SPY","^VIX"],"lookback":"all","lookahead_sessions":0,"reads":{"daily_metrics":["close","volume","sma50d","sma200d"],"broad_market_breadth":["universe","pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"],"market_regime_signals":["allocation_fraction","allocation_tier"],"daily_price_sequence":[]}}'
 AS
 WITH
 -- -----------------------------------------------------------------------------
@@ -236,6 +236,7 @@ br_spine AS (
       pct_above_sma50d_sma5,
       pct_above_sma200d_sma5
     FROM broad_market_breadth FINAL
+    WHERE universe = 'broad_market'
   ) AS bmb ON bmb.date = dps.date
 ),
 br_guarded AS (
