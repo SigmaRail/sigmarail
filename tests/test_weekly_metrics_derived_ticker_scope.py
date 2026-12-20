@@ -23,6 +23,7 @@ from datetime import date
 
 import pytest
 
+from sigmarail.populate import DataPopulator
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
 from tests.test_weekly_ema_fold import DERIVED, EMA, FULL, HALVES, WEEKLY, WORK, _chunk, _weekly, _world
@@ -165,6 +166,9 @@ def test_every_read_is_limited_to_the_tickers_in_scope():
     # the signal's whole-history fold) and the view's own stored stage state.
     spec = parse_transform(DERIVED.read_text())
     assert spec.config["grain"] == "ticker"
+    assert "work_chunk" in spec.param_names
+    # The populate splits it by ticker part when it runs out of memory (the check reads no state).
+    assert DataPopulator._ticker_separable(object.__new__(DataPopulator), spec) is True
     scope = ("ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, "
              "target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, "
              "parts = {work_parts:UInt32}, part = {work_part:UInt32}))")

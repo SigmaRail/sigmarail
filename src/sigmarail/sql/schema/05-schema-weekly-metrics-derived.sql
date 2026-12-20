@@ -317,6 +317,9 @@ macd_signal_by_week AS (
                    + 2 / 10 * sum(if(m9 > 0, x * pow(1 - 2 / 10, c - m9), 0)) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))
                    AS Nullable(Float64))) AS macd_signal
     FROM macd_signal_series
+    -- The join below reads only the weeks base_data reads. QUALIFY drops the earlier weeks
+    -- after the running sum, so each kept value still folds the whole history.
+    QUALIFY date >= toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY
 ),
 metrics_step3 AS (
     SELECT
