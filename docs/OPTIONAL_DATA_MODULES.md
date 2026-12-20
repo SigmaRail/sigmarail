@@ -45,6 +45,14 @@ eligible for `--metrics all` or `--rebuild`:
 sigmarail-populate --module analyst_estimates --metrics all
 ```
 
+`--rebuild --metrics <tables>` builds each named table again from its view, a
+quarter at a time and oldest first, into a new table beside the old one. The old
+table stays readable until the new one is complete. The run prints both tables'
+key counts, swaps the new table in and records its pieces as built. The old rows
+stay as `<table>_before_rebuild` until the next rebuild of that table. If a piece
+fails, nothing is swapped and the old table and its build state are unchanged.
+Loaded data and point-in-time snapshot tables are refused.
+
 Provider ingestion is a separate operation from schema installation. This
 SigmaRail release packages the schema contracts; loader consolidation is in progress.
 The existing sources and their access terms still apply during the migration.
