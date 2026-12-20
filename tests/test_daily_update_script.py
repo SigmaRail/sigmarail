@@ -36,7 +36,8 @@ def _run_daily_update(
     _fake_command(fake_bin / "osascript", 'echo "$2" >> "$SIGMARAIL_UPDATE_NOTIFY_LOG"')
     _fake_command(
         fake_bin / "sigmarail-load",
-        'echo load >> "$SIGMARAIL_UPDATE_CALL_LOG"; [ "${FAIL_LOAD:-0}" = 0 ]',
+        'echo load >> "$SIGMARAIL_UPDATE_CALL_LOG"; echo "$*" >> "$SIGMARAIL_UPDATE_LOAD_ARGS"; '
+        '[ "${FAIL_LOAD:-0}" = 0 ]',
     )
     _fake_command(
         fake_bin / "sigmarail-populate",
@@ -53,6 +54,7 @@ def _run_daily_update(
             "SIGMARAIL_VENV": str(tmp_path / "no-venv"),
             "SIGMARAIL_LOG_DIR": str(tmp_path / "logs"),
             "SIGMARAIL_UPDATE_CALL_LOG": str(calls),
+            "SIGMARAIL_UPDATE_LOAD_ARGS": str(tmp_path / "load-args.log"),
             "SIGMARAIL_UPDATE_NOTIFY_LOG": str(tmp_path / "notifications.log"),
             "FAIL_LOAD": "1" if fail_load else "0",
             "FAIL_INTRADAY": str(int(fail_intraday)),
@@ -80,6 +82,16 @@ def test_daily_update_runs_load_then_populate_then_fred_rates(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ["load", "populate", FRED_CALL]
     assert "Completed: FRED rates" in result.stdout
+
+
+def test_daily_update_applies_new_renames(tmp_path):
+    """ADR 0024 rule 3: the daily load moves a renamed company's stored rows, not only reports them."""
+    result = _run_daily_update(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "load-args.log").read_text(encoding="utf-8").split() == [
+        "--download", "--backup", "--mode", "prod", "--apply-renames",
+    ]
 
 
 def test_daily_update_skips_populate_after_load_failure(tmp_path):
