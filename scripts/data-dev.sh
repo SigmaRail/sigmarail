@@ -1,28 +1,43 @@
 #!/usr/bin/env bash
-# Run the work folder's data code against the staging database, without rebuilding the updater
-# image (ADR 0133). It copies src/sigmarail (and the Spec package source) into the running
-# data-updater container beside the installed package and runs one module with the copy first
-# on the import path. The container's own connection and secrets are used; its installed
-# package, and so the scheduled nightly, are untouched.
+# Run the work folder's data code against the staging database (ADR 0133), in the development
+# container: the `data-dev` service in deploy/compose.primary.yml. It is the data updater's
+# image, settings and secrets with no scheduler, and it mounts this folder's src/sigmarail and
+# Spec package source read-only, first on the import path. A job there runs exactly what the
+# work folder holds, with nothing copied. The nightly updater is a separate container, always
+# built from main, and is never used for development.
 #
+#   SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-dev.sh up        # start the container
 #   SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-dev.sh run sigmarail.populate --mode prod --plan
-#   SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-dev.sh sync      # copy only
-#   scripts/data-dev.sh status                                # what the copy holds
+#   SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-dev.sh stop      # remove it; the volume stays
+#   scripts/data-dev.sh status                                # is it up, and what would run
 #
-# Only the Lead runs it, one job at a time: `run` refuses while another load or populate runs
-# in the container. Rows it writes are stamped dev-<commit>, with -dirty for uncommitted work.
+# Only the Lead runs it, from the work folder, one job at a time: `run` refuses while a load or
+# populate runs in this container or in the nightly updater. Rows it writes are stamped
+# dev-<commit>, with -dirty for uncommitted work. The image holds the installed dependencies;
+# after a dependency change on main, rebuild it (scripts/data-updater.sh build) and `up` again.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DEV_ROOT=/tmp/primary
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+COMPOSE_FILE="$REPO_ROOT/deploy/compose.primary.yml"
+IMAGE=sigmarail/data-updater:main
+
+compose() {
+  docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-dev "$@"
+}
+
+# The running container of one Compose service, or nothing.
+service_container() {
+  docker ps -q \
+      --filter label=com.docker.compose.project=sigmarail \
+      --filter "label=com.docker.compose.service=$1" \
+      --filter label=com.docker.compose.oneoff=False | head -1
+}
 
 container() {
   local id
-  id="$(docker ps -q \
-      --filter label=com.docker.compose.project=sigmarail \
-      --filter label=com.docker.compose.service=data-updater \
-      --filter label=com.docker.compose.oneoff=False | head -1)"
-  [[ -n "$id" ]] || { echo "The data-updater container is not running." >&2; exit 1; }
+  id="$(service_container data-dev)"
+  [[ -n "$id" ]] || { echo "The development container is not running: scripts/data-dev.sh up" >&2; exit 1; }
   echo "$id"
 }
 
@@ -37,7 +52,7 @@ revision() {
 
 lead_only() {
   [[ "${SIGMARAIL_LEAD_DATA_STEP:-}" == 1 ]] || {
-    echo "Only the Lead runs checkout code against staging: set SIGMARAIL_LEAD_DATA_STEP=1 (ADR 0133)." >&2
+    echo "Only the Lead runs work-folder code against staging: set SIGMARAIL_LEAD_DATA_STEP=1 (ADR 0133)." >&2
     exit 2
   }
 }
@@ -50,17 +65,6 @@ work_folder_only() {
   fi
 }
 
-sync() {
-  local id="$1" rev
-  rev="$(revision)"
-  # As root: docker cp leaves the last copy owned by root, which the job's user cannot remove.
-  docker exec -u 0 "$id" sh -c "rm -rf $DEV_ROOT && mkdir -p $DEV_ROOT"
-  docker cp -q "$REPO_ROOT/src/sigmarail" "$id:$DEV_ROOT/sigmarail"
-  docker cp -q "$REPO_ROOT/packages/sigmarail-spec/src/sigmarail_spec" "$id:$DEV_ROOT/sigmarail_spec"
-  docker exec -u 0 "$id" sh -c "echo $rev > $DEV_ROOT/REVISION"
-  echo "Copied the checkout into the updater at $DEV_ROOT as $rev." >&2
-}
-
 # The branch stays close to main: work on origin/main that this branch lacks is merged in first.
 refuse_if_behind_main() {
   git -C "$REPO_ROOT" fetch --quiet origin main || echo "Could not fetch origin/main; checking against the last fetch." >&2
@@ -70,10 +74,15 @@ refuse_if_behind_main() {
   fi
 }
 
+# One writer at a time: a job in this container or in the nightly updater.
 refuse_if_busy() {
-  local busy
-  busy="$(docker exec "$1" python -c '
+  local service id busy=""
+  for service in data-dev data-updater; do
+    id="$(service_container "$service")"
+    [[ -n "$id" ]] || continue
+    busy+="$(docker exec "$id" python -c '
 import os
+import sys
 me = os.getpid()
 keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "daily-update.sh")
 for pid in os.listdir("/proc"):
@@ -84,20 +93,38 @@ for pid in os.listdir("/proc"):
     except OSError:
         continue
     if any(key in cmd for key in keys):
-        print(pid, cmd)
-')"
+        print(sys.argv[1], pid, cmd)
+' "$service")"$'\n'
+  done
+  busy="$(sed '/^$/d' <<<"$busy")"
   if [[ -n "$busy" ]]; then
-    echo "A data job is running in the updater; one writer at a time:" >&2
+    echo "A data job is running; one writer at a time:" >&2
     sed 's/^/  /' <<<"$busy" >&2
     exit 3
   fi
 }
 
 case "${1:-}" in
-  sync)
+  up)
     lead_only
     work_folder_only
-    sync "$(container)"
+    docker image inspect "$IMAGE" >/dev/null 2>&1 || {
+      echo "No $IMAGE image; build it from main first: scripts/data-updater.sh build" >&2
+      exit 1
+    }
+    # shellcheck source=scripts/data-secrets.sh
+    source "$SCRIPT_DIR/data-secrets.sh"
+    [[ -x "$PYTHON_BIN" ]] || { echo "Python environment not found at $PYTHON_BIN. Set SIGMARAIL_CREDENTIALS_PYTHON." >&2; exit 1; }
+    load_keychain_secrets
+    # Only this service: the nightly updater and every other container are left as they are.
+    compose up -d --no-build --no-deps data-dev
+    ;;
+  stop)
+    lead_only
+    refuse_if_busy
+    export SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=unused SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=unused SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS=unused
+    compose stop data-dev
+    compose rm -f data-dev
     ;;
   run)
     lead_only
@@ -106,15 +133,20 @@ case "${1:-}" in
     work_folder_only
     refuse_if_behind_main
     id="$(container)"
-    refuse_if_busy "$id"
-    sync "$id"
-    exec docker exec -e "PYTHONPATH=$DEV_ROOT" -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
+    refuse_if_busy
+    echo "Running the work folder's code as $(revision)." >&2
+    exec docker exec -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
     ;;
   status)
-    docker exec "$(container)" sh -c "cat $DEV_ROOT/REVISION 2>/dev/null || echo 'no checkout copy in the updater'"
+    id="$(service_container data-dev)"
+    if [[ -n "$id" ]]; then
+      echo "The development container is up; a run now would be stamped $(revision)."
+    else
+      echo "The development container is not running."
+    fi
     ;;
   *)
-    sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

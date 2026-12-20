@@ -275,13 +275,13 @@ services:
   # One sequential scheduler for all SigmaRail source loads and derived-data
   # population. It deliberately has no Docker socket and is independent of the
   # LEAN backtest worker.
-  data-updater:
+  data-updater: &data-updater
     image: sigmarail/data-updater:main
     build:
       context: ..
       dockerfile: deploy/data-updater.Dockerfile
     profiles: [data-update]
-    environment:
+    environment: &data-updater-environment
       TZ: America/New_York
       SIGMARAIL_MODE: prod
       SIGMARAIL_HOME: /var/lib/sigmarail
@@ -325,6 +325,24 @@ services:
       org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
+  # The Lead's development container (ADR 0133). The same image, settings and secrets as the
+  # data updater, with no scheduler: it idles until scripts/data-dev.sh runs a job in it. The
+  # work folder's data code is mounted read-only and comes first on the import path, so a job
+  # here runs exactly what the work folder holds. It shares the updater's volume, and so its
+  # populate lock and logs. The nightly updater above is never used for development.
+  data-dev:
+    <<: *data-updater
+    profiles: [data-dev]
+    command: ["sleep", "infinity"]
+    environment:
+      <<: *data-updater-environment
+      PYTHONPATH: /work
+    volumes:
+      - sigmarail_data_updater:/var/lib/sigmarail
+      - ${SIGMARAIL_MARKETPARQUET_DIR:-/tmp/sigmarail-marketparquet-not-configured}:/mnt/marketparquet:ro
+      - ../src/sigmarail:/work/sigmarail:ro
+      - ../packages/sigmarail-spec/src/sigmarail_spec:/work/sigmarail_spec:ro
+    restart: "no"
   mcp-server:
     image: sigmarail/apollo-mcp:main
     build:

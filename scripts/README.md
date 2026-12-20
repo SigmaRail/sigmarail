@@ -57,3 +57,28 @@ logs persist in the `sigmarail_data_updater` Docker volume.
 Start the container schedule only after confirming its ClickHouse database target and
 retiring any old schedule that writes to the same datasets. Do not run the old VeraBase
 schedule and this updater against the same production tables after cutover.
+
+## Development container
+
+Development work never runs in the nightly `data-updater` container. The Lead runs the work
+folder's data code against staging in a second container, `data-dev` (ADR 0133):
+
+```bash
+SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh up
+SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh run sigmarail.populate --mode prod --plan
+SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh stop
+./scripts/data-dev.sh status
+```
+
+It is the updater's image, settings and secrets with no scheduler. The work folder's
+`src/sigmarail` and Spec package source are mounted read-only and come first on the import
+path, so a job runs exactly what the work folder holds; nothing is copied and no image is
+rebuilt. `up` starts only this container. `run` refuses from a secondary worktree, while
+`origin/main` holds work the branch lacks, and while a load or populate runs in either
+container. Both containers share the `sigmarail_data_updater` volume, and so the populate
+lock and the logs. The image holds the installed dependencies: after a dependency change on
+`main`, run `data-updater.sh build` and `data-dev.sh up` again.
+
+While a staging fix is in development the nightly run is suspended: `data-updater.sh stop`.
+It is started again with `data-updater.sh up` when the owner and the Lead agree the tables
+are stable. `scripts/data-secrets.sh` holds the Keychain reads both scripts use.

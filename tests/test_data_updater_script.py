@@ -79,7 +79,8 @@ def repo(tmp_path: Path):
     _git(tmp_path, "init", "--bare", "-b", "main", str(origin))
     _git(tmp_path, "init", "-b", "main", str(work))
     (work / "scripts").mkdir()
-    shutil.copy2(ROOT / "scripts" / "data-updater.sh", work / "scripts" / "data-updater.sh")
+    for name in ("data-updater.sh", "data-secrets.sh"):
+        shutil.copy2(ROOT / "scripts" / name, work / "scripts" / name)
     (work / "deploy").mkdir()
     (work / "deploy" / "compose.primary.yml").write_text("name: sigmarail\n")
     (work / "MARKER").write_text("main\n")

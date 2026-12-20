@@ -22,9 +22,9 @@ Strategies have exactly five fixed slots: universe selection, alpha, portfolio c
 The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-channel.md)):
 
 - "Primary" is the default work folder, whatever issue branch it holds. Branches are named for their issue and each has its own pull request to `main`, the stable branch. One pull request at a time is worked in the work folder, kept close to `main`.
-- The work folder is the one channel that writes to staging ClickHouse. The Lead does database work there (schema, loaders, transforms, populate) and validates it directly against staging with `scripts/data-dev.sh`, before CI and before a merge.
+- The work folder is the one channel that writes to staging ClickHouse. The Lead does database work there (schema, loaders, transforms, populate) and validates it directly against staging with `scripts/data-dev.sh`, before CI and before a merge. That runs in the development container, which mounts the work folder's code and has no scheduler.
 - Other branches worked at the same time live in secondary worktrees. They may read staging. Their writes go to a test ClickHouse (a Docker container), never to staging.
-- The nightly load and populate is always built from `main`. It is suspended while a staging fix is in development, and turned back on when the owner agrees the tables are stable.
+- The nightly load and populate is its own container, always built from `main`; development never runs in it. It is stopped while a staging fix is in development, and started again when the owner agrees the tables are stable.
 - Keep to the current objective. At most two subagents at once, each on a bounded piece; say what each is doing. Anything else found becomes an issue, not work.
 
 ## Commands
