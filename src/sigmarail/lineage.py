@@ -784,8 +784,16 @@ class Driver:
     ``populator._lineage_hook(step, node, chunk)`` to stop at a write step.
     """
 
-    def __init__(self, populator, specs, all_specs, effective: date, today: date, *, bodies=None, log=None):
+    #: A record-only run's chunks: it reads fingerprints and writes state, never rows (#1309).
+    RECORD_CHUNK_DAYS = 366
+    RECORD_TICKER_BATCH = 40000
+
+    def __init__(self, populator, specs, all_specs, effective: date, today: date, *, bodies=None, log=None,
+                 record_only: bool = False):
         self.pop = populator
+        #: Record the state of rows already built under this run's build_id, without writing rows:
+        #: ``--rebuild`` built them in a new table and swapped it in (#1309).
+        self.record_only = record_only
         # The driver's own statements (key deletes, state rows, fingerprint reads) wait out a
         # memory failure and run again; the view inserts keep the populator's chunk recovery.
         if not hasattr(populator, "retries"):
@@ -917,10 +925,15 @@ class Driver:
         planned = survey + 1
         chunk_days = self.pop._get_chunk_size_for_transform(node.spec)
         scoped_days = self.pop._scoped_chunk_days(node.spec, chunk_days or 0) if node.scoped else None
+        ticker_batch = self.pop.SCOPED_TICKER_BATCH
+        if self.record_only:
+            chunk_days = self.RECORD_CHUNK_DAYS if chunk_days else chunk_days
+            scoped_days = self.RECORD_CHUNK_DAYS if node.scoped else None
+            ticker_batch = self.RECORD_TICKER_BATCH
         self.client.command(
             plan_work_sql(node, self.build_text, node.target, survey, planned, self.effective,
                           chunk_days=chunk_days, scoped_days=scoped_days,
-                          ticker_batch=self.pop.SCOPED_TICKER_BATCH),
+                          ticker_batch=ticker_batch),
             settings=dict(self.settings),
         )
         chunks = work_chunks(self.client, node, self.build_text, node.target, planned, self.settings)
@@ -980,33 +993,34 @@ class Driver:
                 f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} AND kind = 'date' "
                 f"AND period_start BETWEEN {date_literal(early)} AND {date_literal(chunk.end)}"
             )
-        # 2. The rows, through the view.
-        self._hook("insert", node, chunk)
-        self.pop._work = chunk.work.params() if chunk.scoped and chunk.work is not None else None
-        try:
-            if node.ranged:
-                ok = self.pop._execute_transform_for_chunk_with_recovery(
-                    node.spec, chunk.start.isoformat(), chunk.end.isoformat(),
-                    (chunk.end - chunk.start).days + 1, merge_table=node.target,
-                )
-            else:
-                # A view without date parameters writes its whole target in one INSERT. It is not
-                # split. After a memory failure the populator runs it again only when the copies
-                # cannot stay: a ReplacingMergeTree target replaces them, and other targets first
-                # lose the rows this run's build_id wrote. A stop leaves the pieces stale and the
-                # next run inserts again under its own build_id.
-                ok = self.pop._execute_transform_without_params(node.spec)
-        finally:
-            self.pop._work = None
-        if not ok:
-            raise RuntimeError(f"{node.target}: chunk {chunk.start} to {chunk.end} failed")
-        # 3. Keys the chunk no longer produces: rows in its range whose key this run did not write.
-        self._hook("delete", node, chunk)
-        if node.snapshot:
-            # The view wrote only a date with no snapshot yet; earlier runs' rows are the record.
-            self._check_snapshot(node, chunk)
-        elif node.has_build_id:
-            self._delete_rows(node, self._not_rewritten(node, chunk_rows(node, chunk)))
+        if not self.record_only:  # a record-only run's rows are built (#1309)
+            # 2. The rows, through the view.
+            self._hook("insert", node, chunk)
+            self.pop._work = chunk.work.params() if chunk.scoped and chunk.work is not None else None
+            try:
+                if node.ranged:
+                    ok = self.pop._execute_transform_for_chunk_with_recovery(
+                        node.spec, chunk.start.isoformat(), chunk.end.isoformat(),
+                        (chunk.end - chunk.start).days + 1, merge_table=node.target,
+                    )
+                else:
+                    # A view without date parameters writes its whole target in one INSERT. It is not
+                    # split. After a memory failure the populator runs it again only when the copies
+                    # cannot stay: a ReplacingMergeTree target replaces them, and other targets first
+                    # lose the rows this run's build_id wrote. A stop leaves the pieces stale and the
+                    # next run inserts again under its own build_id.
+                    ok = self.pop._execute_transform_without_params(node.spec)
+            finally:
+                self.pop._work = None
+            if not ok:
+                raise RuntimeError(f"{node.target}: chunk {chunk.start} to {chunk.end} failed")
+            # 3. Keys the chunk no longer produces: rows in its range whose key this run did not write.
+            self._hook("delete", node, chunk)
+            if node.snapshot:
+                # The view wrote only a date with no snapshot yet; earlier runs' rows are the record.
+                self._check_snapshot(node, chunk)
+            elif node.has_build_id:
+                self._delete_rows(node, self._not_rewritten(node, chunk_rows(node, chunk)))
         # 4. Fingerprints of what was stored, from the first piece this run wrote into: a view
         # may write rows dated before the chunk (a weekly row dated on its week's Monday).
         self._hook("fingerprint", node, chunk)
