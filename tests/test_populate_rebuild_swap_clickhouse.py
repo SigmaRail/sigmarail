@@ -98,6 +98,7 @@ class Faults(SizeGuard):
     def __init__(self, client, pop=None):
         super().__init__(client)
         self.pop, self.inserts, self.fault, self.at = pop, [], None, None
+        self.inserts_planned = False
 
     def command(self, cmd, parameters=None, *args, **kwargs):
         if isinstance(cmd, str) and cmd.startswith("EXCHANGE TABLES") and self.fault and \
@@ -108,6 +109,10 @@ class Faults(SizeGuard):
             if self.fault == "exchange_twice":
                 return super().command(cmd, parameters, *args, **kwargs)
             raise ConnectionError(LOST)
+        if isinstance(cmd, str) and self.fault == "record_memory" and cmd.startswith("INSERT INTO lineage_work") \
+                and "cityHash64(ticker) % 4" in cmd and not self.inserts_planned:
+            self.inserts_planned = True  # a real error, once: ClickHouse's memory limit on the record plan
+            kwargs["settings"] = {**(kwargs.get("settings") or {}), "max_memory_usage": 1}
         if isinstance(cmd, str) and cmd.startswith("RENAME TABLE") and self.fault == "rename":
             raise ConnectionError(LOST)
         if isinstance(cmd, str) and cmd.startswith("INSERT INTO ema_daily_rebuild "):
@@ -408,6 +413,33 @@ def test_a_rebuild_adds_a_declared_column_the_old_table_lacks(db, monkeypatch):
             f"SELECT name FROM system.columns WHERE database = '{DB}' AND table = '{table}'").result_rows}
     assert "ema50d" in columns("ema_daily") and "ema50d" in columns("ema_daily_before_rebuild")
     _assert_full_recompute(db, "SPL", True, pop.build_id)
+
+
+@pytest.mark.integration
+def test_the_record_pass_runs_a_year_of_each_ticker_group_and_waits_out_a_memory_failure(db):
+    pop = _populator(db)
+    pop.client.fault = "record_memory"
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 0
+
+    # The record pass is the last planned round. A chunk is a year of month pieces of the tickers
+    # in one of four groups by cityHash64(ticker) % 4: SPL is in group 0, AAA in group 3.
+    where = f"build_id = '{pop.build_id}' AND target = 'ema_daily'"
+    chunks = db.query(
+        "SELECT chunk_no, min(chunk_start), max(chunk_end), groupUniqArray(ticker), count() "
+        f"FROM lineage_work FINAL WHERE {where} AND round = (SELECT max(round) FROM lineage_work "
+        f"WHERE {where} AND chunk_no > 0) AND chunk_no > 0 GROUP BY chunk_no ORDER BY chunk_no"
+    ).result_rows
+    assert chunks == [
+        (1, date(2023, 10, 1), date(2023, 12, 31), ["SPL"], 3),
+        (2, date(2023, 10, 1), date(2023, 12, 31), ["AAA"], 3),
+        (3, date(2024, 1, 1), date(2024, 12, 31), ["SPL"], 12),
+        (4, date(2024, 1, 1), date(2024, 12, 31), ["AAA"], 12),
+    ]
+    assert pop.client.inserts_planned and pop.retries == 1
+    for ticker, restated in (("AAA", False), ("SPL", True)):
+        _assert_full_recompute(db, ticker, restated, pop.build_id)
+    assert _stale(db) == {}
 
 
 # --- the exchange: which table is which ------------------------------------------------------------

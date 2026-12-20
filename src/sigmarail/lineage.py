@@ -664,6 +664,32 @@ def plan_work_sql(
     )
 
 
+#: A record pass splits each year's pieces of a scoped per-ticker view into this many ticker groups.
+RECORD_TICKER_GROUPS = 4
+
+
+def plan_record_sql(node: Node, build: str, target: str, source_round: int, round_: int) -> str:
+    """Group the pieces of a record pass (``Driver(record_only=True)``) into chunks, as one INSERT
+    into round ``round_``.
+
+    The pass writes no rows: it reads stored fingerprints and writes state. A chunk is a year of
+    pieces, and for a scoped per-ticker view a quarter of the year's tickers by hash, from the
+    first piece's start to the last piece's end. A populate's plan groups the tickers by their
+    own stale spans, which on a full table is thousands of chunks (#1309). A view without date
+    parameters is planned by :func:`plan_work_sql`, in one chunk.
+    """
+    head = f"INSERT INTO lineage_work ({WORK_COLUMNS}) "
+    ids = f"{quote_string(build)}, {quote_string(target)}, {int(round_)}"
+    group = (f"cityHash64(ticker) % {RECORD_TICKER_GROUPS}" if node.per_ticker and node.scoped
+             else "toUInt64(0)")
+    return head + (
+        f"WITH p AS (SELECT ticker, period_start, period_end, cause, toYear(period_start) AS y, {group} AS g "
+        f"FROM lineage_work FINAL WHERE {work_where(build, target, source_round)} AND cause != 'orphan') "
+        f"SELECT {ids}, toUInt32(dense_rank() OVER (ORDER BY y, g)), ticker, period_start, period_end, cause, "
+        "min(period_start) OVER (PARTITION BY y, g), max(period_end) OVER (PARTITION BY y, g) FROM p"
+    )
+
+
 def work_chunks(client, node: Node, build: str, target: str, round_: int, settings=None) -> List[Tuple[Chunk, int]]:
     """The chunks of a planned round, each with its piece count, in run order."""
     rows = client.query(
@@ -791,8 +817,8 @@ class Driver:
                  record_only: bool = False):
         self.pop = populator
         #: Record the state of rows already built under this run's build_id, without writing rows:
-        #: ``--rebuild`` built them in a new table and swapped it in (#1309). Its chunks are those
-        #: of a populate, whose fingerprint reads already fit the server's memory.
+        #: ``--rebuild`` built them in a new table and swapped it in (#1309). Its chunks are years
+        #: (:func:`plan_record_sql`).
         self.record_only = record_only
         # The driver's own statements (key deletes, state rows, fingerprint reads) wait out a
         # memory failure and run again; the view inserts keep the populator's chunk recovery.
@@ -925,12 +951,13 @@ class Driver:
         planned = survey + 1
         chunk_days = self.pop._get_chunk_size_for_transform(node.spec)
         scoped_days = self.pop._scoped_chunk_days(node.spec, chunk_days or 0) if node.scoped else None
-        self.client.command(
-            plan_work_sql(node, self.build_text, node.target, survey, planned, self.effective,
-                          chunk_days=chunk_days, scoped_days=scoped_days,
-                          ticker_batch=self.pop.SCOPED_TICKER_BATCH),
-            settings=dict(self.settings),
-        )
+        if self.record_only and node.ranged:
+            plan = plan_record_sql(node, self.build_text, node.target, survey, planned)
+        else:
+            plan = plan_work_sql(node, self.build_text, node.target, survey, planned, self.effective,
+                                 chunk_days=chunk_days, scoped_days=scoped_days,
+                                 ticker_batch=self.pop.SCOPED_TICKER_BATCH)
+        self.client.command(plan, settings=dict(self.settings))
         chunks = work_chunks(self.client, node, self.build_text, node.target, planned, self.settings)
         if not chunks:
             return None
