@@ -3,7 +3,7 @@
 # (#618). Prints one line per table and the missing entries; exits 0 when none are missing,
 # 1 when some are, 2 when a part could not be checked or the scan failed.
 #
-#   scripts/check-part-files.sh                  # production, over ssh to the ClickHouse host
+#   scripts/check-part-files.sh                  # staging, over ssh to the ClickHouse host
 #   scripts/check-part-files.sh --local          # the ClickHouse container runs on this machine
 #   scripts/check-part-files.sh --database sigmarail
 #

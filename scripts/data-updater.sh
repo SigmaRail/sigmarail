@@ -7,7 +7,7 @@ COMPOSE_FILE="$REPO_ROOT/deploy/compose.primary.yml"
 # The Keychain reads and the settings Compose needs; shared with scripts/data-dev.sh.
 # shellcheck source=scripts/data-secrets.sh
 source "$SCRIPT_DIR/data-secrets.sh"
-# A production job of several steps holds the updater between them (hold/release): while this
+# A data job of several steps holds the updater between them (hold/release): while this
 # file exists, up, stop and run refuse, and deploy-on-merge defers the updater.
 HOLD_FILE="${SIGMARAIL_DATA_UPDATER_HOLD:-/tmp/sigmarail-data-updater.hold}"
 # up and build use a clean export of origin/main, never this checkout (#708): the work folder
@@ -26,7 +26,7 @@ up      Build from a clean export of origin/main and start the single scheduled 
 stop    Stop and remove only the updater container; preserve its data volume.
 status  Show the updater container state.
 logs    Follow the updater's Docker logs.
-run     Run one immediate production update (requires acknowledgement), in the image
+run     Run one immediate update of staging (requires acknowledgement), in the image
         the scheduled updater runs, stamped with its revision.
 hold    Keep the updater from being recreated, stopped or run until release (for a multi-step job).
 release Remove the hold.

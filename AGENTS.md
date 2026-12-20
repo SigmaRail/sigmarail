@@ -29,6 +29,7 @@ The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-chann
 
 ## Commands
 
+- Where things stand (work folder branch and pull request, containers, running jobs, the hold): `scripts/status.sh`. Every script has a row in [`scripts/README.md`](scripts/README.md).
 - Work in flight and claims: `scripts/agent-board.py`.
 - Regenerate Spec artifacts with `packages/sigmarail-spec/tools/build.py` and the LEAN subset with `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - **No full test suites on the workstation; GitHub CI runs the full suite** (owner, 2026-12-08). Locally, run only the tests for the files you changed, on one worker (jest `--maxWorkers=1`, pytest without `-n`). No local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` runs, unless the Lead asks for one to reproduce a CI failure a `ci-triage` couldn't explain.

@@ -1,11 +1,41 @@
-# SigmaRail Docker data updater
+# SigmaRail scripts
 
-The data refresh runs in one `data-updater` Compose service. The container owns its
-weekday 20:00 `America/New_York` schedule and sequentially runs the SigmaRail Sharadar
-load followed by derived-metrics population. A failed load prevents populate. The job
-connects to the already-running ClickHouse service; it does not start, stop, migrate,
-or optimize ClickHouse. It is separate from the LEAN backtest worker, which requires
-Docker socket access.
+Every file in this folder has one row here; a test (`tests/test_scripts_index.py`) fails when
+a script has no row or a row has no script. "Paused" means the script is kept but nothing runs
+it today.
+
+| Script | What it does | Who runs it | State |
+| --- | --- | --- | --- |
+| `status.sh` | One read-only report: the work folder's branch and pull request, the staging containers and their revisions, running data jobs, the updater hold. | Anyone, first thing in a session | live |
+| `agent-board.py` | Shows work in flight and claims an issue by creating its branch. | The Lead | live |
+| `data-dev.sh` | Runs the work folder's data code against staging in the development container (ADR 0133). | The Lead | live |
+| `data-updater.sh` | Builds, starts, stops and holds the nightly updater container, always from `origin/main`. | The Lead | live; the nightly run is suspended while a staging fix is in development |
+| `data-secrets.sh` | The Keychain reads and Compose settings the two data scripts share. | Sourced by `data-dev.sh` and `data-updater.sh` | live |
+| `daily-update.sh` | The nightly job itself: the Sharadar load, then the derived-table populate. | The updater container's scheduler | live |
+| `check-part-files.sh` | Read-only check that every active ClickHouse part has the files its checksums name. | The Lead, after a ClickHouse host problem | live |
+| `docker-slot.sh` | The one Docker slot that LEAN backtests and LEAN or end-to-end test runs share. | The backtest worker and the local test scripts | live |
+| `docker-test-cleanup.sh` | Removes every test container and its network; never touches the staging stack. | Anyone, after a local test run | live |
+| `e2e-local.sh` | Builds this checkout's end-to-end stack and runs the Playwright tests against it. | A developer, only when the Lead asks | live |
+| `lean-smoke-local.sh` | Runs CI's lean-smoke tests on this checkout against a local LEAN image. | A developer, only when the Lead asks | live |
+| `ci_changed_areas.py` | Decides which CI jobs a pull request needs from its changed paths. | CI (`changes` job) | live |
+| `check_hook_citations.py` | Checks that each rule a hook cites is a real heading in the file it names. | CI | live |
+| `sdlc-measures.py` | Rework and CI measures for merged goal pull requests. | The Lead, weekly | live |
+| `deploy-on-merge.sh` | Rebuilds the services whose source changed on `main` and fast-forwards the work folder. | Nobody: the Lead rebuilds staging by hand | paused; it moves the work folder to `main`, which ADR 0133 no longer allows |
+| `install-operator-agent.sh` | Installs the launchd agent that would run `deploy-on-merge.sh` every two minutes. | Nobody | paused; the agent is not installed |
+
+## The data containers
+
+Two containers share one image, `sigmarail/data-updater:main`, and one volume for logs, input
+files and the populate lock:
+
+- `data-updater` is the nightly run. It is built only from `origin/main`, mounts no source, and
+  runs its own schedule: weekdays at 20:00 `America/New_York`, the Sharadar load and then the
+  derived-table populate. A failed load stops the populate.
+- `data-dev` is for development. It has no schedule and mounts the work folder's code
+  read-only, so a job there runs exactly what the work folder holds.
+
+Neither starts, stops, migrates or optimizes ClickHouse. Both are separate from the LEAN
+backtest worker, which needs Docker socket access.
 
 ## Credentials
 
@@ -33,7 +63,7 @@ No secret is entered on a command line or written to a SigmaRail YAML file by th
 commands. The SigmaRail loader also accepts mounted secret-file paths through
 `SIGMARAIL_SHARADAR_API_KEY_FILE` and `SIGMARAIL_DATABASE_PASSWORD_FILE`.
 
-## Control commands
+## Nightly updater commands
 
 ```bash
 ./scripts/data-updater.sh status
@@ -50,13 +80,11 @@ commit. Whatever branch, uncommitted or untracked files the work folder holds ne
 updater. Both refuse while an update runs or a hold is set (#708).
 
 `up` builds and starts only the `data-updater` service. It waits for the next scheduled
-weekday time; it does not launch a production update immediately. `run` is the explicit
-one-off production update. Both require acknowledgement. The updater's input CSVs and
-logs persist in the `sigmarail_data_updater` Docker volume.
-
-Start the container schedule only after confirming its ClickHouse database target and
-retiring any old schedule that writes to the same datasets. Do not run the old VeraBase
-schedule and this updater against the same production tables after cutover.
+weekday time; it does not start an update at once. `run` is the explicit one-off update of
+staging, in the image as built from `main`. Both require acknowledgement. `hold <reason>`
+keeps the container from being recreated, stopped or run during a job of several steps, and
+`release` removes the hold; a hold does not stop the schedule inside a running container. The
+updater's input CSVs and logs persist in the `sigmarail_data_updater` Docker volume.
 
 ## Development container
 

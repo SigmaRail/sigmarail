@@ -53,7 +53,7 @@ Fresh subagents do the independent checks: reviewer, spec-checker, scope-critic,
 
 ## Test containers
 
-This Mac's Docker runs the live stack, CI's self-hosted runner and local test runs, so test containers must be recognisable and removable without touching the live stack.
+This Mac's Docker runs the live stack and local test runs (every CI job runs on a GitHub-hosted runner), so test containers must be recognisable and removable without touching the live stack.
 
 - The live stack is Compose project `sigmarail` (`deploy/compose.primary.yml`), plus the paper runner's deployment containers ([ADR 0100](../adr/0100-paper-deployment-hosting.md)). Its containers are named `sigmarail-<service>-1`, and deployments `sigmarail-live-<id8>` with the label `org.sigmarail.purpose=live`. None carries the test label, and test cleanup and the local test scripts never stop them.
 - Every test container is named `sigmarail-test-<suite>-...` and carries the label `org.sigmarail.purpose=test` (with `org.sigmarail.suite=<suite>`). Today's suites: `clickhouse` (pytest's ClickHouse, project `sigmarail-test-clickhouse-<pid>`) and `e2e` (project `sigmarail-test-e2e`, `deploy/compose.e2e.yml`).

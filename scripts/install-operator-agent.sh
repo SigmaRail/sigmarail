@@ -1,4 +1,6 @@
 #!/bin/bash
+# PAUSED: the agent is not installed and must not be (see scripts/deploy-on-merge.sh, ADR 0133).
+#
 # Install, reload or remove the production machine's coordinator (launchd agent
 # org.sigmarail.operator), which runs scripts/deploy-on-merge.sh every two minutes.
 #

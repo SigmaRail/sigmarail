@@ -4,8 +4,8 @@
     python3 scripts/ci_changed_areas.py changed.txt   # prints name=true|false, one per area
 
 `changed.txt` lists the changed paths, one per line. Workflow and shared test
-infrastructure changes test everything. The two LEAN jobs run on the one self-hosted
-workstation runner, so their areas list only what a LEAN run loads (issue #177):
+infrastructure changes test everything. The two LEAN jobs are the slowest,
+so their areas list only what a LEAN run loads (issue #177):
 
 - `lean` (lean-smoke): the LEAN integration, the run package and capture, the data path
   the synthetic screener is read through, the backtest worker, and the Spec modules
