@@ -52,6 +52,15 @@ sync() {
   echo "Copied the checkout into the updater at $DEV_ROOT as $rev." >&2
 }
 
+# The track stays close to main: work on origin/main that this branch lacks is merged in first.
+refuse_if_behind_main() {
+  git -C "$REPO_ROOT" fetch --quiet origin main || echo "Could not fetch origin/main; checking against the last fetch." >&2
+  if ! git -C "$REPO_ROOT" merge-base --is-ancestor origin/main HEAD; then
+    echo "origin/main has work this branch lacks; merge origin/main in first (ADR 0133)." >&2
+    exit 2
+  fi
+}
+
 refuse_if_busy() {
   local busy
   busy="$(docker exec "$1" python -c '
@@ -84,6 +93,7 @@ case "${1:-}" in
     lead_only
     [[ -n "${2:-}" ]] || { echo "run needs a module, e.g. run sigmarail.populate --mode prod --plan" >&2; exit 2; }
     shift
+    refuse_if_behind_main
     id="$(container)"
     refuse_if_busy "$id"
     sync "$id"

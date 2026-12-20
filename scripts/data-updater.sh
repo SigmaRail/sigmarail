@@ -17,16 +17,20 @@ EMPTY_JSON='{}'
 HOLD_FILE="${SIGMARAIL_DATA_UPDATER_HOLD:-/tmp/sigmarail-data-updater.hold}"
 export SIGMARAIL_MARKETPARQUET_DIR="${SIGMARAIL_MARKETPARQUET_DIR:-$WORKSPACE_ROOT/data/marketparquet}"
 export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-$EMPTY_JSON}"
-# up and build use a clean export of a pushed branch, never this checkout (#708): the work
-# folder holds uncommitted work. The branch is origin/main unless the Lead names the
-# development track, SIGMARAIL_DATA_UPDATER_BRANCH=primary (ADR 0133): staging's updater runs
-# the track its tables were last built with. A caller may name the revision it expects
-# (deploy-on-merge does); it must be that branch's commit.
+# up and build use a clean export of a pushed branch, never this checkout's files (#708): the
+# work folder holds uncommitted work. The branch is origin/main unless the Lead names the work
+# folder's own branch, SIGMARAIL_DATA_UPDATER_BRANCH=checkout (ADR 0133): staging's updater
+# runs the development track its tables were last built with. That branch must be pushed and
+# must already hold everything on origin/main. A caller may name the revision it expects
+# (deploy-on-merge does); it must be the build branch's commit.
 REQUESTED_REVISION="${SIGMARAIL_BUILD_REVISION:-}"
 BUILD_BRANCH="${SIGMARAIL_DATA_UPDATER_BRANCH:-main}"
 case "$BUILD_BRANCH" in
-  main|primary) ;;
-  *) echo "SIGMARAIL_DATA_UPDATER_BRANCH=$BUILD_BRANCH: the updater builds only from origin/main or origin/primary." >&2; exit 2 ;;
+  main) ;;
+  checkout)
+    BUILD_BRANCH="$(git -C "$REPO_ROOT" branch --show-current)"
+    [[ -n "$BUILD_BRANCH" ]] || { echo "The work folder is on no branch; the updater builds from a pushed branch." >&2; exit 2; } ;;
+  *) echo "SIGMARAIL_DATA_UPDATER_BRANCH=$BUILD_BRANCH: use 'checkout' for the work folder's branch, or leave it unset for origin/main." >&2; exit 2 ;;
 esac
 
 usage() {
@@ -35,8 +39,8 @@ SigmaRail Docker data updater
 
 Usage: $0 {up|stop|status|logs|run|build|hold <reason>|release}
 
-up      Build from a clean export of origin/main (or origin/primary, when
-        SIGMARAIL_DATA_UPDATER_BRANCH=primary) and start the single scheduled Docker
+up      Build from a clean export of origin/main (or of the work folder's pushed
+        branch, when SIGMARAIL_DATA_UPDATER_BRANCH=checkout) and start the single scheduled Docker
         updater (weekday 20:00 America/New_York).
 stop    Stop and remove only the updater container; preserve its data volume.
 status  Show the updater container state.
@@ -136,6 +140,20 @@ export_main() {
   fi
   local rev requested
   rev="$(git -C "$REPO_ROOT" rev-parse --verify "origin/$BUILD_BRANCH^{commit}")"
+  if [[ "$BUILD_BRANCH" != main ]]; then
+    if [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" != "$rev" ]]; then
+      echo "The work folder's $BUILD_BRANCH is not what origin/$BUILD_BRANCH holds ($rev); push it first." >&2
+      exit 2
+    fi
+    if ! git -C "$REPO_ROOT" fetch --quiet origin main; then
+      echo "Could not fetch origin/main to check that $BUILD_BRANCH holds it." >&2
+      exit 1
+    fi
+    if ! git -C "$REPO_ROOT" merge-base --is-ancestor origin/main "$rev"; then
+      echo "origin/main has work that $BUILD_BRANCH lacks; merge origin/main into it and push first." >&2
+      exit 2
+    fi
+  fi
   if [[ -n "$REQUESTED_REVISION" ]]; then
     requested="$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$REQUESTED_REVISION^{commit}" || true)"
     if [[ "$requested" != "$rev" ]]; then
