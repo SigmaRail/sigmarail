@@ -160,16 +160,17 @@ def test_the_stamp_sends_its_chunk_condition_as_prewhere_on_a_key():
 
 
 def _leftovers(node):
-    """The rows a chunk's delete removes, and the statements sent: a count, then the delete if it found any."""
+    """The rows a chunk's delete removes, and the statements sent: the partitions holding a
+    matching row, then the delete; with no partition found, then one, then two."""
     sent = []
 
     class Client:
-        def __init__(self, count):
-            self.count = count
+        def __init__(self, partitions):
+            self.partitions = partitions
 
         def query(self, sql, settings=None):
             sent.append(sql)
-            return SimpleNamespace(result_rows=[(self.count,)])
+            return SimpleNamespace(result_rows=[(p,) for p in self.partitions])
 
         def command(self, sql):
             sent.append(sql)
@@ -177,8 +178,8 @@ def _leftovers(node):
     driver = object.__new__(lineage.Driver)
     driver.settings, driver.build_id = {}, "7"
     rows = driver._not_rewritten(node, "W")
-    for count in (0, 3):
-        driver.client = Client(count)
+    for partitions in ((), ("202401",), ("202401", "202402")):
+        driver.client = Client(partitions)
         driver._delete_rows(node, rows)
     return rows, sent
 
@@ -186,7 +187,11 @@ def _leftovers(node):
 def test_a_plain_merge_tree_deletes_every_row_an_earlier_build_wrote():
     rows, sent = _leftovers(_node())
     assert rows == "W AND build_id != 7"
-    assert sent == [f"SELECT count() FROM `daily_metrics` WHERE {rows}"] * 2 + [f"DELETE FROM `daily_metrics` WHERE {rows}"]
+    find = f"SELECT DISTINCT _partition_id FROM `daily_metrics` WHERE {rows} LIMIT 2"
+    # No partition holds a row: no delete is sent. One: the delete names it. Two: one delete
+    # over the table, never one a partition, each a mutation the server waits for (#1308).
+    assert sent == [find, find, f"DELETE FROM `daily_metrics` IN PARTITION ID '202401' WHERE {rows}",
+                    find, f"DELETE FROM `daily_metrics` WHERE {rows}"]
 
 
 def test_a_replacing_target_deletes_only_keys_this_run_did_not_write():
@@ -318,9 +323,12 @@ class SnapshotTable:
     def query(self, sql, **kwargs):
         self.queries = getattr(self, "queries", []) + [sql]
         have = sum(1 for d, _ in self.rows if d == self.newest)
+        found = [(self.newest, have, self.tickers)]
+        if "_partition_id" in sql:  # the delete's partitions: one, while rows of another build remain
+            found = [("202612",)] if any(b != 2 for _, b in self.rows) else []
 
         class Result:
-            result_rows = [(self.newest, have, self.tickers)]
+            result_rows = found
 
         return Result()
 

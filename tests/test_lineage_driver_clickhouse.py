@@ -764,11 +764,11 @@ def test_a_key_delete_that_fails_on_memory_is_sent_again_when_no_change_is_left_
     ticker, _, last = _restated_ticker(client)
     _correct_close(client, ticker, date(last.year, last.month - 1, 1))
     _drop_day(client, ticker, date(last.year, last.month, 1))  # a key to delete: a rewrite needs none
-    failing = FailingClient(client, _starts("DELETE FROM daily_metrics WHERE"), error=MEMORY_341)
+    failing = FailingClient(client, _starts("DELETE FROM daily_metrics IN PARTITION"), error=MEMORY_341)
     pop = _failing_run(client, failing)
 
     assert len(failing.failed) == 1
-    assert failing.failed[0].startswith("DELETE FROM `daily_metrics` WHERE ")
+    assert failing.failed[0].startswith("DELETE FROM `daily_metrics` IN PARTITION ID '")
     assert failing.sent.count(failing.failed[0]) == 1, "the delete reached the server once, after the wait"
     assert no_waits.count(30) == 1
     assert _record(pop, "daily_metrics")["retries"] == 1
