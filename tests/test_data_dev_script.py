@@ -18,9 +18,11 @@ FAKE_DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   ps)
+    # A one-off container is listed only when the caller did not filter one-off ones out.
     for service in data-dev data-updater; do
-      if [[ "$*" == *"service=$service "* ]]; then
+      if [[ "$*" == *"service=$service"* ]]; then
         [[ " $RUNNING " == *" $service "* ]] && echo "id-$service"
+        [[ " $RUNNING " == *" $service-oneoff "* && "$*" != *oneoff=False* ]] && echo "id-$service-oneoff"
       fi
     done ;;
   exec)
@@ -147,3 +149,33 @@ def test_without_the_lead_variable_nothing_runs(work: Path, tmp_path: Path):
 
     assert result.returncode == 2
     assert calls == []
+
+
+def test_run_refuses_while_a_hand_started_updater_run_is_going(work: Path, tmp_path: Path):
+    result, calls = _run(
+        work,
+        tmp_path,
+        "run",
+        "sigmarail.populate",
+        running="data-dev data-updater-oneoff",
+        BUSY_id_data_updater_oneoff="daily-update.sh",
+    )
+
+    assert result.returncode == 3
+    assert "daily-update.sh" in result.stderr
+    assert not any(" python -m " in call for call in calls)
+
+
+def test_stop_is_not_held_up_by_a_job_in_the_nightly_container(work: Path, tmp_path: Path):
+    result, calls = _run(work, tmp_path, "stop", BUSY_id_data_updater="sigmarail-populate")
+
+    assert result.returncode == 0, result.stderr
+    assert any(call.endswith(" stop data-dev") for call in calls)
+
+
+@pytest.mark.parametrize("command", ["up", "stop"])
+def test_a_job_in_the_development_container_is_not_killed(work: Path, tmp_path: Path, command):
+    result, calls = _run(work, tmp_path, command, BUSY_id_data_dev="sigmarail-populate")
+
+    assert result.returncode == 3
+    assert not any(call.startswith("compose ") for call in calls)

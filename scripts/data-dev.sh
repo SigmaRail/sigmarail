@@ -74,12 +74,14 @@ refuse_if_behind_main() {
   fi
 }
 
-# One writer at a time: a job in this container or in the nightly updater.
+# One writer at a time. Every container of the named services is checked, one-off ones too:
+# `scripts/data-updater.sh run` does its work in a one-off data-updater container.
 refuse_if_busy() {
   local service id busy=""
-  for service in data-dev data-updater; do
-    id="$(service_container "$service")"
-    [[ -n "$id" ]] || continue
+  for service in "$@"; do
+    for id in $(docker ps -q \
+        --filter label=com.docker.compose.project=sigmarail \
+        --filter "label=com.docker.compose.service=$service"); do
     busy+="$(docker exec "$id" python -c '
 import os
 import sys
@@ -95,6 +97,7 @@ for pid in os.listdir("/proc"):
     if any(key in cmd for key in keys):
         print(sys.argv[1], pid, cmd)
 ' "$service")"$'\n'
+    done
   done
   busy="$(sed '/^$/d' <<<"$busy")"
   if [[ -n "$busy" ]]; then
@@ -116,12 +119,14 @@ case "${1:-}" in
     source "$SCRIPT_DIR/data-secrets.sh"
     [[ -x "$PYTHON_BIN" ]] || { echo "Python environment not found at $PYTHON_BIN. Set SIGMARAIL_CREDENTIALS_PYTHON." >&2; exit 1; }
     load_keychain_secrets
+    # A changed setting or secret recreates the container, which would kill a job in it.
+    refuse_if_busy data-dev
     # Only this service: the nightly updater and every other container are left as they are.
     compose up -d --no-build --no-deps data-dev
     ;;
   stop)
     lead_only
-    refuse_if_busy
+    refuse_if_busy data-dev
     export SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=unused SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=unused SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS=unused
     compose stop data-dev
     compose rm -f data-dev
@@ -133,7 +138,7 @@ case "${1:-}" in
     work_folder_only
     refuse_if_behind_main
     id="$(container)"
-    refuse_if_busy
+    refuse_if_busy data-dev data-updater
     echo "Running the work folder's code as $(revision)." >&2
     exec docker exec -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
     ;;
