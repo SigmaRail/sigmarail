@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 import argparse
-from typing import Dict, Any, Optional, List, Tuple, Union
+from typing import Dict, Any, Iterable, Optional, List, Tuple, Union
 from pathlib import Path
 import clickhouse_connect
 from sigmarail.config import (
@@ -1031,10 +1031,20 @@ def _schema_object_name(statement: str, kind: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
+def declared_create_table(table: str, modules: Optional[List[str]] = None) -> Optional[str]:
+    """The schema's ``CREATE TABLE`` statement for ``table``, or None when no schema file declares it."""
+    for sql_file in get_schema_files(modules):
+        for statement in _split_sql_statements(sql_file.read_text(encoding="utf-8")):
+            if _schema_object_name(statement, r"CREATE\s+TABLE") == table:
+                return statement
+    return None
+
+
 def load_schema(
     drop_extra_columns: bool = False,
     apply: bool = True,
     modules: Optional[List[str]] = None,
+    rebuilding: Iterable[str] = (),
 ) -> bool:
     """Plan or apply creation, reconciliation, and refresh of core plus selected modules.
 
@@ -1042,6 +1052,10 @@ def load_schema(
     the generated lineage manifest; extension data belongs in separate tables.
     Internal callers apply by default. The ``sigmarail-schema`` CLI opts into apply
     explicitly; its normal mode is a read-only plan.
+
+    ``rebuilding`` names tables that ``sigmarail-populate --rebuild`` is about to replace with
+    a table created from the schema: their drift does not stop the load (#1066, #1309). Columns
+    they lack are still added, so views that read them can be created.
     """
     try:
         db_config = get_database_config()
@@ -1122,9 +1136,17 @@ def load_schema(
             f"WHERE database = {_quote_ch_string(db_config.database)} AND table IN ({escaped_names})"
         )
         expected_present = [table for table in expected_tables if table["name"] in existing_tables]
+        replaced = set(rebuilding)
         alter_statements, issues = _schema_reconciliation_statements(
-            expected_present, list(result.result_rows), drop_extra_columns=drop_extra_columns
+            [table for table in expected_present if table["name"] not in replaced],
+            list(result.result_rows), drop_extra_columns=drop_extra_columns,
         )
+        # A table being rebuilt keeps its drift until the rebuilt table replaces it.
+        rebuilt_alters, _ = _schema_reconciliation_statements(
+            [table for table in expected_present if table["name"] in replaced],
+            list(result.result_rows), drop_extra_columns=False,
+        )
+        alter_statements += [s for s in rebuilt_alters if " ADD COLUMN " in s]
         _print_schema_plan(
             db_config.database, create_database, create_statements, other, alter_statements,
             issues, drops, views, apply,
