@@ -11,6 +11,12 @@ without a populate, so the stored EMAs are those of the old closes. ``rebuild_an
 * leaves the old table as it was until the new one is complete, prints both key counts, swaps,
   keeps the old rows as ``ema_daily_before_rebuild`` and records every piece in build_state;
 * swaps nothing and keeps the old table and build_state when a piece fails;
+* reads which table is which from their UUIDs around the exchange, so a lost reply or an
+  exchange run twice never drops the only copy of the old rows, and never swaps in an empty
+  table over one with rows;
+* rebuilds several tables in schedule order, the later reading the earlier, and refreshes
+  stored screens for those swapped in even when a later one fails;
+* runs through ``sigmarail-populate --rebuild --metrics <tables>`` with its exit codes;
 * splits a piece by ticker hash when it runs out of memory or the server drops the connection;
 * holds the populate lock from before the schema load;
 * drops, with the swap, a column the schema no longer declares (#1066), while drift in a table
@@ -20,8 +26,10 @@ The SQL runs on a real ClickHouse: ``pytest --sigmarail-clickhouse`` starts the 
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +46,8 @@ from tests.support.query_size import SizeGuard
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
 DAILY = SCHEMA / "212-schema-ema_daily.sql"
+SEQUENCE = SCHEMA / "06-schema-daily_price-sequence.sql"
+STORE = SCHEMA / "210-schema-screen_metrics.sql"
 DB = "t1309_rebuild_swap"
 TODAY = date(2024, 12, 31)
 UPTO = date(2024, 12, 30)
@@ -75,26 +85,43 @@ def _prices(ticker: str, upto: date, restated: bool, stamp: str) -> str:
             + ",".join(f"('{ticker}','{d}',{c},{c},{c},{c},1000,{c},{c},'{stamp}')" for d, c in rows))
 
 
+LOST = "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))"
+
+
 class Faults(SizeGuard):
     """The test client: records each insert into the rebuilt table with the work part it ran for,
-    and runs one of them as ``fault`` says (a real ClickHouse failure, or a dropped connection)."""
+    and runs one of them as ``fault`` says (a real ClickHouse failure, or a dropped connection).
+    ``fault`` also loses the exchange's reply after it ran (``exchange_lost``), runs it twice
+    (``exchange_twice``), loses the connection before it runs (``exchange_error``), fails the
+    rename that keeps the old rows (``rename``) or skips every insert (``empty``)."""
 
     def __init__(self, client, pop=None):
         super().__init__(client)
         self.pop, self.inserts, self.fault, self.at = pop, [], None, None
 
     def command(self, cmd, parameters=None, *args, **kwargs):
+        if isinstance(cmd, str) and cmd.startswith("EXCHANGE TABLES") and self.fault and \
+                self.fault.startswith("exchange"):
+            if self.fault == "exchange_error":
+                raise ConnectionError(LOST)
+            super().command(cmd, parameters, *args, **kwargs)
+            if self.fault == "exchange_twice":
+                return super().command(cmd, parameters, *args, **kwargs)
+            raise ConnectionError(LOST)
+        if isinstance(cmd, str) and cmd.startswith("RENAME TABLE") and self.fault == "rename":
+            raise ConnectionError(LOST)
         if isinstance(cmd, str) and cmd.startswith("INSERT INTO ema_daily_rebuild "):
             work = self.pop._work
             self.inserts.append((work["work_parts"], work["work_part"]) if work else None)
+            if self.fault == "empty":
+                return None
             if len(self.inserts) == self.at:
                 if self.fault == "drop_view":  # a real error: the view the insert reads is gone
                     self._client.command("DROP VIEW rebuild_xform_ema_daily")
                 elif self.fault == "memory":  # a real error: ClickHouse's memory limit
                     kwargs["settings"] = {**(kwargs.get("settings") or {}), "max_memory_usage": 1}
                 elif self.fault == "connection":
-                    raise ConnectionError("('Connection aborted.', RemoteDisconnected('Remote end closed "
-                                          "connection without response'))")
+                    raise ConnectionError(LOST)
         return super().command(cmd, parameters, *args, **kwargs)
 
 
@@ -134,20 +161,38 @@ def _daily_spec():
     return parse_transform(statement, path=DAILY)
 
 
-def _populator(client, calls=None):
+def _sequence_view() -> str:
+    return next(s for s in split_sql_statements(SEQUENCE.read_text()) if "CREATE VIEW" in s)
+
+
+def _populator(client):
     from sigmarail.populate import DataPopulator
 
     pop = DataPopulator()
     pop.client = Faults(client, pop)
     pop._refresh_client = lambda: None
-    pop._refresh_screens = lambda: calls.append(("refresh",)) if calls is not None else None
     pop._lineage_today = TODAY
-    pop.allowed_transform_targets = {*pop.allowed_transform_targets, "ema_daily"}
-    pop._view_bodies = lambda: {"xform_ema_daily": _daily_spec().body}
+    pop.allowed_transform_targets = {*pop.allowed_transform_targets, "ema_daily", "daily_price_sequence"}
+    pop._view_bodies = lambda: {"xform_ema_daily": _daily_spec().body,
+                                "xform_daily_price_sequence": parse_transform(_sequence_view(), path=SEQUENCE).body}
     pop._register_scheduled_views = lambda specs: None
-    if calls is not None:
-        pop._note_screener_rewrite = lambda target, start: calls.append(("invalidate", target, start))
     return pop
+
+
+def _store(client):
+    """The stored-screen tables, with one mask whose last reference ended in January 2024: the
+    refresh drops it, so an empty registry shows the refresh ran. The screener has no rows."""
+    for statement in split_sql_statements(STORE.read_text()):
+        client.command(statement)
+    client.command("CREATE TABLE screener_price_tech_daily (ticker String, date Date) "
+                   "ENGINE = MergeTree ORDER BY (ticker, date)")
+    client.command("INSERT INTO screen_registry (screen_hash, mask, sql_hash) VALUES ('expired', '{}', 'x')")
+    client.command("INSERT INTO screen_refs (screen_hash, ref, run, referenced, ended_at) "
+                   "VALUES ('expired', 'screen:1', false, false, '2024-01-01 00:00:00')")
+
+
+def _masks(client) -> list:
+    return [r[0] for r in client.query("SELECT screen_hash FROM screen_registry FINAL").result_rows]
 
 
 def _stale(client) -> dict:
@@ -203,8 +248,8 @@ def test_a_rebuild_builds_oldest_first_beside_the_old_table_then_swaps_and_recor
                "VALUES ('GONE', '2024-05-01', 1, now(), 7)")
     rows, n = _rows(db), 2 * len(SESSIONS)
     assert _stale(db) == {("SPL", f"{2023 + (9 + i) // 12}-{(9 + i) % 12 + 1:02d}"): "input:sep" for i in range(12)}
-    calls = []
-    pop = _populator(db, calls)
+    _store(db)
+    pop = _populator(db)
     seen = {}
 
     def at_swap(step, node, chunk):
@@ -226,7 +271,7 @@ def test_a_rebuild_builds_oldest_first_beside_the_old_table_then_swaps_and_recor
     assert _stale(db) == {}
     assert {r[5] for r in _state(db)} == {build_id_text(pop.build_id)} and len(_state(db)) == 2 * 15
     assert _tables(db) == {"ema_daily_before_rebuild"}
-    assert calls == [("invalidate", "ema_daily", "2023-10-01"), ("refresh",)]
+    assert "🧮 Stored screens: 1 dropped" in out and _masks(db) == []
 
 
 @pytest.mark.integration
@@ -244,6 +289,7 @@ def test_the_next_rebuild_replaces_the_rows_kept_from_the_last(db):
 
 @pytest.mark.integration
 def test_a_failed_piece_swaps_nothing_and_leaves_the_table_and_state(db, capsys):
+    _store(db)
     rows, state = _rows(db), _state(db)
     pop = _populator(db)
     pop.client.fault, pop.client.at = "drop_view", 2
@@ -252,7 +298,9 @@ def test_a_failed_piece_swaps_nothing_and_leaves_the_table_and_state(db, capsys)
 
     _unchanged(db, rows, state)
     assert pop.client.inserts == [(1, 0), (1, 0)]
-    assert "❌ ema_daily: the rebuild stopped; the table and its build state are unchanged." in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "❌ ema_daily: the rebuild stopped; the table and its build state are unchanged." in out
+    assert "🧮 Stored screens" not in out and _masks(db) == ["expired"]
 
 
 @pytest.mark.integration
@@ -298,9 +346,11 @@ def test_base_and_snapshot_tables_are_refused(db, capsys):
     pop = _populator(db)
     snapshot = sorted(DataPopulator.SNAPSHOT_TABLES)[0]
     assert pop.rebuild_and_swap(["ema_daily", "sep"]) == 1
+    assert pop.rebuild_and_swap(["sfp", "ema_daily", "sep"]) == 1
     assert pop.rebuild_and_swap([snapshot]) == 1
     out = capsys.readouterr().out
     assert "❌ Not rebuilt: sep is loaded data, not built from a view." in out
+    assert "❌ Not rebuilt: sep, sfp are loaded data, not built from views." in out
     assert f"❌ Not rebuilt: {snapshot} is a point-in-time snapshot, written once and never rebuilt." in out
     _unchanged(db, rows, state)
 
@@ -343,3 +393,218 @@ def test_drift_in_a_table_not_rebuilt_still_stops_the_load(db, monkeypatch):
     assert database.load_schema() is False
     assert pop.rebuild_and_swap(["ema_daily"], schema=lambda: database.load_schema(rebuilding=["ema_weekly"])) == 1
     _unchanged(db, rows, state)
+
+
+@pytest.mark.integration
+def test_a_rebuild_adds_a_declared_column_the_old_table_lacks(db, monkeypatch):
+    db.command("ALTER TABLE ema_daily DROP COLUMN ema50d")
+    _schema_on(db, monkeypatch)
+    pop = _populator(db)
+
+    assert pop.rebuild_and_swap(["ema_daily"], schema=lambda: database.load_schema(rebuilding=["ema_daily"])) == 0
+
+    def columns(table):
+        return {r[0] for r in db.query(
+            f"SELECT name FROM system.columns WHERE database = '{DB}' AND table = '{table}'").result_rows}
+    assert "ema50d" in columns("ema_daily") and "ema50d" in columns("ema_daily_before_rebuild")
+    _assert_full_recompute(db, "SPL", True, pop.build_id)
+
+
+# --- the exchange: which table is which ------------------------------------------------------------
+
+@pytest.mark.integration
+def test_an_exchange_whose_reply_is_lost_is_read_from_the_tables_and_keeps_the_old_rows(db, capsys):
+    rows = _rows(db)
+    pop = _populator(db)
+    pop.client.fault = "exchange_lost"
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 0
+
+    assert _rows(db, "ema_daily_before_rebuild") == rows
+    for ticker, restated in (("AAA", False), ("SPL", True)):
+        _assert_full_recompute(db, ticker, restated, pop.build_id)
+    assert _stale(db) == {}
+    assert _tables(db) == {"ema_daily_before_rebuild"}
+    assert "🔁 ema_daily: swapped in; the old rows are in ema_daily_before_rebuild" in capsys.readouterr().out
+
+
+@pytest.mark.integration
+def test_an_exchange_run_twice_is_read_as_not_swapped(db, capsys):
+    rows = _rows(db)
+    pop = _populator(db)
+    pop.client.fault = "exchange_twice"
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 1
+
+    # The old rows are still in use; their state was cleared before the exchange, so it is empty.
+    _unchanged(db, rows, [])
+    assert ("❌ ema_daily: the swap failed, so the old table is still in use, but its build state was already "
+            "cleared and the next populate would build all of it again. Run the rebuild again.") \
+        in capsys.readouterr().out
+
+
+@pytest.mark.integration
+def test_a_lost_connection_before_the_exchange_leaves_the_old_table_without_state(db, capsys):
+    rows = _rows(db)
+    pop = _populator(db)
+    pop.client.fault = "exchange_error"
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 1
+
+    _unchanged(db, rows, [])
+    assert f"Run the rebuild again. ClickHouse said: {LOST}" in capsys.readouterr().out
+
+
+@pytest.mark.integration
+def test_a_failed_rename_keeps_the_old_rows_in_the_rebuild_table(db, capsys):
+    rows = _rows(db)
+    pop = _populator(db)
+    pop.client.fault = "rename"
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 0
+
+    assert _rows(db, "ema_daily_rebuild") == rows
+    assert _tables(db) == {"ema_daily_rebuild"}
+    _assert_full_recompute(db, "SPL", True, pop.build_id)
+    assert _stale(db) == {}
+    assert (f"⚠️ ema_daily: swapped in, but the old rows stay in ema_daily_rebuild, not "
+            f"ema_daily_before_rebuild. ClickHouse said: {LOST}") in capsys.readouterr().out
+
+
+@pytest.mark.integration
+def test_an_empty_new_table_never_replaces_one_with_rows(db, capsys):
+    rows, state = _rows(db), _state(db)
+    pop = _populator(db)
+    pop.client.fault = "empty"
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 1
+
+    _unchanged(db, rows, state)
+    out = capsys.readouterr().out
+    n = 2 * len(SESSIONS)
+    assert f"🔢 ema_daily: {n:,} keys in the old table, 0 in the new one" in out
+    assert f"❌ Not swapped: ema_daily, because the new table has no rows and the old one has {n:,} keys." in out
+
+
+# --- several tables --------------------------------------------------------------------------------
+
+def _sequence(client, table="daily_price_sequence") -> list:
+    return client.query(f"SELECT date, trade_day_num FROM {table} FINAL ORDER BY date").result_rows
+
+
+def _two_tables(db):
+    """xform_daily_price_sequence in the schedule (order 0, ahead of ema_daily, which reads it),
+    and a stray Saturday in its table that its sources do not give."""
+    db.command(_sequence_view())
+    db.command("INSERT INTO daily_price_sequence (date, trade_day_num) VALUES ('2024-06-08', 999)")
+    _store(db)
+    return [(d, k + 1) for k, d in enumerate(SESSIONS)]
+
+
+@pytest.mark.integration
+def test_two_tables_are_rebuilt_in_schedule_order_the_second_reading_the_first(db, capsys):
+    sessions = _two_tables(db)
+    stray = sorted([*sessions, (date(2024, 6, 8), 999)])
+    pop = _populator(db)
+
+    assert pop.rebuild_and_swap(["ema_daily", "daily_price_sequence"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.index("✅ daily_price_sequence: rebuilt and recorded") < out.index("🔨 ema_daily: building")
+    assert f"🔢 daily_price_sequence: {len(stray):,} keys in the old table, {len(sessions):,} in the new one" in out
+    assert _sequence(db) == sessions and _sequence(db, "daily_price_sequence_before_rebuild") == stray
+    for ticker, restated in (("AAA", False), ("SPL", True)):
+        _assert_full_recompute(db, ticker, restated, pop.build_id)
+    # ema_daily's recorded inputs are the rebuilt sequence's state: nothing is stale.
+    assert _stale(db) == {}
+    assert _tables(db) == {"daily_price_sequence_before_rebuild", "ema_daily_before_rebuild"}
+    assert "🧮 Stored screens: 1 dropped" in out and _masks(db) == []
+
+
+@pytest.mark.integration
+def test_when_the_second_table_fails_the_first_stays_swapped_and_screens_are_refreshed(db, capsys):
+    sessions = _two_tables(db)
+    rows, state = _rows(db), _state(db)
+    pop = _populator(db)
+    pop.client.fault, pop.client.at = "drop_view", 1
+
+    assert pop.rebuild_and_swap(["ema_daily", "daily_price_sequence"]) == 1
+
+    assert _sequence(db) == sessions
+    assert _rows(db) == rows and _state(db) == state
+    assert _tables(db) == {"daily_price_sequence_before_rebuild"}
+    out = capsys.readouterr().out
+    assert "ℹ️ Swapped in before the failure, and kept: daily_price_sequence." in out
+    assert "🧮 Stored screens: 1 dropped" in out and _masks(db) == []
+
+
+# --- the command ------------------------------------------------------------------------------------
+
+def _command(db, monkeypatch, tmp_path, *argv) -> int:
+    from sigmarail import populate
+
+    _schema_on(db, monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", *argv])
+    monkeypatch.setattr(populate, "get_client", lambda *args, **kwargs: _connect(DB))
+    # The mode flag would switch the process to the production config; this run keeps the test's.
+    monkeypatch.setattr(populate, "process_shared_args", lambda args: None)
+    monkeypatch.setattr(populate.DataPopulator, "_lineage_today", TODAY, raising=False)
+    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
+    return populate.main()
+
+
+def _runs(tmp_path) -> list:
+    path = tmp_path / "populate-runs.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("argv", [["--rebuild"], ["--rebuild", "--metrics", "all"]])
+def test_the_command_needs_the_tables_named(db, monkeypatch, tmp_path, capsys, argv):
+    rows, state = _rows(db), _state(db)
+
+    assert _command(db, monkeypatch, tmp_path, *argv) == 2
+
+    assert ("❌ --rebuild needs the tables to rebuild in --metrics, for example: --rebuild --metrics ema_daily"
+            in capsys.readouterr().out)
+    _unchanged(db, rows, state)
+    assert _runs(tmp_path) == []
+
+
+@pytest.mark.integration
+def test_the_command_loads_the_schema_for_the_rebuild_and_exits_0(db, monkeypatch, tmp_path):
+    db.command("ALTER TABLE ema_daily ADD COLUMN retired Float64 DEFAULT 0")
+
+    assert _command(db, monkeypatch, tmp_path, "--rebuild", "--metrics", "ema_daily") == 0
+
+    assert "retired" not in {r[0] for r in db.query(
+        f"SELECT name FROM system.columns WHERE database = '{DB}' AND table = 'ema_daily'").result_rows}
+    (record,) = _runs(tmp_path)
+    assert (record["outcome"], record["exit_code"], record["manual"]) == ("completed", 0, True)
+    _assert_full_recompute(db, "SPL", True, record["build_id"])
+
+
+@pytest.mark.integration
+def test_the_command_refuses_a_leftover_rebuild_table_and_exits_1(db, monkeypatch, tmp_path, capsys):
+    rows, state = _rows(db), _state(db)
+    db.command("CREATE TABLE ema_daily_rebuild AS ema_daily")
+    db.command("INSERT INTO ema_daily_rebuild SELECT * FROM ema_daily")
+
+    assert _command(db, monkeypatch, tmp_path, "--rebuild", "--metrics", "ema_daily") == 1
+
+    assert _rows(db) == rows and _state(db) == state and _rows(db, "ema_daily_rebuild") == rows
+    assert ("❌ Not rebuilt: ema_daily, because ema_daily_rebuild already exists and may hold the only copy of "
+            "rows from an earlier rebuild. Check what it holds, and drop it when it is not needed."
+            in capsys.readouterr().out)
+    (record,) = _runs(tmp_path)
+    assert (record["outcome"], record["exit_code"]) == ("failed", 1)
+
+
+@pytest.mark.integration
+def test_the_command_exits_75_when_the_lock_is_held(db, monkeypatch, tmp_path):
+    rows, state = _rows(db), _state(db)
+    with lineage.populate_lock(_populator(db)._lineage_lock_path()):
+        assert _command(db, monkeypatch, tmp_path, "--rebuild", "--metrics", "ema_daily") == 75
+    _unchanged(db, rows, state)
+    (record,) = _runs(tmp_path)
+    assert (record["outcome"], record["exit_code"]) == ("lock_held", 75)

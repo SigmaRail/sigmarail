@@ -1954,21 +1954,25 @@ class DataPopulator:
         """Build each table in ``tables`` again beside the old one, then swap it in (#1309).
 
         In schedule order, each table is created empty from the schema as ``<table>_rebuild`` and
-        filled from its view, a quarter at a time, oldest first; a view that reads its own table
-        reads the new one. The old table is not touched until the new one is complete; then the
-        two are exchanged, the old rows stay as ``<table>_before_rebuild`` until the next rebuild
-        of that table, and the rebuilt pieces are recorded in ``build_state`` (ADR 0068 rule 7).
-        A failed piece leaves the old table and its state as they were. Everything runs under the
-        populate lock, the schema load (``schema``) included. Returns the exit code.
+        filled from its view (a ranged view a quarter at a time, oldest first); a view that reads
+        its own table reads the new one. The old table is not touched until the new one is
+        complete; then its build state is cleared, the two are exchanged, the old rows stay as
+        ``<table>_before_rebuild`` until the next rebuild of that table, and the rebuilt pieces
+        are recorded in ``build_state`` (ADR 0068 rule 7). A table that fails stops the run: it
+        and the tables after it are left as they were, the tables before it stay swapped in, and
+        stored screens are refreshed for those. Everything runs under the populate lock, the
+        schema load (``schema``) included. Returns the exit code.
         """
         wanted = list(dict.fromkeys(tables))
-        for refused, why in (
-            (self.BASE_DATA_TABLES, "loaded data, not built from a view"),
-            (self.SNAPSHOT_TABLES, "a point-in-time snapshot, written once and never rebuilt"),
+        for refused, one, several in (
+            (self.BASE_DATA_TABLES, "is loaded data, not built from a view",
+             "are loaded data, not built from views"),
+            (self.SNAPSHOT_TABLES, "is a point-in-time snapshot, written once and never rebuilt",
+             "are point-in-time snapshots, written once and never rebuilt"),
         ):
             hit = sorted(set(wanted) & set(refused))
             if hit:
-                print(f"❌ Not rebuilt: {', '.join(hit)} is {why}.", flush=True)
+                print(f"❌ Not rebuilt: {', '.join(hit)} {one if len(hit) == 1 else several}.", flush=True)
                 return 1
         today = getattr(self, "_lineage_today", None) or date.today()
 
@@ -1976,41 +1980,78 @@ class DataPopulator:
             logger.info(line)
             print(line, flush=True)
 
-        with lineage.populate_lock(self._lineage_lock_path()):
-            if schema is not None and not schema():
-                log("❌ The schema did not load, so nothing was rebuilt.")
-                return 1
-            if not fingerprints.table_exists(self.client, "build_state"):
-                raise RuntimeError("build_state does not exist: load the schema before populating (ADR 0068)")
-            all_specs = self._get_transform_specs(None)
-            by_target: Dict[str, List[TransformSpec]] = {}
-            for spec in all_specs:
-                if spec.target in wanted:
-                    by_target.setdefault(spec.target, []).append(spec)
-            for table in wanted:
-                count = len(by_target.get(table, []))
-                if count != 1:
-                    why = "no view writes it" if not count else f"{count} views write it"
-                    log(f"❌ Not rebuilt: {table}, because {why}.")
+        swapped: list[str] = []
+        try:
+            with lineage.populate_lock(self._lineage_lock_path()):
+                if schema is not None and not schema():
+                    log("❌ The schema did not load, so nothing was rebuilt.")
                     return 1
-            bodies = self._view_bodies()
-            effective = lineage.effective_today(self.client, today)
-            self.fingerprint_sources(today=effective)
-            self._register_scheduled_views(all_specs)
-            self._split_on_server_drop = True
-            try:
-                for spec in all_specs:  # schedule order
-                    if spec.target in by_target and not self._rebuild_table(
-                        spec, all_specs, bodies, effective, today, log,
-                    ):
+                if not fingerprints.table_exists(self.client, "build_state"):
+                    raise RuntimeError("build_state does not exist: load the schema before populating (ADR 0068)")
+                all_specs = self._get_transform_specs(None)
+                by_target: Dict[str, List[TransformSpec]] = {}
+                for spec in all_specs:
+                    if spec.target in wanted:
+                        by_target.setdefault(spec.target, []).append(spec)
+                for table in wanted:
+                    count = len(by_target.get(table, []))
+                    if count != 1:
+                        why = "no view writes it" if not count else f"{count} views write it"
+                        log(f"❌ Not rebuilt: {table}, because {why}.")
                         return 1
-            finally:
-                self._split_on_server_drop = False
-        self._refresh_screens()
-        return 0
+                bodies = self._view_bodies()
+                effective = lineage.effective_today(self.client, today)
+                self.fingerprint_sources(today=effective)
+                self._register_scheduled_views(all_specs)
+                self._split_on_server_drop = True
+                try:
+                    for spec in all_specs:  # schedule order
+                        if spec.target in by_target and not self._rebuild_table(
+                            spec, all_specs, bodies, effective, today, log, swapped,
+                        ):
+                            if swapped:
+                                log(f"ℹ️ Swapped in before the failure, and kept: {', '.join(swapped)}.")
+                            return 1
+                finally:
+                    self._split_on_server_drop = False
+            return 0
+        finally:
+            if swapped:
+                self._refresh_screens()
 
-    def _rebuild_table(self, spec: TransformSpec, all_specs, bodies, effective: date, today: date, log) -> bool:
-        """One table of :meth:`rebuild_and_swap`; whether it was swapped in and recorded."""
+    @staticmethod
+    def _table_uuid(client, table: str) -> str | None:
+        """The table's UUID, which follows it through a rename or an exchange; None when absent."""
+        rows = client.query(
+            "SELECT toString(uuid) FROM system.tables WHERE database = currentDatabase() "
+            f"AND name = {quote_string(table)}"
+        ).result_rows
+        return rows[0][0] if rows else None
+
+    def _key_count(self, client, table: str, keys: Sequence[str]) -> int:
+        """The table's distinct keys, one partition at a time under the populate limits.
+
+        Rows are replaced only within a partition, so the partitions' counts add up to the
+        table's rows after replacement."""
+        q = fingerprints.quote_identifier
+        counted = f"uniqExact({', '.join(q(k) for k in keys)})" if keys else "count()"
+        partitions = client.query(
+            "SELECT DISTINCT partition_id FROM system.parts WHERE database = currentDatabase() "
+            f"AND table = {quote_string(table)} AND active ORDER BY partition_id"
+        ).result_rows
+        return sum(
+            client.query(f"SELECT {counted} FROM {q(table)} WHERE _partition_id = {quote_string(pid)}",
+                         settings=self._populate_query_settings()).result_rows[0][0]
+            for (pid,) in partitions
+        )
+
+    def _rebuild_table(self, spec: TransformSpec, all_specs, bodies, effective: date, today: date, log,
+                       swapped: list[str]) -> bool:
+        """One table of :meth:`rebuild_and_swap`; whether it was swapped in and recorded.
+
+        The table goes on ``swapped`` once it is in use, recorded or not. Which table holds which
+        rows is read from their UUIDs, never assumed from a statement's outcome, so a table that
+        may hold the only copy of some rows is never dropped."""
         table = spec.target
         new = f"{table}{self.REBUILD_SUFFIX}"
         before = f"{table}{self.BEFORE_REBUILD_SUFFIX}"
@@ -2024,13 +2065,21 @@ class DataPopulator:
             log(f"❌ Not rebuilt: {table}, because no schema file defines "
                 f"{'it' if declared is None else spec.view_name}.")
             return False
+        old_uuid = self._table_uuid(client, table)
+        if old_uuid is None:
+            log(f"❌ Not rebuilt: {table}, because it does not exist yet; a populate builds it.")
+            return False
+        if self._table_uuid(client, new) is not None:
+            log(f"❌ Not rebuilt: {table}, because {new} already exists and may hold the only copy of "
+                f"rows from an earlier rebuild. Check what it holds, and drop it when it is not needed.")
+            return False
         client.command(f"DROP VIEW IF EXISTS {q(view)}")
-        client.command(f"DROP TABLE IF EXISTS {q(new)}")
-        swapped = False
+        new_uuid = None
         try:
             # 1. The new table, as the schema declares it: columns the live table has and the
             # schema no longer declares are left behind (#1066).
             client.command(_rename_created_table(declared, table, new))
+            new_uuid = self._table_uuid(client, new)
             register_transform_view(
                 self.client, dataclasses.replace(source, create_ddl=_repoint_self_reads(source.create_ddl, table, new)),
                 name=view,
@@ -2075,42 +2124,84 @@ class DataPopulator:
                     raise _RebuildStopped()
             finally:
                 self._work = None
-            # 4. Key counts, then the swap.
-            keys = ", ".join(q(k) for k in node.keys)
-            counted = f"uniqExact({keys})" if keys else "count()"
-            old_keys = client.query(f"SELECT {counted} FROM {q(table)}").result_rows[0][0]
-            new_keys = client.query(f"SELECT {counted} FROM {q(new)}").result_rows[0][0]
+            # 4. Key counts; a new table with no rows never replaces one that has some.
+            old_keys = self._key_count(client, table, node.keys)
+            new_keys = self._key_count(client, new, node.keys)
             log(f"🔢 {table}: {old_keys:,} keys in the old table, {new_keys:,} in the new one")
+            if old_keys and not new_keys:
+                log(f"❌ Not swapped: {table}, because the new table has no rows and the old one has "
+                    f"{old_keys:,} keys.")
+                raise _RebuildStopped()
             hook = getattr(self, "_lineage_hook", None)
             if hook:
                 hook("rebuild_swap", node, None)
             self._note_screener_rewrite(table, first.isoformat())
-            client.command(f"EXCHANGE TABLES {q(table)} AND {q(new)}")
-            swapped = True
-            client.command(f"DROP TABLE IF EXISTS {q(before)}")
-            client.command(f"RENAME TABLE {q(new)} TO {q(before)}")
-            log(f"🔁 {table}: swapped in; the old rows are in {before}")
+            # 5. The swap. The old state goes first: old state must never describe new rows.
+            client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(table)}")
+            error = None
+            try:
+                client.command(f"EXCHANGE TABLES {q(table)} AND {q(new)}")
+            except Exception as exc:  # it may have applied all the same: the UUIDs say
+                logger.exception("EXCHANGE TABLES for %s raised", table)
+                error = exc
+            said = f" ClickHouse said: {populate_retry.first_line(error)}" if error else ""
+            now = (self._table_uuid(client, table), self._table_uuid(client, new))
+            if now == (old_uuid, new_uuid):
+                log(f"❌ {table}: the swap failed, so the old table is still in use, but its build state "
+                    f"was already cleared and the next populate would build all of it again. Run the "
+                    f"rebuild again.{said}")
+                return False
+            if now != (new_uuid, old_uuid):
+                log(f"❌ {table}: the swap may not have finished, so {table} and {new} are both kept and "
+                    f"the build state is cleared. Check which one holds the new rows before rebuilding "
+                    f"again.{said}")
+                new_uuid = None  # drop nothing
+                return False
+            swapped.append(table)
+            try:
+                client.command(f"DROP TABLE IF EXISTS {q(before)}")
+                client.command(f"RENAME TABLE {q(new)} TO {q(before)}")
+                log(f"🔁 {table}: swapped in; the old rows are in {before}")
+            except Exception as exc:
+                logger.exception("Keeping the old rows of %s", table)
+                log(f"⚠️ {table}: swapped in, but the old rows stay in {new}, not {before}. "
+                    f"ClickHouse said: {populate_retry.first_line(exc)}")
         except _RebuildStopped:
             log(f"❌ {table}: the rebuild stopped; the table and its build state are unchanged.")
             return False
         except Exception as exc:
-            if swapped:
+            if table in swapped:
                 raise
             logger.exception("Rebuild of %s failed", table)
             log(f"❌ {table}: the rebuild failed, so the table and its build state are unchanged. "
                 f"ClickHouse said: {populate_retry.first_line(exc)}")
             return False
         finally:
-            client.command(f"DROP VIEW IF EXISTS {q(view)}")
-            if not swapped:
-                client.command(f"DROP TABLE IF EXISTS {q(new)}")
-        # 5. The state of the rebuilt pieces, from the rows as stored (ADR 0068 rule 7).
-        client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(table)}")
+            self._drop_rebuild_leftovers(client, view, new, new_uuid)
+        # 6. The state of the rebuilt pieces, from the rows as stored (ADR 0068 rule 7).
         recorder = lineage.Driver(self, [spec], all_specs, effective, today, bodies=bodies, log=log,
                                   record_only=True)
-        recorder.run(manual=(first, last, None))
+        try:
+            recorder.run(manual=(first, last, None))
+        except Exception as exc:
+            logger.exception("Recording the rebuild of %s failed", table)
+            log(f"❌ {table}: swapped in, but its build state was not recorded, so the next populate "
+                f"would build all of it again. Run the rebuild again. "
+                f"ClickHouse said: {populate_retry.first_line(exc)}")
+            return False
         log(f"✅ {table}: rebuilt and recorded")
         return True
+
+    def _drop_rebuild_leftovers(self, client, view: str, new: str, new_uuid: str | None) -> None:
+        """Drop the rebuild's view, and ``new`` only while it is still the table this rebuild
+        created: after an exchange it holds the old rows, which may be their only copy."""
+        q = fingerprints.quote_identifier
+        client.command(f"DROP VIEW IF EXISTS {q(view)}")
+        try:
+            if new_uuid is not None and self._table_uuid(client, new) == new_uuid:
+                client.command(f"DROP TABLE IF EXISTS {q(new)}")
+        except Exception:
+            logger.exception("Could not check or drop %s; it is kept", new)
 
     def _run_freshness_transform(
         self,
@@ -2722,7 +2813,8 @@ def _main(run: Dict[str, Any]) -> int:
         help='Opt in to an external-data module; repeat for multiple modules. Core remains enabled.',
     )
     parser.add_argument('--rebuild', action='store_true', help=(
-        'Build each table named in --metrics again from its view, beside the old one, then swap it in. '
+        'Build each table named in --metrics (required) again from its view, beside the old one, '
+        'then swap it in. '
         'The old rows stay as <table>_before_rebuild until the next rebuild of that table.'
     ))
     parser.add_argument('--force-refresh', action='store_true', help='(Optional) Ignore upstream freshness checks and process exactly the requested date range without requiring --rebuild.')
@@ -2845,6 +2937,11 @@ def _main(run: Dict[str, Any]) -> int:
         if args.plan and args.rebuild:
             print("❌ --plan writes nothing and cannot be combined with --rebuild", flush=True)
             return 2
+        tables = list(dict.fromkeys(args.metrics or []))
+        if args.rebuild and (not tables or 'all' in tables):
+            print("❌ --rebuild needs the tables to rebuild in --metrics, for example: "
+                  "--rebuild --metrics ema_daily", flush=True)
+            return 2
         # From here a run populates (or rebuilds) and gets its line in populate-runs.jsonl.
         run["writes"] = not args.plan
         # --plan reads transform definitions from source files and never
@@ -2855,11 +2952,6 @@ def _main(run: Dict[str, Any]) -> int:
         if args.rebuild:
             # Build each named table beside the old one and swap it in (#1309). The schema loads
             # under the populate lock, with the named tables' drift left to the swap (#1066).
-            tables = list(dict.fromkeys(args.metrics or []))
-            if not tables or 'all' in tables:
-                print("❌ --rebuild needs the tables to rebuild in --metrics, for example: "
-                      "--rebuild --metrics ema_daily", flush=True)
-                return 2
             schema = None if skip_schema else (lambda: load_schema(modules=args.module, rebuilding=tables))
             return populator.rebuild_and_swap(tables, schema=schema)
 
