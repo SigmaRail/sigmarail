@@ -19,7 +19,8 @@ DAILY_SCHEMA = ROOT / "src/sigmarail/sql/schema/03-schema-daily_metrics_derived.
 def test_weekly_transform_has_no_freshness_gate():
     """The view returns every row of its chunk: the populate's work table decides what is rebuilt (ADR 0127)."""
     transform_sql = TRANSFORM.read_text(encoding="utf-8")
-    assert "-- Expects SQL variables: chunk_start_date, chunk_end_date\n" in transform_sql
+    assert ("-- Expects SQL variables: chunk_start_date, chunk_end_date, and the work_* numbers that name "
+            "the chunk's tickers in lineage_work\n") in transform_sql
     assert "force_refresh" not in transform_sql
 
 

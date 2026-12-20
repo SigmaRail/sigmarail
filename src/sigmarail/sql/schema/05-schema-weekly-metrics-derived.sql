@@ -69,7 +69,7 @@ SETTINGS index_granularity = 8192;
 -- Derived Weekly Metrics Transform
 -- Populates weekly_metrics_derived with derived indicators calculated from the base weekly_metrics table.
 -- This includes EMAs, MACD, Bollinger Bands, momentum, performance, volatility, and oscillator metrics.
--- Expects SQL variables: chunk_start_date, chunk_end_date
+-- Expects SQL variables: chunk_start_date, chunk_end_date, and the work_* numbers that name the chunk's tickers in lineage_work
 --
 DROP VIEW IF EXISTS xform_weekly_metrics_derived;
 
@@ -123,7 +123,7 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics_derived (
     stage_duration,
     stage_transition_state
 )
-COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics","ema_weekly"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","weekly_tr"],"ema_weekly":["ema12w","ema26w"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
+COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics","ema_weekly"],"chunk_size":"6m","grain":"ticker","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","weekly_tr"],"ema_weekly":["ema12w","ema26w"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
 AS
 WITH
 -- Fold the recovered eight-state weekly calculation in its original ordered
@@ -267,8 +267,10 @@ base_data AS (
             SELECT ticker, date, ema12w, ema26w
             FROM ema_weekly FINAL
             WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+              AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         ) AS ew ON ew.ticker = wm.ticker AND ew.date = wm.date
         WHERE wm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND wm.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     )
 ),
 
@@ -304,6 +306,7 @@ macd_signal_series AS (
             FROM ema_weekly FINAL
             WHERE date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
               AND ema12w IS NOT NULL AND ema26w IS NOT NULL
+              AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         )
     )
 ),
@@ -406,6 +409,7 @@ stage_seed_state AS (
     FROM weekly_metrics_derived AS wmd
     WHERE wmd.date < toMonday(CAST({chunk_start_date:String}, 'Date'))
       AND tupleElement(wmd.stage_transition_state, 5) = 1
+      AND wmd.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     GROUP BY wmd.ticker
 ),
 stage_tickers AS (
@@ -429,6 +433,7 @@ stage_hist_base AS (
     FROM weekly_metrics FINAL
     WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date'))
                    AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ),
 stage_bar_arrays AS (
     SELECT
