@@ -17,10 +17,17 @@ EMPTY_JSON='{}'
 HOLD_FILE="${SIGMARAIL_DATA_UPDATER_HOLD:-/tmp/sigmarail-data-updater.hold}"
 export SIGMARAIL_MARKETPARQUET_DIR="${SIGMARAIL_MARKETPARQUET_DIR:-$WORKSPACE_ROOT/data/marketparquet}"
 export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-$EMPTY_JSON}"
-# up and build use a clean export of origin/main, never this checkout (#708): the work folder
-# holds the current goal's branch. A caller may name the revision it expects (deploy-on-merge
-# does); it must be origin/main's commit.
+# up and build use a clean export of a pushed branch, never this checkout (#708): the work
+# folder holds uncommitted work. The branch is origin/main unless the Lead names the
+# development track, SIGMARAIL_DATA_UPDATER_BRANCH=primary (ADR 0133): staging's updater runs
+# the track its tables were last built with. A caller may name the revision it expects
+# (deploy-on-merge does); it must be that branch's commit.
 REQUESTED_REVISION="${SIGMARAIL_BUILD_REVISION:-}"
+BUILD_BRANCH="${SIGMARAIL_DATA_UPDATER_BRANCH:-main}"
+case "$BUILD_BRANCH" in
+  main|primary) ;;
+  *) echo "SIGMARAIL_DATA_UPDATER_BRANCH=$BUILD_BRANCH: the updater builds only from origin/main or origin/primary." >&2; exit 2 ;;
+esac
 
 usage() {
   cat <<EOF
@@ -28,7 +35,8 @@ SigmaRail Docker data updater
 
 Usage: $0 {up|stop|status|logs|run|build|hold <reason>|release}
 
-up      Build from a clean export of origin/main and start the single scheduled Docker
+up      Build from a clean export of origin/main (or origin/primary, when
+        SIGMARAIL_DATA_UPDATER_BRANCH=primary) and start the single scheduled Docker
         updater (weekday 20:00 America/New_York).
 stop    Stop and remove only the updater container; preserve its data volume.
 status  Show the updater container state.
@@ -37,7 +45,7 @@ run     Run one immediate production update (requires acknowledgement), in the i
         the scheduled updater runs, stamped with its revision.
 hold    Keep the updater from being recreated, stopped or run until release (for a multi-step job).
 release Remove the hold.
-build   Build the updater image from a clean export of origin/main without starting it.
+build   Build the updater image from the same clean export without starting it.
 
 The updater reads ClickHouse and Sharadar credentials from the macOS Keychain
 when this helper invokes Docker Compose. Compose grants them to the updater
@@ -116,22 +124,22 @@ compose() {
   docker compose --project-directory "$REPO_ROOT/deploy" -f "$COMPOSE_FILE" --profile data-update "$@"
 }
 
-# Export origin/main's tracked files into a temporary folder and point MAIN_COMPOSE at its
-# Compose file (#708). The image and the service definition then come from main whatever
+# Export the build branch's tracked files (origin/main, or origin/primary when named) into a temporary folder and point MAIN_COMPOSE at its
+# Compose file (#708). The image and the service definition then come from that pushed branch whatever
 # branch, uncommitted or untracked files this checkout holds. The file's `name: sigmarail`
 # keeps the Compose project the same.
 EXPORT_DIR=""
 export_main() {
-  if ! git -C "$REPO_ROOT" fetch --quiet origin main; then
-    echo "Could not fetch origin/main; not building from a stale or local revision." >&2
+  if ! git -C "$REPO_ROOT" fetch --quiet origin "$BUILD_BRANCH"; then
+    echo "Could not fetch origin/$BUILD_BRANCH; not building from a stale or local revision." >&2
     exit 1
   fi
   local rev requested
-  rev="$(git -C "$REPO_ROOT" rev-parse --verify 'origin/main^{commit}')"
+  rev="$(git -C "$REPO_ROOT" rev-parse --verify "origin/$BUILD_BRANCH^{commit}")"
   if [[ -n "$REQUESTED_REVISION" ]]; then
     requested="$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$REQUESTED_REVISION^{commit}" || true)"
     if [[ "$requested" != "$rev" ]]; then
-      echo "SIGMARAIL_BUILD_REVISION=$REQUESTED_REVISION is not origin/main ($rev); the updater builds only from origin/main." >&2
+      echo "SIGMARAIL_BUILD_REVISION=$REQUESTED_REVISION is not origin/$BUILD_BRANCH ($rev); the updater builds only from origin/$BUILD_BRANCH." >&2
       exit 2
     fi
   fi
@@ -144,7 +152,7 @@ export_main() {
   short="$(git -C "$REPO_ROOT" rev-parse --short=7 "$rev")"
   export SIGMARAIL_BUILD_REVISION="$short"
   MAIN_COMPOSE="$EXPORT_DIR/deploy/compose.primary.yml"
-  echo "Building the updater from origin/main $rev (clean export)."
+  echo "Building the updater from origin/$BUILD_BRANCH $rev (clean export)."
 }
 
 compose_main() {
@@ -225,7 +233,7 @@ case "${1:-}" in
   run)
     refuse_if_busy "start another update"
     load_keychain_secrets
-    # run builds nothing: it uses the image `up` built from origin/main, so it takes that revision.
+    # run builds nothing: it uses the image `up` built, so it takes that revision.
     SIGMARAIL_BUILD_REVISION="$(running_revision)"
     export SIGMARAIL_BUILD_REVISION
     compose run --rm --no-deps data-updater /app/scripts/daily-update.sh

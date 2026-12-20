@@ -17,6 +17,15 @@ Strategies have exactly five fixed slots: universe selection, alpha, portfolio c
 - `trading_lab/` owns LEAN project templates and runners. Its `sigmarail_spec/` subset is generated from `packages/sigmarail-spec/` and must not be edited by hand.
 - `packages/` contains deployable services and frontend packages. Services in this repository should consume the local Spec package; downstream projects use a published, pinned PyPI version.
 
+## Development track
+
+The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-primary-development-track.md)):
+
+- `main` is the stable branch. `primary` is the development track, and the work folder holds it (or a short-lived branch cut from it), kept close to `main`.
+- Work that writes to the database (schema, loaders, transforms, populate, any staging write) has one channel: the Lead does it in the work folder, on the development track, and validates it directly against staging ClickHouse with `scripts/data-dev.sh`, before CI and before a merge.
+- A subagent or side branch never runs code that writes to staging. It runs unit tests, the test ClickHouse and CI, and the Lead merges it into the development track.
+- Keep to the current objective. At most two subagents at once, each on a bounded piece of it; say what each is doing. Anything else found becomes an issue, not work.
+
 ## Commands
 
 - Work in flight and claims: `scripts/agent-board.py`.
@@ -30,7 +39,7 @@ Strategies have exactly five fixed slots: universe selection, alpha, portfolio c
 - Preserve existing changes and inspect status before editing or committing.
 - No absolute paths into the work folder are committed.
 - Do not commit credentials, local runtime output, or user data.
-- Follow the nearest component guidance and existing focused validation commands. Tests use synthetic data and never touch production ClickHouse. No live broker actions.
+- Follow the nearest component guidance and existing focused validation commands. Tests use synthetic data and never touch staging or production ClickHouse; only the Lead's own validation runs do (ADR 0133). No live broker actions.
 - The repository is public: session names stay out of issues, pull requests and commits, and no commit or pull request carries AI attribution.
 - Hooks (`.claude/settings.json`, #1062) enforce the shared-folder git rules, no AI attribution, no hand edits to generated files and the live-stack limits; a blocked command prints the rule and the way through.
 

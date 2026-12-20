@@ -190,6 +190,48 @@ def test_the_caller_may_name_origin_main_itself(repo, spelling):
     assert _compose_calls(repo)[0]["revision"] == repo["newest"]
 
 
+def _push_primary(repo) -> str:
+    """A development track pushed from elsewhere, ahead of main: the script must fetch it."""
+    clone = repo["work"].parent / "track"
+    _git(repo["work"].parent, "clone", "-q", str(repo["work"].parent / "origin.git"), str(clone))
+    _git(clone, "switch", "-q", "-c", "primary")
+    (clone / "MARKER").write_text("primary\n")
+    _git(clone, "commit", "-qam", "primary work")
+    _git(clone, "push", "-q", "origin", "primary")
+    return _git(clone, "rev-parse", "--short=7", "HEAD")
+
+
+@pytest.mark.parametrize("command, steps", [("build", 1), ("up", 2)])
+def test_the_lead_may_build_from_the_pushed_development_track(repo, command, steps):
+    """ADR 0133: staging's updater runs origin/primary, still from a clean export."""
+    head = _push_primary(repo)
+    result = _run(repo, command, SIGMARAIL_DATA_UPDATER_BRANCH="primary")
+    assert result.returncode == 0, result.stderr
+
+    calls = _compose_calls(repo)
+    assert len(calls) == steps
+    for call in calls:
+        assert call["revision"] == head
+        assert call["marker"] == "primary", "the pushed branch, not the uncommitted work folder"
+        assert call["untracked"] == "no"
+        assert not call["file"].startswith(str(repo["work"]))
+
+
+def test_a_branch_other_than_main_or_primary_is_refused(repo):
+    result = _run(repo, "build", SIGMARAIL_DATA_UPDATER_BRANCH="fix/goal")
+    assert result.returncode == 2
+    assert "only from origin/main or origin/primary" in result.stderr
+    assert _compose_calls(repo) == []
+
+
+def test_a_revision_that_is_not_the_named_branch_is_refused(repo):
+    _push_primary(repo)
+    result = _run(repo, "build", SIGMARAIL_DATA_UPDATER_BRANCH="primary", SIGMARAIL_BUILD_REVISION=repo["newest"])
+    assert result.returncode == 2
+    assert "not origin/primary" in result.stderr
+    assert _compose_calls(repo) == []
+
+
 def test_an_unknown_revision_is_refused(repo):
     result = _run(repo, "build", SIGMARAIL_BUILD_REVISION="not-a-commit")
     assert result.returncode == 2
