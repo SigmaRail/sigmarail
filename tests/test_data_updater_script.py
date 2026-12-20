@@ -191,7 +191,7 @@ def test_the_caller_may_name_origin_main_itself(repo, spelling):
 
 
 def _track_in_work_folder(repo, *, merge_main: bool = True, push: bool = True) -> str:
-    """The work folder on a development track cut from the old main, with uncommitted work."""
+    """The work folder on an issue branch cut from the old main, with uncommitted work."""
     work = repo["work"]
     _git(work, "checkout", "-q", "--", "MARKER")
     _git(work, "switch", "-q", "-c", "primary", "main")
@@ -209,7 +209,7 @@ def _track_in_work_folder(repo, *, merge_main: bool = True, push: bool = True) -
 
 @pytest.mark.parametrize("command, steps", [("build", 1), ("up", 2)])
 def test_the_lead_may_build_from_the_work_folders_pushed_branch(repo, command, steps):
-    """ADR 0133: staging's updater runs the development track, still from a clean export."""
+    """ADR 0133: staging's updater can run the work folder's branch, still from a clean export."""
     head = _track_in_work_folder(repo)
     result = _run(repo, command, SIGMARAIL_DATA_UPDATER_BRANCH="checkout")
     assert result.returncode == 0, result.stderr

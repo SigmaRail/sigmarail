@@ -17,14 +17,14 @@ Strategies have exactly five fixed slots: universe selection, alpha, portfolio c
 - `trading_lab/` owns LEAN project templates and runners. Its `sigmarail_spec/` subset is generated from `packages/sigmarail-spec/` and must not be edited by hand.
 - `packages/` contains deployable services and frontend packages. Services in this repository should consume the local Spec package; downstream projects use a published, pinned PyPI version.
 
-## Development track
+## The work folder and staging
 
-The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-primary-development-track.md)):
+The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-channel.md)):
 
-- `main` is the stable branch. `primary` is the development track, and the work folder holds it (or a short-lived branch cut from it), kept close to `main`.
-- Work that writes to the database (schema, loaders, transforms, populate, any staging write) has one channel: the Lead does it in the work folder, on the development track, and validates it directly against staging ClickHouse with `scripts/data-dev.sh`, before CI and before a merge.
-- A subagent or side branch never runs code that writes to staging. It runs unit tests, the test ClickHouse and CI, and the Lead merges it into the development track.
-- Keep to the current objective. At most two subagents at once, each on a bounded piece of it; say what each is doing. Anything else found becomes an issue, not work.
+- "Primary" is the default work folder, whatever issue branch it holds. Branches are named for their issue and each has its own pull request to `main`, the stable branch. One pull request at a time is worked in the work folder, kept close to `main`.
+- The work folder is the one channel that writes to staging ClickHouse. The Lead does database work there (schema, loaders, transforms, populate) and validates it directly against staging with `scripts/data-dev.sh`, before CI and before a merge.
+- Other branches worked at the same time live in secondary worktrees. They may read staging. Their writes go to a test ClickHouse, never to staging.
+- Keep to the current objective. At most two subagents at once, each on a bounded piece; say what each is doing. Anything else found becomes an issue, not work.
 
 ## Commands
 

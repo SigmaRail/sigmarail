@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run this checkout's data code against the staging database, without rebuilding the updater
+# Run the work folder's data code against the staging database, without rebuilding the updater
 # image (ADR 0133). It copies src/sigmarail (and the Spec package source) into the running
 # data-updater container beside the installed package and runs one module with the copy first
 # on the import path. The container's own connection and secrets are used; its installed
@@ -42,17 +42,26 @@ lead_only() {
   }
 }
 
+# The work folder is the one channel that writes to staging; a secondary worktree is not it.
+work_folder_only() {
+  if [[ "$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)" != "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)" ]]; then
+    echo "This is a secondary worktree; only the work folder writes to staging (ADR 0133). Write to a test ClickHouse here." >&2
+    exit 2
+  fi
+}
+
 sync() {
   local id="$1" rev
   rev="$(revision)"
-  docker exec "$id" sh -c "rm -rf $DEV_ROOT && mkdir -p $DEV_ROOT"
+  # As root: docker cp leaves the last copy owned by root, which the job's user cannot remove.
+  docker exec -u 0 "$id" sh -c "rm -rf $DEV_ROOT && mkdir -p $DEV_ROOT"
   docker cp -q "$REPO_ROOT/src/sigmarail" "$id:$DEV_ROOT/sigmarail"
   docker cp -q "$REPO_ROOT/packages/sigmarail-spec/src/sigmarail_spec" "$id:$DEV_ROOT/sigmarail_spec"
-  docker exec "$id" sh -c "echo $rev > $DEV_ROOT/REVISION"
+  docker exec -u 0 "$id" sh -c "echo $rev > $DEV_ROOT/REVISION"
   echo "Copied the checkout into the updater at $DEV_ROOT as $rev." >&2
 }
 
-# The track stays close to main: work on origin/main that this branch lacks is merged in first.
+# The branch stays close to main: work on origin/main that this branch lacks is merged in first.
 refuse_if_behind_main() {
   git -C "$REPO_ROOT" fetch --quiet origin main || echo "Could not fetch origin/main; checking against the last fetch." >&2
   if ! git -C "$REPO_ROOT" merge-base --is-ancestor origin/main HEAD; then
@@ -87,12 +96,14 @@ for pid in os.listdir("/proc"):
 case "${1:-}" in
   sync)
     lead_only
+    work_folder_only
     sync "$(container)"
     ;;
   run)
     lead_only
     [[ -n "${2:-}" ]] || { echo "run needs a module, e.g. run sigmarail.populate --mode prod --plan" >&2; exit 2; }
     shift
+    work_folder_only
     refuse_if_behind_main
     id="$(container)"
     refuse_if_busy "$id"

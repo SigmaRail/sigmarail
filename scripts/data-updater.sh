@@ -20,7 +20,7 @@ export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPAC
 # up and build use a clean export of a pushed branch, never this checkout's files (#708): the
 # work folder holds uncommitted work. The branch is origin/main unless the Lead names the work
 # folder's own branch, SIGMARAIL_DATA_UPDATER_BRANCH=checkout (ADR 0133): staging's updater
-# runs the development track its tables were last built with. That branch must be pushed and
+# can run the branch its tables were last built with. That branch must be pushed and
 # must already hold everything on origin/main. A caller may name the revision it expects
 # (deploy-on-merge does); it must be the build branch's commit.
 REQUESTED_REVISION="${SIGMARAIL_BUILD_REVISION:-}"
