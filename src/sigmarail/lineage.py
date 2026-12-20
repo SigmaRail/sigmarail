@@ -784,15 +784,15 @@ class Driver:
     ``populator._lineage_hook(step, node, chunk)`` to stop at a write step.
     """
 
-    #: A record-only run's chunks: it reads fingerprints and writes state, never rows (#1309).
-    RECORD_CHUNK_DAYS = 366
-    RECORD_TICKER_BATCH = 40000
+    #: Off unless ``__init__`` turns it on, so a driver built without it still writes rows.
+    record_only: bool = False
 
     def __init__(self, populator, specs, all_specs, effective: date, today: date, *, bodies=None, log=None,
                  record_only: bool = False):
         self.pop = populator
         #: Record the state of rows already built under this run's build_id, without writing rows:
-        #: ``--rebuild`` built them in a new table and swapped it in (#1309).
+        #: ``--rebuild`` built them in a new table and swapped it in (#1309). Its chunks are those
+        #: of a populate, whose fingerprint reads already fit the server's memory.
         self.record_only = record_only
         # The driver's own statements (key deletes, state rows, fingerprint reads) wait out a
         # memory failure and run again; the view inserts keep the populator's chunk recovery.
@@ -925,15 +925,10 @@ class Driver:
         planned = survey + 1
         chunk_days = self.pop._get_chunk_size_for_transform(node.spec)
         scoped_days = self.pop._scoped_chunk_days(node.spec, chunk_days or 0) if node.scoped else None
-        ticker_batch = self.pop.SCOPED_TICKER_BATCH
-        if self.record_only:
-            chunk_days = self.RECORD_CHUNK_DAYS if chunk_days else chunk_days
-            scoped_days = self.RECORD_CHUNK_DAYS if node.scoped else None
-            ticker_batch = self.RECORD_TICKER_BATCH
         self.client.command(
             plan_work_sql(node, self.build_text, node.target, survey, planned, self.effective,
                           chunk_days=chunk_days, scoped_days=scoped_days,
-                          ticker_batch=ticker_batch),
+                          ticker_batch=self.pop.SCOPED_TICKER_BATCH),
             settings=dict(self.settings),
         )
         chunks = work_chunks(self.client, node, self.build_text, node.target, planned, self.settings)
