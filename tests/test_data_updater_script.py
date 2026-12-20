@@ -190,66 +190,6 @@ def test_the_caller_may_name_origin_main_itself(repo, spelling):
     assert _compose_calls(repo)[0]["revision"] == repo["newest"]
 
 
-def _track_in_work_folder(repo, *, merge_main: bool = True, push: bool = True) -> str:
-    """The work folder on an issue branch cut from the old main, with uncommitted work."""
-    work = repo["work"]
-    _git(work, "checkout", "-q", "--", "MARKER")
-    _git(work, "switch", "-q", "-c", "primary", "main")
-    (work / "TRACK").write_text("track\n")
-    _git(work, "add", "TRACK")
-    _git(work, "commit", "-qm", "track work")
-    if merge_main:
-        _git(work, "fetch", "-q", "origin", "main")
-        _git(work, "merge", "-q", "--no-edit", "origin/main")
-    if push:
-        _git(work, "push", "-q", "origin", "primary")
-    (work / "MARKER").write_text("uncommitted\n")
-    return _git(work, "rev-parse", "--short=7", "HEAD")
-
-
-@pytest.mark.parametrize("command, steps", [("build", 1), ("up", 2)])
-def test_the_lead_may_build_from_the_work_folders_pushed_branch(repo, command, steps):
-    """ADR 0133: staging's updater can run the work folder's branch, still from a clean export."""
-    head = _track_in_work_folder(repo)
-    result = _run(repo, command, SIGMARAIL_DATA_UPDATER_BRANCH="checkout")
-    assert result.returncode == 0, result.stderr
-
-    calls = _compose_calls(repo)
-    assert len(calls) == steps
-    for call in calls:
-        assert call["revision"] == head
-        assert call["marker"] == "main-newer", "the pushed commit, with main merged, not the uncommitted file"
-        assert call["untracked"] == "no"
-        assert not call["file"].startswith(str(repo["work"]))
-
-
-def test_a_track_that_lacks_work_on_main_is_refused(repo):
-    _track_in_work_folder(repo, merge_main=False)
-    result = _run(repo, "build", SIGMARAIL_DATA_UPDATER_BRANCH="checkout")
-    assert result.returncode == 2
-    assert "merge origin/main" in result.stderr
-    assert _compose_calls(repo) == []
-
-
-def test_an_unpushed_track_is_refused(repo):
-    _track_in_work_folder(repo)
-    work = repo["work"]
-    _git(work, "checkout", "-q", "--", "MARKER")
-    (work / "TRACK").write_text("more\n")
-    _git(work, "commit", "-qam", "not pushed")
-    result = _run(repo, "build", SIGMARAIL_DATA_UPDATER_BRANCH="checkout")
-    assert result.returncode == 2
-    assert "push it first" in result.stderr
-    assert _compose_calls(repo) == []
-
-
-def test_a_named_branch_is_refused(repo):
-    result = _run(repo, "build", SIGMARAIL_DATA_UPDATER_BRANCH="fix/goal")
-    assert result.returncode == 2
-    assert "use 'checkout'" in result.stderr
-    assert _compose_calls(repo) == []
-
-
 def test_an_unknown_revision_is_refused(repo):
     result = _run(repo, "build", SIGMARAIL_BUILD_REVISION="not-a-commit")
     assert result.returncode == 2

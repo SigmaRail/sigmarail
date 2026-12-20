@@ -44,9 +44,7 @@ commands. The SigmaRail loader also accepts mounted secret-file paths through
 ./scripts/data-updater.sh stop
 ```
 
-`build` and `up` build the image from a clean export of `origin/main`, or of the work
-folder's branch (as pushed, with `origin/main` merged in) when
-`SIGMARAIL_DATA_UPDATER_BRANCH=checkout` (ADR 0133) (`git fetch`, then
+`build` and `up` build the image from a clean export of `origin/main` (`git fetch`, then
 `git archive` into a temporary folder), never from this checkout, and stamp it with that
 commit. Whatever branch, uncommitted or untracked files the work folder holds never reach the
 updater. Both refuse while an update runs or a hold is set (#708).
