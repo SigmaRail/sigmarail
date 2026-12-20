@@ -1183,6 +1183,7 @@ class DataPopulator:
             f"    🔄 Retrying {self._table_name(sql_or_spec)} {chunk_start} to {chunk_end} "
             f"in two halves of its tickers (parts {part + 1} and {part + parts + 1} of {2 * parts})."
         )
+        self._parts_needed = max(getattr(self, '_parts_needed', 1), 2 * parts)
         try:
             for half in (part, part + parts):
                 self._work = {**outer, 'work_parts': 2 * parts, 'work_part': half}
@@ -2113,14 +2114,21 @@ class DataPopulator:
             # 3. The rows, oldest first, so a view that reads its own table finds the rows before.
             run = dataclasses.replace(spec, target=new, view_name=view)
             self._work = work
+            self._parts_needed = 1
             try:
                 if node.ranged:
                     for lo, hi in _rebuild_pieces(first, last, self.REBUILD_PIECE_MONTHS):
                         log(f"🔨 {table}: {lo} to {hi}")
-                        if not self._execute_transform_for_chunk_with_recovery(
-                            run, lo.isoformat(), hi.isoformat(), (hi - lo).days + 1, merge_table=new,
-                        ):
-                            raise _RebuildStopped()
+                        # A piece starts at the ticker parts the one before needed: later pieces
+                        # hold more history, so starting again at one part only fails again.
+                        parts = self._parts_needed if work else 1
+                        for part in range(parts):
+                            if work:
+                                self._work = {**work, 'work_parts': parts, 'work_part': part}
+                            if not self._execute_transform_for_chunk_with_recovery(
+                                run, lo.isoformat(), hi.isoformat(), (hi - lo).days + 1, merge_table=new,
+                            ):
+                                raise _RebuildStopped()
                 elif not self._execute_transform_without_params(run):
                     raise _RebuildStopped()
             finally:
