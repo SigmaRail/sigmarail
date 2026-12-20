@@ -120,6 +120,20 @@ def test_a_chunk_query_reports_no_orphans():
     assert "'orphan'" not in staleness_sql(node, _inputs()[:1], orphans=False)
 
 
+def test_a_manual_run_lists_its_pieces_without_joining_their_sources():
+    """A manual run builds every piece in its range, so its survey reads the expected pieces
+    only. The staleness query joins each piece to all its sources' pieces, which on a whole
+    per-ticker table failed on memory during a rebuild."""
+    node, inputs = _node(), _inputs()[:1]
+    sql = lineage.manual_pieces_sql(node, inputs, "period_end >= toDate('2020-01-01')")
+    assert sql.startswith("SELECT ticker, period_start, period_end, 'manual' AS cause FROM (")
+    assert lineage.expected_sql(node, inputs) in sql
+    assert sql.endswith(") WHERE period_end >= toDate('2020-01-01')")
+    assert " JOIN " not in sql.replace(lineage.expected_sql(node, inputs), "")
+    survey = lineage.survey_sql(sql, "b1", node.target, 3)
+    assert "'b1', 'daily_metrics', 3, 0, ticker, period_start, period_end, cause" in survey
+
+
 def test_the_driver_reads_a_key_condition_as_prewhere_only_on_key_columns():
     assert lineage.where_on_key(_node())  # ticker and date in the key
     assert lineage.where_on_key(replace(_node("market_breadth", "date"), keys=["date"]))

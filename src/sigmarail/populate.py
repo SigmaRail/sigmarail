@@ -2091,8 +2091,7 @@ class DataPopulator:
             node = driver.nodes[0]
             survey = lineage.next_round(driver.client, driver.build_text, table)
             everything = "period_end >= toDate('1900-01-01')"
-            driver._survey(node, lineage.staleness_sql(node, driver._inputs(node), restrict=everything, all_rows=True),
-                           survey, "manual")
+            driver._survey(node, lineage.manual_pieces_sql(node, driver._inputs(node), everything), survey)
             where = lineage.work_where(driver.build_text, table, survey)
             first, last, pieces = client.query(
                 f"SELECT min(period_start), max(period_end), count() FROM lineage_work FINAL WHERE {where}"

@@ -436,6 +436,18 @@ def staleness_sql(
     return "WITH " + ", ".join(ctes) + " " + body
 
 
+def manual_pieces_sql(node: Node, inputs: Sequence[SourceInput], restrict: str) -> str:
+    """The pieces a manual run or a rebuild builds: the node's expected pieces under ``restrict``.
+
+    Rows are ``(ticker, period_start, period_end, cause)``. Such a run builds every piece
+    whatever its state, so it has no use for :func:`staleness_sql`, which joins each piece to
+    all its sources' pieces: on a whole per-ticker table that join read 100 million rows and
+    failed on memory, for a result nothing read.
+    """
+    return (f"SELECT ticker, period_start, period_end, 'manual' AS cause "
+            f"FROM ({expected_sql(node, inputs)}) WHERE {restrict}")
+
+
 def query_staleness(client, node: Node, inputs: Sequence[SourceInput], settings=None, **options) -> List[tuple]:
     sql = staleness_sql(node, inputs, **options)
     return client.query(sql, settings={**dict(settings or {}), **QUERY_SETTINGS}).result_rows
@@ -928,7 +940,7 @@ class Driver:
             if tickers:
                 # A few tickers the person typed on the command line.
                 where += f" AND ticker IN ({_in_list(tickers)})"
-            self._survey(node, staleness_sql(node, inputs, restrict=where, all_rows=True), survey, "manual")
+            self._survey(node, manual_pieces_sql(node, inputs, where), survey)
             counts = work_counts(self.client, self.build_text, node.target, survey)
         result.counts = counts
         self.log(f"🧱 {node.target}: {summarise(counts)}")
