@@ -1958,10 +1958,11 @@ class DataPopulator:
         its own table reads the new one. The old table is not touched until the new one is
         complete; then its build state is cleared, the two are exchanged, the old rows stay as
         ``<table>_before_rebuild`` until the next rebuild of that table, and the rebuilt pieces
-        are recorded in ``build_state`` (ADR 0068 rule 7). A table that fails stops the run: it
-        and the tables after it are left as they were, the tables before it stay swapped in, and
-        stored screens are refreshed for those. Everything runs under the populate lock, the
-        schema load (``schema``) included. Returns the exit code.
+        are recorded in ``build_state`` (ADR 0068 rule 7). A table that fails stops the run: the
+        tables after it are not touched, and the tables before it stay swapped in; a failure
+        during or after the swap can clear the failed table's build state or leave its new table
+        in use. Stored screens are refreshed for every table swapped in. Everything runs under
+        the populate lock, the schema load (``schema``) included. Returns the exit code.
         """
         wanted = list(dict.fromkeys(tables))
         for refused, one, several in (
@@ -2173,7 +2174,8 @@ class DataPopulator:
             if table in swapped:
                 raise
             logger.exception("Rebuild of %s failed", table)
-            log(f"❌ {table}: the rebuild failed, so the table and its build state are unchanged. "
+            log(f"❌ {table}: the rebuild failed and no rows were lost. If {new} still exists, "
+                f"check it before rebuilding again. "
                 f"ClickHouse said: {populate_retry.first_line(exc)}")
             return False
         finally:
@@ -2186,7 +2188,8 @@ class DataPopulator:
         except Exception as exc:
             logger.exception("Recording the rebuild of %s failed", table)
             log(f"❌ {table}: swapped in, but its build state was not recorded, so the next populate "
-                f"would build all of it again. Run the rebuild again. "
+                f"would build all of it again. Running the rebuild again replaces {before}, "
+                f"so copy any rows you need from it first. "
                 f"ClickHouse said: {populate_retry.first_line(exc)}")
             return False
         log(f"✅ {table}: rebuilt and recorded")
@@ -2817,7 +2820,7 @@ def _main(run: Dict[str, Any]) -> int:
         'then swap it in. '
         'The old rows stay as <table>_before_rebuild until the next rebuild of that table.'
     ))
-    parser.add_argument('--force-refresh', action='store_true', help='(Optional) Ignore upstream freshness checks and process exactly the requested date range without requiring --rebuild.')
+    parser.add_argument('--force-refresh', action='store_true', help='(Optional) Ignore upstream freshness checks and process exactly the requested date range.')
     parser.add_argument('--register-views', action='store_true', help='Register all xform_* transform views and exit (no population).')
     parser.add_argument(
         '--plan',

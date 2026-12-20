@@ -52,12 +52,14 @@ The old table stays readable until the new one is complete. The run prints both
 tables' key counts, swaps the new table in and records its pieces as built. The
 old rows stay as `<table>_before_rebuild` until the next rebuild of that table.
 Tables are rebuilt one after another in the order populate builds them. When one
-fails, it and the tables after it are left as they were, while the tables before
-it stay swapped in, and stored screens are refreshed for those. A new table with
-no rows never replaces an old one that has some. If `<table>_rebuild` already
-exists, the rebuild is refused, since it may hold the only copy of older rows:
-check it and drop it first. Loaded data and point-in-time snapshot tables are
-refused.
+fails, the run stops: the tables after it are not touched, and the tables before
+it stay swapped in. Read the failure message for the failed table's state, since
+a failure during or after the swap can clear its build state or leave the new
+table in use. Stored screens are refreshed for every table swapped in. A new
+table with no rows never replaces an old one that has some. If `<table>_rebuild`
+already exists, the rebuild is refused, since it may hold the only copy of older
+rows: check it and drop it first. Loaded data and point-in-time snapshot tables
+are refused.
 
 Provider ingestion is a separate operation from schema installation. This
 SigmaRail release packages the schema contracts; loader consolidation is in progress.
