@@ -1119,9 +1119,23 @@ class Driver:
         A DELETE is a mutation over the table's parts even when it matches nothing (about
         30 s a chunk on daily_prices), and a rebuilt chunk usually leaves nothing to delete.
         """
+        self._delete_in_partitions(node, where)
+
+    def _delete_in_partitions(self, node: Node, where: str) -> None:
+        """``DELETE ... WHERE where``, sent once for each partition that holds a matching row.
+
+        A DELETE without a partition runs over every part of the table, and a subquery in its
+        condition is built again for each one: 109 s a delete on daily_metrics_derived's 2,500
+        parts, where the same condition counts in 0.18 s (#1308). An unpartitioned table has
+        the one partition ``all``.
+        """
         target = quote_identifier(node.target)
-        if self.client.query(f"SELECT count() FROM {target} WHERE {where}", settings=dict(self.settings)).result_rows[0][0]:
-            self.client.command(f"DELETE FROM {target} WHERE {where}")
+        partitions = self.client.query(
+            f"SELECT DISTINCT _partition_id FROM {target} WHERE {where} ORDER BY _partition_id",
+            settings=dict(self.settings),
+        ).result_rows
+        for (partition,) in partitions:
+            self.client.command(f"DELETE FROM {target} IN PARTITION ID {quote_string(str(partition))} WHERE {where}")
 
     def _written_range(self, node: Node, chunk: Chunk) -> Chunk:
         """The chunk, widened to the whole piece of any row this run wrote before its start."""
@@ -1158,7 +1172,7 @@ class Driver:
                             f"(SELECT ticker, period_start {orphans})")
                 else:
                     cond = f"{day} IN (SELECT period_start {orphans})"
-            self.client.command(f"DELETE FROM {quote_identifier(node.target)} WHERE {cond}")
+            self._delete_in_partitions(node, cond)
         state = f"`table` = {quote_string(node.target)} AND kind = {quote_string(node.kind)}"
         # The orphans' state rows and any of the same ticker whose period overlaps one (a month
         # inside a merged year): ClickHouse selects them with a join on the work rows.
