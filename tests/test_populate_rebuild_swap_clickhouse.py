@@ -17,7 +17,8 @@ without a populate, so the stored EMAs are those of the old closes. ``rebuild_an
 * rebuilds several tables in schedule order, the later reading the earlier, and refreshes
   stored screens for those swapped in even when a later one fails;
 * runs through ``sigmarail-populate --rebuild --metrics <tables>`` with its exit codes;
-* splits a piece by ticker hash when it runs out of memory or the server drops the connection;
+* splits a piece by ticker hash when it runs out of memory or the server drops the connection,
+  and starts each later piece at the ticker parts the one before needed;
 * holds the populate lock from before the schema load;
 * drops, with the swap, a column the schema no longer declares (#1066), while drift in a table
   it does not rebuild still stops the schema load.
@@ -324,7 +325,8 @@ def test_a_piece_that_runs_out_of_memory_or_loses_the_server_is_split_by_ticker(
 
     assert pop.rebuild_and_swap(["ema_daily"]) == 0
 
-    assert pop.client.inserts == [(1, 0), (1, 0), (2, 0), (2, 1), (1, 0), (1, 0), (1, 0)]
+    # The second quarter fails whole and runs in two parts; the quarters after it start at two.
+    assert pop.client.inserts == [(1, 0), (1, 0), (2, 0), (2, 1), (2, 0), (2, 1), (2, 0), (2, 1), (2, 0), (2, 1)]
     assert len(fresh) == (1 if fault == "connection" else 0)
     for ticker, restated in (("AAA", False), ("SPL", True)):
         _assert_full_recompute(db, ticker, restated, pop.build_id)
