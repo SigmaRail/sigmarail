@@ -1158,20 +1158,27 @@ class Driver:
         self._delete_in_partitions(node, where)
 
     def _delete_in_partitions(self, node: Node, where: str) -> None:
-        """``DELETE ... WHERE where``, sent once for each partition that holds a matching row.
+        """``DELETE ... WHERE where`` as one statement, named to its partition when the matching
+        rows are all in one; nothing is sent when no row matches.
 
         A DELETE without a partition runs over every part of the table, and a subquery in its
         condition is built again for each one: 109 s a delete on daily_metrics_derived's 2,500
-        parts, where the same condition counts in 0.18 s (#1308). An unpartitioned table has
-        the one partition ``all``.
+        parts, where the same condition counts in 0.18 s (#1308); named to one partition it
+        reads only that partition's parts. Each DELETE is also a mutation of its own that the
+        server waits for, about 2 s even on a small table, so a delete over several partitions
+        is not split into one a partition: 48 of them took 101 s where one took 5 s, and that
+        ran the lineage tests past CI's limit (#1308). An unpartitioned table has the one
+        partition ``all``.
         """
         target = quote_identifier(node.target)
         partitions = self.client.query(
-            f"SELECT DISTINCT _partition_id FROM {target} WHERE {where} ORDER BY _partition_id",
+            f"SELECT DISTINCT _partition_id FROM {target} WHERE {where} LIMIT 2",
             settings=dict(self.settings),
         ).result_rows
-        for (partition,) in partitions:
-            self.client.command(f"DELETE FROM {target} IN PARTITION ID {quote_string(str(partition))} WHERE {where}")
+        if not partitions:
+            return
+        scope = f" IN PARTITION ID {quote_string(str(partitions[0][0]))}" if len(partitions) == 1 else ""
+        self.client.command(f"DELETE FROM {target}{scope} WHERE {where}")
 
     def _written_range(self, node: Node, chunk: Chunk) -> Chunk:
         """The chunk, widened to the whole piece of any row this run wrote before its start."""

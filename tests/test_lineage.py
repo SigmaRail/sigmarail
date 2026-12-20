@@ -161,7 +161,7 @@ def test_the_stamp_sends_its_chunk_condition_as_prewhere_on_a_key():
 
 def _leftovers(node):
     """The rows a chunk's delete removes, and the statements sent: the partitions holding a
-    matching row, then one delete per partition; first with no partition found, then two."""
+    matching row, then the delete; with no partition found, then one, then two."""
     sent = []
 
     class Client:
@@ -178,7 +178,7 @@ def _leftovers(node):
     driver = object.__new__(lineage.Driver)
     driver.settings, driver.build_id = {}, "7"
     rows = driver._not_rewritten(node, "W")
-    for partitions in ((), ("202401", "202402")):
+    for partitions in ((), ("202401",), ("202401", "202402")):
         driver.client = Client(partitions)
         driver._delete_rows(node, rows)
     return rows, sent
@@ -187,11 +187,11 @@ def _leftovers(node):
 def test_a_plain_merge_tree_deletes_every_row_an_earlier_build_wrote():
     rows, sent = _leftovers(_node())
     assert rows == "W AND build_id != 7"
-    find = f"SELECT DISTINCT _partition_id FROM `daily_metrics` WHERE {rows} ORDER BY _partition_id"
-    # No partition holds a row: no delete is sent. Otherwise one delete per partition (#1308).
-    assert sent == [find, find,
-                    f"DELETE FROM `daily_metrics` IN PARTITION ID '202401' WHERE {rows}",
-                    f"DELETE FROM `daily_metrics` IN PARTITION ID '202402' WHERE {rows}"]
+    find = f"SELECT DISTINCT _partition_id FROM `daily_metrics` WHERE {rows} LIMIT 2"
+    # No partition holds a row: no delete is sent. One: the delete names it. Two: one delete
+    # over the table, never one a partition, each a mutation the server waits for (#1308).
+    assert sent == [find, find, f"DELETE FROM `daily_metrics` IN PARTITION ID '202401' WHERE {rows}",
+                    find, f"DELETE FROM `daily_metrics` WHERE {rows}"]
 
 
 def test_a_replacing_target_deletes_only_keys_this_run_did_not_write():

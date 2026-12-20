@@ -1,8 +1,11 @@
-"""The driver's deletes name the partitions they touch and delete the same rows (#1308).
+"""The driver's deletes name their partition when there is one, are one mutation however many
+partitions they touch, and delete the same rows (#1308).
 
 A DELETE without a partition ran over all 2,500 parts of daily_metrics_derived, building its
-NOT IN subquery once a part: 109 s a delete. Each test here deletes from a synthetic monthly
-partitioned table and an unpartitioned one, and checks the rows left, row by row.
+NOT IN subquery once a part: 109 s a delete. One DELETE a partition instead was one mutation
+each, about 2 s apiece even here, and ran the lineage tests past CI's 45 minutes. Each test
+deletes from a synthetic monthly partitioned table and an unpartitioned one, and checks the
+rows left, row by row, and the statements and mutations sent.
 """
 
 from __future__ import annotations
@@ -92,29 +95,47 @@ def _left(client, name):
     return client.query(f"SELECT ticker, date, build_id FROM {name} ORDER BY ticker, date, build_id").result_rows
 
 
-@pytest.mark.parametrize("partitioned, deletes", [
-    (True, [f"DELETE FROM `t` IN PARTITION ID '{p}' WHERE " for p in ("202401", "202402", "202403")]),
-    (False, ["DELETE FROM `t` IN PARTITION ID 'all' WHERE "]),
+def _mutations(client, name):
+    """The mutations the server was sent for table ``name``: one for each DELETE."""
+    return client.query(
+        "SELECT count() FROM system.mutations WHERE database = currentDatabase() AND table = {t:String}",
+        parameters={"t": name},
+    ).result_rows[0][0]
+
+
+A_REWRITTEN = [("A", date(2024, 1, 2), 3), ("A", date(2024, 1, 2), 7)]
+
+
+@pytest.mark.parametrize("partitioned, since, delete, left", [
+    # Older rows in three months: one DELETE over the table, not one a month.
+    (True, "2024-01-01", "DELETE FROM `t` WHERE ", A_REWRITTEN + [("C", date(2024, 3, 4), 7)]),
+    # Only March holds an older row (B's 2024-03-01): the DELETE names that partition.
+    (True, "2024-03-01", "DELETE FROM `t` IN PARTITION ID '202403' WHERE ",
+     A_REWRITTEN + [("A", date(2024, 2, 5), 3), ("B", date(2024, 1, 9), 3), ("C", date(2024, 3, 4), 7)]),
+    (False, "2024-01-01", "DELETE FROM `t` IN PARTITION ID 'all' WHERE ", A_REWRITTEN + [("C", date(2024, 3, 4), 7)]),
 ])
-def test_a_chunk_delete_removes_the_same_rows_one_partition_at_a_time(client, partitioned, deletes):
+def test_a_chunk_delete_is_one_mutation_and_removes_the_same_rows(client, partitioned, since, delete, left):
     _table(client, "t", partitioned)
     sent = []
     driver = _driver(client, sent)
     node = _node("t")
-    # Every older row goes but A's 2024-01-02, which this run rewrote: the merge replaces it.
-    driver._delete_rows(node, driver._not_rewritten(node, "date >= '2024-01-01'"))
-    assert _left(client, "t") == [("A", date(2024, 1, 2), 3), ("A", date(2024, 1, 2), 7), ("C", date(2024, 3, 4), 7)]
-    assert [s[: len(d)] for s, d in zip(sent, deletes)] == deletes and len(sent) == len(deletes)
+    # Every older row from ``since`` goes but A's 2024-01-02, which this run rewrote: the merge
+    # replaces it.
+    driver._delete_rows(node, driver._not_rewritten(node, f"date >= '{since}'"))
+    assert _left(client, "t") == left
+    assert len(sent) == 1 and sent[0].startswith(delete), sent
+    assert _mutations(client, "t") == 1
     # Run again: nothing matches, so nothing is sent.
-    driver._delete_rows(node, driver._not_rewritten(node, "date >= '2024-01-01'"))
-    assert len(sent) == len(deletes)
+    driver._delete_rows(node, driver._not_rewritten(node, f"date >= '{since}'"))
+    assert len(sent) == 1 and _mutations(client, "t") == 1
 
 
-@pytest.mark.parametrize("partitioned, deletes", [
-    (True, ["DELETE FROM `t` IN PARTITION ID '202401' WHERE ", "DELETE FROM `t` IN PARTITION ID '202403' WHERE "]),
-    (False, ["DELETE FROM `t` IN PARTITION ID 'all' WHERE "]),
+@pytest.mark.parametrize("partitioned, delete", [
+    # The orphans' rows are in January and March: one DELETE over the table.
+    (True, "DELETE FROM `t` WHERE "),
+    (False, "DELETE FROM `t` IN PARTITION ID 'all' WHERE "),
 ])
-def test_an_orphan_delete_removes_the_same_rows_one_partition_at_a_time(client, partitioned, deletes):
+def test_an_orphan_delete_is_one_mutation_and_removes_the_same_rows(client, partitioned, delete):
     _table(client, "t", partitioned)
     client.command("TRUNCATE TABLE lineage_work")
     # Two orphan date pieces of round 1, and one of another round that must stay.
@@ -136,4 +157,5 @@ def test_an_orphan_delete_removes_the_same_rows_one_partition_at_a_time(client, 
         ("A", date(2024, 2, 5), 3), ("B", date(2024, 3, 1), 3),
     ]
     targets = [s for s in sent if s.startswith("DELETE FROM `t`")]
-    assert [s[: len(d)] for s, d in zip(targets, deletes)] == deletes and len(targets) == len(deletes)
+    assert len(targets) == 1 and targets[0].startswith(delete), targets
+    assert _mutations(client, "t") == 1
