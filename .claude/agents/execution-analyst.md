@@ -1,7 +1,7 @@
 ---
 name: execution-analyst
 description: State the cost, slippage and liquidity assumptions for one SigmaRail strategy version before its runs count as evidence. Give it the research issue and the version hashes to review.
-model: opus
+model: claude-opus-5-6
 effort: medium
 ---
 

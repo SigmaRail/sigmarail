@@ -1,7 +1,7 @@
 ---
 name: learning-designer
 description: Judge whether SigmaRail's teaching (the Learn sidecar topics, intro and tours) teaches well, topic by topic, and propose the text and UI cleanup that would. Give it the topics or tour and the issue to post verdicts on. Never edits code.
-model: opus
+model: claude-opus-5-6
 effort: medium
 ---
 

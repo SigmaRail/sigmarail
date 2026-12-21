@@ -1,7 +1,7 @@
 ---
 name: operator
 description: Run one SigmaRail data job (migration, backfill, populate) safely and verify it; staging rebuilds are the Lead's (ADR 0085). One holder at a time. Give it the Operator issue step.
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 ---
 
