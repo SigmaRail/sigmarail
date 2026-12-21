@@ -7,13 +7,23 @@
 - **Cost:** two tables and three columns. `volume_shape_5m` holds a few hundred rows per version. `price_5m_volume_correction` holds one row per ticker and session before the ADR 0116 cutover, about 20 to 28 million rows for 2000 to 2015. `price_5m` gains `volume_vendor`, `volume_basis` and `volume_shape_version`. A Sharadar restatement of a session's daily volume rebuilds that ticker's piece; switching the current shape version rebuilds every MarketParquet session before the cutover and the tables built on them (rule 8). Build time is measured with ADR 0116 rule 9. Two read-only measurement queries are added under `docs/research/`.
 - **Owner decision, 2026-12-13:** the corrected volume is written into `price_5m` by the same build that applies the split adjustment (ADR 0116 rule 5), not computed on read. The raw vendor bars stay unchanged in `ext_price_5m`, and every indicator and metric table reads only `price_5m`.
 
+## Review, 2026-12-20
+
+The review recommends closing this record and keeping one line in 0116: the vendor's volume stays as delivered, and `source` marks the measure. Open owner question: close this record?
+
+- **Rule 2 as first written broke two rules.** It wrote an estimate into `volume` and moved the vendor's fact to a coined column, `volume_vendor`. A fact must not be replaced by an estimate under the fact's name (principles 3 and 4), and a source field keeps the source's name (0021). Rule 2 is revised below. This reverses the header's owner decision of 2026-12-13 on where the estimate is written, so it is the owner's to confirm.
+- **The shape matters only for 2014 and 2015,** by this record's own Why.
+- **The fit.** It needs the overlap years from 2016. Those bars were loaded on 2026-12-15 ([#1192](https://github.com/SigmaRail/sigmarail/issues/1192)); the fit and its holdout have not been run, so no shape exists.
+- **Cost.** 20 to 28 million correction rows, and a rebuild of every session before the cutover for each new shape version.
+
 ## Decision
 
 1. **Scope.** The correction applies to MarketParquet bars in `price_5m`, which under ADR 0116 rule 2 are the sessions before the cutover (2016-01-04). Alpaca's consolidated-feed bars are already consolidated volume and are never corrected. If the cutover moves, the scope moves with it.
 
-2. **The build writes the corrected volume into `price_5m`, with the vendor's beside it.** One build of `price_5m` (ADR 0116 rules 3, 5 and 11) takes each bar as traded, applies the volume correction, then applies the split ratio, and writes:
-   - `volume`: consolidated volume, the bar's traded volume × m (rule 4), then ÷ `split_ratio`. For Alpaca bars m = 1.
-   - `volume_vendor`: the bar's traded volume as the vendor measured it, ÷ the same `split_ratio`. For Alpaca bars it equals `volume`.
+2. **The vendor's `volume` stays `volume`; the estimate gets its own column (revised by the review of 2026-12-20).** One build of `price_5m` (ADR 0116 rules 3, 5 and 11) takes each bar as traded, applies the split ratio, and writes:
+   - `volume`: the bar's traded volume as the vendor measured it, ÷ `split_ratio`. It is the source's field under the source's name, never an estimate.
+   - `volume_consolidated_est`: the estimate, the bar's traded volume × m (rule 4), then ÷ the same `split_ratio`. NULL where no estimate exists (`mp_uncorrected`); for consolidated-feed bars it equals `volume`. The name is a proposal: it must say "estimate" and is settled before acceptance.
+   - The first draft wrote the estimate into `volume` and the vendor's value into `volume_vendor`. Wherever rules 8 to 11, Consequences and the tests below say `volume` for the corrected value, read the estimate column; where they say `volume_vendor`, read `volume`. A reader that wants the estimate asks for it by name.
    - `volume_basis`: `sip`, `mp_shape`, `mp_uniform` or `mp_uncorrected`.
    - `volume_shape_version`: the shape version that produced m, or NULL for `sip` rows.
 
@@ -89,7 +99,7 @@ MarketParquet documents that its intraday bars leave out some trades. Its [OHLCV
 
 Spreading by slot follows the owner's idea. The missing shares are unlikely to sit in proportion to the shares MarketParquet kept: odd lots, off-exchange prints and the auction each have their own time of day. The close bar in particular holds the auction (7,984,020 of AAPL's shares on 2024-01-03, per the same page). The overlap with Alpaca's consolidated bars measures that directly, so nothing is assumed about which conditions were dropped.
 
-Under ADR 0116 the shape matters only for 2014 and 2015, and the gap is small before 2014. The correction is still worth its two tables and three columns. Without it, every volume window and threshold that reaches back across 2016-01-04 mixes two measures. The same rules also hold if the cutover moves.
+Under ADR 0116 the shape matters only for 2014 and 2015, and the gap is small before 2014. The first draft judged the correction still worth its two tables and three columns; the review of 2026-12-20 does not (see Review). Without it, every volume window and threshold that reaches back across 2016-01-04 mixes two measures. The same rules also hold if the cutover moves.
 
 Alternatives:
 
@@ -116,7 +126,7 @@ Alternatives:
   - a rerun with unchanged inputs writes the same rows and fingerprints.
 - **Docs:** `docs/architecture/data-sources.md` (Five-minute bars) and `INTRADAY_BARS.md` gain the two volume columns and rule 9's table.
 - **Forbidden:** writing to `ext_price_5m` from the build; writing a corrected value into `volume_vendor`; summing bars for a daily volume; using `volume` to study the intraday distribution before the cutover; applying a shape version that failed rule 7's gate; switching the shape version outside a full rebuild of the affected pieces.
-- **Order of work:** the shape cannot be fitted on the years it is meant for until the #1192 backfill loads Alpaca's bars from 2016. Until then, only the uniform method and a fit on 2024-10-31 to 2026-11-27 are possible, and that fit's holdout reads only recent years.
+- **Order of work:** the shape is fitted on the overlap years from 2016. Those bars were loaded on 2026-12-15 (#1192). The fit and the holdout of rule 7 have not been run; until they are, only the uniform method exists.
 
 ## Open questions
 
