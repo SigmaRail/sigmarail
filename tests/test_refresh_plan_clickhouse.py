@@ -103,6 +103,7 @@ def _populator(client):
     pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None  # keep the isolated client
     pop._refresh_screens = lambda: None  # no stored screens in this database
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     return pop
 
 

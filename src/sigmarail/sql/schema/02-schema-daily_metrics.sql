@@ -107,7 +107,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics (
     atr_21,
     atr_14_pct
 )
-COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","grain":"ticker","lookback":350,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","closeunadj"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj","closeunadj"],"daily_price_sequence":["trade_day_num"]}}'
+COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","tickers","security_type_map","actions","sfp","daily_price_sequence"],"chunk_size":"1w","grain":"ticker","lookback":350,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj","closeunadj"],"tickers":["ticker","category","siccode"],"sfp":["open","high","low","close","volume","closeadj","closeunadj"],"daily_price_sequence":["trade_day_num"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 -- This CTE is the core of the new, scalable lookback logic.
 -- It uses the global daily_price_sequence to determine the exact start date
@@ -170,8 +170,9 @@ price_data_with_adjustments AS (
             p.closeadj,
             p.closeunadj
         FROM sep AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
         SELECT
@@ -185,8 +186,9 @@ price_data_with_adjustments AS (
             p.closeadj,
             p.closeunadj
         FROM sfp AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN (SELECT start_date FROM lookback_start_date) AND toDate({chunk_end_date:String})
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     ) p
     -- Join with the global trade day sequence (trade_day_num).

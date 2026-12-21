@@ -55,7 +55,7 @@ CREATE VIEW IF NOT EXISTS xform_mry (
     ebitdamargin,
     lastupdated
 )
-COMMENT '{"order":14,"target":"mry","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRY","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","dps","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"]}}'
+COMMENT '{"order":14,"target":"mry","sources":["sf1","tickers","security_type_map","actions"],"chunk_size":"6m","sf1_dimension":"MRY","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","dps","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 SELECT
     s1.ticker,
@@ -64,5 +64,7 @@ SELECT
     s1.epsdil, s1.fcf, s1.dps, s1.grossmargin, s1.netmargin, s1.ebitdamargin,
     now() AS lastupdated
 FROM sf1 s1 FINAL
+INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = s1.ticker
 WHERE s1.dimension = 'MRY'
+  AND (g.gate_from IS NULL OR s1.calendardate < g.gate_from OR s1.calendardate >= g.gate_to)
   AND s1.calendardate BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};

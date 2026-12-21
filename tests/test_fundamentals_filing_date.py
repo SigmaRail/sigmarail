@@ -8,8 +8,10 @@ import re
 import pytest
 
 from tests.support.fundamentals_local import SCHEMA, SF1_DDL, fill, needs_local, rows, sf1_row
+from tests.support.ticker_gate import gate_sql
 
 AS_REPORTED = {"arq": "10-schema-arq.sql", "ary": "11-schema-ary.sql", "art": "174-schema-art.sql"}
+GATE_SOURCES = ["tickers", "security_type_map", "actions"]  # the ticker gate's own sources (ADR 0135)
 
 
 def _config(file_name: str) -> dict:
@@ -285,7 +287,8 @@ def _ary_derived(extra=(), skip=(), columns="date, datekey, reportperiod, filing
 
 def test_ary_derived_reads_only_its_own_dimension():
     config = _config(ARY_DERIVED)
-    assert config["sources"] == ["ary"] and set(config["reads"]) == {"ary"}
+    # Its own dimension, and the ticker gate it joins (ADR 0135).
+    assert config["sources"] == ["ary", *GATE_SOURCES] and set(config["reads"]) == {"ary", *GATE_SOURCES}
     assert config["lookahead_sessions"] == 0
     text = (SCHEMA / ARY_DERIVED).read_text(encoding="utf-8")
     assert "_rank" not in text, "the ranks are in ary_derived_restated (ADR 0105 rule 5)"
@@ -343,7 +346,8 @@ def _art_derived(quarters, columns):
 
 def test_art_derived_reads_only_its_own_dimension():
     config = _config(ART_DERIVED)
-    assert config["sources"] == ["art"] and set(config["reads"]) == {"art"}
+    # Its own dimension, and the ticker gate it joins (ADR 0135).
+    assert config["sources"] == ["art", *GATE_SOURCES] and set(config["reads"]) == {"art", *GATE_SOURCES}
     text = (SCHEMA / ART_DERIVED).read_text(encoding="utf-8")
     view = text[text.index("CREATE VIEW"):]
     assert "_rank" not in view and "cash_posture_disagree" not in view and "mrt_derived" not in view
@@ -378,8 +382,9 @@ def test_art_derived_a_missing_quarter_leaves_its_comparisons_unknown():
 # --- rule 5: the restated ranks keep today's calendar-period values --------------
 
 TICKERS_DDL = (
-    "CREATE TABLE tickers (`table` String, ticker String, name String DEFAULT ticker, sector String, industry String, lastupdated DateTime DEFAULT now()) "
-    "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);\n"
+    "CREATE TABLE tickers (`table` String, ticker String, name String DEFAULT ticker, sector String, industry String, "
+    "category String DEFAULT '', siccode String DEFAULT '', lastupdated DateTime DEFAULT now()) "
+    "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);\n" + gate_sql(admit_all=True) +
     "INSERT INTO tickers (`table`, ticker, sector, industry) VALUES "
     "('SEP', 'AAA', 'Tech', 'Software'), ('SEP', 'BBB', 'Tech', 'Software'), ('SEP', 'CCC', 'Tech', 'Software');\n"
 )

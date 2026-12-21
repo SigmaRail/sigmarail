@@ -26,6 +26,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.ticker_gate import gate_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -58,7 +59,7 @@ def _create_table(name: str) -> str:
 
 
 def _world() -> str:
-    sql = ";\n".join(_create_table(name) for name in SOURCES) + ";\n"
+    sql = ";\n".join(_create_table(name) for name in SOURCES) + ";\n" + gate_sql(admit_all=True)
     for name in TRANSFORMS:
         sql += (SCHEMA / name).read_text() + "\n"
     sql += "INSERT INTO tickers (`table`,permaticker,ticker,name,sector,industry,lastupdated) VALUES " + ",".join(

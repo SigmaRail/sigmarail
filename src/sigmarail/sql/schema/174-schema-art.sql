@@ -74,7 +74,7 @@ CREATE VIEW IF NOT EXISTS xform_art (
     capex_abs,
     lastupdated
 )
-COMMENT '{"order":15,"target":"art","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"ART","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"sf1":["date","reportperiod","calendardate","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"]}}'
+COMMENT '{"order":15,"target":"art","sources":["sf1","tickers","security_type_map","actions"],"chunk_size":"6m","sf1_dimension":"ART","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"sf1":["date","reportperiod","calendardate","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 -- One row per SF1 ART row, keyed on its filing date (ADR 0105 rule 1). A later filing of the
 -- same period is a second row and never overwrites the first. A row filed before its period
@@ -109,7 +109,9 @@ SELECT
     abs(capex) AS capex_abs,
     now() AS lastupdated
 FROM sf1 FINAL
+INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = sf1.ticker
 WHERE dimension = 'ART'
+  AND (g.gate_from IS NULL OR sf1.date < g.gate_from OR sf1.date >= g.gate_to)
   AND date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
   AND calendardate <= toDate({chunk_end_date:String}) + INTERVAL 1 YEAR
   AND date >= reportperiod;

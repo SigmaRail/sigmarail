@@ -55,6 +55,7 @@ from sigmarail import fingerprints
 from sigmarail import lineage
 from sigmarail import populate_retry
 from sigmarail import populate_runs
+from sigmarail import ticker_gate
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
     PendingPlan,
@@ -1845,6 +1846,7 @@ class DataPopulator:
                 self._verify_screener_price_tech_coverage(
                     end_date, tickers=getattr(self, '_manual_scope', None)
                 )
+            self._check_ticker_gate()
             self._refresh_screens()
 
             logger.info("Metrics population process finished.")
@@ -1945,6 +1947,7 @@ class DataPopulator:
         self._warn_on_empty_targets(specs)
         if any(spec.target == 'screener_price_tech_daily' for spec in specs):
             self._verify_screener_price_tech_coverage(end_date, tickers=getattr(self, '_manual_scope', None))
+        self._check_ticker_gate()
         self._refresh_screens()
         logger.info("Metrics population process finished (lineage).")
         return True
@@ -2671,6 +2674,18 @@ class DataPopulator:
                 f"expected_tickers={int(expected)}, actual_tickers={int(actual)}, "
                 f"missing_tickers={int(missing)}, extra_tickers={int(extra)}"
             )
+
+    def _check_ticker_gate(self) -> None:
+        """Report the ticker gate and fail the run when a derived table holds what it excludes.
+
+        ADR 0135 rules 4, 5 and 8: the report lists tickers with no ticker-list entry, categories
+        the mapping does not name and every shell window; the guard counts held-out tickers and
+        rows in a shell window in every derived table, and any count above zero fails the run.
+        """
+        targets = {spec.target for spec in discover_transform_specs(modules=self.modules) if spec.target}
+        message = ticker_gate.report_and_guard(self.client, targets)
+        if message:
+            raise RuntimeError(message)
 
     def _warn_on_empty_targets(self, sql_files: List[Path]) -> None:
         """Warn when a processed transform's target table has zero rows.

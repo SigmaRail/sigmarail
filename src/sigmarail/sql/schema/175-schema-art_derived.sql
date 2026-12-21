@@ -55,17 +55,19 @@ CREATE VIEW IF NOT EXISTS xform_art_derived (
     cash_posture,
     lastupdated
 )
-COMMENT '{"order":22,"target":"art_derived","sources":["art"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"art":["date","reportperiod","calendardate","revenue","fcf","ncfo","capex","depamor","capex_abs"]}}'
+COMMENT '{"order":22,"target":"art_derived","sources":["art","tickers","security_type_map","actions"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"art":["date","reportperiod","calendardate","revenue","fcf","ncfo","capex","depamor","capex_abs"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 -- Every filing, up to the chunk's end, of the tickers that filed in the chunk.
 filings AS (
     SELECT
-        ticker, date AS filed, reportperiod, calendardate,
+        art.ticker AS ticker, art.date AS filed, reportperiod, calendardate,
         toYear(calendardate) * 4 + toQuarter(calendardate) AS quarter,
         tuple(revenue, fcf, ncfo, capex, depamor, capex_abs) AS reported
     FROM art FINAL
-    WHERE date <= toDate({chunk_end_date:String})
+    INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = art.ticker
+    WHERE art.date <= toDate({chunk_end_date:String})
+      AND (g.gate_from IS NULL OR art.date < g.gate_from OR art.date >= g.gate_to)
       AND ticker IN (
           SELECT ticker FROM art FINAL
           WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})

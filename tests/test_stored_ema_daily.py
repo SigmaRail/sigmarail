@@ -32,6 +32,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.ticker_gate import gate_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -83,7 +84,8 @@ def _tables_ddl() -> str:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return ";\n".join(wanted + [sequence]) + ";\n" + (SCHEMA / "212-schema-ema_daily.sql").read_text() + "\n"
+    return (";\n".join(wanted + [sequence]) + ";\n" + gate_sql(admit_all=True)
+            + (SCHEMA / "212-schema-ema_daily.sql").read_text() + "\n")
 
 
 #: The chunk the scoped views read their tickers from (ADR 0127): every ticker, numbered 1.

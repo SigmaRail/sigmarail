@@ -43,6 +43,7 @@ from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import parse_transform
 from tests.test_ema_state_table import reference
 from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import gate_statements
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -147,7 +148,8 @@ def db(sigmarail_clickhouse_service, tmp_path, monkeypatch):
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
     state = [*split_sql_statements((SCHEMA / "000-schema-lineage_work.sql").read_text()),
              *split_sql_statements((SCHEMA / "211-schema-build_state.sql").read_text())]
-    for statement in [*tables, sequence, *state, *split_sql_statements(DAILY.read_text())]:
+    gate = [s.strip().rstrip(";") for s in gate_statements(admit_all=True)]
+    for statement in [*tables, *gate, sequence, *state, *split_sql_statements(DAILY.read_text())]:
         client.command(statement)
     client.command("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
                    "('SEP','1','AAA',now()),('SEP','2','SPL',now())")

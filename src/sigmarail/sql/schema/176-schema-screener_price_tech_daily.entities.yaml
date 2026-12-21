@@ -86,7 +86,7 @@ entities:
   kind: concept
   title: Security type (category)
   unit: text
-  definition: "The kind of security, from the category on the data date: common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, or unknown when there is no category."
+  definition: "The kind of security, from the category on the data date, or from the current category when that one is not carried: common_stock, adr, etf, etn, cef, index, unit, or other (mutual funds only). Warrants, rights, preferred stock and blank-check companies are not carried."
   binds:
     column: security_type
     table: screener_price_tech_daily

@@ -35,7 +35,7 @@ CREATE VIEW IF NOT EXISTS xform_art_derived_restated (
     cash_posture_disagree,
     lastupdated
 )
-COMMENT '{"order":24,"target":"art_derived_restated","sources":["art","mrt_derived","tickers"],"chunk_size":"6m","grain":"date","lookback":0,"lookahead_sessions":"all","benchmarks":[],"reads":{"art":["date","calendardate","ncfo","capex_abs"],"mrt_derived":["cash_posture"],"tickers":["ticker","sector","industry"]}}'
+COMMENT '{"order":24,"target":"art_derived_restated","sources":["art","mrt_derived","tickers","security_type_map","actions"],"chunk_size":"6m","grain":"date","lookback":0,"lookahead_sessions":"all","benchmarks":[],"reads":{"art":["date","calendardate","ncfo","capex_abs"],"mrt_derived":["cash_posture"],"tickers":["ticker","sector","industry","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 -- Each ticker's latest filing of each calendar quarter in the chunk.
@@ -65,7 +65,7 @@ labelled AS (
         t.industry AS industry,
         t.sector AS sector
     FROM quarters q
-    INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON q.ticker = t.ticker
+    INNER JOIN admitted_tickers AS t ON q.ticker = t.ticker
 )
 SELECT
     l.ticker AS ticker,

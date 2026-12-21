@@ -54,7 +54,7 @@ CREATE VIEW IF NOT EXISTS xform_ema_daily (
     ema50d,
     lastupdated
 )
-COMMENT '{"order":1,"target":"ema_daily","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"1w","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":60,"self_reach":1,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close"],"tickers":["ticker"],"sfp":["close"],"daily_price_sequence":["date"],"ema_daily":["close","ema21d","ema50d"]}}'
+COMMENT '{"order":1,"target":"ema_daily","sources":["sep","tickers","security_type_map","actions","sfp","daily_price_sequence"],"chunk_size":"1w","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":60,"self_reach":1,"lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close"],"tickers":["ticker","category","siccode"],"sfp":["close"],"daily_price_sequence":["date"],"ema_daily":["close","ema21d","ema50d"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 -- Lower bound of the seed lookup: the 60th session before the chunk.
@@ -73,15 +73,17 @@ recent_rows AS (
     FROM (
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sep AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
           AND p.`close` IS NOT NULL
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sfp AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN (SELECT seed_from FROM seed_window) AND toDate({chunk_end_date:String})
           AND p.`close` IS NOT NULL
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     )
@@ -125,15 +127,17 @@ whole_series AS (
     FROM (
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sep AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
           AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
         UNION ALL
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sfp AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date <= toDate({chunk_end_date:String}) AND p.`close` IS NOT NULL
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
           AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
     )

@@ -35,6 +35,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.ticker_gate import gate_statements
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -152,7 +153,7 @@ def _tables_ddl() -> list[str]:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return [*_work(), *wanted, sequence, *split_sql_statements(DAILY.read_text()),
+    return [*_work(), *wanted, *gate_statements(admit_all=True), sequence, *split_sql_statements(DAILY.read_text()),
             *split_sql_statements(WEEKLY.read_text())]
 
 

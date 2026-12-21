@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from sigmarail import fingerprints as fpm
+from sigmarail import ticker_gate
 from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text
 from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
@@ -128,7 +129,13 @@ def rollover_due(effective: date, today: date) -> bool:
 
 
 def code_fingerprint(body: str) -> int:
-    """Hash of a view's normalised ``SELECT``, without comments or its ``COMMENT`` (rule 5)."""
+    """Hash of a view's normalised ``SELECT``, without comments or its ``COMMENT`` (rule 5).
+
+    A view that reads the ticker gate hashes the gate's schema file with it (ADR 0135 rule 1),
+    so a new mapping version or a change to the gate marks the view's pieces stale.
+    """
+    if ticker_gate.reads_gate(body):
+        body = f"{body}\n{ticker_gate.gate_sql()}"
     body = re.sub(r"--[^\n]*", " ", body or "")
     body = re.sub(r"/\*.*?\*/", " ", body, flags=re.S)
     body = re.sub(r"\s+", " ", body).strip().rstrip(";").strip()

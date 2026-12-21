@@ -651,7 +651,7 @@ def test_every_run_fingerprints_sources_first_except_a_plan(monkeypatch):
     monkeypatch.setattr(
         DataPopulator, "_run_freshness_transform", lambda self, spec, *a, **k: order.append(spec.target)
     )
-    for name in ("_warn_on_empty_targets", "_refresh_screens"):
+    for name in ("_warn_on_empty_targets", "_check_ticker_gate", "_refresh_screens"):
         monkeypatch.setattr(DataPopulator, name, lambda self, *a, **k: None)
     assert pop.populate_metrics(start_date="2026-01-01", end_date="2026-12-04", metrics_to_process=["t"])
     assert order == ["sources", "t"]

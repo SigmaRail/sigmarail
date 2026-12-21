@@ -41,7 +41,7 @@ CREATE VIEW IF NOT EXISTS xform_ary_derived_restated (
     ebitdamargin_sector_rank,
     lastupdated
 )
-COMMENT '{"order":23,"target":"ary_derived_restated","sources":["ary","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"ary":["date","calendardate","revenue","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry"]}}'
+COMMENT '{"order":23,"target":"ary_derived_restated","sources":["ary","tickers","security_type_map","actions"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"ary":["date","calendardate","revenue","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 -- Each ticker's latest filing of each calendar year, for the chunk's years and the year before.
@@ -70,7 +70,7 @@ growth AS (
 labelled AS (
     SELECT g.*, t.industry AS industry, t.sector AS sector
     FROM growth g
-    INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON g.ticker = t.ticker
+    INNER JOIN admitted_tickers AS t ON g.ticker = t.ticker
     WHERE g.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
 )
 SELECT

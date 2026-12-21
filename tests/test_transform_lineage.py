@@ -47,6 +47,20 @@ MODULES = ["analyst_estimates"]
 
 #: The populate's work set, which a scoped view reads its tickers from; not lineage.
 WORK_TABLES = {"lineage_work", "lineage_chunk"}
+#: The ticker gate (ADR 0135): a view over declared sources, so its own reads are not a table's.
+GATE_VIEWS = {"admitted_tickers"}
+
+
+def gate_view_ddl() -> str:
+    """The gate's CREATE VIEW, run over the narrowed sources a reader declares."""
+    from sigmarail import ticker_gate
+    from sigmarail.sql_script import split_sql_statements
+
+    (ddl,) = [
+        statement for statement in split_sql_statements(ticker_gate.gate_sql())
+        if re.match(r"\s*CREATE\s+VIEW", statement, re.I)
+    ]
+    return ddl
 
 #: A value for each view parameter, so EXPLAIN can expand the view.
 PARAM_SAMPLES = {
@@ -363,6 +377,8 @@ def check_declared_reads(
         f"{p}={_param_literal(PARAM_SAMPLES[p], spec.param_types.get(p))}" for p in spec.param_names
     )
     try:
+        if "admitted_tickers" in (spec.body or ""):
+            narrowed.command(gate_view_ddl())
         # A view without parameters is analysed when it is created.
         narrowed.command(spec.create_ddl)
         narrowed.query(
@@ -415,7 +431,7 @@ def undeclared_logged_reads(spec: TransformSpec, logged: Dict[str, set], schema)
     reads = spec.lineage.reads
     out = []
     for table, columns in sorted(logged.items()):
-        if table in WORK_TABLES:
+        if table in WORK_TABLES or table in GATE_VIEWS:
             continue
         if table not in reads:
             out.append(f"{table} (table)")

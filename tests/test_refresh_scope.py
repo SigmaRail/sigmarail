@@ -33,6 +33,7 @@ from sigmarail.refresh_scope import (
     transform_lookahead_sessions,
 )
 from sigmarail.transform_sql import _param_literal, discover_transform_specs, parse_transform
+from tests.support.ticker_gate import gate_sql
 
 
 @pytest.fixture(autouse=True)
@@ -643,13 +644,15 @@ def test_chunk_params_name_the_chunks_lineage_work_rows():
 # --- the restatement query on synthetic rows ---------------------------------
 
 _SYNTHETIC = """
-CREATE TABLE tickers (ticker String, `table` String, lastupdated DateTime) ENGINE=ReplacingMergeTree(lastupdated) ORDER BY ticker;
+CREATE TABLE tickers (ticker String, `table` String, lastupdated DateTime, category String DEFAULT '',
+  siccode String DEFAULT '') ENGINE=ReplacingMergeTree(lastupdated) ORDER BY ticker;
+""" + gate_sql(admit_all=True) + """
 CREATE TABLE sep (ticker String, date Date, open Nullable(Float64), high Nullable(Float64), low Nullable(Float64),
   close Nullable(Float64), volume Nullable(Float64), closeadj Nullable(Float64), lastupdated DateTime)
   ENGINE=ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
 CREATE TABLE sfp AS sep;
 CREATE TABLE daily_metrics AS sep;
-INSERT INTO tickers VALUES ('AAA','SEP',now()),('BBB','SEP',now()),('CCC','SEP',now()),('DDD','SEP',now()),('EEE','SEP',now()),('FFF','SFP',now());
+INSERT INTO tickers (ticker, `table`, lastupdated) VALUES ('AAA','SEP',now()),('BBB','SEP',now()),('CCC','SEP',now()),('DDD','SEP',now()),('EEE','SEP',now()),('FFF','SFP',now());
 CREATE TABLE days ENGINE=Memory AS
   SELECT d, toUInt32(row_number() OVER (ORDER BY d) - 1) AS i
   FROM (SELECT toDate('2024-01-01') + number AS d FROM numbers(430) WHERE toDayOfWeek(toDate('2024-01-01') + number) <= 5)
@@ -667,7 +670,7 @@ INSERT INTO sep SELECT t, d, p, p*1.01, p*0.99, if(t='DDD' AND i=150, p+1, p), 1
 FROM base WHERE t != 'FFF';
 INSERT INTO sfp SELECT t, d, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'FFF';
 -- GGG: a rename moved sessions 0-199 to it; daily_metrics holds 200 onward.
-INSERT INTO tickers VALUES ('GGG','SEP',now());
+INSERT INTO tickers (ticker, `table`, lastupdated) VALUES ('GGG','SEP',now());
 INSERT INTO sep SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB';
 INSERT INTO daily_metrics SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i >= 200;
 -- BBB: a new session after daily_metrics' latest date is not a restatement.
@@ -895,6 +898,7 @@ def _scoped_populator(target, tickers):
     pop.coverage_checks = []
     pop._verify_screener_price_tech_coverage = lambda end, tickers=None: pop.coverage_checks.append((end, tickers))
     pop._refresh_screens = lambda: None  # stored screens are tested in tests/test_screen_store.py
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     return pop
 
 
@@ -1346,6 +1350,7 @@ def _two_target_run(pop, plan, fail_target=None):
     pop._get_transform_specs = lambda metrics: specs
     pop._populate_query_settings = lambda *a, **k: {}
     pop._warn_on_empty_targets = lambda specs: None
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     real = pop._execute_transform_for_chunk_with_recovery
 
     def run(spec, start, end, size, merge_table=None):

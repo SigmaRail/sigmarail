@@ -37,6 +37,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.ticker_gate import gate_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -150,6 +151,7 @@ def _ddl(path: str, table: str) -> str:
 
 def _membership_world() -> str:
     sql = _ddl("01-schema-data-tables.sql", "sp500") + _ddl("01-schema-data-tables.sql", "tickers")
+    sql += gate_sql(admit_all=True)
     sql += (SCHEMA / "21-schema-sp500_membership_periods.sql").read_text() + "\n"
     rows = EVENTS + [(d, a, t) for (d, a), tickers in LISTS.items() for t in tickers]
     sql += "INSERT INTO sp500 (date, action, ticker, name) VALUES " + ",".join(

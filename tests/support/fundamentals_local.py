@@ -16,6 +16,7 @@ from typing import Iterable, Sequence
 import pytest
 
 from sigmarail.transform_sql import parse_transform
+from tests.support.ticker_gate import gate_sql, raw_table_ddl
 
 SCHEMA = Path(__file__).resolve().parents[2] / "src" / "sigmarail" / "sql" / "schema"
 
@@ -58,9 +59,29 @@ def fill(file_name: str, start: str = "1990-01-01", end: str = "2030-12-31", par
     )
 
 
+#: The ticker list, for a test that does not make its own: each SF1 ticker is listed as a stock
+#: as its first row arrives, and the gate admits every listed ticker (ADR 0135).
+SF1_LISTED = (
+    "CREATE MATERIALIZED VIEW sf1_listed TO tickers AS "
+    "SELECT DISTINCT 'SEP' AS `table`, toString(ticker) AS permaticker, ticker FROM sf1;\n"
+)
+
+
+def with_ticker_list(statements: Iterable[str]) -> list[str]:
+    """``statements`` with the ticker list and the gate, unless they make their own tickers."""
+    statements = list(statements)
+    if any("CREATE TABLE tickers" in s for s in statements):
+        return statements
+    listed = [raw_table_ddl("tickers"), gate_sql(admit_all=True)]
+    if SF1_DDL in statements:
+        at = statements.index(SF1_DDL) + 1
+        return [*listed, *statements[:at], SF1_LISTED, *statements[at:]]
+    return [*listed, *statements]
+
+
 def run(statements: Iterable[str], query: str) -> list[list[str]]:
     """Run the statements, then the query; rows come back as lists of text (``\\N`` is NULL)."""
-    sql = "".join(statements) + query.rstrip().rstrip(";") + " FORMAT TSV;"
+    sql = "".join(with_ticker_list(statements)) + query.rstrip().rstrip(";") + " FORMAT TSV;"
     # On stdin: a long setup exceeds Linux's 128 KiB limit on one argument (#1032).
     done = subprocess.run(
         ["clickhouse", "local", "--multiquery"], input=sql,
