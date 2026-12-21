@@ -41,7 +41,7 @@ else
 import os
 import sys
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.gate_rekey", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue

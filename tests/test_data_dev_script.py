@@ -179,3 +179,14 @@ def test_a_job_in_the_development_container_is_not_killed(work: Path, tmp_path: 
 
     assert result.returncode == 3
     assert not any(call.startswith("compose ") for call in calls)
+
+
+def test_every_script_that_looks_for_a_running_job_looks_for_the_same_ones():
+    # The scan runs inside the container, so each script carries its own copy of the list.
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    lists = {
+        name: next(line for line in (scripts / name).read_text().splitlines() if line.startswith("keys = ("))
+        for name in ("data-dev.sh", "data-updater.sh", "status.sh")
+    }
+    assert len(set(lists.values())) == 1, lists
+    assert '"sigmarail.gate_rekey"' in lists["data-dev.sh"]
