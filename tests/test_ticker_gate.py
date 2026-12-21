@@ -21,8 +21,9 @@ import pytest
 from sigmarail import database, fingerprints, ticker_gate
 from sigmarail.lineage import code_fingerprint
 from sigmarail.populate import DataPopulator
+from sigmarail.sql_script import split_sql_statements
 from sigmarail_spec.lang.point_in_time import POINT_IN_TIME, shipped_transforms
-from tests.support.ticker_gate import GATE_FILE, gate_sql, gate_write_sql, raw_table_ddl
+from tests.support.ticker_gate import GATE_FILE, gate_sql, gate_statements, gate_write_sql, raw_table_ddl
 
 needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
@@ -531,6 +532,77 @@ def test_the_populate_fails_when_a_transform_target_holds_a_held_out_ticker():
         "daily_metrics (1 held-out ticker, 0 rows in a shell window). Rebuild each table named, or "
         "delete its held-out rows, then run the populate again."
     )
+
+
+# --- every populate runs the report and guard (rules 4, 5 and 8) ----------------------------------
+
+RUN_DB = "t1327_gate_populate"
+RUN_DAY = date(2024, 12, 30)
+
+
+def _schema_statements(filename: str) -> list[str]:
+    return split_sql_statements((ticker_gate.GATE_SCHEMA_FILE.parent / filename).read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def run_db(sigmarail_clickhouse_service, tmp_path, monkeypatch):
+    """A stock and a warrant with one price each, ``daily_prices`` still to build, and the
+    warrant's label in ``ticker_classification_daily``, which no populate rewrites (rule 7)."""
+    if sigmarail_clickhouse_service is None:
+        pytest.skip("needs --sigmarail-clickhouse")
+    monkeypatch.setenv("SIGMARAIL_REFRESH_STATE_DIR", str(tmp_path))
+    admin = _connect()
+    admin.command(f"DROP DATABASE IF EXISTS {RUN_DB}")
+    admin.command(f"CREATE DATABASE {RUN_DB}")
+    client = _connect(RUN_DB)
+    # The refresh plan reads daily_metrics; it stays empty.
+    tables = [s for name in ("02-schema-daily_metrics.sql", "205-schema-ticker_classification_daily.sql")
+              for s in _schema_statements(name) if "CREATE TABLE IF NOT EXISTS" in s]
+    for statement in [
+        *(raw_table_ddl(table).rstrip().rstrip(";") for table in ("tickers", "sep", "sfp")),
+        *(s.rstrip().rstrip(";") for s in gate_statements()),
+        *_schema_statements("000-schema-lineage_work.sql"),
+        *_schema_statements("211-schema-build_state.sql"),
+        *_schema_statements("007-schema-daily_prices.sql"),
+        *tables,
+    ]:
+        client.command(statement)
+    client.command(f"INSERT INTO tickers {TICKER_COLUMNS} VALUES "
+                   "('SEP','1','AAA','Domestic Common Stock','3571'), "
+                   "('SEP','9','WRT','Domestic Common Stock Warrant','')")
+    client.command("INSERT INTO sep (ticker, date, open, high, low, close, volume, closeadj, closeunadj) VALUES "
+                   f"('AAA','{RUN_DAY}',10,10,10,10,100,10,10), ('WRT','{RUN_DAY}',1,1,1,1,100,1,1)")
+    client.command(f"INSERT INTO ticker_classification_daily (ticker, date) VALUES ('AAA','{RUN_DAY}'), ('WRT','{RUN_DAY}')")
+    yield client
+    client.close()
+    admin.command(f"DROP DATABASE IF EXISTS {RUN_DB}")
+    admin.close()
+
+
+def _assert_the_populate_fails_the_gate_check(client, *, lineage: bool):
+    pop = DataPopulator()
+    pop.client = client
+    pop._refresh_client = lambda: None  # keep this database's client
+    pop._lineage_today = date(2024, 12, 31)
+    with pytest.raises(RuntimeError) as failed:
+        pop.populate_metrics(end_date="2024-12-31", metrics_to_process=["daily_prices"], lineage=lineage)
+    assert str(failed.value) == (
+        "The populate failed the ticker gate check: 1 derived table holds rows the gate excludes: "
+        "ticker_classification_daily (1 held-out ticker, 0 rows in a shell window). Rebuild each table "
+        "named, or delete its held-out rows, then run the populate again."
+    )
+    # The run got past its transforms: the stock's price is built, the warrant's is not.
+    assert client.query("SELECT ticker, date, close FROM daily_prices FINAL").result_rows == [("AAA", RUN_DAY, 10.0)]
+
+
+@pytest.mark.integration
+def test_a_refresh_plan_populate_fails_when_a_derived_table_holds_a_held_out_ticker(run_db):
+    _assert_the_populate_fails_the_gate_check(run_db, lineage=False)
+
+
+@pytest.mark.integration
+def test_a_lineage_populate_fails_when_a_derived_table_holds_a_held_out_ticker(run_db):
+    _assert_the_populate_fails_the_gate_check(run_db, lineage=True)
 
 
 _GATE_TEXT = """
