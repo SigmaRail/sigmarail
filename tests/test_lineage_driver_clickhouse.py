@@ -19,6 +19,7 @@ from time import sleep as real_sleep  # bound before the no_waits fixture replac
 import pytest
 
 from sigmarail import fingerprints as fpm
+from sigmarail import gate_rekey
 from sigmarail import lineage
 from sigmarail import ticker_gate
 from sigmarail.lineage_audit import audit
@@ -792,6 +793,194 @@ def test_a_run_writes_the_gate_from_its_sources_before_it_reads_it(db, mapping_v
     _run(client)
     assert _gate_rows(client) == (admitted - leaving, admitted - leaving, 0, 0)
     assert _stored(client, ticker) == after
+
+
+# --- the one-off re-key (ADR 0135 rule 12, tests f to i) ---------------------------------------
+
+#: The targets whose view names the gate; daily_metrics_derived is gated through what it reads.
+GATE_READERS = ("daily_prices", "daily_metrics", "weekly_metrics", "broad_market_constituents")
+
+_STATE = ("SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, input_fp, build_id "
+          "FROM build_state FINAL ORDER BY `table`, kind, ticker, period_start, period_end")
+#: Every stored row version: a re-key that writes nothing leaves this as it was.
+_STATE_WRITTEN = "SELECT count(), max(built_at), sum(cityHash64(*)) FROM build_state"
+_HASHES = "SELECT `table`, code_fp, count() FROM build_state FINAL GROUP BY `table`, code_fp ORDER BY `table`, code_fp"
+
+
+def _rows(client, sql):
+    return [tuple(row) for row in client.query(sql).result_rows]
+
+
+def _gate_readers(client):
+    """Each gate reader's (hash before rule 12, hash now), from the views' files."""
+    pop = _populator(client)
+    specs, bodies = pop._get_transform_specs(None), pop._view_bodies()
+    return {
+        node.target: (gate_rekey.old_code_fingerprint(bodies.get(node.spec.view_name) or node.spec.body), node.code_fp)
+        for node in lineage.build_nodes(client, specs, specs, bodies) if node.gated
+    }
+
+
+def _built_before_rule_12(client):
+    """The baseline as a populate before rule 12 recorded it: gate readers' rows at the old hash."""
+    readers = _gate_readers(client)
+    assert set(readers) == set(GATE_READERS), "the gate's readers among this chain's targets"
+    for table, (old, new) in readers.items():
+        assert old != new
+        client.command(
+            "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+            f"input_fp, build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, {old}, "
+            f"input_fp, build_id, addMilliseconds(built_at, 1) FROM build_state FINAL WHERE `table` = '{table}'")
+    return readers
+
+
+def _rekey(client):
+    lines = []
+    return gate_rekey.rekey(_populator(client), log=lines.append), lines
+
+
+def test_the_rekey_rewrites_only_the_code_hash_of_rows_at_the_old_hash_and_a_second_run_nothing(db):
+    """Rule 12 (f), and (h)'s first half: after it a populate finds nothing stale."""
+    client = db["client"]
+    readers = _built_before_rule_12(client)
+    pieces = {table: _one(client, "SELECT count() FROM build_state FINAL WHERE `table` = {s:String}", s=table)
+              for table in GATE_READERS}
+    assert all(n > 0 for n in pieces.values())
+    # daily_metrics also records a row per date, for its by-date readers; the staleness query
+    # reads its per-ticker pieces, and the re-key rewrites both.
+    by_date = _one(client, "SELECT count() FROM build_state FINAL WHERE `table` = 'daily_metrics' AND kind = 'date'")
+    assert by_date > 0
+    read = {**pieces, "daily_metrics": pieces["daily_metrics"] - by_date}
+    assert _stale(client) == {table: {"code": read[table]} for table in GATE_READERS}, "every gated piece reads changed SQL"
+    state = _rows(client, _STATE)
+    others = "SELECT `table`, code_fp, built_at FROM build_state FINAL WHERE `table` NOT IN %(t)s ORDER BY ALL"
+    untouched = client.query(others, parameters={"t": list(GATE_READERS)}).result_rows
+    assert untouched
+
+    results, lines = _rekey(client)
+    assert {r.table: (r.rewritten, r.already, r.left) for r in results} == {t: (pieces[t], 0, 0) for t in GATE_READERS}
+    assert lines[0] == "Re-key of 4 gate readers (ADR 0135 rule 12):"
+    assert sorted(lines[1:]) == sorted(
+        f"  {t}: {pieces[t]:,} rewritten, 0 already at the new hash, 0 left at another hash" for t in GATE_READERS)
+    assert _rows(client, _STATE) == state, "fp, fp_cols, input_fp and build_id are as they were"
+    assert client.query(others, parameters={"t": list(GATE_READERS)}).result_rows == untouched
+    gated = [row for row in _rows(client, _HASHES) if row[0] in GATE_READERS]
+    assert gated == sorted((t, readers[t][1], pieces[t]) for t in GATE_READERS), "every gated row is at the new hash"
+    assert _stale(client) == {}, "nothing stale after the re-key"
+
+    written = _rows(client, _STATE_WRITTEN)
+    again, _ = _rekey(client)
+    assert {r.table: (r.rewritten, r.already, r.left) for r in again} == {t: (0, pieces[t], 0) for t in GATE_READERS}
+    assert _rows(client, _STATE_WRITTEN) == written, "a second run writes nothing"
+
+
+def test_the_rekey_leaves_a_row_at_another_hash_and_reports_it_and_it_stays_stale_by_its_sql(db):
+    """Rule 12 (g): a piece built from other reader SQL keeps its hash and is rebuilt next."""
+    client = db["client"]
+    readers = _built_before_rule_12(client)
+    ticker, _, _ = _restated_ticker(client)
+    other = 4242
+    assert other not in readers["daily_prices"]
+    piece = ("SELECT period_start, period_end, fp, code_fp, built_at FROM build_state FINAL "
+             "WHERE `table` = 'daily_prices' AND ticker = {t:String} ORDER BY period_start LIMIT 1")
+    start = client.query(piece, parameters={"t": ticker}).result_rows[0][0]
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, "
+        f"build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, {other}, input_fp, "
+        "build_id, addMilliseconds(built_at, 1) FROM build_state FINAL WHERE `table` = 'daily_prices' "
+        "AND ticker = {t:String} AND period_start = {s:Date}", parameters={"t": ticker, "s": start})
+    left = client.query(piece, parameters={"t": ticker}).result_rows[0]
+    assert left[3] == other
+    pieces = _one(client, "SELECT count() FROM build_state FINAL WHERE `table` = 'daily_prices'")
+
+    results, lines = _rekey(client)
+    counts = {r.table: (r.rewritten, r.already, r.left) for r in results}
+    assert counts["daily_prices"] == (pieces - 1, 0, 1)
+    assert f"  daily_prices: {pieces - 1:,} rewritten, 0 already at the new hash, 1 left at another hash" in lines
+    assert all(counts[t][1:] == (0, 0) for t in GATE_READERS if t != "daily_prices")
+    assert client.query(piece, parameters={"t": ticker}).result_rows[0] == left, "the row is as it was"
+    assert _stale(client) == {"daily_prices": {"code": 1}}, "found stale by changed SQL"
+
+
+@pytest.mark.parametrize("change", [_change_category, _add_spacmerger, _add_mapping_version],
+                         ids=["category", "spacmerger", "mapping_version"])
+def test_after_the_rekey_a_change_to_a_gate_source_still_rebuilds_the_pieces_it_reaches(db, mapping_version_2, change):
+    """Rule 12 (h): the re-key leaves nothing stale and takes no input fingerprint with it."""
+    client = db["client"]
+    _built_before_rule_12(client)
+    ticker, first, last = _restated_ticker(client)
+    _rekey(client)
+    assert _stale(client) == {}, "nothing stale after the re-key"
+    assert all(_rows_in(client, t, ticker, first, last + timedelta(days=1)) > 0 for t in GATED)
+
+    leaving, after = change(client, ticker, first)
+    recorder = _run(client)
+    assert set(TICKER_TARGETS) <= recorder.targets(), "the change reaches every per-ticker gated table"
+    if after:
+        _assert_no_shell_rows(client, ticker, first, after[0][2], last)
+    else:
+        assert leaving >= 1
+        for table in GATED:
+            assert _rows_in(client, table, ticker, first, last + timedelta(days=1)) == 0, table
+    assert _stale(client) == {}
+
+
+def _held(client, monkeypatch, tmp_path, ticker):
+    """Another run holds the populate lock."""
+    return lineage.populate_lock(_populator(client)._lineage_lock_path())
+
+
+def _seed_differs(client, monkeypatch, tmp_path, ticker):
+    """The gate file's seed is no longer the old file's."""
+    text = ticker_gate.GATE_SCHEMA_FILE.read_text(encoding="utf-8")
+    assert text.count("SELECT 2,") == 1
+    edited = tmp_path / "011-schema-admitted_tickers.sql"
+    edited.write_text(text.replace("SELECT 2,", "SELECT 3,"), encoding="utf-8")
+    monkeypatch.setattr(ticker_gate, "GATE_SCHEMA_FILE", edited)
+
+
+def _piece_with_no_row(client, monkeypatch, tmp_path, ticker):
+    """A gated piece is stale with no row: its state is gone."""
+    client.command("ALTER TABLE build_state DELETE WHERE `table` = 'daily_prices' AND ticker = {t:String} "
+                   "SETTINGS mutations_sync = 2", parameters={"t": ticker})
+
+
+def _stored_gate_not_its_definition(client, monkeypatch, tmp_path, ticker):
+    """The write leaves stored rows that are not the definition's."""
+    _to_warrant(client, ticker)
+    monkeypatch.setattr(ticker_gate, "write_gate", lambda client: None)
+
+
+def _guard_fails(client, monkeypatch, tmp_path, ticker):
+    """A derived table holds a ticker the gate, once written, holds out."""
+    _to_warrant(client, ticker)
+
+
+@pytest.mark.parametrize("fail, error, message", [
+    (_held, lineage.PopulateLockHeld, "another populate holds the lock"),
+    (_seed_differs, gate_rekey.RekeyRefused, "definition or mapping seed differs from the file at 1c234724"),
+    (_piece_with_no_row, gate_rekey.RekeyRefused, r"daily_prices has stale pieces \(26 stale: new 26\)"),
+    (_stored_gate_not_its_definition, gate_rekey.RekeyRefused, "stored gate differs from its definition in 1 rows"),
+    (_guard_fails, gate_rekey.RekeyRefused, "daily_prices"),
+], ids=["lock", "definition_or_seed", "stale_piece", "stored_gate", "guard"])
+def test_the_rekey_writes_nothing_when_a_precondition_fails(db, monkeypatch, tmp_path, fail, error, message):
+    """Rule 12 (i), one case per precondition."""
+    client = db["client"]
+    _built_before_rule_12(client)
+    ticker, _, _ = _restated_ticker(client)
+    held = fail(client, monkeypatch, tmp_path, ticker)
+    written = _rows(client, _STATE_WRITTEN)
+    hashes = _rows(client, _HASHES)
+    try:
+        if held is not None:
+            held.__enter__()
+        with pytest.raises(error, match=message):
+            _rekey(client)
+    finally:
+        if held is not None:
+            held.__exit__(None, None, None)
+    assert _rows(client, _STATE_WRITTEN) == written, "nothing written"
+    assert _rows(client, _HASHES) == hashes
 
 
 def test_a_failed_gate_write_stops_the_run_before_any_transform_and_records_no_piece(db):

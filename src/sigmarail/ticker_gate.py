@@ -50,20 +50,36 @@ _GATE_ROWS = (
 
 
 #: The statements of the gate's file that decide its rows (rule 12).
-_DECIDES_ROWS = re.compile(
-    rf"(?i)^(?:CREATE\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?`?{GATE_DEFINITION}`?\s|INSERT\s+INTO\s+`?security_type_map`?[\s(])"
-)
+def _decides_rows(view: str) -> "re.Pattern[str]":
+    return re.compile(
+        rf"(?i)^(CREATE\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?)`?{view}`?(\s)|^INSERT\s+INTO\s+`?security_type_map`?[\s(]"
+    )
 
 
-def gate_statements(text: str) -> List[str]:
+def gate_statements(text: str, view: str = GATE_DEFINITION) -> List[str]:
     """The definition's ``CREATE VIEW`` and every mapping-seed ``INSERT`` in a gate file's text.
 
     Comments are stripped and the text split at each ``;``; the statements come back in file
     order, each normalised as ``lineage.code_fingerprint`` normalises a view's SQL (rule 12).
+    ``view`` is the name the text gives the definition: the file before rule 12 named it
+    ``admitted_tickers``, and its statement comes back under the definition's name, so the
+    one-off re-key can compare the two files.
     """
+    pattern = _decides_rows(view)
     text = re.sub(r"/\*.*?\*/", " ", re.sub(r"--[^\n]*", " ", text or ""), flags=re.S)
     statements = (normalise_sql(part) for part in text.split(";"))
-    return [statement for statement in statements if _DECIDES_ROWS.match(statement)]
+    kept = [statement for statement in statements if pattern.match(statement)]
+    if view != GATE_DEFINITION:
+        kept = [pattern.sub(lambda m: f"{m.group(1)}{GATE_DEFINITION}{m.group(2)}" if m.group(1) else m.group(0),
+                            statement, count=1) for statement in kept]
+    return kept
+
+
+#: Rows the stored gate and its definition do not share: 0 after a write (rule 12, test a).
+STORED_GATE_DIFFERENCE_SQL = f"""
+SELECT (SELECT count() FROM (SELECT * FROM {GATE_VIEW} EXCEPT SELECT * FROM {GATE_DEFINITION}))
+     + (SELECT count() FROM (SELECT * FROM {GATE_DEFINITION} EXCEPT SELECT * FROM {GATE_VIEW}))
+"""
 
 
 def gate_sql() -> str:
