@@ -1,29 +1,30 @@
-# 0117. MarketParquet's five-minute volume is corrected to Sharadar's daily volume by spreading the missing shares over the session's slots, and written into price_5m beside the vendor's own volume
+# 0117. MarketParquet's five-minute volume is corrected to Sharadar's daily volume by spreading the missing shares over the session's slots, written into price_5m's `volume`, with the vendor's volume kept in `volume_uncorrected`
 
 - **Status:** Proposed
 - **Date:** 2026-12-13
 - **Context doc:** [data-sources.md, Five-minute bars](../architecture/data-sources.md#five-minute-bars), [INTRADAY_BARS.md](../INTRADAY_BARS.md) and [ADR 0116](https://github.com/SigmaRail/sigmarail/pull/1189) (proposed)
 - **Need:** owner request, 2026-12-13, during the ADR 0116 review (#1188, #1192): "let's put together an ADR … about correcting the volume. And let's plan out how we would properly correct the volume discrepancies and document them in SigmaRail." The owner's design idea: "What if we don't treat it equally across the day? so that we're adjusting according to the percentage of daily volume that occurred in that last daily bar."
-- **Cost:** two tables and three columns. `volume_shape_5m` holds a few hundred rows per version. `price_5m_volume_correction` holds one row per ticker and session before the ADR 0116 cutover, about 20 to 28 million rows for 2000 to 2015. `price_5m` gains `volume_vendor`, `volume_basis` and `volume_shape_version`. A Sharadar restatement of a session's daily volume rebuilds that ticker's piece; switching the current shape version rebuilds every MarketParquet session before the cutover and the tables built on them (rule 8). Build time is measured with ADR 0116 rule 9. Two read-only measurement queries are added under `docs/research/`.
+- **Cost:** two tables and three columns. `volume_shape_5m` holds a few hundred rows per version. `price_5m_volume_correction` holds one row per ticker and session before the ADR 0116 cutover, about 20 to 28 million rows for 2000 to 2015. `price_5m` gains `volume_uncorrected`, `volume_basis` and `volume_shape_version`. A Sharadar restatement of a session's daily volume rebuilds that ticker's piece; switching the current shape version rebuilds every MarketParquet session before the cutover and the tables built on them (rule 8). Build time is measured with ADR 0116 rule 9. Two read-only measurement queries are added under `docs/research/`.
 - **Owner decision, 2026-12-13:** the corrected volume is written into `price_5m` by the same build that applies the split adjustment (ADR 0116 rule 5), not computed on read. The raw vendor bars stay unchanged in `ext_price_5m`, and every indicator and metric table reads only `price_5m`.
+- **Owner decision, 2026-12-21:** "keep it in volume, make a separate field and put the original volume in it. Unadjusted volume, similar to unadjusted close." The estimate stays in `volume`, as decided on 2026-12-13; the review of 2026-12-20, which moved it to its own column, is reversed. The vendor's volume as delivered gets its own column (rule 2).
 
-## Review, 2026-12-20
+## Review, 2026-12-20, and its outcome
 
-The review recommends closing this record and keeping one line in 0116: the vendor's volume stays as delivered, and `source` marks the measure. Open owner question: close this record?
+The review recommended closing this record. The owner kept it and decided where each value goes (header, 2026-12-21). What still stands from the review:
 
-- **Rule 2 as first written broke two rules.** It wrote an estimate into `volume` and moved the vendor's fact to a coined column, `volume_vendor`. A fact must not be replaced by an estimate under the fact's name (principles 3 and 4), and a source field keeps the source's name (0021). Rule 2 is revised below. This reverses the header's owner decision of 2026-12-13 on where the estimate is written, so it is the owner's to confirm.
+- **Principles 3 and 4 and ADR 0021.** The review held that an estimate must not take the fact's name. The owner's answer follows the daily tables' own precedent: there `close` is the derived, split-adjusted value and the fact as traded has its own column, `closeunadj`. Here `volume` is the derived value and the fact as delivered has its own column, and `volume_basis` on every row says which method produced `volume`.
 - **The shape matters only for 2014 and 2015,** by this record's own Why.
-- **The fit.** It needs the overlap years from 2016. Those bars were loaded on 2026-12-15 ([#1192](https://github.com/SigmaRail/sigmarail/issues/1192)); the fit and its holdout have not been run, so no shape exists.
-- **Cost.** 20 to 28 million correction rows, and a rebuild of every session before the cutover for each new shape version.
+- **The fit.** The overlap bars from 2016 were loaded on 2026-12-15 ([#1192](https://github.com/SigmaRail/sigmarail/issues/1192)); the fit and its holdout have not been run, so no shape exists.
+- **Depends on ADR 0116,** whose pull request ([#1189](https://github.com/SigmaRail/sigmarail/pull/1189)) was closed unmerged on 2026-12-21 with its branch kept. `price_5m` does not exist yet, so this record cannot be accepted before 0116.
+- **Field name, open for the owner.** In this repository "unadjusted" means "not split-adjusted" (`closeunadj`, the close as traded). The kept column is split-adjusted like `volume`; what it lacks is the correction. So it is named `volume_uncorrected`, not `volumeunadj`, which would read as the as-traded share count. No source field exists to reuse: the vendor's own name for it is `volume`.
 
 ## Decision
 
 1. **Scope.** The correction applies to MarketParquet bars in `price_5m`, which under ADR 0116 rule 2 are the sessions before the cutover (2016-01-04). Alpaca's consolidated-feed bars are already consolidated volume and are never corrected. If the cutover moves, the scope moves with it.
 
-2. **The vendor's `volume` stays `volume`; the estimate gets its own column (revised by the review of 2026-12-20).** One build of `price_5m` (ADR 0116 rules 3, 5 and 11) takes each bar as traded, applies the split ratio, and writes:
-   - `volume`: the bar's traded volume as the vendor measured it, ÷ `split_ratio`. It is the source's field under the source's name, never an estimate.
-   - `volume_consolidated_est`: the estimate, the bar's traded volume × m (rule 4), then ÷ the same `split_ratio`. NULL where no estimate exists (`mp_uncorrected`); for consolidated-feed bars it equals `volume`. The name is a proposal: it must say "estimate" and is settled before acceptance.
-   - The first draft wrote the estimate into `volume` and the vendor's value into `volume_vendor`. Wherever rules 8 to 11, Consequences and the tests below say `volume` for the corrected value, read the estimate column; where they say `volume_vendor`, read `volume`. A reader that wants the estimate asks for it by name.
+2. **The estimate is written into `volume`; the vendor's volume is kept in `volume_uncorrected` (owner, 2026-12-13 and 2026-12-21).** One build of `price_5m` (ADR 0116 rules 3, 5 and 11) takes each bar as traded, applies the split ratio, and writes:
+   - `volume`: the bar's traded volume × m (rule 4), ÷ `split_ratio`. For `mp_uncorrected` rows m = 1, so it equals `volume_uncorrected`; for consolidated-feed bars it is the vendor's volume.
+   - `volume_uncorrected`: the bar's traded volume as the vendor delivered it, before the correction, ÷ the same `split_ratio`. It is never an estimate. Both columns share one split basis, so m = `volume` ÷ `volume_uncorrected` on any row.
    - `volume_basis`: `sip`, `mp_shape`, `mp_uniform` or `mp_uncorrected`.
    - `volume_shape_version`: the shape version that produced m, or NULL for `sip` rows.
 
@@ -84,14 +85,14 @@ The review recommends closing this record and keeping one line in 0116: the vend
    | Anything that crosses the cutover: volume averages, relative volume over a window that spans 2016-01-04, comparisons with Alpaca-era or live SIP bars | `volume` |
    | Absolute thresholds: shares or dollar volume per bar or per session, liquidity floors, participation or POV in fill simulations | `volume` |
    | VWAP | `volume`, so its weights match the Alpaca era |
-   | The intraday distribution itself before the cutover: share of the day in the close bar, volume profiles, U-shape studies | `volume_vendor`, because the corrected values are partly the fitted shape and would echo it back |
+   | The intraday distribution itself before the cutover: share of the day in the close bar, volume profiles, U-shape studies | `volume_uncorrected`, because the corrected values are partly the fitted shape and would echo it back |
    | Daily volume, ADV, daily dollar volume | `daily_prices` only, never a sum of bars ([INTRADAY_BARS.md](../INTRADAY_BARS.md)) |
 
    Every result keeps `volume_basis` and `volume_shape_version`, so research can filter or split by them. Indicator and metric tables read `volume`.
 
 10. **Reporting.** Volume stays out of ADR 0116's pass-or-fail reconciliation for MarketParquet sessions. The correction step reports three things for review: sessions with M < 0, sessions whose M ÷ target is above its tier's 99th percentile, and the share of sessions per year with each `volume_basis`. `GetSigmaRailReadiness` shows the current shape version.
 
-11. **SigmaRail MCP** returns `volume`, `volume_vendor`, `volume_basis` and `volume_shape_version` for `price_5m` and `price_65m`, under ADR 0116 rule 10's caps, and lists `volume_shape_5m` read-only.
+11. **SigmaRail MCP** returns `volume`, `volume_uncorrected`, `volume_basis` and `volume_shape_version` for `price_5m` and `price_65m`, under ADR 0116 rule 10's caps, and lists `volume_shape_5m` read-only.
 
 ## Why
 
@@ -99,7 +100,7 @@ MarketParquet documents that its intraday bars leave out some trades. Its [OHLCV
 
 Spreading by slot follows the owner's idea. The missing shares are unlikely to sit in proportion to the shares MarketParquet kept: odd lots, off-exchange prints and the auction each have their own time of day. The close bar in particular holds the auction (7,984,020 of AAPL's shares on 2024-01-03, per the same page). The overlap with Alpaca's consolidated bars measures that directly, so nothing is assumed about which conditions were dropped.
 
-Under ADR 0116 the shape matters only for 2014 and 2015, and the gap is small before 2014. The first draft judged the correction still worth its two tables and three columns; the review of 2026-12-20 does not (see Review). Without it, every volume window and threshold that reaches back across 2016-01-04 mixes two measures. The same rules also hold if the cutover moves.
+Under ADR 0116 the shape matters only for 2014 and 2015, and the gap is small before 2014. The review of 2026-12-20 questioned the correction's worth; the owner kept it (2026-12-21). Without it, every volume window and threshold that reaches back across 2016-01-04 mixes two measures. The same rules also hold if the cutover moves.
 
 Alternatives:
 
@@ -107,6 +108,7 @@ Alternatives:
 - **Leaving volume uncorrected and documenting it.** Not chosen: ADR 0116 puts two measures of volume into one column of one table, and readers would have to know the cutover to use it.
 - **A per-bar model** (regression or machine learning on symbol, time, price and volume). Not chosen: it is harder to reproduce and audit, and it adds little where only the session total is known.
 - **One shape for all years.** Not chosen: the gap grew from 2014 (rule 6), so a recent shape would move too much volume into the wrong slots in older years.
+- **The estimate in its own column, the vendor's value left in `volume`**, the review of 2026-12-20. Not chosen (owner, 2026-12-21): every reader of `volume` gets one measure across the cutover, and the fact keeps its own column, as `closeunadj` does beside `close`.
 - **Computing the corrected volume on read**, this record's earlier draft, with `price_5m.volume` left as the vendor's and a derived `volume_consolidated`. Not chosen (owner, 2026-12-13): every indicator and metric table should read one converted pricing table, as the daily tables do.
 - **Keeping the vendor's volume only in `ext_price_5m`.** Not chosen: each intraday-distribution study would repeat the build's mapping and adjustments to read it (rule 2), and a refit needs it either way.
 - **Buying consolidated intraday history before 2016 from another vendor.** This would remove the estimate. It costs money and is left as an open question.
@@ -120,12 +122,12 @@ Alternatives:
   - bars within a class keep their proportions;
   - M < 0 and a missing daily row leave m = 1 and set the basis;
   - an early close puts the auction in the 13:00 bar's class;
-  - a fixture split leaves the multipliers unchanged and rebuilds `price_5m` with both `volume` and `volume_vendor` divided by the same new `split_ratio`;
+  - a fixture split leaves the multipliers unchanged and rebuilds `price_5m` with both `volume` and `volume_uncorrected` divided by the same new `split_ratio`;
   - a restated daily volume rebuilds only that ticker's correction, `price_5m` and `price_65m` pieces;
   - switching the shape version stales every corrected piece before the cutover and none after it;
   - a rerun with unchanged inputs writes the same rows and fingerprints.
 - **Docs:** `docs/architecture/data-sources.md` (Five-minute bars) and `INTRADAY_BARS.md` gain the two volume columns and rule 9's table.
-- **Forbidden:** writing to `ext_price_5m` from the build; writing a corrected value into `volume_vendor`; summing bars for a daily volume; using `volume` to study the intraday distribution before the cutover; applying a shape version that failed rule 7's gate; switching the shape version outside a full rebuild of the affected pieces.
+- **Forbidden:** writing to `ext_price_5m` from the build; writing a corrected value into `volume_uncorrected`; summing bars for a daily volume; using `volume` to study the intraday distribution before the cutover; applying a shape version that failed rule 7's gate; switching the shape version outside a full rebuild of the affected pieces.
 - **Order of work:** the shape is fitted on the overlap years from 2016. Those bars were loaded on 2026-12-15 (#1192). The fit and the holdout of rule 7 have not been run; until they are, only the uniform method exists.
 
 ## Open questions
