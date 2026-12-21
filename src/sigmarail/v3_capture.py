@@ -43,12 +43,18 @@ A capture runs one Universe query per decision date and then the others queries,
 takes minutes for a run of a few years. ``progress``, when given, is called as
 ``progress(phase, done, total)`` with phase ``"members"`` and then ``"others"``: before the
 first date of each phase (``done`` 0) and after each date.
+
+The rows of a long, wide run don't fit in memory (issue #1331), so :func:`build_capture` keeps
+each date's rows in a temporary file as they arrive: its ``members``, ``others`` and
+``cost_rows`` are ``sigmarail_lab.v3.session_rows.SessionRows``, which read like the mappings
+above. ``close_sessions`` frees the file once the package is written.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import date, timedelta
+from itertools import islice
 from typing import Any
 
 from sigmarail_spec.document import (
@@ -63,6 +69,7 @@ from sigmarail_spec.lang.query import dump_query
 
 from sigmarail.universe import universe_session_dates
 from sigmarail.universe_v3 import execute_universe_query, run_held_rows_query
+from sigmarail_lab.v3.session_rows import SessionRows
 
 CAPTURE_KIND = "sigmarail.universe_capture"
 #: Version 2: ``others`` rank against the Universe population (ADR 0041).
@@ -113,44 +120,50 @@ def build_capture(
     sessions = universe_session_dates(through=(end_d - timedelta(days=1)).isoformat(), client=client)
     dates = decision_dates(sessions, start=start, end=end_d)
 
-    members: dict[str, list[dict[str, Any]]] = {}
-    query_sql_hash: str | None = None
-    report("members", 0, len(dates))
-    for done, as_of in enumerate(dates, start=1):
-        result = execute_universe_query(query_json, as_of, values, client=client)
-        members[as_of] = result["rows"]
-        query_sql_hash = query_sql_hash or result["sql_hash"]
-        report("members", done, len(dates))
+    members, others, cost_values = SessionRows.spool(3)
+    try:
+        query_sql_hash: str | None = None
+        report("members", 0, len(dates))
+        for done, as_of in enumerate(dates, start=1):
+            result = execute_universe_query(query_json, as_of, values, client=client)
+            members.add(as_of, result["rows"])
+            query_sql_hash = query_sql_hash or result["sql_hash"]
+            report("members", done, len(dates))
 
-    universe = sorted({str(row["ticker"]) for rows in members.values() for row in rows})
-    others: dict[str, dict[str, dict[str, Any]]] = {}
-    report("others", 0, len(dates))
-    for done, as_of in enumerate(dates, start=1):
-        present = {str(row["ticker"]) for row in members[as_of]}
-        missing = [t for t in universe if t not in present]
-        if missing:
-            # One statement however many tickers: they are one Array parameter (issue #141).
-            found = {str(row["ticker"]): row
-                     for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
-            if found:
-                others[as_of] = {t: found[t] for t in sorted(found)}
-        # Every date counts toward progress, including one with nothing to look up.
-        report("others", done, len(dates))
+        universe = sorted(members.tickers)
+        report("others", 0, len(dates))
+        for done, as_of in enumerate(dates, start=1):
+            present = {str(row["ticker"]) for row in members[as_of]}
+            missing = [t for t in universe if t not in present]
+            if missing:
+                # One statement however many tickers: they are one Array parameter (issue #141).
+                found = {str(row["ticker"]): row
+                         for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
+                if found:
+                    others.add(as_of, found)
+            # Every date counts toward progress, including one with nothing to look up.
+            report("others", done, len(dates))
 
-    # Only strategies that read the market carry market rows (ADR 0033).
-    market = market_rows(dates, client=client) if reads_market(dict(document)) else None
-    # ADR 0046: the screener fields the run's cost expressions read, for every symbol the run
-    # could trade on each decision date (members and held others).
-    costs = sorted(set(cost_fields))
-    tickers_by_date = {d: sorted({str(r["ticker"]) for r in members[d]} | set(others.get(d, {}))) for d in dates}
-    cost_row_values = cost_rows(tickers_by_date, costs, client=client) if costs else None
-    classification = classification_counts(members, client=client)
+        # Only strategies that read the market carry market rows (ADR 0033).
+        market = market_rows(dates, client=client) if reads_market(dict(document)) else None
+        # ADR 0046: the screener fields the run's cost expressions read, for every symbol the run
+        # could trade on each decision date (members and held others).
+        costs = sorted(set(cost_fields))
+        if costs:
+            tickers = ((d, sorted({str(r["ticker"]) for r in members[d]} | set(others.get(d, {})))) for d in dates)
+            for batch in _cost_row_batches(tickers, costs, client=client):
+                for as_of, rows in batch.items():
+                    cost_values.add(as_of, rows)
+        classification = classification_counts(members, client=client)
 
-    if query_sql_hash is None:
-        # No decision date: still state which statement the capture is for.
-        from sigmarail.universe_v3 import compile_universe_query, sql_hash
+        if query_sql_hash is None:
+            # No decision date: still state which statement the capture is for.
+            from sigmarail.universe_v3 import compile_universe_query, sql_hash
 
-        query_sql_hash = sql_hash(compile_universe_query(query_json, start, values)[1])
+            query_sql_hash = sql_hash(compile_universe_query(query_json, start, values)[1])
+    except BaseException:
+        members.close()  # the file all three share
+        raise
     return {
         "kind": CAPTURE_KIND,
         "version": CAPTURE_VERSION,
@@ -158,7 +171,7 @@ def build_capture(
         "members": members,
         "others": others,
         **({} if market is None else {"market": market}),
-        **({} if cost_row_values is None else {"cost_fields": costs, "cost_rows": cost_row_values}),
+        **({"cost_fields": costs, "cost_rows": cost_values} if costs else {}),
         "classification": classification,
         "query_sql_hash": query_sql_hash,
     }
@@ -262,29 +275,39 @@ COST_ROWS_BATCH_DATES = 50
 def cost_rows(tickers_by_date: Mapping[str, list[str]], fields: list[str], *, client: Any) -> dict[str, dict[str, dict]]:
     """``{as_of: {ticker: {field: value}}}``: the screener fields run costs read (ADR 0046), for each
     date's tickers. A ticker without a screener row on a date has none (its fields are unknown)."""
+    out: dict[str, dict[str, dict]] = {}
+    for batch in _cost_row_batches(tickers_by_date.items(), fields, client=client):
+        out.update(batch)
+    return out
+
+
+def _cost_row_batches(
+    tickers_by_date: Iterable[tuple[str, list[str]]], fields: list[str], *, client: Any
+) -> Iterator[dict[str, dict[str, dict]]]:
+    """:func:`cost_rows`, one statement's dates at a time; ``tickers_by_date`` is read as it goes."""
     from sigmarail_spec.lang.screener import screener_catalog
 
     catalog = screener_catalog()
     unknown = [f for f in fields if catalog.get("row", f) is None]
     if unknown:
         raise ValueError(f"run costs read fields the screener lacks: {', '.join(unknown)}")
-    out: dict[str, dict[str, dict]] = {}
-    dates = [d for d, tickers in tickers_by_date.items() if tickers]
+    dated = ((d, tickers) for d, tickers in tickers_by_date if tickers)
     columns = ", ".join(f"`{f}`" for f in fields)
-    for start in range(0, len(dates), COST_ROWS_BATCH_DATES):
-        batch = dates[start:start + COST_ROWS_BATCH_DATES]
-        tickers = sorted({t for d in batch for t in tickers_by_date[d]})
+    while batch := dict(islice(dated, COST_ROWS_BATCH_DATES)):
+        tickers = sorted({t for day in batch.values() for t in day})
         result = client.query(
             f"SELECT toString(date) AS d, ticker, {columns} FROM screener_price_tech_daily FINAL "
             "WHERE date IN {dates:Array(Date)} AND ticker IN {tickers:Array(String)} ORDER BY date, ticker",
             parameters={"dates": [_iso(d) for d in batch], "tickers": tickers},
         )
+        wanted = {d: set(day) for d, day in batch.items()}
+        out: dict[str, dict[str, dict]] = {}
         for row in result.result_rows:
             d, ticker = row[0], str(row[1])
-            if ticker in tickers_by_date.get(d, ()):
+            if ticker in wanted.get(d, ()):
                 out.setdefault(d, {})[ticker] = {f: (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool)
                                                      else v) for f, v in zip(fields, row[2:])}
-    return out
+        yield out
 
 
 #: ``date|ticker`` keys per classification statement. The keys are one HTTP form field, which
@@ -297,10 +320,17 @@ def classification_counts(members: Mapping[str, list[dict[str, Any]]], *, client
     """``{as_of: {"rows": n, "not_pit": k}}``: each date's members, and those whose screener
     row has ``classification_pit`` false (ADR 0047 rule 4). Statements hold at most
     ``CLASSIFICATION_BATCH_KEYS`` members; a date wider than that spans several, and its counts add."""
-    out = {d: {"rows": len(rows), "not_pit": 0} for d, rows in members.items()}
-    pairs = sorted({(d, str(row["ticker"])) for d, rows in members.items() for row in rows})
-    for start in range(0, len(pairs), CLASSIFICATION_BATCH_KEYS):
-        batch = pairs[start:start + CLASSIFICATION_BATCH_KEYS]
+    out: dict[str, dict[str, int]] = {d: {"rows": 0, "not_pit": 0} for d in members}
+
+    def members_by_date() -> Iterator[tuple[str, str]]:
+        # One date's rows at a time (issue #1331).
+        for d in sorted(members):
+            rows = members[d]
+            out[d]["rows"] = len(rows)
+            yield from ((d, t) for t in sorted({str(row["ticker"]) for row in rows}))
+
+    pairs = members_by_date()
+    while batch := list(islice(pairs, CLASSIFICATION_BATCH_KEYS)):
         result = client.query(
             "SELECT toString(date) AS d, countIf(NOT classification_pit) FROM screener_price_tech_daily FINAL "
             "WHERE date IN {dates:Array(Date)} AND ticker IN {tickers:Array(String)} "

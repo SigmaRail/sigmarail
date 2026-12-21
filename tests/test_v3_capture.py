@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import gc
 import json
 import re
-from datetime import date, datetime
+import tracemalloc
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -170,16 +172,71 @@ def test_capture_has_members_in_query_order_and_others_for_every_member_ticker()
 
 def test_capture_is_deterministic_and_binds_parameter_overrides():
     from sigmarail.v3_capture import build_capture
+    from sigmarail_lab.v3.run_package import canonical_json
 
     first = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS))
     again = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS))
-    assert json.dumps(first, sort_keys=True) == json.dumps(again, sort_keys=True)
+    assert canonical_json(first) == canonical_json(again)
 
     strict = build_capture(liquidity_document(), {"min_adv": 95e6}, start="2032-03-02", end="2032-03-04",
                            client=_FakeScreener(FAKE_ROWS))
     assert {d: [r["ticker"] for r in rows] for d, rows in strict["members"].items()} == {
         "2032-03-01": ["A"], "2032-03-02": ["A"], "2032-03-03": ["A"]}
     assert strict["others"] == {}
+
+
+#: The capture of ``FAKE_ROWS`` with market rows left out, as text written by hand.
+EXPECTED_TEXT = (
+    '{"classification":{"2032-03-01":{"not_pit":0,"rows":2},"2032-03-02":{"not_pit":1,"rows":2},'
+    '"2032-03-03":{"not_pit":0,"rows":2}},"cost_fields":["adv20_dollar"],"cost_rows":{'
+    '"2032-03-01":{"A":{"adv20_dollar":100000000.0},"B":{"adv20_dollar":50000000.0},"C":{"adv20_dollar":30000000.0}},'
+    '"2032-03-02":{"A":{"adv20_dollar":100000000.0},"B":{"adv20_dollar":10000000.0},"C":{"adv20_dollar":60000000.0}},'
+    '"2032-03-03":{"A":{"adv20_dollar":100000000.0},"B":{"adv20_dollar":5000000.0},"D":{"adv20_dollar":40000000.0}}},'
+    '"fields":["ticker","closeunadj","adv20_dollar"],"kind":"sigmarail.universe_capture","members":{'
+    '"2032-03-01":[{"adv20_dollar":100000000.0,"closeunadj":10.0,"ticker":"A"},'
+    '{"adv20_dollar":50000000.0,"closeunadj":20.0,"ticker":"B"}],'
+    '"2032-03-02":[{"adv20_dollar":100000000.0,"closeunadj":11.0,"ticker":"A"},'
+    '{"adv20_dollar":60000000.0,"closeunadj":31.0,"ticker":"C"}],'
+    '"2032-03-03":[{"adv20_dollar":100000000.0,"closeunadj":12.0,"ticker":"A"},'
+    '{"adv20_dollar":40000000.0,"closeunadj":40.0,"ticker":"D"}]},"others":{'
+    '"2032-03-01":{"C":{"adv20_dollar":30000000.0,"closeunadj":30.0,"ticker":"C"}},'
+    '"2032-03-02":{"B":{"adv20_dollar":10000000.0,"closeunadj":21.0,"ticker":"B"}},'
+    '"2032-03-03":{"B":{"adv20_dollar":5000000.0,"closeunadj":22.0,"ticker":"B"}}},'
+    '"query_sql_hash":"QUERY_SQL_HASH","version":2}')
+
+
+class _CostScreener(_FakeScreener):
+    """Also answers the cost-row query, two dates to a statement in the test below."""
+
+    def query(self, sql, parameters=None):
+        if "AS d, ticker, `adv20_dollar`" not in sql:
+            return super().query(sql, parameters)
+        self.calls.append((sql, dict(parameters)))
+        return _Result(["d", "ticker", "adv20_dollar"], [
+            (d.isoformat(), t, self.rows[d.isoformat()][t]["adv20_dollar"])
+            for d in parameters["dates"] for t in parameters["tickers"] if t in self.rows[d.isoformat()]])
+
+
+def test_a_capture_kept_on_disk_has_the_text_hash_and_queries_it_had_in_memory(monkeypatch):
+    """Issue #1331 changes where the rows wait, not what a run package holds. The hash is the one the
+    code before #1331 computed for this capture."""
+    from sigmarail import v3_capture
+    from sigmarail_lab.v3.run_package import canonical_json, content_hash
+
+    monkeypatch.setattr(v3_capture, "COST_ROWS_BATCH_DATES", 2)
+    monkeypatch.setattr(v3_capture, "CLASSIFICATION_BATCH_KEYS", 3)
+    client = _CostScreener(FAKE_ROWS)
+    capture = v3_capture.build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=client,
+                                       cost_fields=["adv20_dollar"])
+    capture["query_sql_hash"] = "QUERY_SQL_HASH"  # the statement's own hash may change with its compiler
+    assert canonical_json(capture) == EXPECTED_TEXT
+    assert content_hash(capture) == "sha256:032a6a4dacd98c9f645e7e97d446f464e189d27b54f81bfaf16498049c7d45ef"
+    days = [date(2032, 3, 1), date(2032, 3, 2), date(2032, 3, 3)]
+    assert [p for sql, p in client.calls if "AS d, ticker," in sql] == [
+        {"dates": days[:2], "tickers": ["A", "B", "C"]}, {"dates": days[2:], "tickers": ["A", "B", "D"]}]
+    assert [p for sql, p in client.calls if "classification_pit" in sql] == [
+        {"dates": days[:2], "tickers": ["A", "B"], "keys": ["2032-03-01|A", "2032-03-01|B", "2032-03-02|A"]},
+        {"dates": days[1:], "tickers": ["A", "C", "D"], "keys": ["2032-03-02|C", "2032-03-03|A", "2032-03-03|D"]}]
 
 
 def test_capture_rejects_invalid_documents_and_undeclared_parameters():
@@ -195,6 +252,69 @@ def test_capture_rejects_invalid_documents_and_undeclared_parameters():
     with pytest.raises(DocumentError):
         build_capture(broken, {}, start="2032-03-02", end="2032-03-04", client=client)
     assert client.calls == []
+
+
+# --- a long, wide run's memory (issue #1331) ----------------------------------------------------
+
+class _WideScreener(_FakeScreener):
+    """Every ticker has a row on every session; each session's five members are the next five, so
+    over the run each is a member and the run may hold every one. Rows are made per query, so the client holds none."""
+
+    def __init__(self, sessions: int):
+        super().__init__({})
+        self.days = [(date(2031, 1, 1) + timedelta(days=n)).isoformat() for n in range(sessions + 1)]
+        self.tickers = [f"T{n:04d}" for n in range(300)]
+
+    def query(self, sql, parameters=None):
+        if "classification_pit" in sql:
+            return _Result(["d", "n"], [])
+        if "AS d, ticker, `adv20_dollar`" in sql:
+            return _Result(["d", "ticker", "adv20_dollar"],
+                           [(d.isoformat(), t, 50e6 + int(t[1:])) for d in parameters["dates"] for t in parameters["tickers"]])
+        if "GROUP BY date" in sql:
+            return _Result(["date"], [(date.fromisoformat(d),) for d in self.days if d <= parameters["through"]])
+        day = self.days.index(parameters["as_of"])
+        if "has(" in sql:
+            picked = next(v for v in parameters.values() if isinstance(v, list))
+        else:
+            first = 5 * day % len(self.tickers)
+            picked = self.tickers[first: first + 5]
+        return _Result(["ticker", "closeunadj", "adv20_dollar"],
+                       [(t, 10.0 + int(t[1:]) + day / 100, 50e6 + int(t[1:])) for t in picked])
+
+
+def _wide_capture(sessions: int) -> dict:
+    from sigmarail.v3_capture import build_capture
+
+    client = _WideScreener(sessions)
+    return build_capture(liquidity_document(), {}, start=client.days[0], end=client.days[-1], client=client,
+                         cost_fields=["adv20_dollar"])
+
+
+def test_a_wide_capture_keeps_its_rows_out_of_memory(monkeypatch):
+    """Issue #1331: the rows of every session were held as Python objects, about 18 GB for 2008-2026.
+    The peak counts, since that is what gets a worker killed: one session's rows, one cost
+    statement's, and what Python has yet to collect. As objects these rows are about five times their text."""
+    from sigmarail import v3_capture
+    from sigmarail_lab.v3.run_package import canonical_json
+
+    monkeypatch.setattr(v3_capture, "COST_ROWS_BATCH_DATES", 2)  # of 400 sessions here
+
+    _wide_capture(2)  # what the queries cache is not the capture's
+    gc.collect()
+    tracemalloc.start()
+    try:
+        capture = _wide_capture(400)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(capture["members"]) == 400
+    assert {len(rows) for rows in capture["others"].values()} == {295}
+    assert {len(rows) for rows in capture["cost_rows"].values()} == {300}
+    assert capture["others"]["2031-01-02"]["T0299"] == {
+        "ticker": "T0299", "closeunadj": 309.01, "adv20_dollar": 50000299.0}
+    assert capture["cost_rows"]["2031-01-02"]["T0299"] == {"adv20_dollar": 50000299.0}
+    assert peak < len(canonical_json(capture)) // 2
 
 
 # --- ClickHouse -----------------------------------------------------------------------------

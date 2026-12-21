@@ -7,6 +7,7 @@ import hashlib
 import json
 import tracemalloc
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +28,7 @@ from sigmarail_lab.v3.run_package import (
     parse_run_package,
     resolve_package_path,
 )
+from sigmarail_lab.v3.runtime import Capture
 
 RUN_SPEC = {
     "start": "2024-12-02",
@@ -165,6 +167,159 @@ def test_a_written_package_is_its_canonical_text_and_loads_with_its_hashes(tmp_p
     loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
     assert dict(loaded.hashes) == package["hashes"]
     assert loaded.capture == json.loads(json.dumps(package["capture"]))
+
+
+# ----- reading a long run's package (issue #1331) ---------------------------------------------------
+
+def _written(tmp_path, capture, spec=RUN_SPEC):
+    from sigmarail_lab.v3.run_package import write_run_package
+
+    package = build_run_package(STRATEGY, {"target": 0.95}, spec, capture)
+    path = tmp_path / "run-package.json"
+    write_run_package(path, package)
+    return path, package
+
+
+def _no_whole_file(monkeypatch):
+    """Reading the whole file into memory, the way packages with other spacing are read, fails."""
+    def read_text(self, *args, **kwargs):
+        raise AssertionError("the whole package was read into memory")
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+
+def test_loading_a_wide_package_holds_one_date_of_rows_not_the_whole_capture(tmp_path):
+    """LEAN read the text whole, then every row as Python objects: about 18 GB for 2008-2026."""
+    path, package = _written(tmp_path, _wide_capture(dates=300, tickers=400))
+    size = path.stat().st_size
+    assert size > 7_500_000
+    loaded, peak = _peak_bytes(
+        lambda: load_run_package(path, expected_package_hash=package["hashes"]["package"]))
+    assert peak < size // 10
+    assert dict(loaded.hashes) == package["hashes"]
+    members, others = loaded.capture["members"], loaded.capture["others"]
+    assert (len(members), len(others)) == (300, 300)
+    # Day 299 (from 0) is the 20th of the 11th month; T0399 closes at 10 + 399 + 2.99.
+    assert members["2008-11-20"] == [{"ticker": "T0000", "close": 12.99, "rank": 0, "in_universe": False}]
+    assert others["2008-11-20"]["T0399"] == {"ticker": "T0399", "close": 411.99, "rank": 399, "in_universe": False}
+
+
+#: Every kind of value a capture holds, with a character that is two bytes in UTF-8.
+SMALL_CAPTURE = {
+    "kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker", "name", "close"],
+    "members": {"2024-11-29": [{"ticker": "B", "name": "Caf\u00e9 \"B\"", "close": 2.5}, {"ticker": "A", "name": None, "close": 1}],
+                "2024-12-02": []},
+    "others": {"2024-12-02": {"A": {"ticker": "A", "name": "a}],{", "close": -1e-07}}},
+    "cost_fields": ["adv"], "cost_rows": {"2024-12-02": {"A": {"adv": 1e+20}}},
+    "classification": {"2024-11-29": {"rows": 2, "not_pit": 1}, "2024-12-02": {"rows": 0, "not_pit": 0}},
+    "query_sql_hash": "sha256:q",
+}
+
+
+@pytest.mark.parametrize("chunk", [1, 7, 65536])
+def test_a_canonical_package_is_read_piece_by_piece_with_the_same_content(tmp_path, monkeypatch, chunk):
+    from sigmarail_lab.v3 import package_reader
+
+    path, package = _written(tmp_path, SMALL_CAPTURE)
+    _no_whole_file(monkeypatch)
+    monkeypatch.setattr(package_reader, "CHUNK", chunk)
+    loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
+    # The hashes this package had when captures were held and read whole, before issue #1331.
+    assert loaded.hashes["capture"] == "sha256:6a6bc039503540d14554ea216b6dab43b88e65605b09dd9a9bd63d5e38050638"
+    assert loaded.hashes["package"] == "sha256:24add504cd6ce9275cab623282265e14221e2e203ec50776c2d969d1ba25e2c3"
+    assert loaded.capture == SMALL_CAPTURE
+    assert (loaded.strategy, loaded.params, dict(loaded.hashes)) == (STRATEGY, {"target": 0.95}, package["hashes"])
+    # Written again from the rows on disk, it is the same file.
+    assert canonical_json(loaded.to_dict()).encode("utf-8") == path.read_bytes()
+
+
+@pytest.mark.parametrize("spacing", [
+    {"indent": 2}, {}, {"separators": (",", ":"), "sort_keys": False}, {"separators": (", ", ":")}])
+def test_a_package_with_older_spacing_still_loads(tmp_path, spacing):
+    package = build_run_package(STRATEGY, {"target": 0.95}, RUN_SPEC, SMALL_CAPTURE)
+    path = tmp_path / "run-package.json"
+    path.write_text(json.dumps(package, **{"sort_keys": True, **spacing}), encoding="utf-8")
+    loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
+    assert loaded.capture == SMALL_CAPTURE
+    assert dict(loaded.hashes) == package["hashes"]
+
+
+@pytest.mark.parametrize("old, new, problem", [
+    (b'"close":2.5', b'"close":2.6', "do not match its content: capture, package"),
+    (b'"adv":1e+20', b'"adv":1e+21', "do not match its content: capture, package"),
+    (b'"target":0.95', b'"target":0.96', "do not match its content: package, params"),
+    (b'"close":2.5', b'"close":NaN', "is not JSON"),
+    (b'Caf\xc3\xa9', b'Caf\xff\xa9', "is not JSON"),
+])
+def test_a_canonical_package_with_a_changed_byte_is_refused_without_a_second_try(tmp_path, monkeypatch, old, new, problem):
+    path, package = _written(tmp_path, SMALL_CAPTURE)
+    data = path.read_bytes()
+    assert data.count(old) == 1
+    path.write_bytes(data.replace(old, new))
+    _no_whole_file(monkeypatch)
+    with pytest.raises(RunPackageError, match=problem):
+        load_run_package(path, expected_package_hash=package["hashes"]["package"])
+
+
+def test_a_canonical_package_cut_short_is_refused_wherever_it_ends(tmp_path, monkeypatch):
+    path, package = _written(tmp_path, SMALL_CAPTURE)
+    data = path.read_bytes()
+    _no_whole_file(monkeypatch)
+    for end in range(len(b'{"capture":{"'), len(data)):
+        path.write_bytes(data[:end])
+        with pytest.raises(RunPackageError, match="is not JSON"):
+            load_run_package(path, expected_package_hash=package["hashes"]["package"])
+
+
+def test_a_paper_package_keeps_ordinary_mappings(tmp_path):
+    """A deployment's capture gains a date per session (ADR 0099), which rows on disk can't."""
+    path, package = _written(tmp_path, SMALL_CAPTURE, PAPER_SPEC)
+    loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
+    assert loaded.capture == SMALL_CAPTURE
+    assert [type(loaded.capture[name]) for name in ("members", "others", "cost_rows")] == [dict, dict, dict]
+
+
+def test_lean_opens_a_wide_capture_one_date_at_a_time(tmp_path):
+    """The runtime copied every date's rows as it opened the package, whatever the loader held."""
+    path, package = _written(tmp_path, _wide_capture(dates=300, tickers=400))
+    size = path.stat().st_size
+    loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
+    capture, peak = _peak_bytes(lambda: Capture.from_json(loaded.capture))
+    assert peak < size // 10
+    assert capture.other(date(2008, 11, 20), "T0399") == {"ticker": "T0399", "close": 411.99, "rank": 399, "in_universe": False}
+
+
+def test_the_runtime_reads_the_same_values_from_a_package_on_disk(tmp_path):
+    path, package = _written(tmp_path, SMALL_CAPTURE)
+    loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
+    for capture in (Capture.from_json(SMALL_CAPTURE), Capture.from_json(loaded.capture)):
+        assert capture.rows(date(2024, 11, 29)) == (
+            {"ticker": "B", "name": "Caf\u00e9 \"B\"", "close": 2.5}, {"ticker": "A", "name": None, "close": 1})
+        assert capture.rows(date(2024, 12, 2)) == ()
+        assert capture.rows(date(2024, 12, 3)) is None
+        assert capture.other(date(2024, 12, 2), "A") == {"ticker": "A", "name": "a}],{", "close": -1e-07}
+        assert capture.other(date(2024, 12, 2), "B") is None
+        assert capture.other(date(2024, 11, 29), "A") is None
+        assert capture.cost_row("2024-12-02", "A") == {"adv": 1e+20}
+        assert capture.cost_row("2024-11-29", "A") == {"adv": None}
+        assert capture.tickers() == {"A", "B"}
+        assert sorted(capture.members) == ["2024-11-29", "2024-12-02"]
+    # LEAN counts the classification from the package itself, and only from a plain dict.
+    assert type(loaded.capture) is dict
+    assert loaded.capture["classification"] == SMALL_CAPTURE["classification"]
+
+
+@pytest.mark.parametrize("section, rows, problem", [
+    ("members", [{"ticker": "A", "name": "a", "close": 1}, {"ticker": "B"}], r"capture 2024-12-02: row lacks fields \['close', 'name'\]"),
+    ("others", {"A": {"ticker": "A", "close": 1}}, r"capture 2024-12-02: row lacks fields \['name'\]"),
+])
+def test_a_row_without_a_field_is_refused_the_same_way_from_disk(tmp_path, section, rows, problem):
+    bad = {**SMALL_CAPTURE, section: {**SMALL_CAPTURE[section], "2024-12-02": rows}}
+    path, package = _written(tmp_path, bad)
+    loaded = load_run_package(path, expected_package_hash=package["hashes"]["package"])
+    for capture in (bad, loaded.capture):
+        with pytest.raises(ValueError, match=problem):
+            Capture.from_json(capture)
 
 
 def _context(*, session, close, equity, quantity=0, orders=()):

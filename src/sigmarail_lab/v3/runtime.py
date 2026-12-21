@@ -70,6 +70,7 @@ from .allocation import AllocationConfig, Desired, allocate
 from .decision import DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
+from .session_rows import SessionRows
 from .state import ClosedTrade, StateBook
 
 
@@ -79,6 +80,11 @@ class NotRunnable(RuntimeError):
 
 class CaptureFileError(ValueError):
     """A live session's capture file can't be read: missing from the index, or not what it says (ADR 0099 rule 3)."""
+
+
+def _by_date(section: Mapping[str, Any], rows_as: type) -> Mapping[str, Any]:
+    """A copy of ``{as_of: rows}``; rows kept on disk stay there (issue #1331)."""
+    return section if isinstance(section, SessionRows) else {d: rows_as(rows) for d, rows in section.items()}
 
 
 @dataclass(frozen=True)
@@ -91,7 +97,8 @@ class Capture:
 
     A backtest's capture is fixed. A paper deployment's starts with no dates and gains one
     per session from its capture file (ADR 0099 rule 2, :meth:`add_date_file`); a date, once
-    added, never changes.
+    added, never changes. A backtest's rows may stay in its package file, read one date at a
+    time (:class:`~sigmarail_lab.v3.session_rows.SessionRows`).
     """
 
     fields: tuple[str, ...]
@@ -115,19 +122,23 @@ class Capture:
         if data.get("kind") != "sigmarail.universe_capture" or data.get("version") not in (1, 2):
             raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1 or 2}")
         fields = tuple(data["fields"])
-        members = {d: tuple(rows) for d, rows in data["members"].items()}
-        others = {d: dict(rows) for d, rows in data.get("others", {}).items()}
-        for d, rows in list(members.items()) + [(d, tuple(r.values())) for d, r in others.items()]:
-            for row in rows:
-                missing = set(fields) - set(row)
-                if missing:
-                    raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
+        members, others = _by_date(data["members"], tuple), _by_date(data.get("others", {}), dict)
+        for section in (members, others):
+            on_disk = isinstance(section, SessionRows)
+            for d in section:
+                if on_disk and not section.lacks(d, frozenset(fields)):
+                    continue  # checked as the file was read: don't read every date again
+                rows = section[d]
+                for row in rows.values() if isinstance(rows, dict) else rows:
+                    missing = set(fields) - set(row)
+                    if missing:
+                        raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
         market = data.get("market")
         return {
             "fields": fields, "members": members, "others": others,
             "market": None if market is None else dict(market),
             "cost_fields": tuple(data.get("cost_fields") or ()),
-            "cost_rows": {d: dict(rows) for d, rows in (data.get("cost_rows") or {}).items()},
+            "cost_rows": _by_date(data.get("cost_rows") or {}, dict),
             "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
             "query_sql_hash": data.get("query_sql_hash"),
         }
@@ -177,10 +188,21 @@ class Capture:
         return computed
 
     def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
-        return self.members.get(as_of.isoformat())
+        rows = self.members.get(as_of.isoformat())
+        return None if rows is None else tuple(rows)
 
     def other(self, as_of: date, symbol: str) -> Mapping[str, Any] | None:
         return self.others.get(as_of.isoformat(), {}).get(symbol)
+
+    def tickers(self) -> set[str]:
+        """Every ticker captured on any date, in the Universe or dropped from it."""
+        if isinstance(self.members, SessionRows):
+            members = self.members.tickers
+        else:
+            members = {str(row["ticker"]) for rows in self.members.values() for row in rows}
+        if isinstance(self.others, SessionRows):
+            return members | self.others.tickers
+        return members | {ticker for rows in self.others.values() for ticker in rows}
 
     def market_row(self, as_of: date) -> Mapping[str, Any] | None:
         return None if self.market is None else self.market.get(as_of.isoformat())
