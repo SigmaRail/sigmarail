@@ -1,76 +1,41 @@
-# 0128. Sentiment surveys and option ratios are module datasets keyed by the day they were published
+# 0128. Sentiment data: surveys and option ratios loaded as module datasets keyed by the day they were published, and served as session facts in market_context_daily
 
-- **Status:** Proposed
+- **Status:** Proposed (parked by the owner, 2026-12-21: see Review)
 - **Date:** 2026-12-17
-- **Context doc:** [contracts.md](../architecture/contracts.md), ClickHouse tables and transforms; [data-sources.md](../architecture/data-sources.md); `docs/OPTIONAL_DATA_MODULES.md`; `docs/QUERY_API.md`. Extends [0120](0120-module-datasets-and-fred-daily-rates.md) (module datasets, `available_date`) and applies 0021 (source field names). Amends the scope of issue #27.
+- **Context doc:** [contracts.md](../architecture/contracts.md), ClickHouse tables and transforms, FieldSpec and `mkt` fields; [data-sources.md](../architecture/data-sources.md); [technical-facts.md](../architecture/technical-facts.md); `docs/OPTIONAL_DATA_MODULES.md`; `docs/QUERY_API.md`. Extends [0120](0120-module-datasets-and-fred-daily-rates.md) (module datasets, `available_date`) and amends its "Left out" (rule 9). Applies 0021 (source field names), 0059 rule 2, 0082 (field text) and 0098 (`live_source`). Blocked by 0118 ([#1200](https://github.com/SigmaRail/sigmarail/pull/1200), not accepted). Amends the scope of issue #27. Combines the former 0129 ([#1280](https://github.com/SigmaRail/sigmarail/pull/1280)).
 - **Need:** the owner's request of 2026-12-17 to expose sentiment data (NAAIM exposure, AAII survey) better than a charting vendor's panel, in the Market section and as indicators for the screener and strategy builders, with a proper backtest. Not a #33 milestone gap.
-- **Cost:** two tables. `ext_sentiment_weekly`: about 2,050 AAII reports × 3 series and about 1,070 NAAIM reports × 6 series (about 12,600 rows). `ext_sentiment_daily`: about 5,000 Cboe sessions × 3 series (about 15,000 rows). Three loaders in the nightly update, each a few rows a night after the first load. The `aaii` module, `ext_aaii_sentiment_survey` and the legacy `aaii_sentiment_survey` table are removed.
-
+- **Cost:** three tables. `ext_sentiment_weekly`: about 2,050 AAII reports × 3 series and about 1,070 NAAIM reports × 6 series (about 12,600 rows). `ext_sentiment_daily`: about 5,000 Cboe sessions × 3 series (about 15,000 rows). `sentiment_daily`: one row per session (about 7,000 from 1998) with about 100 columns projected into `market_context_daily` (8 columns for each of the 11 series is 88, plus 4 derived series × 3 columns is 12; the first draft said about 30). The three-series first cut (Review) is 24 columns. Three loaders in the nightly update and one populate step after them. The `aaii` module, `ext_aaii_sentiment_survey` and the legacy `aaii_sentiment_survey` table are removed.
 - **Owner actions before a build:** one loader (the active-manager exposure index) needs a paid subscription, and one (the put/call ratios) needs the publisher's site terms checked. Neither is done.
 
-## Review, 2026-12-20
+## Review
 
-The review recommends combining this record with [0129](0129-sentiment-facts-in-market-context.md) into one, then parking it until a strategy or screen names a sentiment field it needs. Open owner question: combine 0128 and 0129 and park them? The review's corrections to rules 2 to 5 are applied below. Rule 1 removes the `aaii` module and two tables, which is the owner's to approve (0066).
+- **2026-12-20.** The review recommended combining 0128 and 0129 into one record and parking it until a strategy or screen names a sentiment field it needs. Its corrections are applied below.
+- **2026-12-21, owner:** combine and park. Done: this record holds both decisions, and #1280 closes. The records have no Parked status, so it stays Proposed; under 0063 a parked record stays open and is not briefed. It is revived when a strategy, screen or saved document names a sentiment field (0110 rule 3), and then starts from the three-series first cut: the survey's bullish-minus-bearish spread, the exposure index's mean and the equity put/call ratio, each with rule 7's 8 columns. Which three is the owner's choice.
+- **Still open at revival:** 0118 must be accepted first; rule 1 removes the `aaii` module and two tables, which is the owner's to approve (0066); whether lifting 0120's "Left out" line (rule 9) is an addition or a redefinition under 0066 is the Lead's to rule.
 
 ## Decision
 
-1. **One `sentiment` module replaces `aaii`.** It declares two datasets under 0120 rule 1. The `aaii` module, its schema file and the legacy `aaii_sentiment_survey` table are dropped, with no alias; nothing reads them (checked before the drop, see Consequences).
-2. **Long tables, one per release frequency.**
+**Datasets**
 
-   | Table | Rows | Columns |
-   |---|---|---|
-   | `ext_sentiment_weekly` | one per `series_id` and `report_date` | `series_id`, `report_date`, `value` (as published), `available_date`, `source_url`, `loaded_at` |
-   | `ext_sentiment_daily` | one per `series_id` and trade date | the same columns, with `report_date` the trade date |
+1. **One `sentiment` module replaces `aaii`.** It declares two datasets under 0120 rule 1. The `aaii` module, its schema file and the legacy `aaii_sentiment_survey` table are dropped, with no alias, once `system.query_log` shows no reader.
+2. **Long tables, one per release frequency.** `ext_sentiment_weekly` (one row per `series_id` and `report_date`) and `ext_sentiment_daily` (one per `series_id` and trade date), each with `series_id`, `report_date`, `value` (as published), `available_date`, `source_url`, `loaded_at`. Weekly: the AAII survey's bullish, neutral and bearish percentages, and the NAAIM index's mean, median, first and third quartile and standard deviation. Daily: the total, equity and index put/call ratios. `series_id` is the source's own name for the series (0021); the coined ids of the first draft are withdrawn, and the exact ids are open. No derived value is stored here.
+3. **`available_date` is the first session the value was public.** AAII and NAAIM: the Thursday after the Wednesday `report_date`, or the actual release day when a holiday moves it. Put/call ratios: the trade date, the day the value was posted after the close. The nightly loader records the day it first saw a report; the backfill uses the weekday rule and the exchange calendar, and each row says which rule set it.
+4. **One read rule, so the put/call ratio is read the next session.** A decision on session D reads rows whose `available_date` is before D, for every series, under `at_close` and `before_open` (0120 rule 4). A live `at_close` decision reads data cut at 15:45 ET (0098 rule 2), and the ratio is posted after the close, so D's own ratio is never read on D. The query API refuses `as_of_date` on these datasets.
+5. **Revisions are versions, not overwrites.** Each night the loader refetches the last eight weeks or ten sessions; a changed value writes a new version and logs a warning. Backfilled history has one version, the value on the backfill day: it cannot say what was first published, and a revision before the backfill is unknown, not absent.
+6. **A load that parses to nothing fails.** All zero, blank or out of range (AAII not summing to 100 ± 0.5; NAAIM outside −200..+200; a ratio ≤ 0) stops the load and writes nothing.
 
-   Weekly series: the AAII survey's bullish, neutral and bearish percentages, and the NAAIM exposure index's mean, median, first and third quartile and standard deviation. Daily series: the total, equity and index put/call ratios. `series_id` is the source's own name for the series, as 0021 requires and as 0120 does with `DGS2`. The ids in the first draft (`aaii_bullish`, `naaim_mean`, `pc_total` and the rest) were coined and are withdrawn. These sources publish column headings, not series ids, so the exact ids are an open question (see Open questions). A series of another frequency gets its own table and its own record (0120's rule). Derived values (the AAII bull-bear spread, averages, ranks) are not stored here; [0129](0129-sentiment-facts-in-market-context.md) decides those.
-3. **`available_date` is the first session the value was public.**
-   - AAII: the poll closes Wednesday 23:59 ET and results are posted Thursday morning, so `available_date` is the Thursday after the Wednesday `report_date`, or the actual release day when a holiday moves it.
-   - NAAIM: members report through Wednesday and the number is posted Thursday; the same rule.
-   - Put/call ratios: the trade date's statistics are posted after its close. A live `at_close` decision reads data cut at 15:45 ET (0098 rule 2), so it cannot read them. `available_date` stays the trade date, the day the value was posted, and rule 4 makes it usable from the next session.
-   - The nightly loader records the day it first saw a report. The backfill uses the weekday rule and the exchange calendar, and the record says which rule set each row.
-4. **One read rule.** A decision on session D reads rows whose `available_date` is before D. That is the same for every series, under `at_close` and `before_open`, as in 0120 rule 4. The first draft let a close decision on D read D's own put/call ratio; that read is withdrawn, because the ratio is posted after the close. The query API refuses `as_of_date` on these datasets (0120's `available_key` rule).
-5. **Revisions are versions, not overwrites.** Each night the loader refetches the last eight weeks (weekly) or ten sessions (daily). A changed value writes a new version with its own `loaded_at` and logs a warning naming the series and date. The current value is the latest version.
-   - **What history can claim.** Every backfilled row carries the backfill's load date, so history has one version: the value as the source showed it on the backfill day. A backtest over history reads that value from the session after its `available_date`. It cannot say what was first published, and a revision made before the backfill is unknown, not absent.
-   - **From the first nightly load on,** a point-in-time read takes the version loaded before D. A row says which of the two it is (rule 3).
-6. **A load that parses to nothing fails.** A report whose values are all zero, blank or out of range (AAII percentages that don't sum to 100 ± 0.5; NAAIM outside −200..+200; a ratio ≤ 0) stops the load and writes nothing.
+**Session facts**
+
+7. **`sentiment_daily`, one row per session D,** holding for each series the latest report readable on D under rule 4, carried forward: `<series>`, `_report_date`, `_age_sessions`, `_chg_1r`, `_chg_4r`, `_pct_all` (expanding, null before 156 reports), `_pct_260r` and `_z_all`. Plus `aaii_spread`, `aaii_spread_ma8`, `pc_equity_ma10` and `pc_total_ma10`, each with `_pct_all` and `_z_all`. The percentile and z-score columns wait for a named consumer (0110 rule 3).
+8. **Percentiles rank reports, not forward-filled sessions,** count ties as at or below (0022, 0109), and use only reports readable on D. Deleting every report available after D changes no column on D; a test enforces it.
+9. **Projected into `market_context_daily`** as `mkt.*` fields, each with a FieldSpec (0082), `live_source` (0098) and a one-session lag. This amends 0120's "Left out" for the sentiment datasets only. A session with no report is unknown (null), never zero or 0.5 (#720).
 
 ## Why
 
-The production table `aaii_sentiment_survey` holds 2,053 reports (1987-06-26 to 2026-11-19) whose bullish, neutral and bearish values are all 0.0 and whose spread is NaN: two legacy loads on 2026-11-26 wrote a failed parse as data. Nothing caught it because nothing checks a parse, and it has no publication date, so it could not be read without lookahead even if it were right. NAAIM and put/call data don't exist anywhere in SigmaRail.
-
-One module with long tables keyed by release date gives every sentiment source the same point-in-time read and the same tests, and a new survey is a new `series_id`, not a new table. A wide table per source would repeat the availability logic three times. Keeping the published value only, with derivations in 0129, means a revision never leaves a stale derived column behind.
-
-## Open questions
-
-- **Series ids.** Is `series_id` the source's column heading verbatim (for example the survey file's heading for the bullish percentage)? The headings are read from the files at build; none is confirmed here.
-- **Revisions before the backfill.** Whether the surveys' history files were revised is unknown. The build compares five published weeks (see Consequences), which shows agreement now, not first publication.
-
-## Example queries (not yet run)
-
-Sketches against tables that do not exist yet. `:D` is the decision session and `:series` a source series id.
-
-```sql
--- Latest value of one weekly series readable on session D
-SELECT report_date, value, available_date
-FROM ext_sentiment_weekly FINAL
-WHERE series_id = :series AND available_date < :D
-ORDER BY available_date DESC LIMIT 1;
-
--- Put/call ratios a decision on D may read: the prior session's, never D's own
-SELECT series_id, report_date, value
-FROM ext_sentiment_daily FINAL
-WHERE available_date < :D
-ORDER BY report_date DESC, series_id LIMIT 3;
-
--- Rows whose value was revised after the first nightly load
-SELECT series_id, report_date, count() AS versions, min(loaded_at), max(loaded_at)
-FROM ext_sentiment_weekly
-GROUP BY series_id, report_date HAVING versions > 1;
-```
+The production table `aaii_sentiment_survey` holds 2,053 reports whose values are all 0.0: two legacy loads on 2026-11-26 wrote a failed parse as data, and it has no publication date, so it could not be read without lookahead even if right. NAAIM and put/call data don't exist in SigmaRail. Long tables keyed by release date give every source the same point-in-time read. `mkt` has no history nodes (0110) and `window(pct_rank)` stops at 504 sessions (0109), so a rule like "NAAIM in its bottom decile since 2006" needs the stored percentile; storing it once keeps the screener, builders, Market page and backtest on one number.
 
 ## Consequences
 
-- Issue #27 builds under this record: AAII loads into `ext_sentiment_weekly` with `available_date`, from AAII's history file, reconciled against five published weeks.
-- New loaders, each waiting on an owner action: NAAIM (needs a paid subscription, the owner's choice; the public page shows data three months late) and Cboe put/call (free daily statistics pages from 2019-10-07 and archived CSVs before that; the owner checks Cboe's site terms before the loader runs).
-- `aaii_sentiment_survey` and `ext_aaii_sentiment_survey` are dropped once `system.query_log` shows no reader and this record's AAII load passes; `tests/test_populate_schedule.py` and `docs/OPTIONAL_DATA_MODULES.md` change with them.
-- Forbidden: storing a sentiment value without `available_date`; reading one by `report_date` in a backtest; a derived column in these tables.
+- Issue #27 builds the AAII load under rules 1 to 6 when revived. NAAIM and Cboe loaders wait on the owner actions above.
+- `tests/test_populate_schedule.py` and `docs/OPTIONAL_DATA_MODULES.md` change with the drop of rule 1.
+- Forbidden: a sentiment value without `available_date`; reading one by `report_date` in a backtest; a derived column in the `ext_` tables; a percentile computed in the client; ranking forward-filled sessions; a missing value served as a neutral number.
