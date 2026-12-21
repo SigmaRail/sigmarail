@@ -27,6 +27,7 @@ import pytest
 
 from sigmarail.refresh_scope import SESSION_DATED_TARGETS, date_scoped_targets, detect_restatements
 from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import install_gate
 
 pytestmark = pytest.mark.integration
 
@@ -83,6 +84,7 @@ def isolated(global_client):
             schema = next(path for path in get_schema_files() if path.name == name)
             for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
                 client.command(statement)
+        install_gate(client, actions_from=SOURCE_DB)  # every target takes its tickers from the gate (ADR 0135)
         specs = {s.target: s for s in discover_transform_specs() if s.target in TARGETS and s.shape == "view"}
         assert set(specs) == set(TARGETS)
         for spec in specs.values():

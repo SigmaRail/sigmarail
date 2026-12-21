@@ -23,6 +23,7 @@ from sigmarail import lineage
 from sigmarail.lineage_audit import audit
 from sigmarail.populate import CHUNK_SIZE_LADDER as LADDER
 from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import install_gate
 
 pytestmark = pytest.mark.integration
 
@@ -63,7 +64,7 @@ def _view_specs():
 
 
 def _create_database(admin, database, views):
-    """An empty database with the sources' and targets' tables, build_state and the views."""
+    """An empty database with the sources' and targets' tables, build_state, the gate and the views."""
     from sigmarail.config import get_schema_files
     from sigmarail.sql_script import split_sql_statements
 
@@ -76,6 +77,7 @@ def _create_database(admin, database, views):
         schema = next(path for path in get_schema_files() if path.name == name)
         for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
             client.command(statement)
+    install_gate(client, actions_from=SOURCE_DB)  # every target takes its tickers from the gate (ADR 0135)
     for name, ddl in views.items():
         client.command(f"DROP VIEW IF EXISTS {name}")
         client.command(ddl)
@@ -466,8 +468,9 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     ticker, _, _ = _restated_ticker(client)
     renamed = f"{ticker}NEW"
     # The membership table is a source here: its rows carry the ticker the company's prices carry
-    # (ADR 0130 decision 1), so a rename moves them with sep and tickers.
-    for table in ("sep", "tickers", "sp500_membership_periods"):
+    # (ADR 0130 decision 1), so a rename moves them with sep and tickers. So do the ticker's
+    # actions, which the load renames with its prices and the gate reads (ADR 0135 rule 1).
+    for table in ("sep", "tickers", "actions", "sp500_membership_periods"):
         client.command(
             # Filter in a subquery: in the outer WHERE, `ticker` would mean the REPLACE alias.
             f"INSERT INTO {table} SELECT * REPLACE ({{n:String}} AS ticker) "

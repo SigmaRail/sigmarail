@@ -7,6 +7,9 @@ the test makes its own) and the gate's schema file, with mapping version 2 seede
 A test that is not about the gate seeds ``ADMIT_ALL`` as well: a newer mapping version whose
 only row is the fallback, admitting every ticker as common stock, so its synthetic tickers need
 no category. A test of the gate itself uses mapping version 2 as seeded.
+
+A test that builds its own database on a ClickHouse server calls ``install_gate`` once the
+database has ``tickers``; with ``actions_from`` the gate reads that database's ``actions`` rows.
 """
 from __future__ import annotations
 
@@ -41,3 +44,17 @@ def gate_statements(*, actions: bool = True, admit_all: bool = False) -> list[st
 def gate_sql(*, actions: bool = True, admit_all: bool = False) -> str:
     """The gate as one script: run it after ``tickers`` exists."""
     return "".join(gate_statements(actions=actions, admit_all=admit_all))
+
+
+def install_gate(client, *, actions_from: str | None = None, admit_all: bool = False) -> None:
+    """Create the gate in the client's database, which already holds ``tickers``.
+
+    ``actions_from`` names a database whose ``actions`` table and rows are copied, so the shell
+    windows are that database's; without it ``actions`` is created empty.
+    """
+    if actions_from:
+        client.command(f"CREATE TABLE IF NOT EXISTS actions AS {actions_from}.actions")
+        client.command("TRUNCATE TABLE actions")
+        client.command(f"INSERT INTO actions SELECT * FROM {actions_from}.actions")
+    for statement in gate_statements(actions=not actions_from, admit_all=admit_all):
+        client.command(statement)
