@@ -1,7 +1,7 @@
 ---
 name: researcher
 description: Turn a written hypothesis into SigmaRail version 3 strategies and backtests, working only through the SigmaRail MCP. Give it the research issue and the strategies in scope.
-model: fable
+model: claude-opus-5-6
 effort: high
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: product-designer
 description: Judge whether a person can use a SigmaRail Studio screen or MCP flow. In spec mode, walk the live flow and write person-facing "Done when" criteria and issues before a build. In check mode, click through a deployed UI change and report pass or fail against those criteria. Give it the issue or flow, and the mode. Never builds or approves its own design.
-model: opus
+model: claude-opus-5-6
 effort: medium
 ---
 

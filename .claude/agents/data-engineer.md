@@ -1,7 +1,7 @@
 ---
 name: data-engineer
 description: Build one SigmaRail data issue (feeds, ClickHouse tables, transforms, loaders, point-in-time correctness) to a green pull request, with read-only production checks. Give it the issue, file area, records and limits.
-model: opus
+model: claude-opus-5-6
 effort: medium
 ---
 
