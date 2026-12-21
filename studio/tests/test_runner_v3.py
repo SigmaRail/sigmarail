@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import base64
+import errno
 import gc
 import json
+import os
+import stat
 import sys
+import tempfile
 import types
 import weakref
 from datetime import date
@@ -135,6 +139,18 @@ def test_v3_jobs_never_detach(tmp_path, monkeypatch):
         runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=True)
 
 
+def _open_unnamed_files() -> int:
+    """This process's open regular files that no folder lists any more."""
+    count = 0
+    for name in os.listdir("/dev/fd"):
+        try:
+            status = os.fstat(int(name))
+        except OSError:  # the listing's own descriptor
+            continue
+        count += stat.S_ISREG(status.st_mode) and status.st_nlink == 0
+    return count
+
+
 def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact(tmp_path, monkeypatch):
     """The whole worker path with LEAN and the stores replaced by fakes."""
     screener = _SpyScreener()
@@ -165,17 +181,13 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     launched = {}
 
     # Issue #1234: once the package is on disk the worker lets go of its capture while LEAN runs.
-    class _Rows(list):
-        pass
-
     build = v3_jobs.build_v3_run_package
     held = {}
+    open_before = _open_unnamed_files()
 
     def _build(*args, **kwargs):
         package = build(*args, **kwargs)
-        rows = _Rows(package["capture"]["members"]["2024-12-02"])
-        package["capture"]["members"]["2024-12-02"] = rows
-        held["rows"] = weakref.ref(rows)
+        held["rows"] = weakref.ref(package["capture"]["members"])
         return package
 
     monkeypatch.setattr(v3_jobs, "build_v3_run_package", _build)
@@ -184,6 +196,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
         def __init__(self, cmd, cwd, stdout, stderr):
             gc.collect()
             launched["capture_released"] = held["rows"]() is None
+            launched["open_temporary_files"] = _open_unnamed_files()
             launched["cmd"] = cmd
             launched["lean_config"] = json.loads(Path(cmd[cmd.index("--lean-config") + 1]).read_text())
             out = tmp_path / cmd[cmd.index("--output") + 1]
@@ -202,6 +215,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
 
     assert result["status"] == "done", result
     assert launched["capture_released"] is True
+    assert launched["open_temporary_files"] == open_before  # issue #1331
     assert statuses[0] == "running" and statuses[-1] == "done"
     # Issue #135: the capture reports its stage, progress and a heartbeat before LEAN starts.
     stages = [u.get("stage") for u in updates]
@@ -313,6 +327,49 @@ def test_a_database_hiccup_does_not_stop_the_capture(monkeypatch):
 
     monkeypatch.setattr(runner, "_postgres_job_status", unreadable)
     runner._v3_capture_progress("job-v3", _env())("members", 0, 4)
+
+
+@pytest.mark.parametrize("stop_at", [("members", 0), ("members", 3), ("others", 4)])
+def test_the_captured_rows_file_never_has_a_name_and_goes_away_on_a_cancel(tmp_path, monkeypatch, stop_at):
+    """Issue #1331: a run's rows are gigabytes on disk while they are captured. The file has no name,
+    so a killed worker leaves nothing behind; a cancel frees it at once."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    before, seen = _open_unnamed_files(), []
+
+    def progress(phase, done, total):
+        seen.append((os.listdir(tmp_path), _open_unnamed_files() - before))
+        if (phase, done) == stop_at:
+            raise runner.CaptureStopped("job-v3", "cancelled")
+
+    with pytest.raises(runner.CaptureStopped) as stopped:
+        v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="s", progress=progress)
+    # ``stopped`` still holds the capture's frames, so only an explicit close frees the file here.
+    assert stopped.value.status == "cancelled"
+    assert seen and all(state == ([], 1) for state in seen)
+    assert _open_unnamed_files() == before
+
+
+def test_a_failure_after_the_capture_frees_its_file():
+    before = _open_unnamed_files()
+    with pytest.raises(ValueError, match="run_spec.cash must be a positive number") as failed:
+        v3_jobs.build_v3_run_package(SPY_DOCUMENT, {**STATED, "cash": -1.0}, client=_SpyScreener(), source="s")
+    assert failed.value is not None and _open_unnamed_files() == before
+
+
+def test_a_failure_while_staging_the_package_frees_the_captured_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", _SpyScreener)
+    monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: True)
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "running")
+
+    def full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(v3_jobs, "stage_lean_project", full)
+    before = _open_unnamed_files()
+    with pytest.raises(OSError, match="No space left on device") as failed:
+        runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
+    assert failed.value.errno == errno.ENOSPC and _open_unnamed_files() == before
 
 
 def test_run_job_v3_cancelled_during_capture_never_starts_lean(tmp_path, monkeypatch):

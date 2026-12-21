@@ -23,6 +23,8 @@ from typing import Any, Iterator, Mapping
 
 from sigmarail_spec.run_costs import RunCosts, RunCostsError, parse_run_costs
 
+from .session_rows import CANONICAL, SessionRows
+
 RUN_PACKAGE_KIND = "sigmarail.run_package"
 RUN_PACKAGE_VERSION = 1
 
@@ -51,8 +53,6 @@ class RunPackageError(ValueError):
     """The run package is missing, malformed, or does not match its hashes."""
 
 
-_CANONICAL = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-
 #: Containers this deep are encoded in one piece; shallower ones are walked (issue #1234). Depth
 #: counts from the value being hashed: in a whole package, depth 3 is one decision date's rows
 #: (package, capture, members, date); a capture hashed on its own is walked to one row.
@@ -61,7 +61,7 @@ _CANONICAL_PIECE_DEPTH = 3
 
 def canonical_json(value: Any) -> str:
     """Canonical JSON used for every run package hash."""
-    return _CANONICAL.encode(value)
+    return "".join(canonical_json_pieces(value))
 
 
 def canonical_json_pieces(value: Any, _depth: int = 0) -> Iterator[str]:
@@ -71,11 +71,14 @@ def canonical_json_pieces(value: Any, _depth: int = 0) -> Iterator[str]:
     (issue #1234); hashing and writing it piece by piece keeps only one decision date's
     text in memory. Dicts with only string keys and lists are walked down to
     ``_CANONICAL_PIECE_DEPTH``; anything else is encoded whole, as ``json.dumps`` would.
+    Captured rows kept on disk are already canonical text and are copied (issue #1331).
     """
-    if _depth < _CANONICAL_PIECE_DEPTH and value and isinstance(value, dict) and all(isinstance(k, str) for k in value):
+    if isinstance(value, SessionRows):
+        yield from value.pieces()
+    elif _depth < _CANONICAL_PIECE_DEPTH and value and isinstance(value, dict) and all(isinstance(k, str) for k in value):
         opener = "{"
         for key in sorted(value):
-            yield opener + _CANONICAL.encode(key) + ":"
+            yield opener + CANONICAL.encode(key) + ":"
             yield from canonical_json_pieces(value[key], _depth + 1)
             opener = ","
         yield "}"
@@ -87,7 +90,7 @@ def canonical_json_pieces(value: Any, _depth: int = 0) -> Iterator[str]:
             opener = ","
         yield "]"
     else:
-        yield _CANONICAL.encode(value)
+        yield CANONICAL.encode(value)
 
 
 def content_hash(value: Any) -> str:
