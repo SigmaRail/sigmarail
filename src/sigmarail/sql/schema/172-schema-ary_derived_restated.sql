@@ -55,8 +55,11 @@ years AS (
         tupleElement(argMax(vals, (filed, reportperiod)), 1) AS revenue,
         tupleElement(argMax(vals, (filed, reportperiod)), 2) AS netmargin,
         tupleElement(argMax(vals, (filed, reportperiod)), 3) AS ebitdamargin
-    FROM (SELECT *, date AS filed, tuple(revenue, netmargin, ebitdamargin) AS vals FROM ary FINAL)
-    WHERE calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND toDate({chunk_end_date:String})
+    FROM (SELECT *, date AS filed, tuple(revenue, netmargin, ebitdamargin) AS vals FROM ary FINAL) AS f
+    INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = f.ticker
+    -- A period dated inside the ticker's shell window is left out, whenever it was filed (ADR 0135 rule 1).
+    WHERE (g.gate_from IS NULL OR f.calendardate < g.gate_from OR f.calendardate >= g.gate_to)
+      AND calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND toDate({chunk_end_date:String})
     GROUP BY ticker, calendardate
 ),
 growth AS (

@@ -47,8 +47,11 @@ quarters AS (
         -- column skips NULLs and would take an older filing's value (ADR 0105 rule 5).
         tupleElement(argMax(vals, (filed, reportperiod)), 1) AS capex_abs,
         tupleElement(argMax(vals, (filed, reportperiod)), 2) AS ncfo
-    FROM (SELECT *, date AS filed, tuple(capex_abs, ncfo) AS vals FROM art FINAL)
-    WHERE calendardate BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+    FROM (SELECT *, date AS filed, tuple(capex_abs, ncfo) AS vals FROM art FINAL) AS f
+    INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = f.ticker
+    -- A period dated inside the ticker's shell window is left out, whenever it was filed (ADR 0135 rule 1).
+    WHERE (g.gate_from IS NULL OR f.calendardate < g.gate_from OR f.calendardate >= g.gate_to)
+      AND calendardate BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
     GROUP BY ticker, calendardate
 ),
 labelled AS (
