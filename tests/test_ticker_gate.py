@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail import ticker_gate
+from sigmarail import fingerprints, ticker_gate
 from sigmarail.lineage import code_fingerprint
 from sigmarail.populate import DataPopulator
 from sigmarail_spec.lang.point_in_time import POINT_IN_TIME, shipped_transforms
@@ -159,6 +159,58 @@ def test_the_report_names_unlisted_tickers_unmapped_categories_and_each_window(c
         "  SPL: 2020-01-02 to 2020-05-31.",
     ]
     assert client.settings[-3:] == [ticker_gate.QUERY_SETTINGS] * 3
+
+
+@needs_local
+def test_the_shell_days_are_every_day_from_the_listing_to_the_day_before_the_merger(client):
+    rows = client.query(
+        f"SELECT ticker, min(day), max(day), count(), uniqExact(day) FROM ({ticker_gate.SHELL_DAYS_SQL}) "
+        "GROUP BY ticker ORDER BY ticker"
+    ).result_rows
+    # MRG: 31 + 30 + 31 + 30 + 31 + 31 days of March to August and 14 of September 2021.
+    # SPL: 30 days of January 2020 from the 2nd, then 29 + 31 + 30 + 31 to the end of May.
+    assert rows == [
+        ["MRG", date(2021, 3, 1), date(2021, 9, 14), 198, 198],
+        ["SPL", date(2020, 1, 2), date(2020, 5, 31), 151, 151],
+    ]
+
+
+@needs_local
+def test_the_shell_days_are_cut_into_pieces_by_ticker_and_period_and_by_date(client):
+    """ADR 0135 rule 11: months in the current and previous year, years before, and each date."""
+    def pieces(today, kind):
+        return [tuple(row) for row in client.query(
+            "SELECT `table`, ticker, period_start, period_end FROM "
+            f"({fingerprints.shell_day_pieces_sql(today)}) WHERE kind = '{kind}' ORDER BY ticker, period_start"
+        ).result_rows]
+
+    ends = {1: 31, 2: 29, 3: 31, 4: 30, 5: 31}
+    assert pieces(date(2021, 12, 31), "ticker_period") == (
+        [("admitted_tickers", "MRG", date(2021, m, 1), date(2021, m, 31 if m in (3, 5, 7, 8) else 30))
+         for m in range(3, 10)]
+        + [("admitted_tickers", "SPL", date(2020, m, 1), date(2020, m, ends[m])) for m in range(1, 6)]
+    )
+    assert pieces(date(2026, 12, 7), "ticker_period") == [
+        ("admitted_tickers", "MRG", date(2021, 1, 1), date(2021, 12, 31)),
+        ("admitted_tickers", "SPL", date(2020, 1, 1), date(2020, 12, 31)),
+    ]
+    by_date = pieces(date(2026, 12, 7), "date")
+    assert len(by_date) == 198 + 151
+    assert by_date[0] == ("admitted_tickers", "", date(2020, 1, 2), date(2020, 1, 2))
+    assert by_date[-1] == ("admitted_tickers", "", date(2021, 9, 14), date(2021, 9, 14))
+    assert all(start == end for _, _, start, end in by_date)
+
+    # A piece's fingerprint is the hash of its sorted (ticker, day) hashes: one pair for a date.
+    fp, expected, year_fp, month_fp = client.query(
+        "SELECT anyIf(fp, kind = 'date' AND period_start = '2021-09-14'), "
+        "cityHash64([cityHash64('MRG', toDate('2021-09-14'))]), "
+        "anyIf(fp, kind = 'ticker_period' AND ticker = 'MRG'), "
+        "(SELECT cityHash64(arraySort(groupArray(cityHash64('MRG', toDate('2021-03-01') + number)))) "
+        "FROM numbers(198)) "
+        f"FROM ({fingerprints.shell_day_pieces_sql(date(2026, 12, 7))})"
+    ).result_rows[0]
+    assert fp == expected and fp != 0
+    assert year_fp == month_fp and year_fp != 0
 
 
 def test_an_empty_report_says_so_in_three_sentences():

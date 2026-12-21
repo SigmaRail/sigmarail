@@ -201,6 +201,7 @@ def db(chain):
         client.command(f"DROP VIEW IF EXISTS {name}")
         client.command(ddl)
     _copy(admin, BASE_DB, DB, SOURCES + TARGETS + ("build_state",))
+    _copy(admin, SOURCE_DB, DB, ("actions",))  # the gate's actions, as the baseline was built on
     return chain
 
 
@@ -226,13 +227,13 @@ def _date_diff(client, table):
 def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     """Every target equals a full rebuild of the same sources, and the audit passes.
 
-    A full rebuild depends only on the sources and the views, so tests that end on the same
-    sources share its fingerprints.
+    A full rebuild depends only on the sources, the gate's actions and the views, so tests that
+    end on the same rows share its fingerprints.
     """
     admin, client = chain["admin"], chain["client"]
     views = views or chain["views"]
     sources = []
-    for table in SOURCES:
+    for table in SOURCES + ("actions",):
         rows = fpm.piece_fingerprints(client, fpm.table_fingerprint_query(client, table, "table"))
         sources.append(next(iter(rows.values()))[0] if rows else None)
     key = (tuple(sources), tuple(sorted(views.items())))
@@ -241,7 +242,7 @@ def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     if _FRESH["key"] != key:
         fresh = _create_database(admin, FRESH_DB, views)
         try:
-            _copy(admin, DB, FRESH_DB, SOURCES)
+            _copy(admin, DB, FRESH_DB, SOURCES + ("actions",))
             _run(fresh, bodies=bodies, today=today)
             _FRESH.update(key=key, fingerprints=_fingerprints(fresh))
             differ = {t: _date_diff(client, t) for t in TARGETS if ours[t] != _FRESH["fingerprints"][t]}
@@ -499,6 +500,193 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     assert recorded == sorted(("actions",) + TICKER_TARGETS)
     empty = lineage.empty_fingerprint(client)
     for table in TICKER_TARGETS:
+        before, after = built[table], _one(client, pieces, s=table, t=ticker)
+        assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
+        assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")
+        assert after == [(start, end, empty) for start, end, _ in before], table
+    _assert_matches_fresh(db)
+
+
+# --- the ticker gate (ADR 0135 rule 11) --------------------------------------------------------
+
+
+def _action(client, ticker, day, action):
+    client.command(
+        "INSERT INTO actions (date, action, ticker, name) SELECT {d:Date}, {a:String}, {t:String}, 'synthetic'",
+        parameters={"d": day, "a": action, "t": ticker},
+    )
+
+
+def _window(client, ticker):
+    """The ticker's shell windows in the gate, as (shell_from, admitted_from) rows."""
+    rows = client.query(
+        "SELECT DISTINCT shell_from, admitted_from FROM admitted_tickers "
+        "WHERE ticker = {t:String} AND shell_from IS NOT NULL", parameters={"t": ticker},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+def _shell_pieces(client, kind):
+    """The stored shell-day pieces of one kind, as (ticker, period_start, period_end, fp) rows."""
+    rows = client.query(
+        "SELECT ticker, period_start, period_end, fp FROM build_state FINAL "
+        "WHERE `table` = 'admitted_tickers' AND kind = {k:String} ORDER BY ticker, period_start",
+        parameters={"k": kind},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+GATED = TICKER_TARGETS + ("broad_market_constituents",)
+
+
+def _rows_in(client, table, ticker, start, end):
+    """The ticker's rows of a gated table dated in [start, end), as a reader sees them."""
+    final = "" if table == "broad_market_constituents" else " FINAL"  # a plain MergeTree has no FINAL
+    return _one(
+        client,
+        f"SELECT count() FROM {table}{final} WHERE ticker = {{t:String}} AND date >= {{a:Date}} AND date < {{b:Date}}",
+        t=ticker, a=start, b=end,
+    )
+
+
+def _shell_end(table, merger):
+    """The first date a table may carry once the window ends at ``merger``.
+
+    A weekly row is dated its week's Monday, so the merger's week keeps one row, built from the
+    days from the merger on; every other table starts on the merger's day.
+    """
+    return merger - timedelta(days=merger.weekday()) if table == "weekly_metrics" else merger
+
+
+def _assert_no_shell_rows(client, ticker, first, merger, last):
+    for table in GATED:
+        assert _rows_in(client, table, ticker, first, _shell_end(table, merger)) == 0, (table, "shell rows")
+        assert _rows_in(client, table, ticker, merger, last + timedelta(days=1)) > 0, table
+    monday = _shell_end("weekly_metrics", merger)
+    assert monday < merger and _rows_in(client, "weekly_metrics", ticker, monday, merger) == 1, "the merger's week"
+
+
+def _listed_then_merged(client):
+    """A ticker listed on its first day, built, whose merger row then loads in the next year piece.
+
+    Returns (ticker, first, merger, last, the merger run's recorder).
+    """
+    ticker, first, last = _restated_ticker(client)
+    merger = date(first.year + 1, 6, 15)
+    year = lambda y: (date(y, 1, 1), date(y, 12, 31))  # noqa: E731
+    assert fpm.piece_period(first, TODAY) == year(first.year), "the first day is in a year piece"
+    assert fpm.piece_period(merger, TODAY) == year(first.year + 1), "the merger is in the next year piece"
+    assert _window(client, ticker) == [], "the baseline has no shell window for the ticker"
+
+    _action(client, ticker, first, "listed")
+    _run(client)
+    assert _window(client, ticker) == [], "a listing alone opens no window"
+    for table in GATED:
+        assert _rows_in(client, table, ticker, first, merger) > 0, (table, "built")
+
+    _action(client, ticker, merger, "spacmerger")
+    _populator(client).fingerprint_sources(today=TODAY)
+    recorder = _run(client)
+    assert _window(client, ticker) == [(first, merger)]
+    return ticker, first, merger, last, recorder
+
+
+def test_a_merger_action_loaded_later_removes_the_earlier_shell_months(db):
+    """The merger row lands in a later piece than the listing: the months between them, built
+    while the ticker had no window, are rebuilt without their rows (ADR 0135 rule 11)."""
+    client = db["client"]
+    ticker, first, merger, last, recorder = _listed_then_merged(client)
+
+    _assert_no_shell_rows(client, ticker, first, merger, last)
+    for target in TICKER_TARGETS:
+        chunks = recorder.of(target)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+    assert min(c.start for c in recorder.of("daily_prices")) == date(first.year, 1, 1), "from the listing's piece"
+    # The shell days are recorded as pieces: the ticker's two years, and one piece per day.
+    periods = [(ticker, date(y, 1, 1), date(y, 12, 31)) for y in (first.year, merger.year)]
+    assert [row[:3] for row in _shell_pieces(client, "ticker_period")] == periods
+    days = [first + timedelta(days=n) for n in range((merger - first).days)]
+    assert [row[:3] for row in _shell_pieces(client, "date")] == [("", day, day) for day in days]
+    _assert_matches_fresh(db)
+    # The audit, which that check ran, leaves the shell-day pieces: no run built them.
+    assert [row[:3] for row in _shell_pieces(client, "ticker_period")] == periods
+
+
+def test_a_piece_recorded_before_the_input_reads_as_having_no_shell_days(db):
+    """State written before rule 11 has no shell-day entry: nothing is stale for that, and a
+    window set later still rebuilds the pieces it covers (ADR 0135 rule 11)."""
+    client = db["client"]
+    with_entry = ("SELECT count() FROM build_state FINAL WHERE `table` IN {tables:Array(String)} "
+                  "AND mapContains(input_fp, 'admitted_tickers')")
+    readers = ["broad_market_constituents", "daily_metrics", "daily_prices", "weekly_metrics"]
+    others = ["broad_market_breadth", "daily_metrics_derived", "daily_price_sequence"]
+    assert sorted(readers + others) == sorted(TARGETS)
+    built = ("SELECT count() FROM build_state FINAL WHERE `table` IN {tables:Array(String)} "
+             "AND notEmpty(mapKeys(input_fp))")  # a target's pieces as a run wrote them, not as a source
+    assert _one(client, with_entry, tables=readers) == _one(client, built, tables=readers) > 0, (
+        "every piece of a gate reader records the input"
+    )
+    assert _one(client, with_entry, tables=others) == 0, "a view that does not read the gate has no such input"
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        "input_fp, build_id) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        "mapFilter((k, v) -> k != 'admitted_tickers', input_fp), build_id FROM build_state FINAL "
+        "WHERE mapContains(input_fp, 'admitted_tickers')"
+    )
+    assert _one(client, with_entry, tables=readers) == 0
+    assert _stale(client) == {}, "no shell days, so no piece is stale for the missing entry"
+
+    ticker, first, merger, last, recorder = _listed_then_merged(client)
+    _assert_no_shell_rows(client, ticker, first, merger, last)
+    for target in TICKER_TARGETS:
+        chunks = recorder.of(target)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+    _assert_matches_fresh(db)
+
+
+def test_an_ordinary_action_changes_no_shell_day(db):
+    """A dividend inside and after the window leaves the shell-day pieces as they were, so
+    nothing is rebuilt through them (ADR 0135 rule 11)."""
+    client = db["client"]
+    ticker, first, merger, last, _ = _listed_then_merged(client)
+    by_ticker, by_date = _shell_pieces(client, "ticker_period"), _shell_pieces(client, "date")
+    assert len(by_ticker) == 2 and len(by_date) == (merger - first).days
+
+    _action(client, ticker, first + timedelta(days=40), "dividend")
+    _action(client, ticker, merger + timedelta(days=40), "dividend")
+    _populator(client).fingerprint_sources(today=TODAY)
+    assert _shell_pieces(client, "ticker_period") == by_ticker
+    assert _shell_pieces(client, "date") == by_date
+    causes = {cause for counts in _stale(client).values() for cause in counts}
+    assert "input:admitted_tickers" not in causes, causes
+    _run(client)
+    assert _shell_pieces(client, "ticker_period") == by_ticker
+    assert _window(client, ticker) == [(first, merger)]
+    _assert_matches_fresh(db)
+
+
+def test_a_category_change_to_a_held_out_kind_empties_the_tickers_whole_history(db):
+    """The ticker list has one piece per ticker, read without a window (ADR 0068 rule 4): a
+    category the gate holds out rebuilds every piece of the ticker, written empty."""
+    client = db["client"]
+    ticker, _, _ = _restated_ticker(client)
+    pieces = ("SELECT groupArray((period_start, period_end, fp)) FROM (SELECT period_start, period_end, fp "
+              "FROM build_state FINAL WHERE `table` = {s:String} AND ticker = {t:String} ORDER BY period_start)")
+    built = {table: _one(client, pieces, s=table, t=ticker) for table in TICKER_TARGETS}
+    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 1
+    client.command(
+        "INSERT INTO tickers SELECT * REPLACE ('Domestic Common Stock Warrant' AS category, lastupdated + INTERVAL 1 DAY AS lastupdated) "
+        "FROM (SELECT * FROM tickers FINAL WHERE ticker = {t:String})", parameters={"t": ticker},
+    )
+    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 0, "held out"
+
+    recorder = _run(client)
+    for table in GATED:
+        assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
+    empty = lineage.empty_fingerprint(client)
+    for table in TICKER_TARGETS:
+        chunks = recorder.of(table)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{table} rebuilds only {ticker}"
         before, after = built[table], _one(client, pieces, s=table, t=ticker)
         assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
         assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")

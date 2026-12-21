@@ -310,6 +310,49 @@ def test_a_per_ticker_transform_reading_its_only_source_by_date_expects_that_sou
     )
 
 
+# --- the gate's shell days (ADR 0135 rule 11) --------------------------------------------------
+
+GATE = "admitted_tickers"
+
+
+def test_a_gate_reader_takes_the_shell_days_as_one_more_input_in_its_own_grain():
+    def gate_input(kind, gated=True):
+        node = replace(_node(kind=kind, sources=()), gated=gated)
+        return lineage.source_inputs(None, node, {})
+
+    assert gate_input("ticker_period") == [
+        lineage.SourceInput(GATE, "ticker", "ticker_period", 0, ticker_pieces=False, input_only=True)]
+    assert gate_input("date") == [lineage.SourceInput(GATE, "date", "date", 0, input_only=True)]
+    assert gate_input("table") == [lineage.SourceInput(GATE, "all", "date", 0, input_only=True)]
+    assert gate_input("ticker_period", gated=False) == []
+
+
+def test_the_shell_days_make_no_piece_expected():
+    shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
+    sep = lineage.SourceInput("sep", "ticker", "ticker_period", 7, ticker_pieces=True)
+    assert "`table` IN ('sep') AND kind = 'ticker_period'" in lineage.expected_sql(_node(), [sep, shell])
+    assert GATE not in lineage.expected_sql(_node(), [shell])
+
+    by_date = _node("broad_market_constituents", "date")
+    dates = lineage.SourceInput("sep", "date", "date", 7)
+    shell_dates = lineage.SourceInput(GATE, "date", "date", input_only=True)
+    assert "`table` IN ('sep') AND kind = 'date'" in lineage.expected_sql(by_date, [dates, shell_dates])
+    assert GATE not in lineage.expected_sql(by_date, [shell_dates])
+
+    whole = _node("t", "table")
+    all_days = lineage.SourceInput(GATE, "all", "date", input_only=True)
+    assert lineage.expected_sql(whole, [all_days]) == lineage.expected_sql(whole, [])
+
+
+def test_only_the_shell_day_input_may_be_missing_from_a_recorded_piece():
+    shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
+    sql = staleness_sql(_node(), [_inputs()[0], shell])
+    assert ("arrayFirst(x -> (NOT mapContains(rin, x) AND x NOT IN ('admitted_tickers')) "
+            "OR rin[x] != inputs[x], ['admitted_tickers', 'sep'])") in sql
+    plain = staleness_sql(_node(), _inputs()[:1])
+    assert "arrayFirst(x -> (NOT mapContains(rin, x)) OR rin[x] != inputs[x], ['sep'])" in plain
+
+
 # --- snapshots are never deleted (#996) --------------------------------------------------------
 
 

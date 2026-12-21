@@ -8,6 +8,9 @@ derived table takes its tickers from. After each populate this module:
   window with its dates (rule 3);
 - counts, in every derived table, the held-out tickers and the rows dated inside a shell
   window, and fails the run on any count above zero (rule 8).
+
+It also holds the query for the gate's shell days, which ``fingerprints.py`` records as pieces
+at the start of each run (rule 11).
 """
 
 from __future__ import annotations
@@ -78,6 +81,19 @@ SELECT DISTINCT ticker, shell_from, admitted_from
 FROM {GATE_VIEW}
 WHERE shell_from IS NOT NULL
 ORDER BY ticker
+"""
+
+#: One (ticker, day) row for every day inside a shell window, [shell_from, admitted_from). The
+#: lineage records these days as pieces, and every gate reader takes them as an input (rule 11).
+SHELL_DAYS_SQL = f"""
+SELECT
+    toString(ticker) AS ticker,
+    arrayJoin(arrayMap(n -> shell_from + n, range(toUInt32(dateDiff('day', shell_from, admitted_from))))) AS day
+FROM (
+    SELECT DISTINCT ticker, assumeNotNull(shell_from) AS shell_from, assumeNotNull(admitted_from) AS admitted_from
+    FROM {GATE_VIEW}
+    WHERE shell_from IS NOT NULL AND admitted_from > shell_from
+)
 """
 
 
