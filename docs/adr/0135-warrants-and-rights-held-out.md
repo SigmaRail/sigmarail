@@ -37,7 +37,7 @@ Derived tables take their tickers from one view, which admits only the kinds of 
    - **Category is today's.** A ticker whose category has crossed between an admitted and a held-out kind gets today's answer for all its history. Not measurable: labels are recorded daily only from December 2026 (0047).
    - **No list entry** is judged by today's list.
 
-   A backtest result therefore reads: its tickers are the kinds SigmaRail carries, judged by today's list. data-sources.md says so under The ticker gate; `security_type` on the spine is likewise today's value (0016).
+   A backtest result therefore reads: its tickers are the kinds SigmaRail carries, judged by today's list. data-sources.md says so under The ticker gate; `security_type` on the spine is likewise today's value (0016). In the screener, a row whose point-in-time category is missing (no snapshot on or before its date) or names a held-out type carries the ticker list's current type, since rule 6 leaves it no `unknown` to read; its other labels stay empty and `classification_pit` says whether a snapshot was genuine. This amends 0047 rule 1 for those rows as well.
 
 ## Why
 
