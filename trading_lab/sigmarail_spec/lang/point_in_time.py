@@ -34,6 +34,17 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any, Mapping
 
+_GATE = (
+    "Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's "
+    "ticker list and actions. See The ticker gate."
+)
+_GATE_READERS = (
+    "arq_derived, art_derived, ary_derived, broad_market_constituents, daily_fundamentals_restated, "
+    "daily_metrics, mrq_derived, mrt_derived, mry_derived, relative_strength_base"
+)
+# ``broad_market_constituents`` reads ``category`` in its own SQL, so it is not a reader of that entry.
+_GATE_CATEGORY_READERS = _GATE_READERS.replace("broad_market_constituents, ", "")
+
 POINT_IN_TIME: dict[str, str] = {
     "sep.*": "SEP session rows: a session's prices and volume, known at its close; `closeadj` on ADR 0015's basis.",
     "sfp.*": "SFP session rows, as SEP's, for funds.",
@@ -80,6 +91,10 @@ POINT_IN_TIME: dict[str, str] = {
     "daily.ps for screener_ratings": (
         "DAILY's P/S, read as its P/E."
     ),
+    f"actions.* for {_GATE_READERS}": _GATE,
+    f"security_type_map.* for {_GATE_READERS}": _GATE,
+    f"tickers.siccode for {_GATE_READERS}": _GATE,
+    f"tickers.category for {_GATE_CATEGORY_READERS}": _GATE,
 }
 """What is known by a session's close, and under what rule. Keys are ``table.column``,
 ``table.*`` for every column of a provider table, a transform's target table, or

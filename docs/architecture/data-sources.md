@@ -96,6 +96,10 @@ Not listed, so kept out:
 | `daily.pe for screener_ratings` | DAILY's P/E from the ticker's latest row before the session, at most seven days back. DAILY moves its ratios on the filing date itself, so the session before is read (ADR 0106 rule 2). |
 | `daily.pb for screener_ratings` | DAILY's P/B, read as its P/E. |
 | `daily.ps for screener_ratings` | DAILY's P/S, read as its P/E. |
+| `actions.* for arq_derived, art_derived, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+| `security_type_map.* for arq_derived, art_derived, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+| `tickers.siccode for arq_derived, art_derived, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+| `tickers.category for arq_derived, art_derived, ary_derived, daily_fundamentals_restated, daily_metrics, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
 
 ### The ticker gate
 

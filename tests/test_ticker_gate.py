@@ -8,15 +8,18 @@ tables for the guard. The gate is the schema file as written, with mapping versi
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from sigmarail import ticker_gate
 from sigmarail.lineage import code_fingerprint
 from sigmarail.populate import DataPopulator
+from sigmarail_spec.lang.point_in_time import POINT_IN_TIME, shipped_transforms
 from tests.support.ticker_gate import gate_sql, raw_table_ddl
 
 needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
@@ -224,3 +227,87 @@ def test_a_reader_of_the_gate_is_fingerprinted_with_the_gate(tmp_path, monkeypat
     gate.write_text("CREATE VIEW admitted_tickers AS SELECT 2;")  # a new mapping version or view
     assert code_fingerprint(reader) != before[0]
     assert code_fingerprint(other) == before[1]
+
+
+# --- Guard (b) of ADR 0135 rule 9: a named gate reader reads the gate's columns only through the gate ---
+
+ROOT = Path(__file__).resolve().parents[1]
+GATE_READERS = [
+    "arq_derived", "art_derived", "ary_derived", "broad_market_constituents", "daily_fundamentals_restated",
+    "daily_metrics", "mrq_derived", "mrt_derived", "mry_derived", "relative_strength_base",
+]
+_GATE_WORDS = ("actions", "security_type_map", "security_type", "siccode")
+_WINDOW_COLUMN = re.compile(r"\b(?:shell_from|admitted_from|gate_from|gate_to)\b")
+#: The gate's join, and its date condition: rows dated in [shell_from, admitted_from) are dropped.
+_GATE_JOIN = re.compile(r"\bJOIN\s+(?:\(SELECT DISTINCT [^()]*\bFROM\s+)?admitted_tickers\b")
+_GATE_DATES = re.compile(
+    r"\((\w+)\.(shell_from|gate_from) IS NULL OR \w+\.date < \1\.\2 OR \w+\.date >= \1\.(?:admitted_from|gate_to)\)")
+
+
+def _named_readers(pattern: str) -> list[str]:
+    (key,) = [k for k in POINT_IN_TIME if k.startswith(f"{pattern} for ")]
+    return [r.strip() for r in key.partition(" for ")[2].split(",")]
+
+
+def gate_reads_outside_the_gate(sql: str, target: str, *, category: bool) -> list[str]:
+    """``line: word`` for each gate word in ``sql`` outside the declaration of ``target``, and each
+    window column outside the gate's join and date condition."""
+    found = []
+    words = (*_GATE_WORDS, "category") if category else _GATE_WORDS
+    declarations = 0
+    for number, line in enumerate(sql.splitlines(), 1):
+        if line.startswith("COMMENT '{") and f'"target":"{target}"' in line:
+            declarations += 1
+            continue
+        found += [f"{number}: {w}" for w in words if re.search(rf"(?i)\b{w}\b", line)]
+        rest = _GATE_DATES.sub("", line) if _GATE_DATES.search(line) else line
+        if _GATE_JOIN.search(rest):
+            continue
+        found += [f"{number}: {m.group(0)}" for m in _WINDOW_COLUMN.finditer(rest)]
+    assert declarations == 1, target
+    return found
+
+
+def test_the_scan_names_each_gate_word_and_window_column_read_as_a_value():
+    sql = "\n".join([
+        "SELECT p.ticker, t.siccode, t.category,",                                    # 1
+        "       t.security_type, t.shell_from AS first_shell_day",                    # 2
+        "FROM sep AS p",                                                              # 3
+        "INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker",                    # 4
+        "LEFT JOIN actions AS a ON a.ticker = p.ticker",                              # 5
+        "WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)",  # 6
+        "  AND p.date > t.admitted_from",                                             # 7
+        "  AND p.ticker IN (SELECT ticker FROM security_type_map)",                   # 8
+        """COMMENT '{"target":"x","reads":{"tickers":["category","siccode"],"actions":[]}}'""",  # 9
+    ])
+    assert gate_reads_outside_the_gate(sql, "x", category=True) == [
+        "1: siccode", "1: category", "2: security_type", "2: shell_from", "5: actions", "7: admitted_from",
+        "8: security_type_map",
+    ]
+    assert gate_reads_outside_the_gate(sql, "x", category=False) == [
+        "1: siccode", "2: security_type", "2: shell_from", "5: actions", "7: admitted_from",
+        "8: security_type_map",
+    ]
+    aliased = (
+        "INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to "
+        "FROM admitted_tickers) AS g ON g.gate_ticker = arq.ticker\n"
+        "  AND (g.gate_from IS NULL OR arq.date < g.gate_from OR arq.date >= g.gate_to)\n"
+        "  AND arq.date < g.gate_to\n"
+        """COMMENT '{"target":"x"}'"""
+    )
+    assert gate_reads_outside_the_gate(aliased, "x", category=True) == ["3: gate_to"]
+
+
+def test_a_named_gate_reader_reads_the_gates_columns_only_through_the_gate():
+    assert _named_readers("actions.*") == GATE_READERS
+    assert _named_readers("security_type_map.*") == GATE_READERS
+    assert _named_readers("tickers.siccode") == GATE_READERS
+    of_category = _named_readers("tickers.category")
+    assert of_category == [r for r in GATE_READERS if r != "broad_market_constituents"]
+    joins = {}
+    for reader in GATE_READERS:
+        sql = (ROOT / shipped_transforms()[reader]["sql_file"]).read_text()
+        assert gate_reads_outside_the_gate(sql, reader, category=reader in of_category) == [], reader
+        joins[reader] = len(re.findall(r"\b(?:FROM|JOIN)\s+admitted_tickers\b", sql))
+    # The scan sees each reader's gate read: two in daily_metrics (stocks and funds), one in the others.
+    assert joins == {**dict.fromkeys(GATE_READERS, 1), "daily_metrics": 2}
