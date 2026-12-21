@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import errno
 import gc
+import io
 import json
 import os
 import stat
@@ -347,6 +348,34 @@ def test_the_captured_rows_file_never_has_a_name_and_goes_away_on_a_cancel(tmp_p
     assert stopped.value.status == "cancelled"
     assert seen and all(state == ([], 1) for state in seen)
     assert _open_unnamed_files() == before
+
+
+class _FullDisk(io.FileIO):
+    """A file on a full disk: each write is refused, also the one that closing repeats."""
+
+    def write(self, data):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+
+def test_a_disk_that_fills_during_the_capture_ends_the_run_with_its_own_reason(tmp_path, monkeypatch):
+    """Issue #1331: the worker records the error's text, and that text names the full disk."""
+    from sigmarail_lab.run_failure import failure_reason
+
+    def on_a_full_disk():
+        path = tmp_path / "rows"
+        path.touch()
+        file = io.BufferedRandom(_FullDisk(path, "r+b"))
+        path.unlink()
+        return file
+
+    before = _open_unnamed_files()
+    monkeypatch.setattr(tempfile, "TemporaryFile", on_a_full_disk)
+    with pytest.raises(OSError) as failed:
+        v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="s")
+    assert failed.value.errno == errno.ENOSPC and _open_unnamed_files() == before
+    recorded = f"Backtest worker failed: {type(failed.value).__name__}: {failed.value}"  # as the worker writes it
+    assert recorded == "Backtest worker failed: OSError: [Errno 28] No space left on device"
+    assert failure_reason("failed", recorded)["code"] == "disk_full"
 
 
 def test_a_failure_after_the_capture_frees_its_file():

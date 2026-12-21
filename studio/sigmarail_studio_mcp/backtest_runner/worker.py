@@ -99,22 +99,26 @@ ORPHAN_REASON = (
 )
 #: ``sigmarail_lab.run_failure`` reads "reported an out-of-memory kill" as ``out_of_memory``.
 OUT_OF_MEMORY_REASON = (
-    "The run was stopped because the backtest worker ran out of memory (Docker reported an out-of-memory "
-    "kill). The job's last update was {last}. The same run is likely to end the same way. "
-    "Shorten the date range or narrow the Universe, then submit the backtest again."
+    "The run was stopped because the backtest worker ran out of memory (the system reported an "
+    "out-of-memory kill). The job's last update was {last}. Running it again unchanged may end the same way. "
+    "Shorten the date range or narrow the universe to use less memory, then submit the backtest again."
 )
 
 
 def _previous_process_killed_for_memory(
     since: float, *, client: Any = None, container: str | None = None, now: float | None = None
 ) -> bool:
-    """Whether Docker's events since ``since`` say this container's last process was killed for memory.
+    """Whether Docker's events since ``since`` say a process of this container was killed for memory.
+
+    Any process counts, not only the last: one that was killed may be followed by one that stopped
+    before it could mark the job failed.
 
     The new process can't read this from ``docker inspect``: Docker clears ``OOMKilled`` and the
     exit code when it starts the container again (issue #1331). An ``oom`` event alone can be a
     child process, so the container must also have ended with exit code 137. False when Docker
     doesn't answer or no longer holds the events: the caller then says only that the worker
-    restarted.
+    restarted. Docker keeps only its last 256 events, for all containers together, so a kill
+    followed by that many others is missed.
     """
     oom, exit_code, killed = False, None, False
     try:
@@ -136,8 +140,8 @@ def _previous_process_killed_for_memory(
                     oom = True
                 elif action == "die":
                     exit_code = ((event.get("Actor") or {}).get("Attributes") or {}).get("exitCode")
-                if exit_code is not None:
-                    killed = oom and str(exit_code) == "137"
+                if oom and str(exit_code) == "137":
+                    killed = True
         finally:
             client.close()
     except Exception:
@@ -156,8 +160,8 @@ def _fail_orphaned_jobs(
     (a crash, a restart, a recreate). Nothing follows its LEAN run any more, so each is marked
     failed with the reason, its LEAN container is stopped if it outlived the worker, and then its
     Docker slot is given back. If the stop fails, the slot stays held until the container is
-    gone. ``killed_for_memory`` is asked, with the time of the job's last update, whether that
-    process was killed for memory; the reason then says so (#1235). Returns their job IDs.
+    gone. ``killed_for_memory`` is asked, with the time of the job's last update, whether a
+    process was killed for memory since; the reason then says so (#1235). Returns their job IDs.
     """
     from django.db import transaction
     from django.utils import timezone as django_timezone

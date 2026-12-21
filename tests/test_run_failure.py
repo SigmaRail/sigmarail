@@ -256,9 +256,9 @@ def test_a_full_disk_is_named_wherever_the_run_met_it():
         reason = failure_reason("failed", error)
         assert (reason["code"], reason["label"], reason["retry_may_help"]) == (
             "disk_full", "Ran out of disk space", False), error
-        assert reason["sentence"] == "The backtest ran out of disk space before its results could be saved."
-        assert reason["next_step"] == ("Free disk space on the computer that runs backtests, or shorten the date "
-                                       "range or narrow the universe, then run it again.")
+        assert reason["sentence"] == "The backtest ran out of disk space and stopped."
+        assert reason["next_step"] == ("Free disk space where backtests run, shorten the date range or narrow the "
+                                       "universe, then run it again.")
     # ClickHouse's own disk is the data service's, and other system errors may still pass.
     service = failure_reason("failed", "Backtest worker failed: DatabaseError: Received ClickHouse exception, "
                                        "code: 243: No space left on device")

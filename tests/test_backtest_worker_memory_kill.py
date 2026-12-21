@@ -38,11 +38,13 @@ OOM, START, KILLED = _event("oom"), _event("start"), _event("die", "137")
     ([KILLED, START], False),  # killed, but not for memory
     ([OOM, _event("die", "1"), START], False),  # a child was killed; the worker ended by itself
     ([_event("die", "0"), START], False),
-    ([OOM, KILLED, START, _event("die", "0"), START], False),  # only the last process counts
+    ([OOM, KILLED, START, _event("die", "0"), START], True),  # any process since then counts
+    ([OOM, KILLED, START, _event("die", "2"), START], True),  # the next one stopped before it failed the job
+    ([OOM, _event("die", "1"), START, KILLED, START], False),  # two processes: neither was killed for memory
     ([START], False),
     ([], False),
 ])
-def test_only_a_memory_kill_of_the_last_process_counts(events, killed):
+def test_a_memory_kill_of_any_process_since_the_last_update_counts(events, killed):
     docker = DockerEvents(events)
 
     assert worker._previous_process_killed_for_memory(1000.9, client=docker, container="ad04f61dd7d6",
@@ -65,9 +67,10 @@ def test_the_memory_reason_is_read_as_out_of_memory_and_the_other_as_a_restart()
     restart = worker.ORPHAN_REASON.format(worker_id="w1", started="2026-12-19T22:14:53", last="2026-12-19T22:14:45")
 
     assert memory == (
-        "The run was stopped because the backtest worker ran out of memory (Docker reported an out-of-memory "
-        "kill). The job's last update was 2026-12-19T22:14:45. The same run is likely to end the same way. "
-        "Shorten the date range or narrow the Universe, then submit the backtest again."
+        "The run was stopped because the backtest worker ran out of memory (the system reported an "
+        "out-of-memory kill). The job's last update was 2026-12-19T22:14:45. Running it again unchanged may end "
+        "the same way. Shorten the date range or narrow the universe to use less memory, then submit the backtest "
+        "again."
     )
     reason = failure_reason("failed", memory)
     assert (reason["code"], reason["sentence"], reason["next_step"]) == (

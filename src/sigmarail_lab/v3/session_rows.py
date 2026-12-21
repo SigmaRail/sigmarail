@@ -37,7 +37,11 @@ class SessionRows(Mapping[str, Any]):
     @classmethod
     def spool(cls, count: int) -> tuple[SessionRows, ...]:
         """``count`` empty sections sharing one temporary file. The file has no name, so the
-        system frees it when it is closed or the process ends, however it ends."""
+        system frees it when it is closed or the process ends, however it ends.
+
+        It goes to ``TMPDIR``. The backtest worker's (``deploy/compose.primary.yml``) is
+        ``.sigmarail/lean/docker-tmp`` of the mounted checkout, so the rows use the host's own
+        disk, not the container's."""
         file = tempfile.TemporaryFile()
         return tuple(cls(file) for _ in range(count))
 

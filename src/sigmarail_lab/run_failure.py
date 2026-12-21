@@ -262,9 +262,9 @@ def _classify(text: str) -> dict[str, Any]:
     if re.search(r"killed for memory \(OOMKilled|reported an out-of-memory kill", text, re.IGNORECASE):
         return _reason("out_of_memory", "The backtest ran out of memory and was stopped.", _SMALLER_RUN, False)
     if re.search(r"No space left on device", text, re.IGNORECASE) and not _CLICKHOUSE.search(text):
-        return _reason("disk_full", "The backtest ran out of disk space before its results could be saved.",
-                       "Free disk space on the computer that runs backtests, or shorten the date range or narrow "
-                       "the universe, then run it again.", False)
+        return _reason("disk_full", "The backtest ran out of disk space and stopped.",
+                       "Free disk space where backtests run, shorten the date range or narrow the universe, "
+                       "then run it again.", False)
     if re.search(r"Artifact too large|too large \(>|Field value too long|TOO_LARGE|Request Entity Too Large",
                  text, re.IGNORECASE):
         return _reason("result_too_large",

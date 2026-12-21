@@ -52,9 +52,10 @@ def test_a_job_whose_worker_was_killed_for_memory_says_so(user, tenant):
     orphan = WorkspaceBacktestReference.objects.get(job_id="be56dc8f")
     assert orphan.status == "failed"
     assert orphan.error_message == (
-        "The run was stopped because the backtest worker ran out of memory (Docker reported an out-of-memory "
-        "kill). The job's last update was 2026-12-02T06:26:24+00:00. The same run is likely to end the same way. "
-        "Shorten the date range or narrow the Universe, then submit the backtest again."
+        "The run was stopped because the backtest worker ran out of memory (the system reported an "
+        "out-of-memory kill). The job's last update was 2026-12-02T06:26:24+00:00. Running it again unchanged may end "
+        "the same way. Shorten the date range or narrow the universe to use less memory, then submit the "
+        "backtest again."
     )
     # The previous process was alive at the job's last update, so its end is looked for from there.
     assert asked == [job.updated_at.timestamp()]

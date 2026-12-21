@@ -35,6 +35,38 @@ describe("failed runs in words (#567)", () => {
     expect(failureWords("Backtest result persistence failed: timeout").next).toMatch(/execution log/);
   });
 
+  it("says a memory kill needs a smaller run, wherever it was recorded (#1331)", () => {
+    for (const error of [
+      "The run was stopped because the backtest worker ran out of memory (the system reported an out-of-memory kill). The job's last update was 2026-12-19T22:14:45. Running it again unchanged may end the same way. Shorten the date range or narrow the universe to use less memory, then submit the backtest again.",
+      "lean exited rc=1: LEAN's container was killed for memory (OOMKilled, exit code 137) after: Launching analysis.",
+      "lean exited rc=1: Docker reported an out-of-memory kill in LEAN's container, exit code 137.",
+      "Backtest result persistence failed: Docker reported an out-of-memory kill",
+    ]) {
+      expect(failureWords(error)).toEqual({
+        sentence: "The backtest ran out of memory and was stopped.",
+        next: "Shorten the date range or narrow the universe, then run it again.",
+        details: error,
+      });
+    }
+  });
+
+  it("names a full disk wherever the run met it, but not ClickHouse's own (#1331)", () => {
+    for (const error of [
+      "Backtest worker failed: OSError: [Errno 28] No space left on device",
+      "Backtest result persistence failed: OSError: [Errno 28] No space left on device",
+      "lean exited rc=1: System.IO.IOException: No space left on device",
+    ]) {
+      expect(failureWords(error)).toEqual({
+        sentence: "The backtest ran out of disk space and stopped.",
+        next: "Free disk space where backtests run, shorten the date range or narrow the universe, then run it again.",
+        details: error,
+      });
+    }
+    expect(
+      failureWords("Backtest result persistence failed: DatabaseError: Received ClickHouse exception, code: 243: No space left on device").sentence,
+    ).toBe("The backtest finished, but its results could not be saved.");
+  });
+
   it("falls back to a plain sentence, and says when nothing was recorded", () => {
     expect(failureWords("something odd")).toEqual({
       sentence: "The run stopped with an error.",

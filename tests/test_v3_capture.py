@@ -257,24 +257,28 @@ def test_capture_rejects_invalid_documents_and_undeclared_parameters():
 # --- a long, wide run's memory (issue #1331) ----------------------------------------------------
 
 class _WideScreener(_FakeScreener):
-    """Every ticker has a row on every session; each session's five members are five new tickers, so
-    by the end the run may hold every one. Rows are made per query, so the client holds none."""
+    """Every ticker has a row on every session; each session's five members are the next five, so
+    over the run each is a member and the run may hold every one. Rows are made per query, so the client holds none."""
 
     def __init__(self, sessions: int):
         super().__init__({})
         self.days = [(date(2031, 1, 1) + timedelta(days=n)).isoformat() for n in range(sessions + 1)]
-        self.tickers = [f"T{n:04d}" for n in range(5 * sessions)]
+        self.tickers = [f"T{n:04d}" for n in range(300)]
 
     def query(self, sql, parameters=None):
         if "classification_pit" in sql:
             return _Result(["d", "n"], [])
+        if "AS d, ticker, `adv20_dollar`" in sql:
+            return _Result(["d", "ticker", "adv20_dollar"],
+                           [(d.isoformat(), t, 50e6 + int(t[1:])) for d in parameters["dates"] for t in parameters["tickers"]])
         if "GROUP BY date" in sql:
             return _Result(["date"], [(date.fromisoformat(d),) for d in self.days if d <= parameters["through"]])
         day = self.days.index(parameters["as_of"])
         if "has(" in sql:
             picked = next(v for v in parameters.values() if isinstance(v, list))
         else:
-            picked = self.tickers[5 * day: 5 * day + 5]
+            first = 5 * day % len(self.tickers)
+            picked = self.tickers[first: first + 5]
         return _Result(["ticker", "closeunadj", "adv20_dollar"],
                        [(t, 10.0 + int(t[1:]) + day / 100, 50e6 + int(t[1:])) for t in picked])
 
@@ -283,29 +287,34 @@ def _wide_capture(sessions: int) -> dict:
     from sigmarail.v3_capture import build_capture
 
     client = _WideScreener(sessions)
-    return build_capture(liquidity_document(), {}, start=client.days[0], end=client.days[-1], client=client)
+    return build_capture(liquidity_document(), {}, start=client.days[0], end=client.days[-1], client=client,
+                         cost_fields=["adv20_dollar"])
 
 
-def test_a_wide_capture_keeps_its_rows_out_of_memory():
-    """Issue #1331: the rows of every session were held as Python objects, about 18 GB for 2008-2026."""
+def test_a_wide_capture_keeps_its_rows_out_of_memory(monkeypatch):
+    """Issue #1331: the rows of every session were held as Python objects, about 18 GB for 2008-2026.
+    The peak counts, since that is what gets a worker killed: one session's rows, one cost
+    statement's, and what Python has yet to collect. As objects these rows are about five times their text."""
+    from sigmarail import v3_capture
     from sigmarail_lab.v3.run_package import canonical_json
+
+    monkeypatch.setattr(v3_capture, "COST_ROWS_BATCH_DATES", 2)  # of 400 sessions here
 
     _wide_capture(2)  # what the queries cache is not the capture's
     gc.collect()
     tracemalloc.start()
     try:
-        capture = _wide_capture(60)
-        gc.collect()
-        held = tracemalloc.get_traced_memory()[0]
+        capture = _wide_capture(400)
+        peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-    assert len(capture["members"]) == 60
+    assert len(capture["members"]) == 400
     assert {len(rows) for rows in capture["others"].values()} == {295}
+    assert {len(rows) for rows in capture["cost_rows"].values()} == {300}
     assert capture["others"]["2031-01-02"]["T0299"] == {
         "ticker": "T0299", "closeunadj": 309.01, "adv20_dollar": 50000299.0}
-    text = canonical_json(capture)
-    assert len(text) > 1_000_000
-    assert held < len(text) // 10
+    assert capture["cost_rows"]["2031-01-02"]["T0299"] == {"adv20_dollar": 50000299.0}
+    assert peak < len(canonical_json(capture)) // 2
 
 
 # --- ClickHouse -----------------------------------------------------------------------------
