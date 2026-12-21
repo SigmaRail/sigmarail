@@ -39,8 +39,9 @@ _GATE = (
     "ticker list and actions. See The ticker gate."
 )
 _GATE_READERS = (
-    "arq_derived, art_derived, ary_derived, broad_market_constituents, daily_fundamentals_restated, "
-    "daily_metrics, mrq_derived, mrt_derived, mry_derived, relative_strength_base"
+    "arq, arq_derived, art, art_derived, ary, ary_derived, broad_market_constituents, "
+    "daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, "
+    "relative_strength_base"
 )
 # ``broad_market_constituents`` reads ``category`` in its own SQL, so it is not a reader of that entry.
 _GATE_CATEGORY_READERS = _GATE_READERS.replace("broad_market_constituents, ", "")

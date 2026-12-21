@@ -233,8 +233,9 @@ def test_a_reader_of_the_gate_is_fingerprinted_with_the_gate(tmp_path, monkeypat
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE_READERS = [
-    "arq_derived", "art_derived", "ary_derived", "broad_market_constituents", "daily_fundamentals_restated",
-    "daily_metrics", "mrq_derived", "mrt_derived", "mry_derived", "relative_strength_base",
+    "arq", "arq_derived", "art", "art_derived", "ary", "ary_derived", "broad_market_constituents",
+    "daily_fundamentals_restated", "daily_metrics", "daily_valuation", "mrq_derived", "mrt_derived", "mry_derived",
+    "relative_strength_base",
 ]
 _GATE_WORDS = ("actions", "security_type_map", "security_type", "siccode")
 _WINDOW_COLUMN = re.compile(r"\b(?:shell_from|admitted_from|gate_from|gate_to)\b")

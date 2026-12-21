@@ -166,8 +166,9 @@ def test_todays_expected_failures_are_the_restated_columns_and_the_market_flag()
 # --- The ticker gate's reads are data scope, named reader by reader (ADR 0135 rule 9) ------
 
 GATE_READERS = [
-    "arq_derived", "art_derived", "ary_derived", "broad_market_constituents", "daily_fundamentals_restated",
-    "daily_metrics", "mrq_derived", "mrt_derived", "mry_derived", "relative_strength_base",
+    "arq", "arq_derived", "art", "art_derived", "ary", "ary_derived", "broad_market_constituents",
+    "daily_fundamentals_restated", "daily_metrics", "daily_valuation", "mrq_derived", "mrt_derived", "mry_derived",
+    "relative_strength_base",
 ]
 GATE_TEXT = (
     "Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's "
@@ -189,7 +190,7 @@ def _gate_entries():
 
 def test_the_gate_entries_name_their_readers_and_none_is_global():
     without_broad_market = [r for r in GATE_READERS if r != "broad_market_constituents"]
-    assert len(without_broad_market) == 9
+    assert len(without_broad_market) == 13
     assert _gate_entries() == {
         "actions.*": (GATE_READERS, GATE_TEXT),
         "security_type_map.*": (GATE_READERS, GATE_TEXT),
