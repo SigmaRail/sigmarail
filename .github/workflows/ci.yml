@@ -207,11 +207,24 @@ jobs:
           uv run --frozen pytest -p no:cacheprovider --create-db -o addopts="" -q $deselect
 
   # Stage 2: heavy checks, only after stage 1 passes.
+  # Two legs on separate runners, each under the 45-minute limit (#1327). The `lineage` leg
+  # runs the files in INTEGRATION_LINEAGE_FILES; the `rest` leg runs the whole suite with those
+  # same paths ignored, so a new test file lands in `rest` and none can fall between the two.
+  # One job id keeps ci-ok and publish-spec needing both legs: a failed or cancelled leg
+  # makes the job's result failure or cancelled.
   integration:
     needs: [changes, unit]
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [lineage, rest]
+    name: integration (${{ matrix.shard }})
+    env:
+      # Space-separated paths, defined once for both legs.
+      INTEGRATION_LINEAGE_FILES: tests/test_lineage_driver_clickhouse.py
     steps:
       - uses: actions/checkout@v4
         with:
@@ -232,7 +245,15 @@ jobs:
       - name: Run unified Core and Studio suite with one synthetic ClickHouse
         env:
           SIGMARAIL_TEST_DB_CACHE: ${{ github.workspace }}/.ci-cache/test-db
-        run: python -m pytest --sigmarail-clickhouse
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if [ "$SHARD" = lineage ]; then
+            selection="$INTEGRATION_LINEAGE_FILES"
+          else
+            selection=$(printf -- '--ignore=%s ' $INTEGRATION_LINEAGE_FILES)
+          fi
+          echo "pytest selection: $selection"
+          python -m pytest --sigmarail-clickhouse $selection
 
   # Jobs below use !cancelled(), not always(), so a run replaced by a newer push stops
   # them too (#479).
