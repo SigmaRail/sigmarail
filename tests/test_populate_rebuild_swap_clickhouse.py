@@ -283,6 +283,21 @@ def test_a_rebuild_builds_oldest_first_beside_the_old_table_then_swaps_and_recor
 
 
 @pytest.mark.integration
+def test_a_rebuild_records_the_gates_shell_day_entry_on_every_piece(db):
+    """ADR 0135 rule 11: a rebuild records ``admitted_tickers`` beside ``sep``, so the next
+    populate has no piece to rebuild for a missing entry. This gate has no shell days: 0."""
+    pop = _populator(db)
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 0
+
+    state = _state(db)
+    # Two tickers, each with three months of 2023 and twelve of 2024.
+    assert len(state) == 2 * 15
+    assert [row[4].get("admitted_tickers") for row in state] == [0] * 30
+    assert _stale(db) == {}
+
+
+@pytest.mark.integration
 def test_the_next_rebuild_replaces_the_rows_kept_from_the_last(db):
     first = _populator(db)
     assert first.rebuild_and_swap(["ema_daily"]) == 0

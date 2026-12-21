@@ -867,10 +867,6 @@ def fingerprint_source(
 
 # --- the ticker gate's shell days (ADR 0135 rule 11) ----------------------------------------
 
-#: The piece kinds the shell days are recorded as: by ticker and period, and by date.
-SHELL_DAY_KINDS = ("ticker_period", "date")
-
-
 def shell_day_pieces_sql(today: date) -> str:
     """One row per shell-day piece, in the columns of :data:`FINGERPRINT_COLUMNS`.
 
