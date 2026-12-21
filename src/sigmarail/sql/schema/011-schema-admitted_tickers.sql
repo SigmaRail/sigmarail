@@ -1,4 +1,6 @@
 -- The ticker gate (ADR 0135). Every derived table takes its tickers from `admitted_tickers`.
+-- `admitted_tickers` is a table that holds the result of the view `admitted_tickers_definition`,
+-- the gate's one definition (rule 12).
 --
 -- security_type_map names every vendor `category` (ADR 0021) and the one `siccode` rule, by
 -- mapping version (ADR 0016 rule 1). The newest version is the one in force; a new vendor
@@ -54,7 +56,7 @@ FROM values(
 )
 WHERE (SELECT count() FROM security_type_map WHERE mapping_version = 2) = 0;
 
--- The gate (ADR 0135 rule 1): the ticker-list rows of the price tables, admitted types only,
+-- The gate's definition (ADR 0135 rule 1): the ticker-list rows of the price tables, admitted types only,
 -- with each ticker's security_type and its shell window. A reader joins on ticker and drops
 -- rows dated in [shell_from, admitted_from); both are NULL for a ticker with no window.
 --
@@ -63,9 +65,9 @@ WHERE (SELECT count() FROM security_type_map WHERE mapping_version = 2) = 0;
 -- a unit symbol, base || 'U' or base || '.U', and `tickerchangeto` the base) and within 1,100
 -- days of it. The window runs from its latest `listed` action on or before the merger date to
 -- the day before. No `listed` row, no window.
-DROP VIEW IF EXISTS admitted_tickers;
+DROP VIEW IF EXISTS admitted_tickers_definition;
 
-CREATE VIEW IF NOT EXISTS admitted_tickers AS
+CREATE VIEW IF NOT EXISTS admitted_tickers_definition AS
 WITH
 map AS (
     SELECT match_on, value, security_type, admitted
@@ -137,3 +139,15 @@ SELECT
 FROM typed
 LEFT JOIN shell_window AS w ON w.ticker = typed.ticker
 WHERE typed.admitted = 1;
+
+-- The stored gate (ADR 0135 rule 12): the definition's columns and rows, nothing added. Every
+-- reader reads this table; only ticker_gate.write_gate fills it, once per run before the first
+-- transform, in a new table that it swaps in. Until rule 12 the name was the view: the schema
+-- loader runs the DROP VIEW only while the name is still a view, and creates the table after the
+-- definition, only if none exists, so loading the schema again never empties the stored rows.
+DROP VIEW IF EXISTS admitted_tickers;
+
+CREATE TABLE IF NOT EXISTS admitted_tickers
+ENGINE = MergeTree
+ORDER BY ticker
+EMPTY AS SELECT * FROM admitted_tickers_definition;

@@ -20,6 +20,7 @@ import pytest
 
 from sigmarail import fingerprints as fpm
 from sigmarail import lineage
+from sigmarail import ticker_gate
 from sigmarail.lineage_audit import audit
 from sigmarail.populate import CHUNK_SIZE_LADDER as LADDER
 from tests.support.query_size import SizeGuard
@@ -202,6 +203,7 @@ def db(chain):
         client.command(ddl)
     _copy(admin, BASE_DB, DB, SOURCES + TARGETS + ("build_state",))
     _copy(admin, SOURCE_DB, DB, ("actions",))  # the gate's actions, as the baseline was built on
+    ticker_gate.write_gate(client)  # the stored gate, as the baseline's run wrote it (ADR 0135 rule 12)
     return chain
 
 
@@ -674,13 +676,12 @@ def test_a_category_change_to_a_held_out_kind_empties_the_tickers_whole_history(
               "FROM build_state FINAL WHERE `table` = {s:String} AND ticker = {t:String} ORDER BY period_start)")
     built = {table: _one(client, pieces, s=table, t=ticker) for table in TICKER_TARGETS}
     assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 1
-    client.command(
-        "INSERT INTO tickers SELECT * REPLACE ('Domestic Common Stock Warrant' AS category, lastupdated + INTERVAL 1 DAY AS lastupdated) "
-        "FROM (SELECT * FROM tickers FINAL WHERE ticker = {t:String})", parameters={"t": ticker},
-    )
-    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 0, "held out"
+    _to_warrant(client, ticker)
+    held_out = "SELECT count() FROM admitted_tickers_definition WHERE ticker = {t:String}"
+    assert _one(client, held_out, t=ticker) == 0, "held out"
 
     recorder = _run(client)
+    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 0, "held out"
     for table in GATED:
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
     empty = lineage.empty_fingerprint(client)
@@ -691,6 +692,139 @@ def test_a_category_change_to_a_held_out_kind_empties_the_tickers_whole_history(
         assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
         assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")
         assert after == [(start, end, empty) for start, end, _ in before], table
+    _assert_matches_fresh(db)
+
+
+# --- the stored gate (ADR 0135 rule 12) -----------------------------------------------------------
+
+#: Rows stored, rows the definition gives now, rows only stored, rows only defined.
+_GATE_ROWS = (
+    "SELECT (SELECT count() FROM admitted_tickers), (SELECT count() FROM admitted_tickers_definition), "
+    "(SELECT count() FROM (SELECT * FROM admitted_tickers EXCEPT SELECT * FROM admitted_tickers_definition)), "
+    "(SELECT count() FROM (SELECT * FROM admitted_tickers_definition EXCEPT SELECT * FROM admitted_tickers))"
+)
+
+
+def _gate_rows(client):
+    return tuple(client.query(_GATE_ROWS).result_rows[0])
+
+
+def _stored(client, ticker):
+    """The ticker's stored gate rows, as (security_type, shell_from, admitted_from)."""
+    rows = client.query(
+        "SELECT security_type, shell_from, admitted_from FROM admitted_tickers WHERE ticker = {t:String}",
+        parameters={"t": ticker},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+def _category(client, ticker):
+    return _one(client, "SELECT category FROM tickers FINAL WHERE ticker = {t:String} "
+                        "AND `table` IN ('SEP', 'stocks')", t=ticker)
+
+
+def _to_warrant(client, ticker):
+    client.command(
+        "INSERT INTO tickers SELECT * REPLACE ('Domestic Common Stock Warrant' AS category, lastupdated + INTERVAL 1 DAY AS lastupdated) "
+        "FROM (SELECT * FROM tickers FINAL WHERE ticker = {t:String})", parameters={"t": ticker},
+    )
+
+
+def _change_category(client, ticker, first):
+    """The ticker's category becomes a warrant's: one row leaves the gate."""
+    _to_warrant(client, ticker)
+    return 1, []
+
+
+def _add_spacmerger(client, ticker, first):
+    """A listing and, a year and a half later, a merger: the ticker stays, with a shell window."""
+    merger = date(first.year + 1, 6, 15)
+    _action(client, ticker, first, "listed")
+    _action(client, ticker, merger, "spacmerger")
+    return 0, [("common_stock", first, merger)]
+
+
+def _add_mapping_version(client, ticker, first):
+    """Version 3: version 2, with the ticker's category held out. Every ticker of it leaves."""
+    category = _category(client, ticker)
+    client.command(
+        "INSERT INTO security_type_map (mapping_version, match_on, value, security_type, admitted) "
+        "SELECT 3, match_on, value, security_type, if(match_on = 'category' AND value = {c:String}, 0, admitted) "
+        "FROM security_type_map FINAL WHERE mapping_version = 2", parameters={"c": category},
+    )
+    held_out = _one(
+        client,
+        "SELECT count() FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds') "
+        "AND category = {c:String} AND toFloat64OrZero(siccode) != 6770", c=category,
+    )
+    return held_out, []
+
+
+@pytest.fixture
+def mapping_version_2(chain):
+    """Removes a mapping version a test added, so the next test's gate is version 2's again."""
+    yield
+    chain["client"].command(
+        "ALTER TABLE security_type_map DELETE WHERE mapping_version > 2 SETTINGS mutations_sync = 2")
+    ticker_gate.write_gate(chain["client"])
+
+
+@pytest.mark.parametrize("change", [_change_category, _add_spacmerger, _add_mapping_version],
+                         ids=["category", "spacmerger", "mapping_version"])
+def test_a_run_writes_the_gate_from_its_sources_before_it_reads_it(db, mapping_version_2, change):
+    """Rule 12 (b): the stored rows are built, a source of the gate changes, and the next run's
+    rows follow the change. A run that read the rows stored before it would leave them here."""
+    client = db["client"]
+    ticker, first, _ = _restated_ticker(client)
+    built = _gate_rows(client)
+    admitted = built[0]
+    assert built == (admitted, admitted, 0, 0) and admitted > 1, "the baseline's stored gate is its definition"
+    assert _stored(client, ticker) == [("common_stock", None, None)]
+    assert _one(client, "SELECT engine FROM system.tables WHERE database = currentDatabase() "
+                        "AND name = 'admitted_tickers'") == "MergeTree"
+
+    leaving, after = change(client, ticker, first)
+    assert leaving >= 1 or after, "the change moves the gate"
+    assert _stored(client, ticker) == [("common_stock", None, None)], "stored rows wait for a run"
+    stale = _gate_rows(client)
+    assert stale[:2] == (admitted, admitted - leaving) and stale[2] >= 1, "the definition moved, the stored rows did not"
+
+    _run(client)
+    assert _gate_rows(client) == (admitted - leaving, admitted - leaving, 0, 0)
+    assert _stored(client, ticker) == after
+
+
+def test_a_failed_gate_write_stops_the_run_before_any_transform_and_records_no_piece(db):
+    """Rule 12 (c). The write fails on the server: its definition is not there to read."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _to_warrant(client, ticker)  # work for the run: every piece of the ticker
+    pieces = ("SELECT `table`, kind, ticker, period_start, period_end, fp, build_id FROM build_state FINAL "
+              "WHERE `table` IN {tables:Array(String)} ORDER BY ALL")
+    recorded = lambda tables: client.query(pieces, parameters={"tables": list(tables)}).result_rows  # noqa: E731
+    targets_before = recorded(TARGETS + ("admitted_tickers",))
+    sources_before = recorded(("tickers",))
+    stored = _gate_rows(client)[0]
+    rows_before = _fingerprints(client)
+
+    client.command("RENAME TABLE admitted_tickers_definition TO admitted_tickers_definition_away")
+    try:
+        recorder = Recorder()
+        pop = _populator(client, hook=recorder)
+        with pytest.raises(Exception, match="admitted_tickers_definition"):
+            pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
+    finally:
+        client.command("RENAME TABLE admitted_tickers_definition_away TO admitted_tickers_definition")
+
+    assert recorder.chunks == [], "no transform ran"
+    assert recorded(TARGETS + ("admitted_tickers",)) == targets_before, "no piece recorded"
+    assert _fingerprints(client) == rows_before, "no target row written"
+    assert _one(client, "SELECT count() FROM admitted_tickers") == stored, "the stored rows of before are still read"
+    assert _stored(client, ticker) == [("common_stock", None, None)]
+    assert recorded(("tickers",)) != sources_before, "the source fingerprints already written stay"
+
+    rerun = _run(client)
+    assert rerun.of("daily_prices") and _stored(client, ticker) == []
     _assert_matches_fresh(db)
 
 

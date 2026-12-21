@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.ticker_gate import gate_sql
+from tests.support.ticker_gate import gate_sql, gate_write_sql
 
 SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema"
 VIEW_FILE = SCHEMA / "007-schema-daily_prices.sql"
@@ -49,9 +49,9 @@ INSERT INTO sfp SELECT 'OLDF', toDate('2024-03-01') + number, 1, 1, 1, 61, 100, 
 
 
 def _world() -> str:
-    """The synthetic tables, with the gate's mapping version 2 over them."""
+    """The synthetic tables, with the gate's mapping version 2 over them, stored as a run stores it."""
     head, rows = _SYNTHETIC.split("-- AAA:", 1)
-    return head + gate_sql() + "-- AAA:" + rows
+    return head + gate_sql() + "-- AAA:" + rows + gate_write_sql()
 
 
 def _view_sql() -> str:

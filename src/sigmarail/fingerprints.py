@@ -910,7 +910,7 @@ def fingerprint_shell_days(
     table = ticker_gate.GATE_VIEW
     stats = SourceStats(table)
     if not table_exists(client, table):
-        stats.skipped = "view does not exist"
+        stats.skipped = "table does not exist"
         return stats
     sql = shell_day_pieces_sql(today)
     fresh = piece_fingerprints(client, sql, {**ticker_gate.QUERY_SETTINGS, **dict(settings or {})})
@@ -944,12 +944,15 @@ def fingerprint_sources(
     settings: Optional[Mapping[str, object]] = None,
     log: Callable[[str], None] = print,
     years_per_query: int = SOURCE_YEARS_PER_QUERY,
+    shell_days: bool = True,
 ) -> List[SourceStats]:
     """Fingerprint every loaded source the transforms in ``specs`` read (ADR 0068 rule 8).
 
     It runs whoever changed the sources (the load, the splice, renames or a repair), because it
     reads the rows themselves and never their ``lastupdated``. One log line per source. When a
-    transform reads the ticker gate, the gate's shell days are recorded too (ADR 0135 rule 11).
+    transform reads the ticker gate, the gate's shell days are recorded too (ADR 0135 rule 11),
+    from the stored gate as it stands. A run that writes the gate passes ``shell_days=False``,
+    writes it, then calls :func:`record_shell_days` (rule 12).
     """
     specs = list(specs)
     results = []
@@ -964,11 +967,25 @@ def fingerprint_sources(
         f"{sum(s.removed for s in results):,} removed in {sum(s.seconds for s in results):.1f}s"
         + (f"; missing sources: {', '.join(missing)}" if missing else "")
     )
-    if reads_shell_days(specs):
-        stats = fingerprint_shell_days(client, today, settings=settings)
-        log(f"{'⚠️' if stats.skipped else '🔏'} Shell days: {stats.line()}")
-        results.append(stats)
+    if shell_days:
+        results.extend(record_shell_days(client, specs, today, settings=settings, log=log))
     return results
+
+
+def record_shell_days(
+    client,
+    specs: Iterable[Any],
+    today: date,
+    *,
+    settings: Optional[Mapping[str, object]] = None,
+    log: Callable[[str], None] = print,
+) -> List[SourceStats]:
+    """Record the stored gate's shell days when a transform in ``specs`` reads the gate (rule 11)."""
+    if not reads_shell_days(specs):
+        return []
+    stats = fingerprint_shell_days(client, today, settings=settings)
+    log(f"{'⚠️' if stats.skipped else '🔏'} Shell days: {stats.line()}")
+    return [stats]
 
 
 # --- quoting ---------------------------------------------------------------------------------

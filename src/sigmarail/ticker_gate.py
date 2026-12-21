@@ -10,20 +10,30 @@ derived table takes its tickers from. After each populate this module:
   window (a weekly row by its whole week), and fails the run on any count above zero (rule 8).
 
 It also holds the query for the gate's shell days, which ``fingerprints.py`` records as pieces
-at the start of each run (rule 11).
+at the start of each run (rule 11), and the write of the stored gate (rule 12): ``admitted_tickers``
+is a table holding the rows of the view ``admitted_tickers_definition``, and :func:`write_gate`
+is the only code that fills it.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
+from sigmarail.sql_script import normalise_sql
+
 logger = logging.getLogger(__name__)
 
+#: The stored gate, a table: what every transform, the shell days and the guard read (rule 12).
 GATE_VIEW = "admitted_tickers"
+#: The view that defines the gate. Only the write reads it (rule 12).
+GATE_DEFINITION = "admitted_tickers_definition"
+#: The table the write fills before it swaps it in.
+GATE_NEW = "admitted_tickers_new"
 GATE_SCHEMA_FILE = Path(__file__).resolve().parent / "sql" / "schema" / "011-schema-admitted_tickers.sql"
 PRICE_LISTS = "'SEP', 'stocks', 'SFP', 'funds'"
 # Each guard and report query reads at most this much (the nightly job's limits).
@@ -39,13 +49,31 @@ _GATE_ROWS = (
 )
 
 
-def gate_sql() -> str:
-    """The gate's schema file: the mapping table, its seed and the view.
+#: The statements of the gate's file that decide its rows (rule 12).
+_DECIDES_ROWS = re.compile(
+    rf"(?i)^(?:CREATE\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?`?{GATE_DEFINITION}`?\s|INSERT\s+INTO\s+`?security_type_map`?[\s(])"
+)
 
-    A reader's code fingerprint includes it, so a new mapping version or a change to the
-    view marks every piece that reads the gate stale (rule 1).
+
+def gate_statements(text: str) -> List[str]:
+    """The definition's ``CREATE VIEW`` and every mapping-seed ``INSERT`` in a gate file's text.
+
+    Comments are stripped and the text split at each ``;``; the statements come back in file
+    order, each normalised as ``lineage.code_fingerprint`` normalises a view's SQL (rule 12).
     """
-    return GATE_SCHEMA_FILE.read_text(encoding="utf-8")
+    text = re.sub(r"/\*.*?\*/", " ", re.sub(r"--[^\n]*", " ", text or ""), flags=re.S)
+    statements = (normalise_sql(part) for part in text.split(";"))
+    return [statement for statement in statements if _DECIDES_ROWS.match(statement)]
+
+
+def gate_sql() -> str:
+    """The gate's part of a reader's code fingerprint: its definition and its mapping seed.
+
+    A new mapping version or a change to the definition marks every piece that reads the gate
+    stale (rule 1). The mapping table's and the stored table's DDL, the ``DROP``s and the
+    comments stay out, so a storage-only edit to the file marks nothing (rule 12).
+    """
+    return ";\n".join(gate_statements(GATE_SCHEMA_FILE.read_text(encoding="utf-8")))
 
 
 def reads_gate(body: str) -> bool:
@@ -86,6 +114,27 @@ FROM {GATE_VIEW}
 WHERE shell_from IS NOT NULL
 ORDER BY ticker
 """
+
+#: The write (rule 12): a new table filled from the definition, swapped in so that a reader sees
+#: the old rows or the new, never none. The table takes the definition's columns each time.
+WRITE_SQL = (
+    f"DROP TABLE IF EXISTS {GATE_NEW}",
+    f"CREATE TABLE {GATE_NEW} ENGINE = MergeTree ORDER BY ticker AS SELECT * FROM {GATE_DEFINITION}",
+    f"EXCHANGE TABLES {GATE_NEW} AND {GATE_VIEW}",
+    f"DROP TABLE {GATE_NEW}",
+)
+
+
+def write_gate(client) -> None:
+    """Store the gate's rows: fill a new table from the definition and swap it in (rule 12).
+
+    Called once by every run that executes a gated transform, before the first one, and by the
+    guard and report when run by hand. Any error is raised: the caller stops before a transform.
+    """
+    for statement in WRITE_SQL:
+        client.command(statement, settings=QUERY_SETTINGS)
+    logger.info("Ticker gate: %s written from %s", GATE_VIEW, GATE_DEFINITION)
+
 
 #: One (ticker, day) row for every day inside a shell window, [shell_from, admitted_from). The
 #: lineage records these days as pieces, and every gate reader takes them as an input (rule 11).
@@ -239,8 +288,14 @@ def guarded_tables(client, targets: Iterable[str]) -> List[Tuple[str, bool]]:
     return [(table, "date" in cols) for table, cols in sorted(rows) if "ticker" in cols]
 
 
-def report_and_guard(client, targets: Iterable[str]) -> Optional[str]:
-    """Log the report, run the guard; return the failure message, or None when it passes."""
+def report_and_guard(client, targets: Iterable[str], *, write: bool = True) -> Optional[str]:
+    """Log the report, run the guard; return the failure message, or None when it passes.
+
+    Run by hand it writes the stored gate first (rule 12). A populate, which wrote the gate
+    before its first transform, passes ``write=False``.
+    """
+    if write:
+        write_gate(client)
     for line in gate_report(client).lines():
         logger.info(line)
         print(line, flush=True)

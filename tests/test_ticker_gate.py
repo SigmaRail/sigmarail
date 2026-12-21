@@ -8,19 +8,21 @@ tables for the guard. The gate is the schema file as written, with mapping versi
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from sigmarail import fingerprints, ticker_gate
+from sigmarail import database, fingerprints, ticker_gate
 from sigmarail.lineage import code_fingerprint
 from sigmarail.populate import DataPopulator
 from sigmarail_spec.lang.point_in_time import POINT_IN_TIME, shipped_transforms
-from tests.support.ticker_gate import gate_sql, raw_table_ddl
+from tests.support.ticker_gate import GATE_FILE, gate_sql, gate_write_sql, raw_table_ddl
 
 needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
@@ -76,13 +78,19 @@ def _values(rows) -> str:
     return ",".join("(" + ",".join(f"'{v}'" for v in row) + ")" for row in rows)
 
 
-def _world() -> str:
+def _sources() -> str:
+    """The gate's schema and source rows; the stored gate is not written yet."""
     sql = raw_table_ddl("tickers") + raw_table_ddl("sep") + raw_table_ddl("sfp") + gate_sql()
     sql += f"INSERT INTO tickers {TICKER_COLUMNS} VALUES {_values(TICKERS)};\n"
     sql += f"INSERT INTO actions (date, action, ticker, contraticker) VALUES {_values(ACTIONS)};\n"
     for table, rows in PRICES.items():
         sql += f"INSERT INTO {table} (ticker, date) VALUES {_values(rows)};\n"
     return sql + DERIVED
+
+
+def _world() -> str:
+    """The sources, and the stored gate written from them as a run writes it (rule 12)."""
+    return _sources() + gate_write_sql()
 
 
 def _cell(text: str, kind: str):
@@ -134,16 +142,198 @@ def test_the_gate_admits_only_the_mapped_types_of_the_price_lists_with_each_shel
     rows = client.query(
         "SELECT ticker, security_type, shell_from, admitted_from FROM admitted_tickers ORDER BY ticker"
     ).result_rows
-    assert rows == [
-        ["AAA", "common_stock", None, None],
-        ["ADRX", "adr", None, None],
-        ["FND", "etf", None, None],
-        ["MFND", "other", None, None],
-        ["MRG", "common_stock", date(2021, 3, 1), date(2021, 9, 15)],
-        ["NOL", "common_stock", None, None],
-        ["SPL", "common_stock", date(2020, 1, 2), date(2020, 6, 1)],
-        ["UNT", "unit", None, None],
-    ]
+    assert rows == ADMITTED
+
+
+# --- the stored gate (rule 12) ---------------------------------------------------------------------
+
+ADMITTED = [
+    ["AAA", "common_stock", None, None],
+    ["ADRX", "adr", None, None],
+    ["FND", "etf", None, None],
+    ["MFND", "other", None, None],
+    ["MRG", "common_stock", date(2021, 3, 1), date(2021, 9, 15)],
+    ["NOL", "common_stock", None, None],
+    ["SPL", "common_stock", date(2020, 1, 2), date(2020, 6, 1)],
+    ["UNT", "unit", None, None],
+]
+_STORED = "SELECT ticker, security_type, shell_from, admitted_from FROM admitted_tickers ORDER BY ticker"
+#: Rows stored, rows defined, rows only stored, rows only defined; then the same for the columns.
+_STORED_AGAINST_DEFINITION = """
+SELECT (SELECT count() FROM admitted_tickers), (SELECT count() FROM admitted_tickers_definition),
+       (SELECT count() FROM (SELECT * FROM admitted_tickers EXCEPT SELECT * FROM admitted_tickers_definition)),
+       (SELECT count() FROM (SELECT * FROM admitted_tickers_definition EXCEPT SELECT * FROM admitted_tickers)),
+       (SELECT count() FROM system.columns WHERE database = currentDatabase() AND table = 'admitted_tickers'),
+       (SELECT count() FROM system.columns WHERE database = currentDatabase() AND table = 'admitted_tickers_definition'),
+       (SELECT count() FROM (
+            SELECT name, type, position FROM system.columns
+            WHERE database = currentDatabase() AND table = 'admitted_tickers'
+            EXCEPT
+            SELECT name, type, position FROM system.columns
+            WHERE database = currentDatabase() AND table = 'admitted_tickers_definition'))
+"""
+_GATE_OBJECTS = (
+    "SELECT name, engine FROM system.tables WHERE database = currentDatabase() "
+    "AND name LIKE 'admitted\\_tickers%' ORDER BY name"
+)
+
+
+@needs_local
+def test_the_write_stores_the_definitions_rows_and_columns_and_nothing_else():
+    """Rule 12 (a): after the write, the stored rows equal the definition's."""
+    def rows(script: str, query: str):
+        return LocalClient(script).query(query).result_rows
+
+    unwritten, written = _sources(), _sources() + gate_write_sql()
+    assert rows(unwritten, _STORED) == [], "the schema file's table holds no row until a run writes it"
+    assert rows(written, _STORED) == ADMITTED
+    ((columns,),) = rows(unwritten, "SELECT count() FROM system.columns WHERE database = currentDatabase() "
+                                    "AND table = 'admitted_tickers_definition'")
+    assert columns > 4, "the ticker list's columns and the gate's"
+    assert rows(written, _STORED_AGAINST_DEFINITION) == [[8, 8, 0, 0, columns, columns, 0]]
+    assert rows(written, _GATE_OBJECTS) == [
+        ["admitted_tickers", "MergeTree"], ["admitted_tickers_definition", "View"],
+    ], "the table the write filled is dropped after the swap"
+    # The rows are stored: a ticker listed after the write is in the definition, and in the stored
+    # gate only once the next run writes it.
+    listed = f"INSERT INTO tickers {TICKER_COLUMNS} VALUES ('SEP','20','NEWT','Domestic Common Stock','3571');\n"
+    assert rows(written + listed, _STORED) == ADMITTED
+    assert rows(written + listed, _STORED_AGAINST_DEFINITION) == [[8, 9, 0, 1, columns, columns, 0]]
+    again = rows(written + listed + gate_write_sql(), _STORED)
+    assert again == sorted(ADMITTED + [["NEWT", "common_stock", None, None]])
+    assert rows(written + listed + gate_write_sql(), _STORED_AGAINST_DEFINITION) == [[9, 9, 0, 0, columns, columns, 0]]
+
+
+# --- the schema file's view-to-table step, through the schema loader (rule 12) -------------------
+
+SCHEMA_DB = "t1327_gate_schema"
+
+
+def _connect(database_name=None):
+    import clickhouse_connect
+
+    return clickhouse_connect.get_client(
+        host=os.environ.get("SIGMARAIL_TEST_CLICKHOUSE_HOST", "127.0.0.1"),
+        port=int(os.environ["SIGMARAIL_TEST_CLICKHOUSE_HTTP_PORT"]),
+        username="default", password="", database=database_name or "default",
+    )
+
+
+@pytest.fixture
+def schema_db(sigmarail_clickhouse_service, tmp_path, monkeypatch):
+    """An empty database the schema loader fills from the gate's file and its two source tables."""
+    if sigmarail_clickhouse_service is None:
+        pytest.skip("needs --sigmarail-clickhouse")
+    sources = tmp_path / "001-schema-sources.sql"
+    sources.write_text(raw_table_ddl("tickers") + raw_table_ddl("actions"), encoding="utf-8")
+    names = ("tickers", "actions", "security_type_map")
+    contract = [table for table in database.get_schema_contract() if table["name"] in names]
+    assert [table["name"] for table in contract] == sorted(names, key=[t["name"] for t in contract].index)
+    config = SimpleNamespace(**vars(database.get_database_config()))
+    config.database = SCHEMA_DB
+    monkeypatch.setattr(database, "get_schema_files", lambda modules=None: [sources, GATE_FILE])
+    monkeypatch.setattr(database, "get_schema_contract", lambda modules=None: contract)
+    monkeypatch.setattr(database, "get_database_config", lambda: config)
+    monkeypatch.setattr(database, "get_client", lambda *args, **kwargs: _connect(SCHEMA_DB))
+    admin = _connect()
+    admin.command(f"DROP DATABASE IF EXISTS {SCHEMA_DB}")
+    admin.command(f"CREATE DATABASE {SCHEMA_DB}")
+    yield _connect(SCHEMA_DB)
+    admin.command(f"DROP DATABASE IF EXISTS {SCHEMA_DB}")
+
+
+_TABLE_AND_DEFINITION = [("admitted_tickers", "MergeTree"), ("admitted_tickers_definition", "View")]
+
+
+def _gate_objects(client):
+    return [tuple(row) for row in client.query(_GATE_OBJECTS).result_rows]
+
+
+def _stored_tickers(client):
+    return [tuple(row) for row in client.query(
+        "SELECT ticker, security_type FROM admitted_tickers ORDER BY ticker").result_rows]
+
+
+@pytest.mark.integration
+def test_the_schema_files_take_a_fresh_database_and_one_with_the_old_view_to_the_table(schema_db):
+    """Rule 12: the view under the old name is dropped once, only while the name is a view; the
+    table is created when none exists; re-applying the files never empties it."""
+    assert database.load_schema(), "a fresh database"
+    assert _gate_objects(schema_db) == _TABLE_AND_DEFINITION
+    assert _stored_tickers(schema_db) == [], "empty until a run's first write"
+
+    schema_db.command(
+        f"INSERT INTO tickers {TICKER_COLUMNS} VALUES ('SEP','1','AAA','Domestic Common Stock','3571'), "
+        "('SEP','2','WAR','Domestic Common Stock Warrant','3571'), ('SFP','3','FND','ETF','')")
+    ticker_gate.write_gate(schema_db)
+    written = [("AAA", "common_stock"), ("FND", "etf")]
+    assert _stored_tickers(schema_db) == written
+
+    assert database.load_schema(), "the files applied again"
+    assert _gate_objects(schema_db) == _TABLE_AND_DEFINITION
+    assert _stored_tickers(schema_db) == written, "re-applying keeps the stored rows"
+
+    # A database from before rule 12: the gate is a view under the name, with a view reading it.
+    schema_db.command("DROP TABLE admitted_tickers")
+    schema_db.command("DROP VIEW admitted_tickers_definition")
+    schema_db.command("CREATE VIEW admitted_tickers AS SELECT * FROM tickers FINAL WHERE ticker = 'WAR'")
+    assert _gate_objects(schema_db) == [("admitted_tickers", "View")]
+    assert database.load_schema(), "a database that holds the view"
+    assert _gate_objects(schema_db) == _TABLE_AND_DEFINITION
+    assert _stored_tickers(schema_db) == [], "the view's rows are not copied: the next run writes the table"
+    ticker_gate.write_gate(schema_db)
+    assert _stored_tickers(schema_db) == written
+    assert _gate_objects(schema_db) == _TABLE_AND_DEFINITION, "the write leaves no table of its own behind"
+
+
+_SQL_ROOT = Path(ticker_gate.__file__).resolve().parent / "sql"
+_PACKAGE = Path(ticker_gate.__file__).resolve().parent
+#: A statement that creates, fills, empties, alters, swaps, renames or drops the stored gate.
+_GATE_WRITE = re.compile(
+    r"(?is)\b(?:INSERT\s+INTO|TRUNCATE(?:\s+TABLE)?(?:\s+IF\s+EXISTS)?|ALTER\s+TABLE|"
+    r"DROP\s+(?:TABLE|VIEW)(?:\s+IF\s+EXISTS)?|"
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+VIEW|TABLE|VIEW)(?:\s+IF\s+NOT\s+EXISTS)?|"
+    r"(?:EXCHANGE|RENAME)\s+TABLES?\b[^;]*?(?:\bAND|\bTO|,)|EXCHANGE\s+TABLES|RENAME\s+TABLE|\bTO)"
+    r"\s+`?(?:admitted_tickers(?!_)\b|\{(?:ticker_gate\.)?GATE_VIEW\})"
+)
+
+
+def test_only_the_gate_file_names_the_definition_and_only_ticker_gate_writes_the_stored_gate():
+    """Rule 12 (d)."""
+    sql_files = sorted(_SQL_ROOT.rglob("*.sql"))
+    assert ticker_gate.GATE_SCHEMA_FILE in sql_files and len(sql_files) > 30
+    names_definition = [p.name for p in sql_files if "admitted_tickers_definition" in p.read_text()]
+    assert names_definition == [ticker_gate.GATE_SCHEMA_FILE.name]
+    python = sorted(_PACKAGE.rglob("*.py"))
+    assert [p.name for p in python
+            if re.search(r"admitted_tickers_definition|GATE_DEFINITION", p.read_text())] == ["ticker_gate.py"]
+    # The stored gate's writers: the schema file's view-to-table step, and the write in ticker_gate.py.
+    writers = {
+        p.name: [" ".join(m.group(0).split()) for m in _GATE_WRITE.finditer(p.read_text())]
+        for p in [*sql_files, *python]
+    }
+    assert {name: found for name, found in writers.items() if found} == {
+        ticker_gate.GATE_SCHEMA_FILE.name: [
+            "DROP VIEW IF EXISTS admitted_tickers", "CREATE TABLE IF NOT EXISTS admitted_tickers",
+        ],
+        "ticker_gate.py": ["EXCHANGE TABLES {GATE_NEW} AND {GATE_VIEW}"],
+    }
+    assert ticker_gate.WRITE_SQL == (
+        "DROP TABLE IF EXISTS admitted_tickers_new",
+        "CREATE TABLE admitted_tickers_new ENGINE = MergeTree ORDER BY ticker AS SELECT * FROM admitted_tickers_definition",
+        "EXCHANGE TABLES admitted_tickers_new AND admitted_tickers",
+        "DROP TABLE admitted_tickers_new",
+    )
+    # The scan sees a write wherever one is added.
+    for write in ("INSERT INTO admitted_tickers SELECT 1", "TRUNCATE TABLE admitted_tickers",
+                  "ALTER TABLE admitted_tickers DELETE WHERE 1", "DROP TABLE IF EXISTS admitted_tickers",
+                  "EXCHANGE TABLES x AND admitted_tickers", "EXCHANGE TABLES admitted_tickers AND x",
+                  "RENAME TABLE x TO admitted_tickers", 'f"INSERT INTO {GATE_VIEW} SELECT 1"',
+                  'f"TRUNCATE TABLE {ticker_gate.GATE_VIEW}"'):
+        assert _GATE_WRITE.search(write), write
+    for read in ("SELECT ticker FROM admitted_tickers", "JOIN admitted_tickers AS g ON g.ticker = t.ticker",
+                 "INSERT INTO admitted_tickers_new SELECT 1", "DROP VIEW IF EXISTS admitted_tickers_definition"):
+        assert not _GATE_WRITE.search(read), read
 
 
 @needs_local
@@ -333,16 +523,85 @@ def test_the_populate_fails_when_a_transform_target_holds_a_held_out_ticker():
     )
 
 
-def test_a_reader_of_the_gate_is_fingerprinted_with_the_gate(tmp_path, monkeypatch):
+_GATE_TEXT = """
+-- the mapping table
+CREATE TABLE IF NOT EXISTS security_type_map (`value` String COMMENT 'one; two') ENGINE = Memory;
+INSERT INTO security_type_map (value) SELECT 'ETF' WHERE 1;
+DROP VIEW IF EXISTS admitted_tickers_definition;
+CREATE VIEW IF NOT EXISTS admitted_tickers_definition AS
+SELECT ticker FROM tickers WHERE category != 'Warrant';
+DROP VIEW IF EXISTS admitted_tickers;
+CREATE TABLE IF NOT EXISTS admitted_tickers ENGINE = MergeTree ORDER BY ticker
+EMPTY AS SELECT * FROM admitted_tickers_definition;
+"""
+
+_STORAGE_ONLY_EDITS = {
+    "stored_table_ddl": ("ENGINE = MergeTree ORDER BY ticker", "ENGINE = ReplacingMergeTree ORDER BY ticker"),
+    "mapping_table_ddl": ("COMMENT 'one; two'", "COMMENT 'three'"),
+    "comment": ("-- the mapping table", "-- the mapping table, and a note; with a semicolon"),
+    "comment_in_the_definition": ("SELECT ticker FROM tickers", "SELECT ticker /* note */ FROM tickers -- note\n"),
+    "drop": ("DROP VIEW IF EXISTS admitted_tickers;", ""),
+    "layout": ("SELECT ticker FROM tickers WHERE", "SELECT ticker\n    FROM tickers\n    WHERE"),
+}
+_ROW_EDITS = {
+    "definition_select": ("category != 'Warrant'", "category NOT IN ('Warrant', 'Unit')"),
+    "seed": ("SELECT 'ETF' WHERE 1", "SELECT 'ETN' WHERE 1"),
+    "second_seed": ("DROP VIEW IF EXISTS admitted_tickers_definition;",
+                    "INSERT INTO security_type_map (value) SELECT 'CEF';\n"
+                    "DROP VIEW IF EXISTS admitted_tickers_definition;"),
+}
+
+
+def _gate_file(tmp_path, monkeypatch, text):
+    gate = tmp_path / "gate.sql"
+    gate.write_text(text)
+    monkeypatch.setattr(ticker_gate, "GATE_SCHEMA_FILE", gate)
+    return gate
+
+
+def test_the_gates_part_of_a_readers_hash_is_its_definition_and_seed(tmp_path, monkeypatch):
+    """ADR 0135 rule 12: the statements that decide rows, in file order, each normalised."""
+    _gate_file(tmp_path, monkeypatch, _GATE_TEXT)
+    assert ticker_gate.gate_sql() == (
+        "INSERT INTO security_type_map (value) SELECT 'ETF' WHERE 1;\n"
+        "CREATE VIEW IF NOT EXISTS admitted_tickers_definition AS "
+        "SELECT ticker FROM tickers WHERE category != 'Warrant'"
+    )
+
+
+@pytest.mark.parametrize("edit", sorted(_STORAGE_ONLY_EDITS))
+def test_a_storage_only_edit_to_the_gate_file_leaves_a_readers_hash(tmp_path, monkeypatch, edit):
+    """ADR 0135 rule 12, test (e): the tables' DDL, a comment and a DROP stay out of the hash."""
+    reader = "SELECT ticker FROM admitted_tickers"
+    gate = _gate_file(tmp_path, monkeypatch, _GATE_TEXT)
+    before = code_fingerprint(reader)
+    old, new = _STORAGE_ONLY_EDITS[edit]
+    assert _GATE_TEXT.count(old) == 1
+    gate.write_text(_GATE_TEXT.replace(old, new))
+    assert code_fingerprint(reader) == before
+
+
+@pytest.mark.parametrize("edit", sorted(_ROW_EDITS))
+def test_an_edit_to_the_definition_or_the_seed_changes_a_readers_hash_only(tmp_path, monkeypatch, edit):
+    """ADR 0135 rules 1 and 12, test (e): a new definition or mapping version stales every reader."""
     reader = "SELECT ticker FROM admitted_tickers"
     other = "SELECT ticker FROM tickers"
-    gate = tmp_path / "gate.sql"
-    gate.write_text("CREATE VIEW admitted_tickers AS SELECT 1;")
-    monkeypatch.setattr(ticker_gate, "GATE_SCHEMA_FILE", gate)
+    gate = _gate_file(tmp_path, monkeypatch, _GATE_TEXT)
     before = (code_fingerprint(reader), code_fingerprint(other))
-    gate.write_text("CREATE VIEW admitted_tickers AS SELECT 2;")  # a new mapping version or view
+    old, new = _ROW_EDITS[edit]
+    assert _GATE_TEXT.count(old) == 1
+    gate.write_text(_GATE_TEXT.replace(old, new))
     assert code_fingerprint(reader) != before[0]
     assert code_fingerprint(other) == before[1]
+
+
+def test_the_gate_file_has_one_definition_and_one_seed_in_its_hash():
+    """The shipped file: the hash text is the version 2 seed, then the definition, nothing else."""
+    seed, definition = ticker_gate.gate_sql().split(";\n")
+    assert seed.startswith("INSERT INTO security_type_map (mapping_version, match_on, value, security_type, admitted) SELECT 2,")
+    assert definition.startswith("CREATE VIEW IF NOT EXISTS admitted_tickers_definition AS WITH map AS (")
+    assert definition.endswith("WHERE typed.admitted = 1")
+    assert "--" not in seed + definition and "\n" not in seed + definition
 
 
 # --- Guard (b) of ADR 0135 rule 9: a named gate reader reads the gate's columns only through the gate ---

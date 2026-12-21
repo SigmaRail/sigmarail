@@ -54,6 +54,7 @@ from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
 from sigmarail.populate_retry import RetryingClient
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
+from sigmarail.sql_script import normalise_sql
 
 logger = logging.getLogger(__name__)
 
@@ -131,15 +132,17 @@ def rollover_due(effective: date, today: date) -> bool:
 def code_fingerprint(body: str) -> int:
     """Hash of a view's normalised ``SELECT``, without comments or its ``COMMENT`` (rule 5).
 
-    A view that reads the ticker gate hashes the gate's schema file with it (ADR 0135 rule 1),
-    so a new mapping version or a change to the gate marks the view's pieces stale.
+    A view that reads the ticker gate hashes the gate's definition and mapping seed with it
+    (ADR 0135 rules 1 and 12), so a new mapping version or a change to the definition marks
+    the view's pieces stale, and a storage-only edit to the gate's file does not.
     """
     if ticker_gate.reads_gate(body):
         body = f"{body}\n{ticker_gate.gate_sql()}"
-    body = re.sub(r"--[^\n]*", " ", body or "")
-    body = re.sub(r"/\*.*?\*/", " ", body, flags=re.S)
-    body = re.sub(r"\s+", " ", body).strip().rstrip(";").strip()
-    return int.from_bytes(hashlib.sha256(body.encode("utf-8")).digest()[:8], "big") or 1
+    return hash_sql(normalise_sql(body))
+
+
+def hash_sql(text: str) -> int:
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big") or 1
 
 
 @dataclass

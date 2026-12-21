@@ -33,13 +33,13 @@ from sigmarail.refresh_scope import (
     transform_lookahead_sessions,
 )
 from sigmarail.transform_sql import _param_literal, discover_transform_specs, parse_transform
-from tests.support.ticker_gate import gate_sql
+from tests.support.ticker_gate import gate_sql, gate_write_sql
 
 
 @pytest.fixture(autouse=True)
 def _no_source_fingerprints(monkeypatch):
     """These populators use fake clients; the source step (#409) is tested in test_fingerprints."""
-    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None: [])
+    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None, write_gate=False: [])
 
 
 # --- metadata ----------------------------------------------------------------
@@ -675,7 +675,7 @@ INSERT INTO sep SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 
 INSERT INTO daily_metrics SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i >= 200;
 -- BBB: a new session after daily_metrics' latest date is not a restatement.
 INSERT INTO sep SELECT 'BBB', d + 7, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'BBB' AND i = 299;
-"""
+""" + gate_write_sql()  # the stored gate, written as a run writes it (ADR 0135 rule 12)
 
 
 def _run_local(script: str, query: str) -> dict:

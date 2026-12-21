@@ -103,7 +103,8 @@ class Faults(SizeGuard):
         self.inserts_planned = False
 
     def command(self, cmd, parameters=None, *args, **kwargs):
-        if isinstance(cmd, str) and cmd.startswith("EXCHANGE TABLES") and self.fault and \
+        # The rebuilt table's exchange, not the stored gate's (ADR 0135 rule 12), which runs first.
+        if isinstance(cmd, str) and cmd.startswith("EXCHANGE TABLES `ema_daily`") and self.fault and \
                 self.fault.startswith("exchange"):
             if self.fault == "exchange_error":
                 raise ConnectionError(LOST)
@@ -295,6 +296,21 @@ def test_a_rebuild_records_the_gates_shell_day_entry_on_every_piece(db):
     assert len(state) == 2 * 15
     assert [row[4].get("admitted_tickers") for row in state] == [0] * 30
     assert _stale(db) == {}
+
+
+@pytest.mark.integration
+def test_a_rebuild_writes_the_stored_gate_before_it_builds(db):
+    """ADR 0135 rule 12: a ``--rebuild`` run writes the gate from its definition, as a populate does."""
+    stored = "SELECT ticker FROM admitted_tickers ORDER BY ticker"
+    db.command("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES ('SEP','3','NEW',now())")
+    assert [row[0] for row in db.query(stored).result_rows] == ["AAA", "SPL"], "as the last run wrote it"
+
+    assert _populator(db).rebuild_and_swap(["ema_daily"]) == 0
+
+    assert [row[0] for row in db.query(stored).result_rows] == ["AAA", "NEW", "SPL"]
+    assert db.query("SELECT name, engine FROM system.tables WHERE database = currentDatabase() "
+                    "AND name LIKE 'admitted\\_tickers%' ORDER BY name").result_rows == [
+        ("admitted_tickers", "MergeTree"), ("admitted_tickers_definition", "View")]
 
 
 @pytest.mark.integration

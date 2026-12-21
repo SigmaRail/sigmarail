@@ -16,7 +16,7 @@ from typing import Iterable, Sequence
 import pytest
 
 from sigmarail.transform_sql import parse_transform
-from tests.support.ticker_gate import gate_sql, raw_table_ddl
+from tests.support.ticker_gate import gate_sql, gate_write_sql, raw_table_ddl
 
 SCHEMA = Path(__file__).resolve().parents[2] / "src" / "sigmarail" / "sql" / "schema"
 
@@ -52,8 +52,9 @@ def fill(file_name: str, start: str = "1990-01-01", end: str = "2030-12-31", par
     spec = parse_transform(text[text.index("CREATE VIEW"):], path=SCHEMA / file_name)
     columns = ", ".join(spec.columns)
     view = re.search(r"CREATE VIEW IF NOT EXISTS (\w+)", text).group(1)
+    # As a populate run does: the stored gate is written before the transform runs (ADR 0135 rule 12).
     return (
-        text + "\n"
+        text + "\n" + gate_write_sql() +
         f"INSERT INTO {spec.target} ({columns}) SELECT {columns} FROM {view}("
         f"chunk_start_date='{start}', chunk_end_date='{end}'{params});\n"
     )
@@ -81,7 +82,7 @@ def with_ticker_list(statements: Iterable[str]) -> list[str]:
 
 def run(statements: Iterable[str], query: str) -> list[list[str]]:
     """Run the statements, then the query; rows come back as lists of text (``\\N`` is NULL)."""
-    sql = "".join(with_ticker_list(statements)) + query.rstrip().rstrip(";") + " FORMAT TSV;"
+    sql = "".join(with_ticker_list(statements)) + gate_write_sql() + query.rstrip().rstrip(";") + " FORMAT TSV;"
     # On stdin: a long setup exceeds Linux's 128 KiB limit on one argument (#1032).
     done = subprocess.run(
         ["clickhouse", "local", "--multiquery"], input=sql,

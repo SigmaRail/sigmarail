@@ -26,7 +26,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
-from tests.support.ticker_gate import gate_sql
+from tests.support.ticker_gate import gate_sql, gate_write_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -97,6 +97,7 @@ def _world() -> str:
             f"volume_score,pocket_pivot_score,volume_ratio_score,obv_score) VALUES ('AAA','{DAY}',75,30,0,15,10);\n")
     sql += f"INSERT INTO market_regime_signals_daily (date,weekly_allocation_fraction) VALUES ('{DAY}',0.8);\n"
     params = {"chunk_start_date": str(DAY), "chunk_end_date": str(DAY)}
+    sql += gate_write_sql()  # as a populate run does before its first transform (ADR 0135 rule 12)
     for name in TRANSFORMS:
         sql += chunk_insert_sql(parse_transform((SCHEMA / name).read_text()), params) + ";\n"
     return sql
