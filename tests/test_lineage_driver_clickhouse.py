@@ -802,8 +802,9 @@ GATE_READERS = ("daily_prices", "daily_metrics", "weekly_metrics", "broad_market
 
 _STATE = ("SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, input_fp, build_id "
           "FROM build_state FINAL ORDER BY `table`, kind, ticker, period_start, period_end")
-#: Every stored row version: a re-key that writes nothing leaves this as it was.
-_STATE_WRITTEN = "SELECT count(), max(built_at), sum(cityHash64(*)) FROM build_state"
+#: Every piece's row with its built_at, which a re-key always moves later: one that writes nothing leaves
+#: this as it was. FINAL, as a background merge may drop replaced rows between two reads.
+_STATE_WRITTEN = "SELECT count(), max(built_at), sum(cityHash64(*)) FROM build_state FINAL"
 _HASHES = "SELECT `table`, code_fp, count() FROM build_state FINAL GROUP BY `table`, code_fp ORDER BY `table`, code_fp"
 
 
@@ -822,15 +823,26 @@ def _gate_readers(client):
 
 
 def _built_before_rule_12(client):
-    """The baseline as a populate before rule 12 recorded it: gate readers' rows at the old hash."""
+    """The baseline as a populate before rule 12 recorded it: gate readers' rows at the old hash.
+
+    The ``db`` fixture loads ``actions`` again for each test, after the baseline's run, so the
+    rows, in the tables too, also take a run that started in the first millisecond the re-key
+    accepts: one second after that load's part time, which is in whole seconds.
+    """
     readers = _gate_readers(client)
     assert set(readers) == set(GATE_READERS), "the gate's readers among this chain's targets"
+    started = _one(client, "SELECT toUnixTimestamp(max(modification_time)) FROM system.parts "
+                           "WHERE database = currentDatabase() AND `table` = 'actions' AND active") * 1000 + 1000
+    run = f"bitOr(bitShiftLeft(toUInt64({started}), 20), bitAnd(toUInt64(build_id), 1048575))"
     for table, (old, new) in readers.items():
         assert old != new
+        client.command(f"ALTER TABLE {table} UPDATE build_id = {run} WHERE build_id != 0 SETTINGS mutations_sync = 2")
         client.command(
             "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
             f"input_fp, build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, {old}, "
-            f"input_fp, build_id, addMilliseconds(built_at, 1) FROM build_state FINAL WHERE `table` = '{table}'")
+            f"input_fp, if(build_id = '', '', toString({run.replace('toUInt64(build_id)', 'toUInt64OrZero(build_id)')})), "
+            f"greatest(fromUnixTimestamp64Milli(toInt64({started + 1}), 'UTC'), addMilliseconds(built_at, 1)) "
+            f"FROM build_state FINAL WHERE `table` = '{table}'")
     return readers
 
 
@@ -925,6 +937,93 @@ def test_after_the_rekey_a_change_to_a_gate_source_still_rebuilds_the_pieces_it_
     assert _stale(client) == {}
 
 
+def sleep_until_next_second():
+    """A part's time is in whole seconds: what is loaded next has a later one."""
+    real_sleep(1.1)
+
+
+def test_the_rekey_refuses_when_a_later_load_of_actions_shrank_a_shell_window(db, monkeypatch, capsys):
+    """Rule 12 (i): code before rule 11 recorded no shell-day entry, and a missing entry reads as
+    none. A window that a later load shrinks then leaves its rows missing with nothing stale."""
+    client = db["client"]
+    ticker, first, _ = _restated_ticker(client)
+    merger, listed = date(first.year + 1, 6, 15), date(first.year + 1, 3, 1)
+    _action(client, ticker, first, "listed")
+    _action(client, ticker, merger, "spacmerger")
+    _run(client)
+    assert all(_rows_in(client, table, ticker, first, listed) == 0 for table in GATED), "held out"
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, "
+        "build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        "mapFilter((k, v) -> k != 'admitted_tickers', input_fp), build_id, addMilliseconds(built_at, 1) "
+        "FROM build_state FINAL WHERE mapContains(input_fp, 'admitted_tickers')")
+    client.command("ALTER TABLE build_state DELETE WHERE `table` = 'admitted_tickers' SETTINGS mutations_sync = 2")
+    _built_before_rule_12(client)
+    sleep_until_next_second()
+    _action(client, ticker, listed, "listed")
+    _populator(client).fingerprint_sources(today=TODAY)
+    assert client.query("SELECT shell_from, admitted_from FROM admitted_tickers_definition "
+                        "WHERE ticker = {t:String}", parameters={"t": ticker}).result_rows == [(listed, merger)]
+    written, hashes, gate = _rows(client, _STATE_WRITTEN), _rows(client, _HASHES), _stored(client, ticker)
+
+    with pytest.raises(gate_rekey.RekeyRefused) as refused:
+        _rekey(client)
+    pieces = dict(client.query("SELECT `table`, count() FROM build_state FINAL WHERE `table` IN %(t)s GROUP BY `table`",
+                               parameters={"t": list(GATE_READERS)}).result_rows)
+    for table in GATE_READERS:
+        assert f"{table} ({pieces[table]:,} pieces)" in str(refused.value)
+    assert "daily_metrics_derived" not in str(refused.value), "its rows are not the re-key's to move"
+    assert _rows(client, _STATE_WRITTEN) == written, "nothing written"
+    assert _rows(client, _HASHES) == hashes
+    assert _stored(client, ticker) == gate == [("common_stock", first, merger)], "nor the stored gate"
+
+    populator = _populator(client)
+    monkeypatch.setattr("sigmarail.populate.DataPopulator", lambda: populator)
+    assert gate_rekey.main() == 1
+    assert "Refused, nothing written: built before the newest load of actions" in capsys.readouterr().err
+
+
+def test_the_rekey_leaves_pieces_stale_for_another_cause_and_the_next_populate_rebuilds_only_those(db):
+    """Rule 12: a new, an orphan and an input piece are reported by table and cause, and each
+    has the same cause after the re-key."""
+    client = db["client"]
+    ticker, first, last = _restated_ticker(client)
+    other = _one(client, "SELECT min(ticker) FROM daily_prices WHERE ticker NOT IN ({t:String}, 'SPY')", t=ticker)
+    _built_before_rule_12(client)
+    client.command("ALTER TABLE build_state DELETE WHERE `table` = 'daily_prices' AND ticker = {t:String} "
+                   "SETTINGS mutations_sync = 2", parameters={"t": ticker})
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, "
+        "build_id, built_at) SELECT `table`, kind, 'GONE', period_start, period_end, fp, fp_cols, code_fp, input_fp, "
+        "build_id, built_at FROM build_state FINAL WHERE `table` = 'weekly_metrics' AND ticker = {t:String} "
+        "ORDER BY period_start LIMIT 1", parameters={"t": ticker})
+    _correct_close(client, other, date(last.year, last.month, 1))
+    _populator(client).fingerprint_sources(today=TODAY)
+    before = _rows(client, "SELECT ticker, date, close FROM daily_prices FINAL ORDER BY ticker, date")
+
+    _, lines = _rekey(client)
+    stale = _stale(client)
+    assert stale["daily_prices"] == {"new": 26, "input:sep": 1}
+    assert stale["weekly_metrics"]["orphan"] == 1
+    assert stale["daily_metrics"] == {"input:sep": 1}
+    assert all("code" not in counts for counts in stale.values())
+    reported = {line.split(": ")[0].strip(): line for line in lines if "left for the next populate" in line}
+    assert set(reported) == set(stale) & set(GATE_READERS)
+    assert reported["daily_prices"] == (
+        "  daily_prices: 27 stale: new 26, input 1 (sep 1), left for the next populate")
+    assert "orphan 1" in reported["weekly_metrics"]
+
+    recorder = _run(client)
+    built = {t for chunk in recorder.of("daily_prices") for t in _tickers(client, chunk)}
+    assert built == {ticker, other}, "only the stale pieces' tickers"
+    assert _one(client, "SELECT count() FROM build_state FINAL WHERE ticker = 'GONE'") == 0
+    after = _rows(client, "SELECT ticker, date, close FROM daily_prices FINAL ORDER BY ticker, date")
+    moved = [(b[0], b[1]) for b, a in zip(before, after) if a != b]
+    assert len(after) == len(before) and moved and {t for t, _ in moved} == {other}
+    assert min(d for _, d in moved) >= date(last.year, last.month, 1)
+    _assert_matches_fresh(db)
+
+
 def _held(client, monkeypatch, tmp_path, ticker):
     """Another run holds the populate lock."""
     return lineage.populate_lock(_populator(client)._lineage_lock_path())
@@ -939,10 +1038,20 @@ def _seed_differs(client, monkeypatch, tmp_path, ticker):
     monkeypatch.setattr(ticker_gate, "GATE_SCHEMA_FILE", edited)
 
 
-def _piece_with_no_row(client, monkeypatch, tmp_path, ticker):
-    """A gated piece is stale with no row: its state is gone."""
-    client.command("ALTER TABLE build_state DELETE WHERE `table` = 'daily_prices' AND ticker = {t:String} "
-                   "SETTINGS mutations_sync = 2", parameters={"t": ticker})
+def _loaded_since(client, monkeypatch, tmp_path, ticker):
+    """``actions`` is loaded after the run that built the pieces."""
+    sleep_until_next_second()
+    _action(client, ticker, date(2023, 3, 1), "dividend")
+
+
+def _loaded_during_the_run(client, monkeypatch, tmp_path, ticker):
+    """``actions`` is loaded after the run that built ``daily_prices`` started, and before it
+    recorded its pieces: the run starts one millisecond before the first the re-key accepts."""
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, "
+        "build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, "
+        "toString(toUInt64(build_id) - bitShiftLeft(toUInt64(1), 20)), addMilliseconds(built_at, 1) "
+        "FROM build_state FINAL WHERE `table` = 'daily_prices' AND build_id != ''")
 
 
 def _stored_gate_not_its_definition(client, monkeypatch, tmp_path, ticker):
@@ -959,10 +1068,11 @@ def _guard_fails(client, monkeypatch, tmp_path, ticker):
 @pytest.mark.parametrize("fail, error, message", [
     (_held, lineage.PopulateLockHeld, "another populate holds the lock"),
     (_seed_differs, gate_rekey.RekeyRefused, "definition or mapping seed differs from the file at 1c234724"),
-    (_piece_with_no_row, gate_rekey.RekeyRefused, r"daily_prices has stale pieces \(26 stale: new 26\)"),
+    (_loaded_since, gate_rekey.RekeyRefused, "built before the newest load of actions"),
+    (_loaded_during_the_run, gate_rekey.RekeyRefused, r"changed since: daily_prices \([\d,]+ pieces\)\. Rebuild"),
     (_stored_gate_not_its_definition, gate_rekey.RekeyRefused, "stored gate differs from its definition in 1 rows"),
     (_guard_fails, gate_rekey.RekeyRefused, "daily_prices"),
-], ids=["lock", "definition_or_seed", "stale_piece", "stored_gate", "guard"])
+], ids=["lock", "definition_or_seed", "actions_load", "actions_load_in_run", "stored_gate", "guard"])
 def test_the_rekey_writes_nothing_when_a_precondition_fails(db, monkeypatch, tmp_path, fail, error, message):
     """Rule 12 (i), one case per precondition."""
     client = db["client"]

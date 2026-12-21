@@ -7,11 +7,18 @@ runs it once on staging, with the nightly stopped: ``python -m sigmarail.gate_re
 
 It writes ``code_fp`` only in rows whose recorded hash equals the old hash exactly, and
 refuses, writing nothing, when any precondition of rule 12 fails.
+
+One precondition is that every row it moves was built by a run that started after the newest load
+of ``actions``. Code before rule 11 recorded no shell-day entry, and a missing entry reads as none,
+so a load that shrinks a shell window would leave that window's rows missing with nothing stale.
+
+A piece stale for another cause (new, an orphan, an input) does not stop it. The re-key moves
+only the hash, so the piece stays stale for that cause; it is reported, and the next populate
+rebuilds it.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 import sys
 from dataclasses import dataclass
@@ -209,6 +216,42 @@ def _count(client, sql: str) -> int:
     return int(client.query(sql).result_rows[0][0])
 
 
+def _load_limit(client) -> int:
+    """The first millisecond a run may have started in, to have read all of ``actions``.
+
+    From the table's active parts: every insert or mutation makes a new part, so the newest
+    part's time is never before the newest load. A merge moves it later, which can only refuse
+    a row that was fine. It is not read from ``build_state``, whose ``actions`` rows are written
+    when a run fingerprints the table: a load since then does not show. A part's time is in whole
+    seconds, so the load's own second is excluded.
+    """
+    ((parts, newest),) = client.query(
+        "SELECT count(), toUnixTimestamp(max(modification_time)) FROM system.parts "
+        "WHERE database = currentDatabase() AND `table` = 'actions' AND active").result_rows
+    if not parts:
+        raise RekeyRefused("actions has no rows, so the time of its newest load is not known")
+    return (int(newest) + 1) * 1000
+
+
+def _built_before(client, table: str, code_fp: int, limit: int) -> int:
+    """The table's rows at ``code_fp`` whose run started before ``limit`` (milliseconds).
+
+    ``build_id`` holds the run's start (``build_id.new_build_id``). ``built_at`` is later than
+    the rows it records, so it would miss a load during the run. An empty piece has no
+    ``build_id``: its run is the last recorded one that started by its ``built_at``.
+    """
+    started = "toInt64(bitShiftRight(toUInt64OrZero(build_id), 20))"
+    return _count(client, f"""
+        SELECT countIf(if(p.build_id = '', r.started, p.started) < {limit})
+        FROM (
+            SELECT 1 AS k, build_id, {started} AS started, toUnixTimestamp64Milli(built_at) AS built
+            FROM build_state FINAL WHERE `table` = '{table}' AND code_fp = {code_fp}
+        ) AS p
+        ASOF LEFT JOIN (
+            SELECT DISTINCT 1 AS k, {started} AS started FROM build_state WHERE build_id != ''
+        ) AS r ON r.k = p.k AND p.built >= r.started""")
+
+
 def rekey(populator, *, log: Optional[Callable[[str], None]] = None) -> List[TableCount]:
     """Replace the old code hash with the new in every gate reader's rows at the old hash.
 
@@ -227,16 +270,13 @@ def rekey(populator, *, log: Optional[Callable[[str], None]] = None) -> List[Tab
         nodes = [node for node in lineage.build_nodes(client, specs, specs, bodies) if node.gated]
         old = {node.target: old_code_fingerprint(bodies.get(node.spec.view_name) or node.spec.body) for node in nodes}
         kinds = lineage.table_kinds(client)
-        for node in nodes:
-            # Against the old hash a row at another hash reads `code`, which is left for the
-            # next populate; any other cause is a piece stale with no row, by its inputs or
-            # as an orphan, and stops the re-key.
-            before = dataclasses.replace(node, code_fp=old[node.target])
-            counts = lineage.stale_counts(client, before, lineage.source_inputs(client, node, kinds))
-            other = {cause: n for cause, n in counts.items() if cause not in ("", "code") and n}
-            if other:
-                raise RekeyRefused(f"{node.target} has stale pieces ({lineage.summarise(other)}): "
-                                   "run a populate from the code before rule 12 first")
+        limit = _load_limit(client)
+        early = {node.target: _built_before(client, node.target, old[node.target], limit) for node in nodes}
+        if any(early.values()):
+            raise RekeyRefused(
+                "built before the newest load of actions, so a shell window may have changed since: "
+                + ", ".join(f"{table} ({n:,} pieces)" for table, n in early.items() if n)
+                + ". Rebuild these tables with --rebuild first")
         ticker_gate.write_gate(client)
         differing = _count(client, ticker_gate.STORED_GATE_DIFFERENCE_SQL)
         if differing:
@@ -262,6 +302,10 @@ def rekey(populator, *, log: Optional[Callable[[str], None]] = None) -> List[Tab
             result = TableCount(node.target, rewritten, already, left)
             log("  " + result.line())
             results.append(result)
+        for node in nodes:
+            stale = lineage.stale_counts(client, node, lineage.source_inputs(client, node, kinds))
+            if sum(stale.values()):
+                log(f"  {node.target}: {lineage.summarise(stale)}, left for the next populate")
         return results
 
 
