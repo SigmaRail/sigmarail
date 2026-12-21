@@ -21446,7 +21446,7 @@
         {
           "name": "security_type",
           "type": "LowCardinality(String)",
-          "comment": "Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category's type (ADR 0047) when the mapping admits it, otherwise the ticker list's current type: common_stock, adr, etf, etn, cef, index, unit, other (MF only)",
+          "comment": "Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category's type (ADR 0047) when the mapping admits it, the ticker list's current type when it does not, and unknown when the row has no dated classification: common_stock, adr, etf, etn, cef, index, unit, other (MF only), unknown",
           "id": "sigmarail.field.screener_price_tech_daily.security_type.security_type",
           "classification": "sharadar_derived",
           "lineage_roots": [

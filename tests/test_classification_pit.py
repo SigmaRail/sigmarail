@@ -97,7 +97,6 @@ def test_classification_pit_is_true_only_for_a_snapshot_observed_within_one_sess
 
 
 def test_a_ticker_without_a_snapshot_has_unknown_labels(screener):
-    # No snapshot, so no point-in-time category: security_type is the ticker list's current type
-    # (ADR 0135 rule 2). `unknown` is never returned (rule 6): it was the type of a ticker the
-    # gate now holds out.
-    assert all(screener[(NONE, d)] == ("", "", "", "common_stock", False) for d in DAYS)
+    # No snapshot on or before the date, so no dated classification: security_type reads
+    # `unknown`, not the ticker list's current type, which is common_stock here (ADR 0135 rule 6).
+    assert all(screener[(NONE, d)] == ("", "", "", "unknown", False) for d in DAYS)

@@ -3974,7 +3974,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "b11512eac0738f8b94ef83beb05b84e2fcec926d56eefe4bf26ba6194c80a050",
+      "sql_sha256": "2f039c8753e1a014f568adc8f038e2e445816332cc65f9e10eae2018bbbdd6b7",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },

@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_all_conditions_full` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_full',
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
     `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
-    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category''s type (ADR 0047) when the mapping admits it, otherwise the ticker list''s current type: common_stock, adr, etf, etn, cef, index, unit, other (MF only)',
+    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category''s type (ADR 0047) when the mapping admits it, the ticker list''s current type when it does not, and unknown when the row has no dated classification: common_stock, adr, etf, etn, cef, index, unit, other (MF only), unknown',
     `closeunadj` Nullable(Float64) COMMENT 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)',
     `marketcap` Nullable(Float64) COMMENT 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row',
     `adv20_dollar` Nullable(Float64) COMMENT 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars',
@@ -379,7 +379,11 @@ SELECT
     coalesce(mttt.tt_all_conditions_full, 0) AS minervini_tt_all_conditions_full,
     coalesce(mttt.tt_all_conditions_light, 0) AS minervini_tt_all_conditions_light,
     coalesce(mttt.tt_all_conditions_enhanced, 0) AS minervini_tt_all_conditions_enhanced,
-    if(stc.admitted = 1, stc.security_type, t.security_type) AS security_type,
+    multiIf(
+        c.category = '', 'unknown',
+        stc.admitted = 1, stc.security_type,
+        t.security_type
+    ) AS security_type,
     dp.closeunadj,
     -- Unmatched LEFT JOIN rows carry the key default (''), not NULL.
     if(dly.ticker = '', NULL, dly.marketcap) AS marketcap,
@@ -455,7 +459,8 @@ ASOF LEFT JOIN (
     ON c.ticker = dm.ticker AND dm.date >= c.date
 LEFT JOIN (
     -- ADR 0135 rule 2: the newest mapping version's category rows. A point-in-time
-    -- category the mapping does not admit takes the ticker list's current type.
+    -- category the mapping does not admit takes the ticker list's current type. A row with
+    -- no dated category reads 'unknown' (rule 6), whatever the ticker list says today.
     SELECT value AS category, security_type, admitted
     FROM security_type_map FINAL
     WHERE match_on = 'category'
