@@ -60,8 +60,11 @@ def screener(global_client):
         # Only the seed, whose labels were read long after 1970.
         _snapshot(SEED, date(1970, 1, 1), "Materials", "Domestic Common Stock", date(2026, 12, 2)),
     ], column_names=SNAPSHOT_COLUMNS)
+    from sigmarail import ticker_gate
     from sigmarail.transform_sql import run_transform_file
 
+    # A run writes the stored gate before its first transform (ADR 0135 rule 12).
+    ticker_gate.write_gate(client)
     run_transform_file(client, SCHEMA / "176-schema-screener_price_tech_daily.sql", {
         "chunk_start_date": DAYS[0].isoformat(), "chunk_end_date": DAYS[-1].isoformat(),
         **work_params(client, TICKERS, DAYS[0], DAYS[-1])})
