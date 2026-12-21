@@ -170,8 +170,11 @@ def newest(global_client):
 
 
 def _run(client, chunk=NEW_CHUNK) -> None:
+    from sigmarail import ticker_gate
     from sigmarail.transform_sql import run_transform_file
 
+    # A run writes the stored gate before its first transform (ADR 0135 rule 12).
+    ticker_gate.write_gate(client)
     run_transform_file(client, _transform_path(), {"chunk_start_date": chunk[0], "chunk_end_date": chunk[1]})
 
 
