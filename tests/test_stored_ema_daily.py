@@ -32,6 +32,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.ticker_gate import gate_sql, gate_write_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -83,7 +84,8 @@ def _tables_ddl() -> str:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return ";\n".join(wanted + [sequence]) + ";\n" + (SCHEMA / "212-schema-ema_daily.sql").read_text() + "\n"
+    return (";\n".join(wanted + [sequence]) + ";\n" + gate_sql(admit_all=True)
+            + (SCHEMA / "212-schema-ema_daily.sql").read_text() + "\n")
 
 
 #: The chunk the scoped views read their tickers from (ADR 0127): every ticker, numbered 1.
@@ -110,6 +112,7 @@ def _world(sessions: int = 300, aaa_from: int = 0) -> str:
     sql = _work(("AAA", "BBB", "FND")) + _tables_ddl()
     sql += ("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
             "('SEP','1','AAA',now()),('SEP','2','BBB',now()),('SFP','3','FND',now());\n")
+    sql += gate_write_sql()  # the stored gate, as a run writes it before its first transform (ADR 0135 rule 12)
     sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(
         f"('{d}',{i + 1})" for i, d in enumerate(SESSIONS[:sessions])) + ";\n"
     sql += _prices("AAA", "sep", [(SESSIONS[i], _close("AAA", i)) for i in range(aaa_from, sessions)])
@@ -308,6 +311,7 @@ def check_a_long_high_priced_history_stays_finite(run):
     closes = [round(600_000 + 40_000 * math.sin(i / 37) + 9 * i, 2) for i in range(LONG + 60)]
     sql = _work(("BIG",)) + _tables_ddl() + "SET max_partitions_per_insert_block = 0;\n"  # 46 years of monthly partitions
     sql += "INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES ('SEP','9','BIG',now());\n"
+    sql += gate_write_sql()  # the stored gate, as a run writes it before its first transform (ADR 0135 rule 12)
     sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(f"('{d}',{i + 1})" for i, d in enumerate(days)) + ";\n"
     sql += _prices("BIG", "sep", list(zip(days, closes)))
     got = run(sql + _chunk(days[LONG - 30], days[LONG - 1]) + _chunk(days[LONG], days[-1]))

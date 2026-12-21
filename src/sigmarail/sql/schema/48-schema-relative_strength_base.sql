@@ -51,7 +51,7 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength_base (
     pool,
     lastupdated
 )
-COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers"],"chunk_size":"1m","grain":"ticker","benchmarks":["SPY"],"lookback":0,"lookahead_sessions":0,"reads":{"daily_metrics":["close"],"daily_metrics_derived":["perf_1m","perf_3m","perf_6m","perf_1y","perf_9m","perf_q1","perf_q2","perf_q3","perf_q4"],"tickers":["ticker"]}}'
+COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers","security_type_map","actions"],"chunk_size":"1m","grain":"ticker","benchmarks":["SPY"],"lookback":0,"lookahead_sessions":0,"reads":{"daily_metrics":["close"],"daily_metrics_derived":["perf_1m","perf_3m","perf_6m","perf_1y","perf_9m","perf_q1","perf_q2","perf_q3","perf_q4"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 spy_prices AS (
@@ -89,7 +89,7 @@ base AS (
             'unknown'
         ) AS pool
     FROM daily_metrics dm FINAL
-    LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON dm.ticker = t.ticker
+    INNER JOIN admitted_tickers AS t ON dm.ticker = t.ticker
     LEFT JOIN daily_metrics_derived dmd FINAL ON dm.ticker = dmd.ticker AND dm.date = dmd.date
     LEFT JOIN spy_prices sp ON dm.date = sp.date
     WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}

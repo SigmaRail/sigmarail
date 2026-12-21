@@ -4,6 +4,9 @@ Synthetic snapshots for a few test tickers, then the screener transform for thos
 only: a reclassification shows the old label before its date and the new one from it,
 ``security_type`` follows the point-in-time category, and ``classification_pit`` is true
 only for a snapshot observed within one session of its date.
+
+Each test ticker has a ticker-list row with a kept category, so the ticker gate admits it
+(ADR 0135); the labels asserted come from the snapshots, not from that row.
 """
 
 from __future__ import annotations
@@ -24,6 +27,8 @@ RECL, LATE, NONE, SEED = "PIT_RECL", "PIT_LATE", "PIT_NONE", "PIT_SEED"
 TICKERS = (RECL, LATE, NONE, SEED)
 SNAPSHOT_COLUMNS = ["ticker", "date", "sector", "industry", "famaindustry", "sicsector", "sicindustry",
                     "exchange", "category", "observed_on", "lastupdated"]
+#: Tables the fixture writes its tickers' rows to, and clears before and after.
+WRITTEN = ("tickers", "daily_metrics", "ticker_classification_daily", "screener_price_tech_daily")
 
 
 def _snapshot(ticker, day, sector, category, observed_on):
@@ -37,9 +42,12 @@ def screener(global_client):
     create_lineage_work(client)
     for name in ("205-schema-ticker_classification_daily.sql", "176-schema-screener_price_tech_daily.sql"):
         assert execute_sql_file(SCHEMA / name, description=name)
-    for table in ("daily_metrics", "ticker_classification_daily", "screener_price_tech_daily"):
+    for table in WRITTEN:
         client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s", parameters={"t": TICKERS},
                        settings={"mutations_sync": 2})
+    # The gate admits a ticker by its ticker-list row; these labels are today's, not the snapshots'.
+    client.insert("tickers", [("stocks", "P_" + t, t, "Domestic Common Stock", datetime(2098, 7, 1)) for t in TICKERS],
+                  column_names=["table", "permaticker", "ticker", "category", "lastupdated"])
     client.insert("daily_metrics", [(t, d, 10.0, datetime(2098, 7, 1)) for t in TICKERS for d in DAYS],
                   column_names=["ticker", "date", "close", "lastupdated"])
     client.insert("ticker_classification_daily", [
@@ -52,8 +60,11 @@ def screener(global_client):
         # Only the seed, whose labels were read long after 1970.
         _snapshot(SEED, date(1970, 1, 1), "Materials", "Domestic Common Stock", date(2026, 12, 2)),
     ], column_names=SNAPSHOT_COLUMNS)
+    from sigmarail import ticker_gate
     from sigmarail.transform_sql import run_transform_file
 
+    # A run writes the stored gate before its first transform (ADR 0135 rule 12).
+    ticker_gate.write_gate(client)
     run_transform_file(client, SCHEMA / "176-schema-screener_price_tech_daily.sql", {
         "chunk_start_date": DAYS[0].isoformat(), "chunk_end_date": DAYS[-1].isoformat(),
         **work_params(client, TICKERS, DAYS[0], DAYS[-1])})
@@ -67,7 +78,7 @@ def screener(global_client):
         "FROM screener_price_tech_daily FINAL WHERE ticker IN %(t)s",
         parameters={"t": TICKERS}).result_rows
     yield {(r[0], r[1]): r[2:] for r in rows}
-    for table in ("daily_metrics", "ticker_classification_daily", "screener_price_tech_daily"):
+    for table in WRITTEN:
         client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s", parameters={"t": TICKERS},
                        settings={"mutations_sync": 2})
 
@@ -86,4 +97,6 @@ def test_classification_pit_is_true_only_for_a_snapshot_observed_within_one_sess
 
 
 def test_a_ticker_without_a_snapshot_has_unknown_labels(screener):
+    # No snapshot on or before the date, so no dated classification: security_type reads
+    # `unknown`, not the ticker list's current type, which is common_stock here (ADR 0135 rule 6).
     assert all(screener[(NONE, d)] == ("", "", "", "unknown", False) for d in DAYS)

@@ -96,6 +96,23 @@ Not listed, so kept out:
 | `daily.pe for screener_ratings` | DAILY's P/E from the ticker's latest row before the session, at most seven days back. DAILY moves its ratios on the filing date itself, so the session before is read (ADR 0106 rule 2). |
 | `daily.pb for screener_ratings` | DAILY's P/B, read as its P/E. |
 | `daily.ps for screener_ratings` | DAILY's P/S, read as its P/E. |
+| `actions.* for arq, arq_derived, art, art_derived, ary, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+| `security_type_map.* for arq, arq_derived, art, art_derived, ary, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+| `tickers.siccode for arq, arq_derived, art, art_derived, ary, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+| `tickers.category for arq, arq_derived, art, art_derived, ary, ary_derived, daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+
+### The ticker gate
+
+Four entries in the table above are not values known by the close. They are the ticker gate's reads ([ADR 0135](../adr/0135-warrants-and-rights-held-out.md) rules 9 and 10): `admitted_tickers` decides which tickers and dates a derived table has rows for, and no value on a row comes from it. Each entry names the transforms it holds for; read by any other transform, those columns count as not listed.
+
+The gate reads today's ticker list, security-type mapping and actions, so a past session's rows are chosen by today's answer. The kind of security was nearly always known on the day, so this is rarely look-ahead. Where it is:
+
+- A ticker that became a shell company later carries `siccode` 6770 today, and its earlier operating history is held out too: a few dozen tickers.
+- About 40 blank-check companies that merged before 2021-09-30, and 6 with no listing action, keep their shell months, while blank-check companies that liquidated are held out. A backtest can hold a shell in those months only if it later merged.
+- A ticker whose category has moved between a kind we keep and a kind we hold out gets today's answer for all its history. Labels are recorded daily only from December 2026, so earlier moves can't be counted.
+- A ticker with no ticker-list entry is held out by today's list.
+
+So a backtest's tickers are the kinds of security SigmaRail carries, judged by today's list.
 
 ## Five-minute bars
 

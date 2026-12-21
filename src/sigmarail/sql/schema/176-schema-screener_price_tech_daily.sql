@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_all_conditions_full` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_full',
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
     `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
-    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown',
+    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category''s type (ADR 0047) when the mapping admits it, the ticker list''s current type when it does not, and unknown when the row has no dated classification: common_stock, adr, etf, etn, cef, index, unit, other (MF only), unknown',
     `closeunadj` Nullable(Float64) COMMENT 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)',
     `marketcap` Nullable(Float64) COMMENT 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row',
     `adv20_dollar` Nullable(Float64) COMMENT 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars',
@@ -266,7 +266,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `sicindustry`,
     `classification_pit`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","ema_daily","daily_metrics_derived","daily_prices","daily","tickers","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["open","high","low","close","volume","openadj","highadj","lowadj","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_30d","avg_vol_50d","avg_vol_60d","avg_vol_90d","true_range","atr_5","atr_14","atr_21","atr_14_pct"],"ema_daily":["ema21d","ema50d"],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","total_return_5d","total_return_10d","total_return_1m","total_return_3m","total_return_6m","total_return_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_52w_high","price_vs_sma20","price_vs_52w_low","vcp_tightness_5d_90d","vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_max_drawdown_90d","vcp_consolidation_days_5pct_30d","breakout_signal","sma200_lag_30d","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high","stage_code","stage_duration","stage_slope30_atr"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["ticker","name","currency"],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"minervini_trend_template":["tt_score_full","tt_score_light","tt_score_enhanced","tt_all_conditions_full","tt_all_conditions_light","tt_all_conditions_enhanced"]}}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","ema_daily","daily_metrics_derived","daily_prices","daily","tickers","security_type_map","actions","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["open","high","low","close","volume","openadj","highadj","lowadj","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_30d","avg_vol_50d","avg_vol_60d","avg_vol_90d","true_range","atr_5","atr_14","atr_21","atr_14_pct"],"ema_daily":["ema21d","ema50d"],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","total_return_5d","total_return_10d","total_return_1m","total_return_3m","total_return_6m","total_return_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_52w_high","price_vs_sma20","price_vs_52w_low","vcp_tightness_5d_90d","vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_max_drawdown_90d","vcp_consolidation_days_5pct_30d","breakout_signal","sma200_lag_30d","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high","stage_code","stage_duration","stage_slope30_atr"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["ticker","name","currency","category","siccode"],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"minervini_trend_template":["tt_score_full","tt_score_light","tt_score_enhanced","tt_all_conditions_full","tt_all_conditions_light","tt_all_conditions_enhanced"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 SELECT
     dm.ticker AS ticker,
@@ -381,8 +381,8 @@ SELECT
     coalesce(mttt.tt_all_conditions_enhanced, 0) AS minervini_tt_all_conditions_enhanced,
     multiIf(
         c.category = '', 'unknown',
-        stc.security_type != '', stc.security_type,
-        'other'
+        stc.admitted = 1, stc.security_type,
+        t.security_type
     ) AS security_type,
     dp.closeunadj,
     -- Unmatched LEFT JOIN rows carry the key default (''), not NULL.
@@ -426,7 +426,7 @@ LEFT JOIN (
       AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ) AS dv
     ON dm.ticker = dv.ticker AND dm.date = dv.date
-LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
+INNER JOIN admitted_tickers AS t
     ON dm.ticker = t.ticker
 -- ADR 0047: classification as Sharadar listed it on the data date, the latest snapshot
 -- on or before it. A ticker with none reads empty labels and classification_pit false.
@@ -458,38 +458,13 @@ ASOF LEFT JOIN (
 ) AS c
     ON c.ticker = dm.ticker AND dm.date >= c.date
 LEFT JOIN (
-    -- security_type mapping v1 (ADR 0016): Sharadar TICKERS category -> security_type.
-    -- Unlisted categories map to 'other'; a blank category (ticker missing from
-    -- TICKERS) maps to 'unknown'. Changing it requires repopulating this table.
-    SELECT category, security_type
-    FROM values(
-        'category String, security_type String',
-        ('Domestic Common Stock', 'common_stock'),
-        ('Domestic Common Stock Primary Class', 'common_stock'),
-        ('Domestic Common Stock Secondary Class', 'common_stock'),
-        ('Canadian Common Stock', 'common_stock'),
-        ('Canadian Common Stock Primary Class', 'common_stock'),
-        ('Canadian Common Stock Secondary Class', 'common_stock'),
-        ('ADR Common Stock', 'adr'),
-        ('ADR Common Stock Primary Class', 'adr'),
-        ('ADR Common Stock Secondary Class', 'adr'),
-        ('ETF', 'etf'),
-        ('ETMF', 'etf'),
-        ('ETN', 'etn'),
-        ('CEF', 'cef'),
-        ('IDX', 'index'),
-        ('Domestic Preferred Stock', 'preferred'),
-        ('ADR Preferred Stock', 'preferred'),
-        ('Canadian Preferred Stock', 'preferred'),
-        ('CEF Preferred', 'preferred'),
-        ('Domestic Common Stock Warrant', 'warrant'),
-        ('ADR Common Stock Warrant', 'warrant'),
-        ('Canadian Common Stock Warrant', 'warrant'),
-        ('CEF Warrant', 'warrant'),
-        ('UNIT', 'unit'),
-        ('ETD', 'other'),
-        ('MF', 'other')
-    )
+    -- ADR 0135 rule 2: the newest mapping version's category rows. A point-in-time
+    -- category the mapping does not admit takes the ticker list's current type. A row with
+    -- no dated category reads 'unknown' (rule 6), whatever the ticker list says today.
+    SELECT value AS category, security_type, admitted
+    FROM security_type_map FINAL
+    WHERE match_on = 'category'
+      AND mapping_version = (SELECT max(mapping_version) FROM security_type_map)
 ) AS stc
     ON c.category = stc.category
 LEFT JOIN relative_strength AS rs FINAL

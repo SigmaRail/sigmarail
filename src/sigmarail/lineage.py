@@ -48,11 +48,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from sigmarail import fingerprints as fpm
+from sigmarail import ticker_gate
 from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text
 from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
 from sigmarail.populate_retry import RetryingClient
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
+from sigmarail.sql_script import normalise_sql
 
 logger = logging.getLogger(__name__)
 
@@ -128,11 +130,19 @@ def rollover_due(effective: date, today: date) -> bool:
 
 
 def code_fingerprint(body: str) -> int:
-    """Hash of a view's normalised ``SELECT``, without comments or its ``COMMENT`` (rule 5)."""
-    body = re.sub(r"--[^\n]*", " ", body or "")
-    body = re.sub(r"/\*.*?\*/", " ", body, flags=re.S)
-    body = re.sub(r"\s+", " ", body).strip().rstrip(";").strip()
-    return int.from_bytes(hashlib.sha256(body.encode("utf-8")).digest()[:8], "big") or 1
+    """Hash of a view's normalised ``SELECT``, without comments or its ``COMMENT`` (rule 5).
+
+    A view that reads the ticker gate hashes the gate's definition and mapping seed with it
+    (ADR 0135 rules 1 and 12), so a new mapping version or a change to the definition marks
+    the view's pieces stale, and a storage-only edit to the gate's file does not.
+    """
+    if ticker_gate.reads_gate(body):
+        body = f"{body}\n{ticker_gate.gate_sql()}"
+    return hash_sql(normalise_sql(body))
+
+
+def hash_sql(text: str) -> int:
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big") or 1
 
 
 @dataclass
@@ -160,6 +170,8 @@ class Node:
     replacing: bool = False
     #: Its version column, when it names one.
     version: Optional[str] = None
+    #: Its SQL reads the ticker gate, so the gate's shell days are one more input (ADR 0135 rule 11).
+    gated: bool = False
 
     @property
     def per_ticker(self) -> bool:
@@ -227,6 +239,7 @@ def build_nodes(
             has_build_id=BUILD_ID_COLUMN in names,
             snapshot=spec.target in SNAPSHOT_TABLES,
             replacing=replacing, version=version,
+            gated=ticker_gate.reads_gate(body),
         ))
     return nodes
 
@@ -247,6 +260,9 @@ class SourceInput:
     #: The source has (ticker, period) pieces, however it is read: they make the expected pieces
     #: of a per-ticker transform, also when it reads the source ``by: date``.
     ticker_pieces: bool = False
+    #: An input and nothing more (the gate's shell days, ADR 0135 rule 11): its pieces make no
+    #: piece of the node expected, and a piece recorded without it reads as recorded with none.
+    input_only: bool = False
 
 
 def table_kinds(client) -> Dict[str, Set[str]]:
@@ -285,6 +301,13 @@ def source_inputs(client, node: Node, kinds: Mapping[str, Set[str]]) -> List[Sou
     if node.lineage.self_reach and node.per_ticker:
         canonical = fpm.canonical_column_set(node.lineage.self_read.columns, node.keys)
         result.append(SourceInput(node.target, "self", node.kind, fpm.column_set_key(canonical)))
+    if node.gated and ticker_gate.GATE_VIEW not in {i.source for i in result}:
+        # The shell days are cut by ticker and period and by date, whether or not any exist now.
+        if node.per_ticker:
+            mode, kind = "ticker", "ticker_period"
+        else:
+            mode, kind = ("date" if node.kind == "date" else "all"), "date"
+        result.append(SourceInput(ticker_gate.GATE_VIEW, mode, kind, input_only=True))
     return result
 
 
@@ -301,11 +324,11 @@ def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
     rec = f"SELECT ticker, period_start, period_end {_state(node.target, node.kind)}"
     no_period = date_literal(fpm.NO_PERIOD)
     if node.kind == "table":
-        if any(i.kind for i in inputs):
+        if any(i.kind for i in inputs if not i.input_only):
             return f"SELECT '' AS ticker, {no_period} AS period_start, {no_period} AS period_end"
         return rec
     if node.per_ticker:
-        tables = sorted({i.source for i in inputs if i.ticker_pieces})
+        tables = sorted({i.source for i in inputs if i.ticker_pieces and not i.input_only})
         if not tables:
             return rec
         sources = f"FROM build_state FINAL WHERE `table` IN ({_in_list(tables)}) AND kind = 'ticker_period'"
@@ -320,7 +343,7 @@ def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
             f"{sources} GROUP BY ticker) AS s ON s.ticker = r.ticker "
             f"WHERE r.period_end >= s.lo - {CHUNK_EARLY_DAYS} AND r.period_start <= s.hi)"
         )
-    tables = sorted({i.source for i in inputs if i.mode == "date"})
+    tables = sorted({i.source for i in inputs if i.mode == "date" and not i.input_only})
     if not tables:
         return rec
     dates = f"FROM build_state FINAL WHERE `table` IN ({_in_list(tables)}) AND kind = 'date'"
@@ -418,7 +441,11 @@ def staleness_sql(
     else:
         input_map = "CAST(map(), 'Map(String, UInt64)')"
         name_array = "CAST([], 'Array(String)')"
-    first_diff = f"arrayFirst(x -> (NOT mapContains(rin, x)) OR rin[x] != inputs[x], {name_array})"
+    # A piece recorded before an input-only source existed has no entry for it: that reads as 0,
+    # the value of a piece with none of its pieces in reach, so only pieces that have some differ.
+    optional = [i.source for i in inputs if i.input_only]
+    absent = "NOT mapContains(rin, x)" + (f" AND x NOT IN ({_in_list(sorted(optional))})" if optional else "")
+    first_diff = f"arrayFirst(x -> ({absent}) OR rin[x] != inputs[x], {name_array})"
     body = (
         f"SELECT ticker, period_start, period_end, cause, inputs FROM ("
         f"SELECT ticker, period_start, period_end, {input_map} AS inputs, {first_diff} AS first_diff, "
@@ -434,6 +461,18 @@ def staleness_sql(
             "WHERE (ticker, period_start, period_end) NOT IN (SELECT ticker, period_start, period_end FROM e)"
         )
     return "WITH " + ", ".join(ctes) + " " + body
+
+
+def manual_pieces_sql(node: Node, inputs: Sequence[SourceInput], restrict: str) -> str:
+    """The pieces a manual run or a rebuild builds: the node's expected pieces under ``restrict``.
+
+    Rows are ``(ticker, period_start, period_end, cause)``. Such a run builds every piece
+    whatever its state, so it has no use for :func:`staleness_sql`, which joins each piece to
+    all its sources' pieces: on a whole per-ticker table that join read 100 million rows and
+    failed on memory, for a result nothing read.
+    """
+    return (f"SELECT ticker, period_start, period_end, 'manual' AS cause "
+            f"FROM ({expected_sql(node, inputs)}) WHERE {restrict}")
 
 
 def query_staleness(client, node: Node, inputs: Sequence[SourceInput], settings=None, **options) -> List[tuple]:
@@ -738,8 +777,11 @@ def empty_fingerprint(client) -> int:
 
 
 def drop_unscheduled_state(client, keep: Iterable[str], log: Callable[[str], None]) -> List[str]:
-    """Delete the state rows of tables that are neither a scheduled target nor one of their sources."""
-    keep = set(keep)
+    """Delete the state rows of tables that are neither a scheduled target nor one of their sources.
+
+    The ticker gate's shell-day pieces are kept: no transform declares them (ADR 0135 rule 11).
+    """
+    keep = set(keep) | {ticker_gate.GATE_VIEW}  # the gate's shell days (ADR 0135 rule 11)
     stored = [row[0] for row in client.query("SELECT DISTINCT `table` FROM build_state").result_rows]
     gone = sorted(t for t in stored if t not in keep)
     if gone:
@@ -928,7 +970,7 @@ class Driver:
             if tickers:
                 # A few tickers the person typed on the command line.
                 where += f" AND ticker IN ({_in_list(tickers)})"
-            self._survey(node, staleness_sql(node, inputs, restrict=where, all_rows=True), survey, "manual")
+            self._survey(node, manual_pieces_sql(node, inputs, where), survey)
             counts = work_counts(self.client, self.build_text, node.target, survey)
         result.counts = counts
         self.log(f"🧱 {node.target}: {summarise(counts)}")

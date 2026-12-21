@@ -79,7 +79,7 @@ CREATE VIEW IF NOT EXISTS xform_mrt (
     capex_abs,
     lastupdated
 )
-COMMENT '{"order":13,"target":"mrt","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRT","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"]}}'
+COMMENT '{"order":13,"target":"mrt","sources":["sf1","tickers","security_type_map","actions"],"chunk_size":"6m","sf1_dimension":"MRT","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","assetsavg","capex","currentratio","de","depamor","ebit","ebitda","epsdil","equityavg","fcf","fxusd","gp","grossmargin","invcapavg","ncfo","netinccmn","netmargin","revenue","roa","roe","roic"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 SELECT
     s1.ticker,
@@ -108,5 +108,7 @@ SELECT
     abs(s1.capex) AS capex_abs,
     now() AS lastupdated
 FROM sf1 s1 FINAL
+INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = s1.ticker
 WHERE s1.dimension = 'MRT'
+  AND (g.gate_from IS NULL OR s1.calendardate < g.gate_from OR s1.calendardate >= g.gate_to)
   AND s1.calendardate BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};

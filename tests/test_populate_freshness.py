@@ -21,11 +21,13 @@ def test_resolve_transform_start_date_force_refresh_default():
     assert DataPopulator.FULL_HISTORY_START <= "1997-12-31"
 
 
-def test_get_freshness_skips_non_temporal_source():
+@pytest.mark.parametrize("source", ["tickers", "security_type_map", "actions"])
+def test_get_freshness_skips_non_temporal_source(source):
+    """The ticker list and the gate's two other tables date no session of a target (ADR 0135 rule 1)."""
     pop = DataPopulator.__new__(DataPopulator)
     pop.client = MagicMock()
     assert (
-        pop._get_freshness_start_date_for_source("tickers", "entity_aliases")
+        pop._get_freshness_start_date_for_source(source, "daily_prices")
         is None
     )
     pop.client.query.assert_not_called()

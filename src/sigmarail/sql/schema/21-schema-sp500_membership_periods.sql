@@ -64,7 +64,7 @@ CREATE VIEW IF NOT EXISTS xform_sp500_membership_periods (
     member_start_date,
     member_end_date
 )
-COMMENT '{"order":0,"target":"sp500_membership_periods","sources":["sp500","tickers"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","grain":"date","lookback":"all","lookahead_sessions":"all","benchmarks":[],"reads":{"sp500":["name"],"tickers":["ticker","name","relatedtickers","firstpricedate","lastpricedate"]}}'
+COMMENT '{"order":0,"target":"sp500_membership_periods","sources":["sp500","tickers","security_type_map","actions"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","grain":"date","lookback":"all","lookahead_sessions":"all","benchmarks":[],"reads":{"sp500":["name"],"tickers":["ticker","name","relatedtickers","firstpricedate","lastpricedate","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
     first_daily_list AS (
@@ -112,7 +112,7 @@ WITH
     stock_rows AS (
         SELECT ticker AS stock_ticker, permaticker, name AS stock_name, relatedtickers,
                toDateOrNull(firstpricedate) AS first_price, toDateOrNull(lastpricedate) AS last_price
-        FROM tickers FINAL
+        FROM admitted_tickers
         WHERE `table` IN ('SEP', 'stocks')
     ),
     sp500_tickers AS (

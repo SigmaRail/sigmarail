@@ -17,6 +17,11 @@ PACKAGE_OUTPUT = ROOT / "src" / "sigmarail" / "spec" / "lineage-manifest.json"
 MODULE_OUTPUT = ROOT / "spec" / "module-manifest.json"
 PACKAGE_MODULE_OUTPUT = ROOT / "src" / "sigmarail" / "spec" / "module-manifest.json"
 RAW_SCHEMA_FILE = "01-schema-data-tables.sql"
+#: The ticker gate (ADR 0135): its view stands for the tables it reads, and the security-type
+#: mapping is a reference source beside the provider tables.
+GATE_SCHEMA_FILE = "011-schema-admitted_tickers.sql"
+GATE_RELATIONS = {"admitted_tickers": ["tickers", "security_type_map", "actions"]}
+REFERENCE_SOURCES = {"security_type_map": GATE_SCHEMA_FILE}
 
 CORE_OUTPUTS = [
     "screener_price_tech_daily",
@@ -321,6 +326,8 @@ def _core_module_manifest(tables: list[dict[str, Any]]) -> dict[str, Any]:
     datasets: list[dict[str, Any]] = []
     for name in sorted(by_name):
         table = by_name[name]
+        if table["kind"] == "reference_source":
+            continue  # a lineage source, not a queryable dataset
         column_names = {column["name"] for column in table["columns"]}
         daily = name in daily_query_tables
         datasets.append(
@@ -426,6 +433,9 @@ def _load_objects() -> tuple[set[str], dict[str, dict[str, Any]], dict[str, Path
                 actual_sources = [
                     source for source in actual_sources if source != target and source not in WORK_RELATIONS
                 ]
+                actual_sources = sorted({
+                    read for source in actual_sources for read in GATE_RELATIONS.get(source, [source])
+                })
                 declared_sources = list(config.get("sources") or [])
                 if set(actual_sources) != set(declared_sources):
                     raise ValueError(
@@ -450,6 +460,13 @@ def _load_objects() -> tuple[set[str], dict[str, dict[str, Any]], dict[str, Path
             "sharadar_roots": [table],
             "path": SCHEMA_DIR / RAW_SCHEMA_FILE,
         }
+    for table, filename in REFERENCE_SOURCES.items():
+        tables[table] = {
+            "kind": "reference_source",
+            "direct_inputs": [],
+            "sharadar_roots": [table],
+            "path": SCHEMA_DIR / filename,
+        }
     for target, config in transforms.items():
         tables[target] = {
             "kind": "derived",
@@ -466,7 +483,7 @@ def main() -> int:
     while pending:
         pending = False
         for name, entry in tables.items():
-            if entry["kind"] == "sharadar_source" or entry["sharadar_roots"]:
+            if entry["kind"] in ("sharadar_source", "reference_source") or entry["sharadar_roots"]:
                 continue
             sources = entry["direct_inputs"]
             if not sources or any(source not in tables for source in sources):
@@ -477,7 +494,7 @@ def main() -> int:
                 pending = True
 
     output_names = [name for name in CORE_OUTPUTS if name in tables]
-    included = set(raw_tables)
+    included = set(raw_tables) | set(REFERENCE_SOURCES)
     additional_output_names = [name for name in ADDITIONAL_SHARADAR_OUTPUTS if name in tables]
     todo = list(output_names + additional_output_names + ["daily_prices"])
     while todo:
@@ -518,6 +535,10 @@ def main() -> int:
                 column["classification"] = "sharadar_source"
                 column["lineage_roots"] = [name]
                 column["lineage_method"] = "provider source-table column"
+            elif entry["kind"] == "reference_source":
+                column["classification"] = "reference_source"
+                column["lineage_roots"] = [name]
+                column["lineage_method"] = "security-type mapping table, versioned in the schema (ADR 0135)"
             else:
                 column["classification"] = "sharadar_derived"
                 column["lineage_roots"] = entry["sharadar_roots"]
@@ -540,8 +561,8 @@ def main() -> int:
         "name": "recalculation_events_view",
         "kind": "operational_view",
         "schema_file": "src/sigmarail/sql/schema/92-schema-recalculation-events-view.sql",
-        "direct_inputs": ["actions", "sep", "sfp", "sp500"],
-        "sharadar_roots": ["actions", "sep", "sfp", "sp500"],
+        "direct_inputs": ["actions", "security_type_map", "sep", "sfp", "sp500", "tickers"],
+        "sharadar_roots": ["actions", "security_type_map", "sep", "sfp", "sp500", "tickers"],
         "purpose": "Sharadar corporate-action and membership events used for price-recalculation awareness.",
     }
     result = {
@@ -549,11 +570,12 @@ def main() -> int:
         "project": "SigmaRail",
         "database": "sigmarail",
         "schema_files": json.loads(SCHEMA_MANIFEST.read_text(encoding="utf-8"))["files"],
-        "lineage_rule": "Every included derived table and column resolves through SQL inputs only to one or more Sharadar source tables.",
+        "lineage_rule": "Every included derived table and column resolves through SQL inputs only to one or more Sharadar source tables and, through the ticker gate, the security-type mapping table (ADR 0135).",
         "source_metadata_check": "Every included transform COMMENT source list matches physical SQL table references; unresolved relations block manifest generation.",
         "core_screener_outputs": output_names,
         "additional_sharadar_outputs": additional_output_names,
         "raw_sharadar_tables": sorted(raw_tables),
+        "reference_tables": sorted(REFERENCE_SOURCES),
         "tables": manifest_tables,
         "support_views": [support_view],
         "excluded_fields": EXCLUDED_FIELDS,

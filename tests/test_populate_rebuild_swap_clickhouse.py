@@ -43,6 +43,7 @@ from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import parse_transform
 from tests.test_ema_state_table import reference
 from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import gate_statements
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -102,7 +103,8 @@ class Faults(SizeGuard):
         self.inserts_planned = False
 
     def command(self, cmd, parameters=None, *args, **kwargs):
-        if isinstance(cmd, str) and cmd.startswith("EXCHANGE TABLES") and self.fault and \
+        # The rebuilt table's exchange, not the stored gate's (ADR 0135 rule 12), which runs first.
+        if isinstance(cmd, str) and cmd.startswith("EXCHANGE TABLES `ema_daily`") and self.fault and \
                 self.fault.startswith("exchange"):
             if self.fault == "exchange_error":
                 raise ConnectionError(LOST)
@@ -147,7 +149,8 @@ def db(sigmarail_clickhouse_service, tmp_path, monkeypatch):
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
     state = [*split_sql_statements((SCHEMA / "000-schema-lineage_work.sql").read_text()),
              *split_sql_statements((SCHEMA / "211-schema-build_state.sql").read_text())]
-    for statement in [*tables, sequence, *state, *split_sql_statements(DAILY.read_text())]:
+    gate = [s.strip().rstrip(";") for s in gate_statements(admit_all=True)]
+    for statement in [*tables, *gate, sequence, *state, *split_sql_statements(DAILY.read_text())]:
         client.command(statement)
     client.command("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
                    "('SEP','1','AAA',now()),('SEP','2','SPL',now())")
@@ -278,6 +281,36 @@ def test_a_rebuild_builds_oldest_first_beside_the_old_table_then_swaps_and_recor
     assert {r[5] for r in _state(db)} == {build_id_text(pop.build_id)} and len(_state(db)) == 2 * 15
     assert _tables(db) == {"ema_daily_before_rebuild"}
     assert "🧮 Stored screens: 1 dropped" in out and _masks(db) == []
+
+
+@pytest.mark.integration
+def test_a_rebuild_records_the_gates_shell_day_entry_on_every_piece(db):
+    """ADR 0135 rule 11: a rebuild records ``admitted_tickers`` beside ``sep``, so the next
+    populate has no piece to rebuild for a missing entry. This gate has no shell days: 0."""
+    pop = _populator(db)
+
+    assert pop.rebuild_and_swap(["ema_daily"]) == 0
+
+    state = _state(db)
+    # Two tickers, each with three months of 2023 and twelve of 2024.
+    assert len(state) == 2 * 15
+    assert [row[4].get("admitted_tickers") for row in state] == [0] * 30
+    assert _stale(db) == {}
+
+
+@pytest.mark.integration
+def test_a_rebuild_writes_the_stored_gate_before_it_builds(db):
+    """ADR 0135 rule 12: a ``--rebuild`` run writes the gate from its definition, as a populate does."""
+    stored = "SELECT ticker FROM admitted_tickers ORDER BY ticker"
+    db.command("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES ('SEP','3','NEW',now())")
+    assert [row[0] for row in db.query(stored).result_rows] == ["AAA", "SPL"], "as the last run wrote it"
+
+    assert _populator(db).rebuild_and_swap(["ema_daily"]) == 0
+
+    assert [row[0] for row in db.query(stored).result_rows] == ["AAA", "NEW", "SPL"]
+    assert db.query("SELECT name, engine FROM system.tables WHERE database = currentDatabase() "
+                    "AND name LIKE 'admitted\\_tickers%' ORDER BY name").result_rows == [
+        ("admitted_tickers", "MergeTree"), ("admitted_tickers_definition", "View")]
 
 
 @pytest.mark.integration

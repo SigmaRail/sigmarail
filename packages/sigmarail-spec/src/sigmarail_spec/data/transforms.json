@@ -4,10 +4,14 @@
       "chunk_size": null,
       "id": "sigmarail.transform.broad_market_constituents",
       "inputs": [
+        "actions",
+        "security_type_map",
         "sep",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "tickers"
       ],
@@ -18,6 +22,11 @@
         "ticker"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sep": [
           "close",
           "closeunadj",
@@ -30,12 +39,13 @@
           "firstpricedate",
           "lastpricedate",
           "relatedtickers",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/20-schema-broad_market_constituents.sql",
-      "sql_sha256": "da76bdf15e5e8e41923cf716000fa47a16d512c6945ad93ffd581d609e7d5164",
+      "sql_sha256": "dfc068ead8008f3513294b83a138be5636b480e76826671625a2d6465cb536ca",
       "target": "broad_market_constituents",
       "view": "xform_broad_market_constituents"
     },
@@ -70,11 +80,15 @@
       "chunk_size": "1m",
       "id": "sigmarail.transform.daily_prices",
       "inputs": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -95,6 +109,11 @@
         "closeunadj"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sep": [
           "close",
           "closeadj",
@@ -114,12 +133,14 @@
           "volume"
         ],
         "tickers": [
+          "category",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/007-schema-daily_prices.sql",
-      "sql_sha256": "07f60ffedca4330205304099556eb07cd54696a28d1665d6df95b7e089d46a7b",
+      "sql_sha256": "1c9ef190b1446cd99969685f68e21f838cefe4e86fcd8b39ce05844785c99029",
       "target": "daily_prices",
       "view": "xform_daily_prices"
     },
@@ -127,10 +148,16 @@
       "chunk_size": "1m",
       "id": "sigmarail.transform.daily_valuation",
       "inputs": [
-        "daily"
+        "actions",
+        "daily",
+        "security_type_map",
+        "tickers"
       ],
       "lineage_roots": [
-        "daily"
+        "actions",
+        "daily",
+        "security_type_map",
+        "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 0,
@@ -147,6 +174,7 @@
         "ps"
       ],
       "reads": {
+        "actions": [],
         "daily": [
           "ev",
           "evebit",
@@ -155,11 +183,20 @@
           "pb",
           "pe",
           "ps"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/008-schema-daily_valuation.sql",
-      "sql_sha256": "8e4c6b7269e71551474bb27181bca2ac46972dc6e5749dd841a78dc5313c4353",
+      "sql_sha256": "a82eb948a7dc1817281d648e1711403d9f6830c129e8f889a5884d71b7e0ac23",
       "target": "daily_valuation",
       "view": "xform_daily_valuation"
     },
@@ -167,10 +204,14 @@
       "chunk_size": null,
       "id": "sigmarail.transform.sp500_membership_periods",
       "inputs": [
+        "actions",
+        "security_type_map",
         "sp500",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sp500",
         "tickers"
       ],
@@ -183,20 +224,27 @@
         "member_end_date"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sp500": [
           "name"
         ],
         "tickers": [
+          "category",
           "firstpricedate",
           "lastpricedate",
           "name",
           "relatedtickers",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/21-schema-sp500_membership_periods.sql",
-      "sql_sha256": "c32153e09a3aad9f615bfe428ae81cbfcfc6161755ac1169ec5434bbae595aa2",
+      "sql_sha256": "d7a24fc38e288754740caeb82ea5c80ea53f65852e4dbd74dff2836ed099e816",
       "target": "sp500_membership_periods",
       "view": "xform_sp500_membership_periods"
     },
@@ -204,12 +252,16 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.daily_metrics",
       "inputs": [
+        "actions",
         "daily_price_sequence",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -255,8 +307,13 @@
         "atr_14_pct"
       ],
       "reads": {
+        "actions": [],
         "daily_price_sequence": [
           "trade_day_num"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
         ],
         "sep": [
           "close",
@@ -277,12 +334,14 @@
           "volume"
         ],
         "tickers": [
+          "category",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/02-schema-daily_metrics.sql",
-      "sql_sha256": "0a7aebdc76610a585e1684485ee72610037b0bcc3371f377a3a6767b667c87ed",
+      "sql_sha256": "2c0293c122eeab2fbc7dc1b24ae9205d83171af06a36b249bb51f30699835bc9",
       "target": "daily_metrics",
       "view": "xform_daily_metrics"
     },
@@ -290,12 +349,16 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.ema_daily",
       "inputs": [
+        "actions",
         "daily_price_sequence",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -311,6 +374,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "daily_price_sequence": [
           "date"
         ],
@@ -319,6 +383,10 @@
           "ema21d",
           "ema50d"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sep": [
           "close"
         ],
@@ -326,12 +394,14 @@
           "close"
         ],
         "tickers": [
+          "category",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/212-schema-ema_daily.sql",
-      "sql_sha256": "678c13dbb36e18cf86d5bf82490c68cdb4d956f9856a49da58c282c9c0f2ab82",
+      "sql_sha256": "ad54e0b94788cb4341faaee7631d887906768d5f9c81f6d989904224d6779ffa",
       "target": "ema_daily",
       "view": "xform_ema_daily"
     },
@@ -339,10 +409,14 @@
       "chunk_size": "1m",
       "id": "sigmarail.transform.ticker_classification_daily",
       "inputs": [
+        "actions",
         "daily_metrics",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -363,7 +437,12 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "daily_metrics": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "ticker_classification_daily": [],
         "tickers": [
           "category",
@@ -371,6 +450,7 @@
           "famaindustry",
           "industry",
           "sector",
+          "siccode",
           "sicindustry",
           "sicsector",
           "ticker"
@@ -378,7 +458,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/205-schema-ticker_classification_daily.sql",
-      "sql_sha256": "55244f3ae7bc14b321ffcf12afcc524fce700e06f5bad3421deb4f915904ff0f",
+      "sql_sha256": "8bbec78cee53e3f1dca676c37de14811fc8345129aae302b6090cf2716f37f30",
       "target": "ticker_classification_daily",
       "view": "xform_ticker_classification_daily"
     },
@@ -386,12 +466,16 @@
       "chunk_size": "12m",
       "id": "sigmarail.transform.ema_weekly",
       "inputs": [
+        "actions",
         "daily_price_sequence",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -408,6 +492,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "daily_price_sequence": [
           "date"
         ],
@@ -417,6 +502,10 @@
           "ema20w",
           "ema26w"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sep": [
           "close"
         ],
@@ -424,12 +513,14 @@
           "close"
         ],
         "tickers": [
+          "category",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/213-schema-ema_weekly.sql",
-      "sql_sha256": "2c88d57628f360bae8b9d41e1fefa2bf61a7a6a05b248fa2c1c11d69a24063c3",
+      "sql_sha256": "b96b31281f2d115fba978fd2350cceb997c7c11b810983d85454874a5dcede79",
       "target": "ema_weekly",
       "view": "xform_ema_weekly"
     },
@@ -437,12 +528,16 @@
       "chunk_size": "12m",
       "id": "sigmarail.transform.weekly_metrics",
       "inputs": [
+        "actions",
         "daily_price_sequence",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -485,7 +580,12 @@
         "atr_10w_pct"
       ],
       "reads": {
+        "actions": [],
         "daily_price_sequence": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sep": [
           "close",
           "closeadj",
@@ -503,12 +603,14 @@
           "volume"
         ],
         "tickers": [
+          "category",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/04-schema-weekly-metrics.sql",
-      "sql_sha256": "ec81dacbd033d649250efbdfe750a079ee18cdf0619027529dc2eaae2bbfabd6",
+      "sql_sha256": "281c296ca0afb0aa132c795c97a062029fb0a313df33823662849e7e6b3a927c",
       "target": "weekly_metrics",
       "view": "xform_weekly_metrics"
     },
@@ -520,6 +622,8 @@
         "weekly_metrics"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -611,6 +715,8 @@
         "daily_metrics"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -739,10 +845,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.arq",
       "inputs": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 10,
@@ -766,6 +878,11 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sf1": [
           "calendardate",
           "currentratio",
@@ -782,11 +899,16 @@
           "netmargin",
           "reportperiod",
           "revenue"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/10-schema-arq.sql",
-      "sql_sha256": "5ae94f26678312ade21ae78e7b833041cf1f5c78635cb26e0b8e7407a88aba69",
+      "sql_sha256": "ffe9cbaef058d8f0147a004001971f413cc0d207d6326b3b899d37b441e429aa",
       "target": "arq",
       "view": "xform_arq"
     },
@@ -794,10 +916,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.ary",
       "inputs": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 11,
@@ -822,6 +950,11 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sf1": [
           "calendardate",
           "currentratio",
@@ -839,11 +972,16 @@
           "netmargin",
           "reportperiod",
           "revenue"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/11-schema-ary.sql",
-      "sql_sha256": "9ac1123052e1ea04e8c01a51f896b194a771d05ef21eb818ff6cb1a8095f9a79",
+      "sql_sha256": "c2147c8ab46ffe545b663a44c7e08cfa7d48658f785254a5d623e5fd8f11fc2c",
       "target": "ary",
       "view": "xform_ary"
     },
@@ -851,10 +989,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.mrq",
       "inputs": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": "all",
       "order": 12,
@@ -876,6 +1020,11 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sf1": [
           "calendardate",
           "currentratio",
@@ -890,11 +1039,16 @@
           "netinccmn",
           "netmargin",
           "revenue"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/12-schema-mrq.sql",
-      "sql_sha256": "e2a9cb24c23c75a33f1f0e566638440cc2be824ddc35f084b033aa8cfb5c7da5",
+      "sql_sha256": "bf02410d01fc4074cf33f1f5c08362dae377143f3880f3ab30a49f63b050fd60",
       "target": "mrq",
       "view": "xform_mrq"
     },
@@ -902,10 +1056,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.mrt",
       "inputs": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": "all",
       "order": 13,
@@ -937,6 +1097,11 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sf1": [
           "assetsavg",
           "calendardate",
@@ -960,11 +1125,16 @@
           "roa",
           "roe",
           "roic"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/13-schema-mrt.sql",
-      "sql_sha256": "80e00b0d2ba4b42b5178e4f1820c1145dffaf22762665b4768119cfd98575606",
+      "sql_sha256": "af076da7127b3f1672f779fafbd00af0cc705ae188692458a118f1f4d3a7f1a9",
       "target": "mrt",
       "view": "xform_mrt"
     },
@@ -972,10 +1142,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.mry",
       "inputs": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": "all",
       "order": 14,
@@ -996,6 +1172,11 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sf1": [
           "calendardate",
           "dps",
@@ -1009,11 +1190,16 @@
           "netinccmn",
           "netmargin",
           "revenue"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/14-schema-mry.sql",
-      "sql_sha256": "be081e71633bb39dfb712ad73bb43256b2ca7ded18309b4aff9eb7a7270cfefc",
+      "sql_sha256": "a1fd8a0bedb8c77c756e2801522a8453250cb19da555fbae73483c178f7f0115",
       "target": "mry",
       "view": "xform_mry"
     },
@@ -1021,10 +1207,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.art",
       "inputs": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 15,
@@ -1058,6 +1250,11 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "sf1": [
           "assetsavg",
           "calendardate",
@@ -1083,11 +1280,16 @@
           "roa",
           "roe",
           "roic"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/174-schema-art.sql",
-      "sql_sha256": "9ca75e1951eb2cc02e075a44f39861ad34d52f966e8f2d26ef696f1935e05ad5",
+      "sql_sha256": "7cbc9989e64300ca7b7587ed12a12bb475477f771d3f1c13fb64a8e44f643f53",
       "target": "art",
       "view": "xform_art"
     },
@@ -1095,10 +1297,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.arq_derived",
       "inputs": [
-        "arq"
+        "actions",
+        "arq",
+        "security_type_map",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 16,
@@ -1126,6 +1334,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "arq": [
           "calendardate",
           "date",
@@ -1134,11 +1343,20 @@
           "netinccmn",
           "reportperiod",
           "revenue"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/167-schema-arq_derived.sql",
-      "sql_sha256": "581c64eff3c6a4422c72ee6a27c98ad0155b6b4611ddcbdff51aba681f37ea72",
+      "sql_sha256": "9ac4a1929c21168fda30fcfc3655acd1f7156711ad2e522cb526fc7c6579e230",
       "target": "arq_derived",
       "view": "xform_arq_derived"
     },
@@ -1146,10 +1364,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.ary_derived",
       "inputs": [
-        "ary"
+        "actions",
+        "ary",
+        "security_type_map",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 17,
@@ -1169,17 +1393,27 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "ary": [
           "calendardate",
           "date",
           "epsdil",
           "reportperiod",
           "revenue"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/168-schema-ary_derived.sql",
-      "sql_sha256": "c8690eb58aebc6f1e581c3798586623f69feea57710115044a4b7982ecdef617",
+      "sql_sha256": "add2a6c82c41fe6384aec74cbefbb58358d62027ee6a81891397385b4f4fa58e",
       "target": "ary_derived",
       "view": "xform_ary_derived"
     },
@@ -1187,10 +1421,14 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.mrq_derived",
       "inputs": [
+        "actions",
         "mrq",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -1208,20 +1446,27 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "mrq": [
           "ebitdamargin",
           "grossmargin",
           "netmargin"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
+          "category",
           "industry",
           "sector",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/169-schema-mrq_derived.sql",
-      "sql_sha256": "d8f8a6eb3e138facd656bf9a61f2800d2b7cb327a5d091fd00e0cf9ed90ff050",
+      "sql_sha256": "da1e63f49063764bf32df8d5dbcb023be2a1b97dbaa466d3b7d101c24c095912",
       "target": "mrq_derived",
       "view": "xform_mrq_derived"
     },
@@ -1229,10 +1474,14 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.mrt_derived",
       "inputs": [
+        "actions",
         "mrt",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -1264,6 +1513,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "mrt": [
           "capex",
           "capex_abs",
@@ -1275,15 +1525,21 @@
           "roe",
           "roic"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
+          "category",
           "industry",
           "sector",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/170-schema-mrt_derived.sql",
-      "sql_sha256": "d36e4e3261b6b5517be3aa6bf6b7c06c3be639ec816337c5e4ec69a0a1a02d86",
+      "sql_sha256": "ce572deab302d08c985c55fa00d189687c18666efa74f627e8e81717bbadd438",
       "target": "mrt_derived",
       "view": "xform_mrt_derived"
     },
@@ -1291,10 +1547,14 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.mry_derived",
       "inputs": [
+        "actions",
         "mry",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -1313,20 +1573,27 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "mry": [
           "ebitdamargin",
           "netmargin",
           "revenue"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
+          "category",
           "industry",
           "sector",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/171-schema-mry_derived.sql",
-      "sql_sha256": "b7f49ccabeb5cd0920c6e98a5c73c391318357ce1da33745444e648b48f4386e",
+      "sql_sha256": "169aafb144e91f548cbeb89a6fa0d8c6035b115561841e53853aa4b6c91fad8c",
       "target": "mry_derived",
       "view": "xform_mry_derived"
     },
@@ -1334,10 +1601,16 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.art_derived",
       "inputs": [
-        "art"
+        "actions",
+        "art",
+        "security_type_map",
+        "tickers"
       ],
       "lineage_roots": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "lookahead_sessions": 0,
       "order": 22,
@@ -1360,6 +1633,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "art": [
           "calendardate",
           "capex",
@@ -1370,11 +1644,20 @@
           "ncfo",
           "reportperiod",
           "revenue"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/175-schema-art_derived.sql",
-      "sql_sha256": "9d21962ca55129ba8b51281284ff4f18da986b84f1244d93dfa38d02919da354",
+      "sql_sha256": "5fb7c047c5d6bb2b95be3b8e903c3554d4b04bcd65a1195185805fff5d81c986",
       "target": "art_derived",
       "view": "xform_art_derived"
     },
@@ -1382,10 +1665,14 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.ary_derived_restated",
       "inputs": [
+        "actions",
         "ary",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -1403,6 +1690,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "ary": [
           "calendardate",
           "date",
@@ -1410,15 +1698,21 @@
           "netmargin",
           "revenue"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
+          "category",
           "industry",
           "sector",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/172-schema-ary_derived_restated.sql",
-      "sql_sha256": "2ab4990d2d6c319be2a9d9e6f92d84cb4bbc256fee729af4f42e96eb2230e755",
+      "sql_sha256": "73f7dfb91041ef0b9aa3c14bc5844188601846dd880471a31e0d63f80e13f8b2",
       "target": "ary_derived_restated",
       "view": "xform_ary_derived_restated"
     },
@@ -1426,11 +1720,15 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.art_derived_restated",
       "inputs": [
+        "actions",
         "art",
         "mrt_derived",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -1445,6 +1743,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "art": [
           "calendardate",
           "capex_abs",
@@ -1454,15 +1753,21 @@
         "mrt_derived": [
           "cash_posture"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
+          "category",
           "industry",
           "sector",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/173-schema-art_derived_restated.sql",
-      "sql_sha256": "580e442b3f8e4c27806658c516341dadb42fc53fcfe1892387730a1d5b736a6b",
+      "sql_sha256": "57c3d2129c4687d10e8260452a097ea66712bc2d342ed2934ff8f0da47f33dae",
       "target": "art_derived_restated",
       "view": "xform_art_derived_restated"
     },
@@ -1479,6 +1784,8 @@
         "daily_metrics"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1672,6 +1979,7 @@
       "chunk_size": "1m",
       "id": "sigmarail.transform.daily_fundamentals_restated",
       "inputs": [
+        "actions",
         "art_derived_restated",
         "ary_derived_restated",
         "daily_metrics",
@@ -1681,9 +1989,12 @@
         "mrt_derived",
         "mry",
         "mry_derived",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1787,6 +2098,7 @@
         "art_cash_posture_disagree"
       ],
       "reads": {
+        "actions": [],
         "art_derived_restated": [
           "capex_to_ocf_industry_rank",
           "capex_to_ocf_sector_rank",
@@ -1891,16 +2203,22 @@
           "revenue_yoy_growth_industry_rank",
           "revenue_yoy_growth_sector_rank"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
+          "category",
           "industry",
           "name",
           "sector",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals_restated.sql",
-      "sql_sha256": "ec73dcb792555e94b84827f3c5f769ffe5d45d24fc5fb4e07948a0b33eeee5c2",
+      "sql_sha256": "a0cee4e44efc6bb0ac05225640586fd5833d88a3e666327e40e28614a01383e3",
       "target": "daily_fundamentals_restated",
       "view": "xform_daily_fundamentals_restated"
     },
@@ -1908,11 +2226,15 @@
       "chunk_size": "1m",
       "id": "sigmarail.transform.relative_strength_base",
       "inputs": [
+        "actions",
         "daily_metrics",
         "daily_metrics_derived",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -1936,6 +2258,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "daily_metrics": [
           "close"
         ],
@@ -1950,13 +2273,19 @@
           "perf_q3",
           "perf_q4"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
+          "category",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/48-schema-relative_strength_base.sql",
-      "sql_sha256": "ceae05172860f4d79ced4aec9fe2ffd99033da7e704f7a1e3eae855dc3b1d092",
+      "sql_sha256": "fe64ca005f09dcdfcdf04a3a77c312e904e5f6cdf6f4146f6c4766cb7bc22025",
       "target": "relative_strength_base",
       "view": "xform_relative_strength_base"
     },
@@ -1967,6 +2296,8 @@
         "relative_strength_base"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2019,6 +2350,8 @@
         "relative_strength_ranks"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2081,6 +2414,8 @@
         "sp500_membership_periods"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -2145,6 +2480,8 @@
         "ticker_classification_daily"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2180,6 +2517,8 @@
         "weekly_metrics"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -2217,6 +2556,8 @@
         "weekly_metrics"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2245,6 +2586,8 @@
         "broad_market_breadth"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -2284,6 +2627,8 @@
         "relative_strength"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2327,6 +2672,8 @@
         "weekly_metrics_derived"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2389,6 +2736,8 @@
         "relative_strength"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2452,6 +2801,8 @@
         "daily_metrics"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2491,6 +2842,8 @@
         "relative_strength"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2553,6 +2906,8 @@
         "daily_metrics_derived"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -2602,6 +2957,8 @@
         "market_trend_template"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -2659,6 +3016,8 @@
         "market_regime_signals"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -2748,7 +3107,9 @@
         "ticker_classification_daily"
       ],
       "lineage_roots": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2840,6 +3201,8 @@
         "market_regime_signals_daily"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -2881,6 +3244,8 @@
         "sf3a"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf2",
         "sf3a",
@@ -2920,6 +3285,8 @@
         "daily_metrics"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -2956,6 +3323,8 @@
         "stage_analysis"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -3033,6 +3402,8 @@
         "asset_returns_daily"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -3063,11 +3434,15 @@
       "chunk_size": "6m",
       "id": "sigmarail.transform.factor_residuals",
       "inputs": [
+        "actions",
         "asset_returns_daily",
         "sector_factor_residuals_daily",
+        "security_type_map",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -3088,6 +3463,7 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "asset_returns_daily": [
           "cash_ret",
           "close_ret"
@@ -3095,17 +3471,22 @@
         "sector_factor_residuals_daily": [
           "sector_orth"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "tickers": [
           "category",
           "isdelisted",
           "scalemarketcap",
           "sector",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/138-schema-factor_residuals.sql",
-      "sql_sha256": "b09f932238e680beb2aca7f3e478d761691a1c6a98286fcbcb4bbba73080cf98",
+      "sql_sha256": "481a8764dbe435f586347af4a5264e733f4166c1928c0209fddaf78bf9ac1ad7",
       "target": "factor_residuals",
       "view": "xform_factor_residuals"
     },
@@ -3123,6 +3504,8 @@
         "market_trend_template"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -3302,6 +3685,7 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_price_tech_daily",
       "inputs": [
+        "actions",
         "daily",
         "daily_metrics",
         "daily_metrics_derived",
@@ -3310,11 +3694,14 @@
         "industry_group_strength",
         "minervini_trend_template",
         "relative_strength",
+        "security_type_map",
         "ticker_classification_daily",
         "tickers"
       ],
       "lineage_roots": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -3442,6 +3829,7 @@
         "classification_pit"
       ],
       "reads": {
+        "actions": [],
         "daily": [
           "marketcap"
         ],
@@ -3561,6 +3949,10 @@
           "sma21d_rs_rating",
           "sma50d_rs_rating"
         ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
         "ticker_classification_daily": [
           "category",
           "exchange",
@@ -3573,14 +3965,16 @@
           "sicsector"
         ],
         "tickers": [
+          "category",
           "currency",
           "name",
+          "siccode",
           "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "3f96be2947db683b6eb4e35d3ac0f8522436dd05fefcbc3adc8f79eaccb069c5",
+      "sql_sha256": "2f039c8753e1a014f568adc8f038e2e445816332cc65f9e10eae2018bbbdd6b7",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },
@@ -3592,6 +3986,8 @@
         "daily_fundamentals_restated"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3942,7 +4338,9 @@
         "technical_ratings"
       ],
       "lineage_roots": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -4043,6 +4441,8 @@
         "stage_analysis"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -4131,6 +4531,8 @@
         "ownership_signals_daily"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf2",
         "sf3a",
@@ -4197,6 +4599,8 @@
         "factor_residuals"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -4244,7 +4648,9 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -4289,7 +4695,9 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -4335,7 +4743,9 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -4416,7 +4826,9 @@
         "screener_price_tech_daily"
       ],
       "lineage_roots": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -4455,6 +4867,8 @@
         "ticker_classification_daily"
       ],
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"

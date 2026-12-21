@@ -97,7 +97,7 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics (
     atr_20w,
     atr_10w_pct
 )
-COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","grain":"ticker","lookback":"406d","lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj"],"tickers":["ticker"],"sfp":["open","high","low","close","volume","closeadj"],"daily_price_sequence":[]}}'
+COMMENT '{"order":3,"target":"weekly_metrics","sources":["sep","tickers","security_type_map","actions","sfp","daily_price_sequence"],"chunk_size":"12m","grain":"ticker","lookback":"406d","lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["open","high","low","close","volume","closeadj"],"tickers":["ticker","category","siccode"],"sfp":["open","high","low","close","volume","closeadj"],"daily_price_sequence":[],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 price_data_with_adjustments AS (
@@ -118,15 +118,17 @@ price_data_with_adjustments AS (
         SELECT
             p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj
         FROM sep AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
         SELECT
             p.ticker, p.date, p.open, p.high, p.low, p.close, p.volume, p.closeadj
         FROM sfp AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date')) + INTERVAL 6 DAY
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     ) p
 ),

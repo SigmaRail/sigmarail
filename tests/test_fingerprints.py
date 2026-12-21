@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from sigmarail import fingerprints as fpm
+from sigmarail import ticker_gate
 from sigmarail.config import get_schema_files
 from sigmarail.sql_script import split_sql_statements
 
@@ -614,7 +615,7 @@ def test_fingerprint_sources_flag_runs_the_step_alone(monkeypatch, capsys):
         def __init__(self, *a, **k):
             pass
 
-        def fingerprint_sources(self, today=None):
+        def fingerprint_sources(self, today=None, write_gate=False):
             calls.append("fingerprint")
             if fail:
                 raise RuntimeError("Code: 241. MEMORY_LIMIT_EXCEEDED")
@@ -646,15 +647,18 @@ def test_every_run_fingerprints_sources_first_except_a_plan(monkeypatch):
     pop.client = None
     pop.modules = []
     pop.use_file_specs = True
-    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None: order.append("sources") or [])
+    monkeypatch.setattr(
+        DataPopulator, "fingerprint_sources",
+        lambda self, today=None, write_gate=False: order.append(("sources", "writes the gate" if write_gate else "")) or [],
+    )
     monkeypatch.setattr(DataPopulator, "_get_transform_specs", lambda self, metrics=None: [_spec("t", ["src"], "ticker")])
     monkeypatch.setattr(
         DataPopulator, "_run_freshness_transform", lambda self, spec, *a, **k: order.append(spec.target)
     )
-    for name in ("_warn_on_empty_targets", "_refresh_screens"):
+    for name in ("_warn_on_empty_targets", "_check_ticker_gate", "_refresh_screens"):
         monkeypatch.setattr(DataPopulator, name, lambda self, *a, **k: None)
     assert pop.populate_metrics(start_date="2026-01-01", end_date="2026-12-04", metrics_to_process=["t"])
-    assert order == ["sources", "t"]
+    assert order == [("sources", "writes the gate"), "t"]  # ADR 0135 rule 12
     order.clear()
     assert pop.populate_metrics(start_date="2026-01-01", end_date="2026-12-04", metrics_to_process=["t"], plan_only=True)
     assert order == ["t"]
@@ -794,3 +798,118 @@ def test_a_declared_read_of_lastupdated_is_dropped_and_a_restamp_changes_nothing
     _make_more(sources, "src", _source_rows(), "2026-12-08 23:59:59")
     stats = {s.table: s for s in fpm.fingerprint_sources(sources, specs, TODAY, years_per_query=1, log=lambda line: None)}
     assert stats["src"].changed == 0 and _state(sources) == before and _state_rows(sources) == rows
+
+
+# --- the ticker gate's shell days (ADR 0135 rule 11) -----------------------------------------
+
+
+@pytest.fixture()
+def shell_world(sources):
+    """``sources`` plus the gate over one merged blank-check company: MRG, listed 2 November
+    2024 and merged 10 February 2025, so its shell days fall in one year and two month pieces."""
+    from tests.support.ticker_gate import install_gate, raw_table_ddl
+
+    for name in ("admitted_tickers", "admitted_tickers_definition", "actions", "tickers", "security_type_map"):
+        kind = "VIEW" if name == "admitted_tickers_definition" else "TABLE"
+        sources.command(f"DROP {kind} IF EXISTS {name}")
+    sources.command(raw_table_ddl("tickers"))
+    install_gate(sources)
+    sources.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, category, siccode) VALUES "
+        "('SEP', 6, 'MRG', 'Domestic Common Stock', '7372'), ('SEP', 8, 'NOL', 'Domestic Common Stock', '7372')"
+    )
+    _actions(sources, ("2024-11-02", "listed", "MRG"), ("2025-02-10", "spacmerger", "MRG"),
+             ("2025-03-03", "spacmerger", "NOL"))
+    ticker_gate.write_gate(sources)
+    return sources
+
+
+def _written_shell_days(ch):
+    """The gate written from its sources as they stand, then its shell days: the two steps of a run."""
+    ticker_gate.write_gate(ch)
+    return fpm.fingerprint_shell_days(ch, TODAY)
+
+
+def _actions(ch, *rows):
+    values = ", ".join(f"('{day}', '{action}', '{ticker}')" for day, action, ticker in rows)
+    ch.command(f"INSERT INTO actions (date, action, ticker) VALUES {values}")
+
+
+def _shell_state(ch, kind):
+    rows = ch.query(
+        "SELECT ticker, period_start, period_end, fp FROM build_state FINAL "
+        "WHERE `table` = 'admitted_tickers' AND kind = {kind:String} ORDER BY ticker, period_start",
+        parameters={"kind": kind},
+    ).result_rows
+    return {tuple(r[:3]): r[3] for r in rows}
+
+
+MRG_PERIODS = [("MRG", date(2024, 1, 1), date(2024, 12, 31)), ("MRG", date(2025, 1, 1), date(2025, 1, 31)),
+               ("MRG", date(2025, 2, 1), date(2025, 2, 28))]
+
+
+def test_shell_days_are_recorded_as_pieces_and_a_rerun_writes_nothing(shell_world):
+    stats = fpm.fingerprint_shell_days(shell_world, TODAY)
+    # 29 days of November and 31 of December 2024, 31 of January and 9 of February 2025.
+    assert (stats.table, stats.checked, stats.changed, stats.removed) == ("admitted_tickers", 3 + 100, 103, 0)
+    periods = _shell_state(shell_world, "ticker_period")
+    assert list(periods) == MRG_PERIODS
+    days = _shell_state(shell_world, "date")
+    assert list(days) == [("", date(2024, 11, 2) + timedelta(n), date(2024, 11, 2) + timedelta(n)) for n in range(100)]
+    assert shell_world.query(
+        "SELECT count() FROM build_state FINAL WHERE `table` = 'admitted_tickers' AND (build_id != '' OR code_fp != 0)"
+    ).result_rows[0][0] == 0, "written as source pieces are: no run, no code"
+
+    rows = _state_rows(shell_world)
+    again = fpm.fingerprint_shell_days(shell_world, TODAY)
+    assert (again.checked, again.changed, again.removed) == (103, 0, 0)
+    assert _state_rows(shell_world) == rows
+
+    # An action that sets no window changes no piece: a dividend, and a merger with no listing.
+    _actions(shell_world, ("2024-12-16", "dividend", "MRG"), ("2025-01-06", "spacmerger", "NOL"))
+    after = _written_shell_days(shell_world)
+    assert (after.checked, after.changed, after.removed) == (103, 0, 0)
+    assert _shell_state(shell_world, "ticker_period") == periods and _shell_state(shell_world, "date") == days
+
+
+def test_a_moved_window_changes_only_the_pieces_it_covers_and_a_removed_one_deletes_them(shell_world):
+    fpm.fingerprint_shell_days(shell_world, TODAY)
+    periods, days = _shell_state(shell_world, "ticker_period"), _shell_state(shell_world, "date")
+
+    # A later listing row moves the window's start to 20 January 2025: 21 shell days are left.
+    _actions(shell_world, ("2025-01-20", "listed", "MRG"))
+    unwritten = fpm.fingerprint_shell_days(shell_world, TODAY)
+    assert (unwritten.checked, unwritten.changed, unwritten.removed) == (103, 0, 0), "read from the stored gate"
+    moved = _written_shell_days(shell_world)
+    assert (moved.checked, moved.changed, moved.removed) == (2 + 21, 1, 1 + 79)
+    now = _shell_state(shell_world, "ticker_period")
+    assert list(now) == MRG_PERIODS[1:]
+    assert now[MRG_PERIODS[1]] != periods[MRG_PERIODS[1]], "January lost its first 19 days"
+    assert now[MRG_PERIODS[2]] == periods[MRG_PERIODS[2]], "February is as it was"
+    left = _shell_state(shell_world, "date")
+    assert list(left) == [("", date(2025, 1, 20) + timedelta(n), date(2025, 1, 20) + timedelta(n)) for n in range(21)]
+    assert all(left[key] == days[key] for key in left), "a day's own fingerprint does not move"
+
+    # The source's own pieces are untouched by the delete.
+    source_rows = len(_state(shell_world)) + len(_state(shell_world, "date"))
+    shell_world.command("TRUNCATE TABLE actions")
+    gone = _written_shell_days(shell_world)
+    assert (gone.checked, gone.changed, gone.removed) == (0, 0, 23)
+    assert _shell_state(shell_world, "ticker_period") == {} and _shell_state(shell_world, "date") == {}
+    assert len(_state(shell_world)) + len(_state(shell_world, "date")) == source_rows > 0
+
+
+def test_the_shell_days_are_recorded_with_the_sources_only_when_a_transform_reads_the_gate(shell_world):
+    lines: list = []
+    plain = _run(shell_world, lines.append)
+    assert [s.table for s in plain] == ["src", "tick"] and not any("Shell days" in line for line in lines)
+    assert _shell_state(shell_world, "ticker_period") == {}
+
+    gated = SimpleNamespace(target="g", name="g", sources=["src"], config={"grain": "ticker", "reads": {}},
+                            body="SELECT ticker FROM src WHERE ticker IN (SELECT ticker FROM admitted_tickers)")
+    stats = fpm.fingerprint_sources(shell_world, SPECS + [gated], TODAY, years_per_query=1, log=lines.append)
+    assert [s.table for s in stats] == ["src", "tick", "admitted_tickers"]
+    assert (stats[-1].checked, stats[-1].changed, stats[-1].removed) == (103, 103, 0)
+    assert lines[-1].startswith("🔏 Shell days: admitted_tickers: 103 pieces checked, 103 changed, 0 removed")
+    assert lines[-2].startswith("🔏 Source fingerprints: 2 sources")
+    assert list(_shell_state(shell_world, "ticker_period")) == MRG_PERIODS

@@ -46,7 +46,7 @@ CREATE VIEW IF NOT EXISTS xform_ema_weekly (
     ema26w,
     lastupdated
 )
-COMMENT '{"order":3,"target":"ema_weekly","sources":["sep","tickers","sfp","daily_price_sequence"],"chunk_size":"12m","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":"406d","self_reach":1,"lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["close"],"tickers":["ticker"],"sfp":["close"],"daily_price_sequence":["date"],"ema_weekly":["close","ema12w","ema20w","ema26w"]}}'
+COMMENT '{"order":3,"target":"ema_weekly","sources":["sep","tickers","security_type_map","actions","sfp","daily_price_sequence"],"chunk_size":"12m","ticker_batch":2000,"max_memory_usage":3000000000,"grain":"ticker","lookback":"406d","self_reach":1,"lookahead_sessions":5,"benchmarks":[],"reads":{"sep":["close"],"tickers":["ticker","category","siccode"],"sfp":["close"],"daily_price_sequence":["date"],"ema_weekly":["close","ema12w","ema20w","ema26w"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 bounds AS (
@@ -60,15 +60,17 @@ recent_weeks AS (
     FROM (
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sep AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-        WHERE p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
                          AND (SELECT last_week FROM bounds) + INTERVAL 6 DAY
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         UNION ALL
         SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
         FROM sfp AS p FINAL
-        INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-        WHERE p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
+        INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+        WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+          AND p.date BETWEEN (SELECT first_week FROM bounds) - INTERVAL 400 DAY
                          AND (SELECT last_week FROM bounds) + INTERVAL 6 DAY
           AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     )
@@ -118,15 +120,17 @@ whole_series AS (
         FROM (
             SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
             FROM sep AS p FINAL
-            INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
-            WHERE p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
+            INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SEP', 'stocks')
+            WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+              AND p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
               AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
               AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
             UNION ALL
             SELECT p.ticker AS ticker, p.date AS date, p.`close` AS `close`
             FROM sfp AS p FINAL
-            INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
-            WHERE p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
+            INNER JOIN admitted_tickers AS t ON t.ticker = p.ticker AND t.`table` IN ('SFP', 'funds')
+            WHERE (t.shell_from IS NULL OR p.date < t.shell_from OR p.date >= t.admitted_from)
+              AND p.date <= (SELECT last_week FROM bounds) + INTERVAL 6 DAY
               AND p.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
               AND p.ticker IN (SELECT ticker FROM whole_series_tickers)
         )

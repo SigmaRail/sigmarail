@@ -37,6 +37,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.ticker_gate import gate_sql, gate_write_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -148,7 +149,7 @@ def _tables_ddl() -> str:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return (";\n".join(wanted + [sequence]) + ";\n" + WEEKLY.read_text() + "\n" + EMA.read_text() + "\n"
+    return (";\n".join(wanted + [sequence]) + ";\n" + gate_sql(admit_all=True) + WEEKLY.read_text() + "\n" + EMA.read_text() + "\n"
             + DERIVED.read_text() + "\n")
 
 
@@ -175,6 +176,7 @@ def _world() -> str:
     sql = _work(TABLE) + _tables_ddl()
     sql += ("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
             "('SEP','1','AAA',now()),('SEP','2','LIN',now()),('SEP','3','SHR',now()),('SFP','4','FND',now());\n")
+    sql += gate_write_sql()  # the stored gate, as a run writes it before its first transform (ADR 0135 rule 12)
     sql += "INSERT INTO daily_price_sequence (date, trade_day_num) VALUES " + ",".join(
         f"('{d}',{i + 1})" for i, d in enumerate(SESSIONS)) + ";\n"
     for ticker in TABLE:

@@ -39,7 +39,7 @@ CREATE VIEW IF NOT EXISTS xform_mry_derived (
     ebitdamargin_sector_rank,
     lastupdated
 )
-COMMENT '{"order":20,"target":"mry_derived","sources":["mry","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":0,"benchmarks":[],"reads":{"mry":["revenue","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry"]}}'
+COMMENT '{"order":20,"target":"mry_derived","sources":["mry","tickers","security_type_map","actions"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":0,"benchmarks":[],"reads":{"mry":["revenue","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 mry_history AS (
@@ -48,7 +48,7 @@ mry_history AS (
     WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
 ),
 tickers_info AS (
-    SELECT ticker, industry, sector FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')
+    SELECT ticker, industry, sector FROM admitted_tickers
 ),
 mry_with_yoy AS (
     SELECT

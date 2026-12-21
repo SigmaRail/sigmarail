@@ -1031,6 +1031,11 @@ def _schema_object_name(statement: str, kind: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
+#: A table created from a view's columns (``CREATE TABLE ... EMPTY AS SELECT``): it stores that
+#: view's result, so it is created after the view, in the views' order (ADR 0135 rule 12).
+_STORED_RESULT_TABLE = re.compile(r"(?is)\bEMPTY\s+AS\s+SELECT\b")
+
+
 def declared_create_table(table: str, modules: Optional[List[str]] = None) -> Optional[str]:
     """The schema's ``CREATE TABLE`` statement for ``table``, or None when no schema file declares it."""
     for sql_file in get_schema_files(modules):
@@ -1072,6 +1077,7 @@ def load_schema(
         tables: List[str] = []
         drops: List[Tuple[str, str]] = []
         views: List[Tuple[str, str]] = []
+        stored: set = set()
         other: List[str] = []
         for sql_file in sql_files:
             for statement in _split_sql_statements(sql_file.read_text(encoding="utf-8")):
@@ -1079,7 +1085,10 @@ def load_schema(
                 table_name = _schema_object_name(head, r"CREATE\s+TABLE")
                 view_name = _schema_object_name(head, r"CREATE\s+VIEW")
                 drop_name = _schema_object_name(head, r"DROP\s+VIEW")
-                if table_name:
+                if table_name and _STORED_RESULT_TABLE.search(statement):
+                    stored.add(table_name)
+                    views.append((table_name, statement))
+                elif table_name:
                     tables.append(statement)
                 elif view_name:
                     views.append((view_name, statement))
@@ -1165,9 +1174,18 @@ def load_schema(
         for name, statement in drops:
             drops_by_name.setdefault(name, []).append(statement)
         consumed_drops = set()
+        # A stored result table once was a view under its name: its DROP VIEW runs only while
+        # the name is still a view, and never touches the table's rows (ADR 0135 rule 12).
+        still_views = {
+            row[0] for row in client.query(
+                "SELECT name FROM system.tables "
+                f"WHERE database = {_quote_ch_string(db_config.database)} AND engine = 'View'"
+            ).result_rows
+        } if stored else set()
         for view_name, _ in reversed(views):
             for statement in drops_by_name.get(view_name, []):
-                client.command(statement)
+                if view_name not in stored or view_name in still_views:
+                    client.command(statement)
                 consumed_drops.add(id(statement))
         # Preserve executable SQL even for a DROP VIEW that has no matching
         # CREATE VIEW in this release's manifest.

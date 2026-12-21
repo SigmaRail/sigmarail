@@ -32,7 +32,7 @@ The build issue fixes the exact types. Logically:
 | `table`, `kind`, `ticker`, `period_start`, `period_end` | The piece key. `kind` is `ticker_period`, `date`, `ticker` or `table`. |
 | `fp` | Fingerprint of the piece over every value column |
 | `fp_cols` Map(UInt64, UInt64) | One fingerprint per column set a reader declares, keyed by the set's hash. Written when the piece is written, for each set its readers declare. A new set (after a view change) is filled in by one pass over the table. |
-| `code_fp` | Hash of the view's normalised `SELECT`, without its `COMMENT`. Empty for sources. |
+| `code_fp` | Hash of the view's normalised `SELECT`, without its `COMMENT`. For a view that reads the ticker gate, the hash also covers the gate's definition and mapping seed (ADR 0135 rule 12). Empty for sources. |
 | `input_fp` Map(String, UInt64) | One combined input fingerprint per source table. Empty for sources. |
 | `build_id`, `built_at` | The run that wrote the piece |
 
@@ -54,6 +54,8 @@ Each view's `COMMENT` declares `sources`, `grain`, `lookback`, `lookahead_sessio
 A source read declared `by: date` in `reads` uses the date-grain rows of this table for a per-ticker T. A per-ticker transform that computes a cross-sectional column needs this, because its piece depends on other tickers' rows on the same dates.
 
 **Self reach (ADR 0126 rule 6, proposed in 0124):** a per-ticker view that continues each ticker from its own stored previous row declares `"self_reach": 1` with `lookback` covering only its sources (the EMA tables declare their seed windows: `ema_daily` 60 sessions, `ema_weekly` `406d`). Its target is then one more input of P: the ticker's stored piece just before P, hashed on `fp_cols[reads of T from T]`. A rebuilt piece whose stored values changed stales the next piece, and the driver rebuilds it in the same run, round by round, until a rebuilt piece's values did not change. The driver re-records the input of each piece whose predecessor was rebuilt in the same chunk.
+
+**Shell days (ADR 0135 rule 11):** a view whose SQL reads `admitted_tickers` takes one more input that it does not declare: the gate's shell days. With the sources, each run records one (ticker, day) for every day inside a shell window as `build_state` pieces named `admitted_tickers`, cut by ticker and period and by date like a dated per-ticker source; a piece's fingerprint is the hash of its (ticker, day) pairs. The driver adds them to the view's inputs through the windows above, so a merger row loaded later rebuilds the earlier pieces its window now covers, and those whose lookback or lookahead reaches them. They are an input only: they make no piece expected, so their calendar days add no weekend piece. A piece recorded without the entry reads as having no shell days. The weekly audit (§6) leaves these pieces alone: like source pieces they carry no `build_id` and are read again at the start of every run.
 
 The input fingerprint for S is the hash of the sorted (piece key, `fp_cols[reads of T from S]`) pairs. A period at the year boundary mixes month and year pieces; that is fine, because the input set is computed from the keys that exist.
 

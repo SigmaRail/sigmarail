@@ -9,8 +9,9 @@ hash covers its key and its rounded values. Rows are read with ``FINAL`` and wit
 The query that :func:`fingerprint_query` returns selects exactly the piece-key and fingerprint
 columns of ``build_state``. :func:`fingerprint_sources` is the first step of every populate run
 (ADR 0068 rule 8, #409): it fingerprints every piece of each loaded source a transform reads and
-writes the rows of ``build_state`` whose fingerprint changed. Transform pieces are written by the
-populate driver (#412).
+writes the rows of ``build_state`` whose fingerprint changed. With them it records the ticker
+gate's shell days as pieces named ``admitted_tickers`` (ADR 0135 rule 11,
+:func:`fingerprint_shell_days`). Transform pieces are written by the populate driver (#412).
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ import time
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from sigmarail import ticker_gate
 
 #: Columns never fingerprinted: the load stamp and the writing run (ADR 0068 rule 3).
 EXCLUDED_COLUMNS = frozenset({"lastupdated", "build_id"})
@@ -862,6 +865,77 @@ def fingerprint_source(
     return stats
 
 
+# --- the ticker gate's shell days (ADR 0135 rule 11) ----------------------------------------
+
+def shell_day_pieces_sql(today: date) -> str:
+    """One row per shell-day piece, in the columns of :data:`FINGERPRINT_COLUMNS`.
+
+    A shell day is a (ticker, day) inside a shell window of the gate. The days are cut as a dated
+    per-ticker source is (ADR 0068 rule 1): one piece per ticker and period, and one per date.
+    A piece's ``fp`` is the hash of its sorted distinct (ticker, day) pairs, so it changes when
+    a window is set, moved or removed over the piece, and at no other change to ``actions``.
+    """
+    start = period_start_sql("day", today)
+    end = period_end_sql("_period_start", today)
+    return (
+        f"SELECT {quote_string(ticker_gate.GATE_VIEW)} AS `table`, piece.1 AS kind, piece.2 AS ticker, "
+        "piece.3 AS period_start, piece.4 AS period_end, "
+        "cityHash64(arraySort(groupUniqArray(cityHash64(shell_ticker, day)))) AS fp, "
+        "CAST(map(), 'Map(UInt64, UInt64)') AS fp_cols "
+        "FROM (SELECT shell_ticker, day, arrayJoin([('ticker_period', shell_ticker, _period_start, "
+        f"{end}), ('date', '', day, day)]) AS piece "
+        f"FROM (SELECT ticker AS shell_ticker, day, {start} AS _period_start "
+        f"FROM ({ticker_gate.SHELL_DAYS_SQL}))) "
+        "GROUP BY piece"
+    )
+
+
+def reads_shell_days(specs: Iterable[Any]) -> bool:
+    """Whether any transform in ``specs`` reads the ticker gate, and so takes its shell days."""
+    return any(ticker_gate.reads_gate(getattr(spec, "body", None) or "") for spec in specs)
+
+
+def fingerprint_shell_days(
+    client, today: date, *, settings: Optional[Mapping[str, object]] = None
+) -> SourceStats:
+    """Record the gate's shell days as pieces; write changed pieces and delete vanished ones.
+
+    One read of the gate. A piece whose ``fp`` equals its stored row is not written. A stored
+    piece with no shell day left (a window moved or removed, or its month rolled into a year
+    piece) is removed by deleting that kind's pieces and writing the rows just read again: a
+    mutation cannot read the gate view, and the pieces are few (one per shell ticker and period,
+    one per shell date).
+    """
+    started = time.monotonic()
+    table = ticker_gate.GATE_VIEW
+    stats = SourceStats(table)
+    if not table_exists(client, table):
+        stats.skipped = "table does not exist"
+        return stats
+    sql = shell_day_pieces_sql(today)
+    fresh = piece_fingerprints(client, sql, {**ticker_gate.QUERY_SETTINGS, **dict(settings or {})})
+    stored = {
+        (table, kind, *key): value
+        for kind in PIECE_KINDS
+        for key, value in _stored_pieces(client, table, kind).items()
+    }
+    changed = [key for key, value in fresh.items() if stored.get(key) != value]
+    removed = [key for key in stored if key not in fresh]
+    rewritten = {key[1] for key in removed}
+    for kind in sorted(rewritten):
+        _delete_pieces(client, table, kind)
+    write = [key for key in fresh if key[1] in rewritten or stored.get(key) != fresh[key]]
+    if write:
+        client.insert(
+            "build_state",
+            [[*key, fresh[key][0], fresh[key][1]] for key in write],
+            column_names=list(FINGERPRINT_COLUMNS),
+        )
+    stats.checked, stats.changed, stats.removed = len(fresh), len(changed), len(removed)
+    stats.seconds = time.monotonic() - started
+    return stats
+
+
 def fingerprint_sources(
     client,
     specs: Iterable[Any],
@@ -870,12 +944,17 @@ def fingerprint_sources(
     settings: Optional[Mapping[str, object]] = None,
     log: Callable[[str], None] = print,
     years_per_query: int = SOURCE_YEARS_PER_QUERY,
+    shell_days: bool = True,
 ) -> List[SourceStats]:
     """Fingerprint every loaded source the transforms in ``specs`` read (ADR 0068 rule 8).
 
     It runs whoever changed the sources (the load, the splice, renames or a repair), because it
-    reads the rows themselves and never their ``lastupdated``. One log line per source.
+    reads the rows themselves and never their ``lastupdated``. One log line per source. When a
+    transform reads the ticker gate, the gate's shell days are recorded too (ADR 0135 rule 11),
+    from the stored gate as it stands. A run that writes the gate passes ``shell_days=False``,
+    writes it, then calls :func:`record_shell_days` (rule 12).
     """
+    specs = list(specs)
     results = []
     for plan in source_plans(specs):
         stats = fingerprint_source(client, plan, today, settings=settings, years_per_query=years_per_query)
@@ -888,7 +967,25 @@ def fingerprint_sources(
         f"{sum(s.removed for s in results):,} removed in {sum(s.seconds for s in results):.1f}s"
         + (f"; missing sources: {', '.join(missing)}" if missing else "")
     )
+    if shell_days:
+        results.extend(record_shell_days(client, specs, today, settings=settings, log=log))
     return results
+
+
+def record_shell_days(
+    client,
+    specs: Iterable[Any],
+    today: date,
+    *,
+    settings: Optional[Mapping[str, object]] = None,
+    log: Callable[[str], None] = print,
+) -> List[SourceStats]:
+    """Record the stored gate's shell days when a transform in ``specs`` reads the gate (rule 11)."""
+    if not reads_shell_days(specs):
+        return []
+    stats = fingerprint_shell_days(client, today, settings=settings)
+    log(f"{'⚠️' if stats.skipped else '🔏'} Shell days: {stats.line()}")
+    return [stats]
 
 
 # --- quoting ---------------------------------------------------------------------------------

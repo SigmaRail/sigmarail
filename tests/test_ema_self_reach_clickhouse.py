@@ -33,6 +33,7 @@ from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import parse_transform
 from tests.test_ema_state_table import reference
 from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import gate_statements
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -81,7 +82,9 @@ def test_the_ema_tables_declare_a_bounded_lookback_and_self_reach(path, days):
     ({"self_reach": 2}, "only be 0 or 1"),
     ({"self_reach": True}, "only be 0 or 1"),
     ({"grain": "date"}, "needs 'ticker'"),
-    ({"reads": {"sep": ["close"], "tickers": ["ticker"], "sfp": ["close"], "daily_price_sequence": ["date"]}},
+    ({"reads": {"sep": ["close"], "tickers": ["ticker", "category", "siccode"], "sfp": ["close"],
+                "daily_price_sequence": ["date"], "security_type_map": ["security_type", "admitted"],
+                "actions": []}},
      "own target"),
 ])
 def test_self_reach_needs_a_ticker_grain_and_a_read_of_the_target(change, message):
@@ -127,7 +130,8 @@ def db(sigmarail_clickhouse_service):
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
     state = [*split_sql_statements((SCHEMA / "000-schema-lineage_work.sql").read_text()),
              *split_sql_statements((SCHEMA / "211-schema-build_state.sql").read_text())]
-    for statement in [*tables, sequence, *state, *split_sql_statements(DAILY.read_text())]:
+    gate = [s.strip().rstrip(";") for s in gate_statements(admit_all=True)]
+    for statement in [*tables, *gate, sequence, *state, *split_sql_statements(DAILY.read_text())]:
         client.command(statement)
     client.command("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
                    "('SEP','1','AAA',now()),('SEP','2','SPL',now())")
@@ -147,6 +151,7 @@ def _populator(client):
     pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None
     pop._refresh_screens = lambda: None
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     pop._lineage_today = TODAY
     # ema_daily is not in schema-manifest.json yet: schedule it, and run the view the fixture made.
     pop.allowed_transform_targets = {*pop.allowed_transform_targets, "ema_daily"}

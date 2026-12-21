@@ -3063,10 +3063,10 @@
       "name": "security_type",
       "type": "string",
       "basis": "none",
-      "description": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+      "description": "Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category's type (ADR 0047) when the mapping admits it, the ticker list's current type when it does not, and unknown when the row has no dated classification: common_stock, adr, etf, etn, cef, index, unit, other (MF only), unknown",
       "title": "Security type (category)",
       "unit": "text",
-      "meaning": "The kind of security, from the category on the data date: common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, or unknown when there is no category."
+      "meaning": "The kind of security, from the category on the data date, or from the current category when that one is not carried: common_stock, adr, etf, etn, cef, index, unit, other (mutual funds only), or unknown when there is no category. Warrants, rights, preferred stock and blank-check companies are not carried."
     },
     {
       "ns": "row",

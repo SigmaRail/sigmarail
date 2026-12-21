@@ -73,7 +73,7 @@ WITH
     stock_rows AS (
         SELECT ticker AS stock_ticker, permaticker, name AS stock_name, relatedtickers,
                toDateOrNull(firstpricedate) AS first_price, toDateOrNull(lastpricedate) AS last_price
-        FROM tickers FINAL
+        FROM admitted_tickers
         WHERE `table` IN ('SEP', 'stocks')
     ),
     sp500_tickers AS (

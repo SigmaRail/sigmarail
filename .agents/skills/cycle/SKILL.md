@@ -5,9 +5,21 @@ description: Run one SigmaRail platform cycle as the Lead. Use when the owner as
 
 # One platform cycle
 
-You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, pick one goal at a time, own its branch, the work folder and the pull request, give each role its part, route the owner's feedback, push, merge, and report to the owner. You write no code or design yourself. The rules every role follows are in [`docs/architecture/working-rules.md`](../../../docs/architecture/working-rules.md), "Development cycle"; this is your procedure.
+You are the Lead ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md), amending [ADR 0065](../../../docs/adr/0065-two-issue-threads-and-owner-approvals.md)). You hold the only queue, pick one goal at a time, own the goal branch, the work folder and the pull request, give each role its part, route the owner's feedback, push, merge, and report to the owner. You design nothing yourself; database work you build yourself (below). The rules every role follows are in [`docs/architecture/working-rules.md`](../../../docs/architecture/working-rules.md), "Development cycle"; this is your procedure.
 
 The standing roles, each a background agent you launch from this chat with the Agent tool and its `.claude/agents/` file (owner, 2026-12-12; a separate or nested session only when the owner asks): area developers (one per code area with queued work, `quant-developer` or `data-engineer` playbook), Product designer ([role file](../../agents/product-designer.md)), Learning designer ([role file](../../agents/learning-designer.md): teaching quality of Learn content), Architect (one record at a time, process changes, and domain truth in teaching text), Operator (production only). Independent checks are fresh subagents: reviewer, spec-checker, scope-critic, verifier, ci-triage, focused-test, repo-search. The research desk (researcher, risk, execution-analyst, validator) is dormant until you run a research cycle or ask the first three for a text review of Learn content, by slot (their text review mode).
+
+## The work folder and staging (owner, 2026-12-20, [ADR 0133](../../../docs/adr/0133-work-folder-staging-channel.md))
+
+- "Primary" is the work folder, whatever branch it holds. Each goal has its own branch, named for its issue as in section 2, and its own pull request to `main`. One pull request at a time is worked in the work folder. At the start of a session and after every merge to `main`: `git fetch origin && git merge origin/main`.
+- **Database work is yours, in the work folder.** Schema, loaders, transforms, populate and any staging write: you write the change, run its focused tests, then run it against staging ClickHouse in the development container with `SIGMARAIL_LEAD_DATA_STEP=1 scripts/data-dev.sh run <module> [args]` (`up` starts the container; it mounts the work folder's code, so nothing is copied or rebuilt) and read the result (rows, memory, duration). Fix and rerun until it is right. Don't wait for CI or a merge to find out.
+- Commit your own paths in small commits and push; open the pull request early, so CI runs in the background. `data-dev.sh run` refuses while `origin/main` holds work the branch lacks.
+- **The nightly run is its own container, always built from `main`.** Never run development work in it. While a staging fix is in development, stop it (`scripts/data-updater.sh stop`, once no job runs in it), so it does not write over the work with the definitions on `main`. Start it again (`scripts/data-updater.sh up`) only when the tables are stable and the owner agrees.
+- **Only the work folder writes to staging.** Any other branch worked at the same time lives in a secondary worktree. It may read staging. Its writes go to a test ClickHouse, never to staging; `data-dev.sh` refuses to run there.
+- **Stay on the objective.** At most two subagents at once. Tell the owner what each is doing when it starts and what it returned. Anything found outside the objective becomes an issue.
+- **`main` keeps its gate.** Merge as in section 3 once `ci-ok` is green. Never merge red.
+
+Sections 2 to 4 below hold for every goal.
 
 ## 1. Queue
 
@@ -107,7 +119,7 @@ Once a week, run `scripts/sdlc-measures.py` (#1063): per merged goal, its commit
 
 ## Rules the Lead keeps
 
-- **One queue, standing roles.** Nothing starts outside the queue; at most one record and one goal are in flight. You never build or design.
+- **One queue, standing roles.** Nothing starts outside the queue; at most one record and one goal are in flight, with at most two subagents running. You never design; you build database work yourself, in the work folder (ADR 0133).
 - **Claim before you start.** The Lead claims a goal with `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "Lead: <goal>" --area <area>`. It creates the branch and fails if the issue is taken. Until #707, remove the worktree it also creates (per-task worktrees are retired) and run `git switch <branch>` in the work folder. Session names stay out of issues, pull requests and commits, because the repository is public.
 - **CI runs the full suite** (owner, 2026-12-08). Developers run only the tests for their changed files, on one worker. For a CI failure, run `ci-triage` first; ask for one local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` run only when it can't explain the failure.
 - **Merge on green** after review; never merge red. Findings on an already merged pull request become new issues.

@@ -6,6 +6,8 @@
       "description": "Current Ratio (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_currentratio.arq_currentratio",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -29,6 +31,8 @@
       "description": "kind=delivery_projection. Filing date of the ARQ values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_datekey.arq_datekey",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -52,6 +56,8 @@
       "description": "Debt to Equity (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_de.arq_de",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -75,6 +81,8 @@
       "description": "EBIT (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_ebit.arq_ebit",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -98,6 +106,8 @@
       "description": "EBITDA (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_ebitda.arq_ebitda",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -121,6 +131,8 @@
       "description": "EBITDA Margin (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_ebitdamargin.arq_ebitdamargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -144,6 +156,8 @@
       "description": "ChartMill s_epsaQ2: YoY EPS acceleration (2 consecutive increases); NULL if incomplete",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_eps_acceleration_q2.arq_eps_acceleration_q2",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -167,6 +181,8 @@
       "description": "ChartMill s_epsaQ3: YoY EPS acceleration (3 consecutive increases); NULL if incomplete",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_eps_acceleration_q3.arq_eps_acceleration_q3",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -190,6 +206,8 @@
       "description": "EPS acceleration QoQ (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_eps_acceleration_qoq.arq_eps_acceleration_qoq",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -213,6 +231,8 @@
       "description": "QoQ EPS growth (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_eps_growth_qoq.arq_eps_growth_qoq",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -236,6 +256,8 @@
       "description": "YoY EPS growth (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_eps_growth_yoy.arq_eps_growth_yoy",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -259,6 +281,8 @@
       "description": "Diluted EPS (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_epsdil.arq_epsdil",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -282,6 +306,8 @@
       "description": "Free Cash Flow (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_fcf.arq_fcf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -305,6 +331,8 @@
       "description": "YoY FCF growth (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_fcf_growth_yoy.arq_fcf_growth_yoy",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -328,6 +356,8 @@
       "description": "kind=delivery_projection. How many filings of the current ARQ period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_filings.arq_filings",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -351,6 +381,8 @@
       "description": "Gross Profit (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_gp.arq_gp",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -374,6 +406,8 @@
       "description": "Gross Margin (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_grossmargin.arq_grossmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -397,6 +431,8 @@
       "description": "Net Income Common (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_netinccmn.arq_netinccmn",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -420,6 +456,8 @@
       "description": "YoY net income growth (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_netincome_growth_yoy.arq_netincome_growth_yoy",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -443,6 +481,8 @@
       "description": "Net Margin (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_netmargin.arq_netmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -466,6 +506,8 @@
       "description": "ChartMill s_pmiQ2: ARQ net-margin up 2 consecutive quarters; NULL if incomplete",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_pmi_up_q2.arq_pmi_up_q2",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -489,6 +531,8 @@
       "description": "ChartMill s_pmiQ3: ARQ net-margin up 3 consecutive quarters; NULL if incomplete",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_pmi_up_q3.arq_pmi_up_q3",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -512,6 +556,8 @@
       "description": "Revenue (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue.arq_revenue",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -535,6 +581,8 @@
       "description": "ChartMill s_revaQ2: YoY revenue acceleration (2 consecutive increases); NULL if incomplete",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue_acceleration_q2.arq_revenue_acceleration_q2",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -558,6 +606,8 @@
       "description": "ChartMill s_revaQ3: YoY revenue acceleration (3 consecutive increases); NULL if incomplete",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue_acceleration_q3.arq_revenue_acceleration_q3",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -581,6 +631,8 @@
       "description": "Revenue acceleration QoQ (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue_acceleration_qoq.arq_revenue_acceleration_qoq",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -604,6 +656,8 @@
       "description": "QoQ revenue growth (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue_growth_qoq.arq_revenue_growth_qoq",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -627,6 +681,8 @@
       "description": "YoY revenue growth (ARQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.arq_revenue_growth_yoy.arq_revenue_growth_yoy",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -650,6 +706,8 @@
       "description": "CapEx (ART)",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex.art_capex",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -673,6 +731,8 @@
       "description": "abs(capex) ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_abs.art_capex_abs",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -696,6 +756,8 @@
       "description": "CapEx/DA ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_da.art_capex_to_da",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -719,6 +781,8 @@
       "description": "CapEx/OCF ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_ocf.art_capex_to_ocf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -742,6 +806,8 @@
       "description": "Industry rank ART CapEx/OCF",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_ocf_industry_rank.art_capex_to_ocf_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -765,6 +831,8 @@
       "description": "Sector rank ART CapEx/OCF",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_ocf_sector_rank.art_capex_to_ocf_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -788,6 +856,8 @@
       "description": "CapEx vs 5y ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_vs_5y.art_capex_vs_5y",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -811,6 +881,8 @@
       "description": "CapEx YoY ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_yoy_growth.art_capex_yoy_growth",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -834,6 +906,8 @@
       "description": "Cash posture ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_cash_posture.art_cash_posture",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -857,6 +931,8 @@
       "description": "ART vs MRT cash_posture disagree",
       "id": "sigmarail.field.screener_fundamentals_daily.art_cash_posture_disagree.art_cash_posture_disagree",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -880,6 +956,8 @@
       "description": "kind=delivery_projection. Filing date of the ART values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_datekey.art_datekey",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -903,6 +981,8 @@
       "description": "Depreciation/Amortization (ART)",
       "id": "sigmarail.field.screener_fundamentals_daily.art_depamor.art_depamor",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -926,6 +1006,8 @@
       "description": "Free Cash Flow (ART)",
       "id": "sigmarail.field.screener_fundamentals_daily.art_fcf.art_fcf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -949,6 +1031,8 @@
       "description": "FCF margin ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_fcf_margin.art_fcf_margin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -972,6 +1056,8 @@
       "description": "FCF recon gap ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_fcf_recon_gap.art_fcf_recon_gap",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -995,6 +1081,8 @@
       "description": "FCF/OCF ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_fcf_to_ocf.art_fcf_to_ocf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1018,6 +1106,8 @@
       "description": "kind=delivery_projection. How many filings of the current ART period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_filings.art_filings",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1041,6 +1131,8 @@
       "description": "FXUSD (ART)",
       "id": "sigmarail.field.screener_fundamentals_daily.art_fxusd.art_fxusd",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1064,6 +1156,8 @@
       "description": "Net Cash Flow from Operations (ART)",
       "id": "sigmarail.field.screener_fundamentals_daily.art_ncfo.art_ncfo",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1087,6 +1181,8 @@
       "description": "OCF margin ART",
       "id": "sigmarail.field.screener_fundamentals_daily.art_ocf_margin.art_ocf_margin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1110,6 +1206,8 @@
       "description": "Revenue (ART)",
       "id": "sigmarail.field.screener_fundamentals_daily.art_revenue.art_revenue",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1133,6 +1231,8 @@
       "description": "ROIC (ART)",
       "id": "sigmarail.field.screener_fundamentals_daily.art_roic.art_roic",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1156,6 +1256,8 @@
       "description": "Current Ratio (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_currentratio.ary_currentratio",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1179,6 +1281,8 @@
       "description": "kind=delivery_projection. Filing date of the ARY values in use on this session: the latest known filing of the current period (ADR 0105 rule 4). Unknown with no known filing.",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_datekey.ary_datekey",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1202,6 +1306,8 @@
       "description": "Debt to Equity (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_de.ary_de",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1225,6 +1331,8 @@
       "description": "Dividends Per Share (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_dps.ary_dps",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1248,6 +1356,8 @@
       "description": "EBIT (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_ebit.ary_ebit",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1271,6 +1381,8 @@
       "description": "EBITDA (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_ebitda.ary_ebitda",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1294,6 +1406,8 @@
       "description": "EBITDA Margin (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_ebitdamargin.ary_ebitdamargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1317,6 +1431,8 @@
       "description": "Industry rank ARY EBITDA margin",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_ebitdamargin_industry_rank.ary_ebitdamargin_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1340,6 +1456,8 @@
       "description": "Sector rank ARY EBITDA margin",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_ebitdamargin_sector_rank.ary_ebitdamargin_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1363,6 +1481,8 @@
       "description": "EPS acceleration FY (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_eps_acceleration_fy.ary_eps_acceleration_fy",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1386,6 +1506,8 @@
       "description": "3y EPS CAGR (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_eps_growth_3y_cagr.ary_eps_growth_3y_cagr",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1409,6 +1531,8 @@
       "description": "YoY EPS growth (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_eps_growth_yoy.ary_eps_growth_yoy",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1432,6 +1556,8 @@
       "description": "Diluted EPS (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_epsdil.ary_epsdil",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1455,6 +1581,8 @@
       "description": "Free Cash Flow (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_fcf.ary_fcf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1478,6 +1606,8 @@
       "description": "kind=delivery_projection. How many filings of the current ARY period were known on this session (ADR 0105 rule 4). Unknown with no known filing.",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_filings.ary_filings",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1501,6 +1631,8 @@
       "description": "Gross Profit (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_gp.ary_gp",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1524,6 +1656,8 @@
       "description": "Gross Margin (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_grossmargin.ary_grossmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1547,6 +1681,8 @@
       "description": "Net Income Common (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_netinccmn.ary_netinccmn",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1570,6 +1706,8 @@
       "description": "Net Margin (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_netmargin.ary_netmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1593,6 +1731,8 @@
       "description": "Industry rank ARY net margin",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_netmargin_industry_rank.ary_netmargin_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1616,6 +1756,8 @@
       "description": "Sector rank ARY net margin",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_netmargin_sector_rank.ary_netmargin_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1639,6 +1781,8 @@
       "description": "Revenue (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue.ary_revenue",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1662,6 +1806,8 @@
       "description": "Revenue acceleration FY (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue_acceleration_fy.ary_revenue_acceleration_fy",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1685,6 +1831,8 @@
       "description": "3y revenue CAGR (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue_growth_3y_cagr.ary_revenue_growth_3y_cagr",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1708,6 +1856,8 @@
       "description": "YoY revenue growth (ARY)",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue_yoy_growth.ary_revenue_yoy_growth",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1731,6 +1881,8 @@
       "description": "Industry rank ARY revenue YoY",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue_yoy_growth_industry_rank.ary_revenue_yoy_growth_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1754,6 +1906,8 @@
       "description": "Sector rank ARY revenue YoY",
       "id": "sigmarail.field.screener_fundamentals_daily.ary_revenue_yoy_growth_sector_rank.ary_revenue_yoy_growth_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1795,6 +1949,8 @@
       "description": "Company name",
       "id": "sigmarail.field.screener_fundamentals_daily.company_name.company_name",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1818,6 +1974,8 @@
       "description": "Trading date",
       "id": "sigmarail.field.screener_fundamentals_daily.date.date",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1841,6 +1999,8 @@
       "description": "Industry",
       "id": "sigmarail.field.screener_fundamentals_daily.industry.industry",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1882,6 +2042,8 @@
       "description": "Current Ratio (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_currentratio.mrq_currentratio",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1905,6 +2067,8 @@
       "description": "Debt to Equity (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_de.mrq_de",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1928,6 +2092,8 @@
       "description": "EBIT (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebit.mrq_ebit",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1951,6 +2117,8 @@
       "description": "EBITDA (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebitda.mrq_ebitda",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1974,6 +2142,8 @@
       "description": "EBITDA Margin (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebitdamargin.mrq_ebitdamargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -1997,6 +2167,8 @@
       "description": "Industry rank MRQ EBITDA margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebitdamargin_industry_rank.mrq_ebitdamargin_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2020,6 +2192,8 @@
       "description": "Sector rank MRQ EBITDA margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_ebitdamargin_sector_rank.mrq_ebitdamargin_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2043,6 +2217,8 @@
       "description": "Diluted EPS (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_epsdil.mrq_epsdil",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2066,6 +2242,8 @@
       "description": "Free Cash Flow (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_fcf.mrq_fcf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2089,6 +2267,8 @@
       "description": "Gross Profit (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_gp.mrq_gp",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2112,6 +2292,8 @@
       "description": "Gross Margin (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_grossmargin.mrq_grossmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2135,6 +2317,8 @@
       "description": "Industry rank MRQ gross margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_grossmargin_industry_rank.mrq_grossmargin_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2158,6 +2342,8 @@
       "description": "Sector rank MRQ gross margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_grossmargin_sector_rank.mrq_grossmargin_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2181,6 +2367,8 @@
       "description": "Net Income Common (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_netinccmn.mrq_netinccmn",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2204,6 +2392,8 @@
       "description": "Net Margin (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_netmargin.mrq_netmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2227,6 +2417,8 @@
       "description": "Industry rank MRQ net margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_netmargin_industry_rank.mrq_netmargin_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2250,6 +2442,8 @@
       "description": "Sector rank MRQ net margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_netmargin_sector_rank.mrq_netmargin_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2273,6 +2467,8 @@
       "description": "Revenue (MRQ)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrq_revenue.mrq_revenue",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2296,6 +2492,8 @@
       "description": "Average Assets (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_assetsavg.mrt_assetsavg",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2319,6 +2517,8 @@
       "description": "CapEx (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex.mrt_capex",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2342,6 +2542,8 @@
       "description": "abs(capex) TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_abs.mrt_capex_abs",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2365,6 +2567,8 @@
       "description": "CapEx/DA TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_da.mrt_capex_to_da",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2388,6 +2592,8 @@
       "description": "CapEx/OCF TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_ocf.mrt_capex_to_ocf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2411,6 +2617,8 @@
       "description": "Industry rank CapEx/OCF",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank.mrt_capex_to_ocf_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2434,6 +2642,8 @@
       "description": "Sector rank CapEx/OCF",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank.mrt_capex_to_ocf_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2457,6 +2667,8 @@
       "description": "CapEx vs 5y avg TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_vs_5y.mrt_capex_vs_5y",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2480,6 +2692,8 @@
       "description": "CapEx YoY TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_yoy_growth.mrt_capex_yoy_growth",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2503,6 +2717,8 @@
       "description": "Cash posture TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_cash_posture.mrt_cash_posture",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2526,6 +2742,8 @@
       "description": "Current Ratio (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_currentratio.mrt_currentratio",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2549,6 +2767,8 @@
       "description": "Debt to Equity (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_de.mrt_de",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2572,6 +2792,8 @@
       "description": "Depreciation/Amortization (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_depamor.mrt_depamor",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2595,6 +2817,8 @@
       "description": "EBIT (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebit.mrt_ebit",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2618,6 +2842,8 @@
       "description": "EBITDA (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebitda.mrt_ebitda",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2641,6 +2867,8 @@
       "description": "Diluted EPS (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_epsdil.mrt_epsdil",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2664,6 +2892,8 @@
       "description": "Average Equity (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_equityavg.mrt_equityavg",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2687,6 +2917,8 @@
       "description": "Free Cash Flow (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf.mrt_fcf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2710,6 +2942,8 @@
       "description": "FCF margin TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf_margin.mrt_fcf_margin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2733,6 +2967,8 @@
       "description": "FCF recon gap TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf_recon_gap.mrt_fcf_recon_gap",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2756,6 +2992,8 @@
       "description": "FCF/OCF TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf_to_ocf.mrt_fcf_to_ocf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2779,6 +3017,8 @@
       "description": "FXUSD (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_fxusd.mrt_fxusd",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2802,6 +3042,8 @@
       "description": "Gross Profit (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_gp.mrt_gp",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2825,6 +3067,8 @@
       "description": "Gross Margin (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2848,6 +3092,8 @@
       "description": "Average Invested Capital (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_invcapavg.mrt_invcapavg",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2871,6 +3117,8 @@
       "description": "Net Cash Flow from Operations (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_ncfo.mrt_ncfo",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2894,6 +3142,8 @@
       "description": "Net Income Common (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_netinccmn.mrt_netinccmn",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2917,6 +3167,8 @@
       "description": "Net Margin (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_netmargin.mrt_netmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2940,6 +3192,8 @@
       "description": "OCF margin TTM",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_ocf_margin.mrt_ocf_margin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2963,6 +3217,8 @@
       "description": "Revenue (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_revenue.mrt_revenue",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -2986,6 +3242,8 @@
       "description": "Return on Assets (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa.mrt_roa",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3009,6 +3267,8 @@
       "description": "Industry rank TTM ROA",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_industry_rank.mrt_roa_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3032,6 +3292,8 @@
       "description": "Sector rank TTM ROA",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_sector_rank.mrt_roa_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3055,6 +3317,8 @@
       "description": "YoY ROA growth (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_yoy_growth.mrt_roa_yoy_growth",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3078,6 +3342,8 @@
       "description": "Return on Equity (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe.mrt_roe",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3101,6 +3367,8 @@
       "description": "Industry rank TTM ROE",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_industry_rank.mrt_roe_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3124,6 +3392,8 @@
       "description": "Sector rank TTM ROE",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_sector_rank.mrt_roe_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3147,6 +3417,8 @@
       "description": "YoY ROE growth (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_yoy_growth.mrt_roe_yoy_growth",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3170,6 +3442,8 @@
       "description": "Return on Invested Capital (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic.mrt_roic",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3193,6 +3467,8 @@
       "description": "Industry rank TTM ROIC",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_industry_rank.mrt_roic_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3216,6 +3492,8 @@
       "description": "Sector rank TTM ROIC",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_sector_rank.mrt_roic_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3239,6 +3517,8 @@
       "description": "YoY ROIC growth (TTM)",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_yoy_growth.mrt_roic_yoy_growth",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3262,6 +3542,8 @@
       "description": "Dividends Per Share (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_dps.mry_dps",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3285,6 +3567,8 @@
       "description": "EBIT (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_ebit.mry_ebit",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3308,6 +3592,8 @@
       "description": "EBITDA (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_ebitda.mry_ebitda",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3331,6 +3617,8 @@
       "description": "EBITDA Margin (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_ebitdamargin.mry_ebitdamargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3354,6 +3642,8 @@
       "description": "Industry rank MRY EBITDA margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_ebitdamargin_industry_rank.mry_ebitdamargin_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3377,6 +3667,8 @@
       "description": "Sector rank MRY EBITDA margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_ebitdamargin_sector_rank.mry_ebitdamargin_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3400,6 +3692,8 @@
       "description": "Diluted EPS (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_epsdil.mry_epsdil",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3423,6 +3717,8 @@
       "description": "Free Cash Flow (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_fcf.mry_fcf",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3446,6 +3742,8 @@
       "description": "Gross Profit (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_gp.mry_gp",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3469,6 +3767,8 @@
       "description": "Gross Margin (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_grossmargin.mry_grossmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3492,6 +3792,8 @@
       "description": "Net Income Common (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_netinccmn.mry_netinccmn",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3515,6 +3817,8 @@
       "description": "Net Margin (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_netmargin.mry_netmargin",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3538,6 +3842,8 @@
       "description": "Industry rank MRY net margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_netmargin_industry_rank.mry_netmargin_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3561,6 +3867,8 @@
       "description": "Sector rank MRY net margin",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_netmargin_sector_rank.mry_netmargin_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3584,6 +3892,8 @@
       "description": "Revenue (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_revenue.mry_revenue",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3607,6 +3917,8 @@
       "description": "YoY revenue growth (MRY)",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_revenue_yoy_growth.mry_revenue_yoy_growth",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3630,6 +3942,8 @@
       "description": "Industry rank MRY revenue YoY",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_revenue_yoy_growth_industry_rank.mry_revenue_yoy_growth_industry_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3653,6 +3967,8 @@
       "description": "Sector rank MRY revenue YoY",
       "id": "sigmarail.field.screener_fundamentals_daily.mry_revenue_yoy_growth_sector_rank.mry_revenue_yoy_growth_sector_rank",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3676,6 +3992,8 @@
       "description": "Sector",
       "id": "sigmarail.field.screener_fundamentals_daily.sector.sector",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -3699,6 +4017,8 @@
       "description": "Stock ticker symbol",
       "id": "sigmarail.field.screener_fundamentals_daily.ticker.ticker",
       "lineage_roots": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",

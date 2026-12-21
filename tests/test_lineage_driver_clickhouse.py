@@ -19,10 +19,13 @@ from time import sleep as real_sleep  # bound before the no_waits fixture replac
 import pytest
 
 from sigmarail import fingerprints as fpm
+from sigmarail import gate_rekey
 from sigmarail import lineage
+from sigmarail import ticker_gate
 from sigmarail.lineage_audit import audit
 from sigmarail.populate import CHUNK_SIZE_LADDER as LADDER
 from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import install_gate
 
 pytestmark = pytest.mark.integration
 
@@ -63,7 +66,7 @@ def _view_specs():
 
 
 def _create_database(admin, database, views):
-    """An empty database with the sources' and targets' tables, build_state and the views."""
+    """An empty database with the sources' and targets' tables, build_state, the gate and the views."""
     from sigmarail.config import get_schema_files
     from sigmarail.sql_script import split_sql_statements
 
@@ -76,6 +79,7 @@ def _create_database(admin, database, views):
         schema = next(path for path in get_schema_files() if path.name == name)
         for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
             client.command(statement)
+    install_gate(client, actions_from=SOURCE_DB)  # every target takes its tickers from the gate (ADR 0135)
     for name, ddl in views.items():
         client.command(f"DROP VIEW IF EXISTS {name}")
         client.command(ddl)
@@ -117,6 +121,7 @@ def _populator(client, today=TODAY, hook=None, bodies=None):
     pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None  # keep the isolated client
     pop._refresh_screens = lambda: None  # no stored screens in this database
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     pop._lineage_today = today
     if hook is not None:
         pop._lineage_hook = hook
@@ -198,6 +203,8 @@ def db(chain):
         client.command(f"DROP VIEW IF EXISTS {name}")
         client.command(ddl)
     _copy(admin, BASE_DB, DB, SOURCES + TARGETS + ("build_state",))
+    _copy(admin, SOURCE_DB, DB, ("actions",))  # the gate's actions, as the baseline was built on
+    ticker_gate.write_gate(client)  # the stored gate, as the baseline's run wrote it (ADR 0135 rule 12)
     return chain
 
 
@@ -223,13 +230,13 @@ def _date_diff(client, table):
 def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     """Every target equals a full rebuild of the same sources, and the audit passes.
 
-    A full rebuild depends only on the sources and the views, so tests that end on the same
-    sources share its fingerprints.
+    A full rebuild depends only on the sources, the gate's actions and the views, so tests that
+    end on the same rows share its fingerprints.
     """
     admin, client = chain["admin"], chain["client"]
     views = views or chain["views"]
     sources = []
-    for table in SOURCES:
+    for table in SOURCES + ("actions",):
         rows = fpm.piece_fingerprints(client, fpm.table_fingerprint_query(client, table, "table"))
         sources.append(next(iter(rows.values()))[0] if rows else None)
     key = (tuple(sources), tuple(sorted(views.items())))
@@ -238,7 +245,7 @@ def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     if _FRESH["key"] != key:
         fresh = _create_database(admin, FRESH_DB, views)
         try:
-            _copy(admin, DB, FRESH_DB, SOURCES)
+            _copy(admin, DB, FRESH_DB, SOURCES + ("actions",))
             _run(fresh, bodies=bodies, today=today)
             _FRESH.update(key=key, fingerprints=_fingerprints(fresh))
             differ = {t: _date_diff(client, t) for t in TARGETS if ours[t] != _FRESH["fingerprints"][t]}
@@ -465,7 +472,14 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     ticker, _, _ = _restated_ticker(client)
     renamed = f"{ticker}NEW"
     # The membership table is a source here: its rows carry the ticker the company's prices carry
-    # (ADR 0130 decision 1), so a rename moves them with sep and tickers.
+    # (ADR 0130 decision 1), so a rename moves them with sep and tickers. Its actions stay under
+    # the old symbol: nothing rewrites them (the load and the rename detection only read actions,
+    # whose key includes the ticker).
+    pieces = ("SELECT groupArray((period_start, period_end, fp)) FROM (SELECT period_start, period_end, fp "
+              "FROM build_state FINAL WHERE `table` = {s:String} AND ticker = {t:String} ORDER BY period_start)")
+    actions = _one(client, "SELECT count() FROM actions FINAL WHERE ticker = {t:String}", t=ticker)
+    assert actions > 0, "the ticker has actions"
+    built = {table: _one(client, pieces, s=table, t=ticker) for table in TICKER_TARGETS}
     for table in ("sep", "tickers", "sp500_membership_periods"):
         client.command(
             # Filter in a subquery: in the outer WHERE, `ticker` would mean the REPLACE alias.
@@ -479,7 +493,527 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     for table in TICKER_TARGETS + ("broad_market_constituents",):
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=renamed) > 0, table
-    assert _one(client, "SELECT count() FROM build_state FINAL WHERE ticker = {t:String}", t=ticker) == 0
+    assert _one(client, "SELECT count() FROM actions FINAL WHERE ticker = {t:String}", t=ticker) == actions
+    assert _one(client, "SELECT count() FROM actions WHERE ticker = {t:String}", t=renamed) == 0
+    # The old symbol's actions keep its pieces expected, so they are not orphans: each target
+    # piece is written again with no rows and keeps its state row. Only the state of the moved
+    # sources goes.
+    recorded = _one(client, "SELECT arraySort(groupUniqArray(`table`)) FROM build_state FINAL WHERE ticker = {t:String}",
+                    t=ticker)
+    assert recorded == sorted(("actions",) + TICKER_TARGETS)
+    empty = lineage.empty_fingerprint(client)
+    for table in TICKER_TARGETS:
+        before, after = built[table], _one(client, pieces, s=table, t=ticker)
+        assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
+        assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")
+        assert after == [(start, end, empty) for start, end, _ in before], table
+    _assert_matches_fresh(db)
+
+
+# --- the ticker gate (ADR 0135 rule 11) --------------------------------------------------------
+
+
+def _action(client, ticker, day, action):
+    client.command(
+        "INSERT INTO actions (date, action, ticker, name) SELECT {d:Date}, {a:String}, {t:String}, 'synthetic'",
+        parameters={"d": day, "a": action, "t": ticker},
+    )
+
+
+def _window(client, ticker):
+    """The ticker's shell windows in the gate, as (shell_from, admitted_from) rows."""
+    rows = client.query(
+        "SELECT DISTINCT shell_from, admitted_from FROM admitted_tickers "
+        "WHERE ticker = {t:String} AND shell_from IS NOT NULL", parameters={"t": ticker},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+def _shell_pieces(client, kind):
+    """The stored shell-day pieces of one kind, as (ticker, period_start, period_end, fp) rows."""
+    rows = client.query(
+        "SELECT ticker, period_start, period_end, fp FROM build_state FINAL "
+        "WHERE `table` = 'admitted_tickers' AND kind = {k:String} ORDER BY ticker, period_start",
+        parameters={"k": kind},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+GATED = TICKER_TARGETS + ("broad_market_constituents",)
+
+
+def _rows_in(client, table, ticker, start, end):
+    """The ticker's rows of a gated table dated in [start, end), as a reader sees them."""
+    final = "" if table == "broad_market_constituents" else " FINAL"  # a plain MergeTree has no FINAL
+    return _one(
+        client,
+        f"SELECT count() FROM {table}{final} WHERE ticker = {{t:String}} AND date >= {{a:Date}} AND date < {{b:Date}}",
+        t=ticker, a=start, b=end,
+    )
+
+
+def _shell_end(table, merger):
+    """The first date a table may carry once the window ends at ``merger``.
+
+    A weekly row is dated its week's Monday, so the merger's week keeps one row, built from the
+    days from the merger on; every other table starts on the merger's day.
+    """
+    return merger - timedelta(days=merger.weekday()) if table == "weekly_metrics" else merger
+
+
+def _assert_no_shell_rows(client, ticker, first, merger, last):
+    for table in GATED:
+        assert _rows_in(client, table, ticker, first, _shell_end(table, merger)) == 0, (table, "shell rows")
+        assert _rows_in(client, table, ticker, merger, last + timedelta(days=1)) > 0, table
+    monday = _shell_end("weekly_metrics", merger)
+    assert monday < merger and _rows_in(client, "weekly_metrics", ticker, monday, merger) == 1, "the merger's week"
+
+
+def _listed_then_merged(client):
+    """A ticker listed on its first day, built, whose merger row then loads in the next year piece.
+
+    Returns (ticker, first, merger, last, the merger run's recorder).
+    """
+    ticker, first, last = _restated_ticker(client)
+    merger = date(first.year + 1, 6, 15)
+    year = lambda y: (date(y, 1, 1), date(y, 12, 31))  # noqa: E731
+    assert fpm.piece_period(first, TODAY) == year(first.year), "the first day is in a year piece"
+    assert fpm.piece_period(merger, TODAY) == year(first.year + 1), "the merger is in the next year piece"
+    assert _window(client, ticker) == [], "the baseline has no shell window for the ticker"
+
+    _action(client, ticker, first, "listed")
+    _run(client)
+    assert _window(client, ticker) == [], "a listing alone opens no window"
+    for table in GATED:
+        assert _rows_in(client, table, ticker, first, merger) > 0, (table, "built")
+
+    _action(client, ticker, merger, "spacmerger")
+    _populator(client).fingerprint_sources(today=TODAY)
+    recorder = _run(client)
+    assert _window(client, ticker) == [(first, merger)]
+    return ticker, first, merger, last, recorder
+
+
+def test_a_merger_action_loaded_later_removes_the_earlier_shell_months(db):
+    """The merger row lands in a later piece than the listing: the months between them, built
+    while the ticker had no window, are rebuilt without their rows (ADR 0135 rule 11)."""
+    client = db["client"]
+    ticker, first, merger, last, recorder = _listed_then_merged(client)
+
+    _assert_no_shell_rows(client, ticker, first, merger, last)
+    for target in TICKER_TARGETS:
+        chunks = recorder.of(target)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+    assert min(c.start for c in recorder.of("daily_prices")) == date(first.year, 1, 1), "from the listing's piece"
+    # The shell days are recorded as pieces: the ticker's two years, and one piece per day.
+    periods = [(ticker, date(y, 1, 1), date(y, 12, 31)) for y in (first.year, merger.year)]
+    assert [row[:3] for row in _shell_pieces(client, "ticker_period")] == periods
+    days = [first + timedelta(days=n) for n in range((merger - first).days)]
+    assert [row[:3] for row in _shell_pieces(client, "date")] == [("", day, day) for day in days]
+    _assert_matches_fresh(db)
+    # The audit, which that check ran, leaves the shell-day pieces: no run built them.
+    assert [row[:3] for row in _shell_pieces(client, "ticker_period")] == periods
+
+
+def test_a_piece_recorded_before_the_input_reads_as_having_no_shell_days(db):
+    """State written before rule 11 has no shell-day entry: nothing is stale for that, and a
+    window set later still rebuilds the pieces it covers (ADR 0135 rule 11)."""
+    client = db["client"]
+    with_entry = ("SELECT count() FROM build_state FINAL WHERE `table` IN {tables:Array(String)} "
+                  "AND mapContains(input_fp, 'admitted_tickers')")
+    readers = ["broad_market_constituents", "daily_metrics", "daily_prices", "weekly_metrics"]
+    others = ["broad_market_breadth", "daily_metrics_derived", "daily_price_sequence"]
+    assert sorted(readers + others) == sorted(TARGETS)
+    built = ("SELECT count() FROM build_state FINAL WHERE `table` IN {tables:Array(String)} "
+             "AND notEmpty(mapKeys(input_fp))")  # a target's pieces as a run wrote them, not as a source
+    assert _one(client, with_entry, tables=readers) == _one(client, built, tables=readers) > 0, (
+        "every piece of a gate reader records the input"
+    )
+    assert _one(client, with_entry, tables=others) == 0, "a view that does not read the gate has no such input"
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        "input_fp, build_id) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        "mapFilter((k, v) -> k != 'admitted_tickers', input_fp), build_id FROM build_state FINAL "
+        "WHERE mapContains(input_fp, 'admitted_tickers')"
+    )
+    assert _one(client, with_entry, tables=readers) == 0
+    assert _stale(client) == {}, "no shell days, so no piece is stale for the missing entry"
+
+    ticker, first, merger, last, recorder = _listed_then_merged(client)
+    _assert_no_shell_rows(client, ticker, first, merger, last)
+    for target in TICKER_TARGETS:
+        chunks = recorder.of(target)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+    _assert_matches_fresh(db)
+
+
+def test_an_ordinary_action_changes_no_shell_day(db):
+    """A dividend inside and after the window leaves the shell-day pieces as they were, so
+    nothing is rebuilt through them (ADR 0135 rule 11)."""
+    client = db["client"]
+    ticker, first, merger, last, _ = _listed_then_merged(client)
+    by_ticker, by_date = _shell_pieces(client, "ticker_period"), _shell_pieces(client, "date")
+    assert len(by_ticker) == 2 and len(by_date) == (merger - first).days
+
+    _action(client, ticker, first + timedelta(days=40), "dividend")
+    _action(client, ticker, merger + timedelta(days=40), "dividend")
+    _populator(client).fingerprint_sources(today=TODAY)
+    assert _shell_pieces(client, "ticker_period") == by_ticker
+    assert _shell_pieces(client, "date") == by_date
+    causes = {cause for counts in _stale(client).values() for cause in counts}
+    assert "input:admitted_tickers" not in causes, causes
+    _run(client)
+    assert _shell_pieces(client, "ticker_period") == by_ticker
+    assert _window(client, ticker) == [(first, merger)]
+    _assert_matches_fresh(db)
+
+
+def test_a_category_change_to_a_held_out_kind_empties_the_tickers_whole_history(db):
+    """The ticker list has one piece per ticker, read without a window (ADR 0068 rule 4): a
+    category the gate holds out rebuilds every piece of the ticker, written empty."""
+    client = db["client"]
+    ticker, _, _ = _restated_ticker(client)
+    pieces = ("SELECT groupArray((period_start, period_end, fp)) FROM (SELECT period_start, period_end, fp "
+              "FROM build_state FINAL WHERE `table` = {s:String} AND ticker = {t:String} ORDER BY period_start)")
+    built = {table: _one(client, pieces, s=table, t=ticker) for table in TICKER_TARGETS}
+    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 1
+    _to_warrant(client, ticker)
+    held_out = "SELECT count() FROM admitted_tickers_definition WHERE ticker = {t:String}"
+    assert _one(client, held_out, t=ticker) == 0, "held out"
+
+    recorder = _run(client)
+    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 0, "held out"
+    for table in GATED:
+        assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
+    empty = lineage.empty_fingerprint(client)
+    for table in TICKER_TARGETS:
+        chunks = recorder.of(table)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{table} rebuilds only {ticker}"
+        before, after = built[table], _one(client, pieces, s=table, t=ticker)
+        assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
+        assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")
+        assert after == [(start, end, empty) for start, end, _ in before], table
+    _assert_matches_fresh(db)
+
+
+# --- the stored gate (ADR 0135 rule 12) -----------------------------------------------------------
+
+#: Rows stored, rows the definition gives now, rows only stored, rows only defined.
+_GATE_ROWS = (
+    "SELECT (SELECT count() FROM admitted_tickers), (SELECT count() FROM admitted_tickers_definition), "
+    "(SELECT count() FROM (SELECT * FROM admitted_tickers EXCEPT SELECT * FROM admitted_tickers_definition)), "
+    "(SELECT count() FROM (SELECT * FROM admitted_tickers_definition EXCEPT SELECT * FROM admitted_tickers))"
+)
+
+
+def _gate_rows(client):
+    return tuple(client.query(_GATE_ROWS).result_rows[0])
+
+
+def _stored(client, ticker):
+    """The ticker's stored gate rows, as (security_type, shell_from, admitted_from)."""
+    rows = client.query(
+        "SELECT security_type, shell_from, admitted_from FROM admitted_tickers WHERE ticker = {t:String}",
+        parameters={"t": ticker},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+def _category(client, ticker):
+    return _one(client, "SELECT category FROM tickers FINAL WHERE ticker = {t:String} "
+                        "AND `table` IN ('SEP', 'stocks')", t=ticker)
+
+
+def _to_warrant(client, ticker):
+    client.command(
+        "INSERT INTO tickers SELECT * REPLACE ('Domestic Common Stock Warrant' AS category, lastupdated + INTERVAL 1 DAY AS lastupdated) "
+        "FROM (SELECT * FROM tickers FINAL WHERE ticker = {t:String})", parameters={"t": ticker},
+    )
+
+
+def _change_category(client, ticker, first):
+    """The ticker's category becomes a warrant's: one row leaves the gate."""
+    _to_warrant(client, ticker)
+    return 1, []
+
+
+def _add_spacmerger(client, ticker, first):
+    """A listing and, a year and a half later, a merger: the ticker stays, with a shell window."""
+    merger = date(first.year + 1, 6, 15)
+    _action(client, ticker, first, "listed")
+    _action(client, ticker, merger, "spacmerger")
+    return 0, [("common_stock", first, merger)]
+
+
+def _add_mapping_version(client, ticker, first):
+    """Version 3: version 2, with the ticker's category held out. Every ticker of it leaves."""
+    category = _category(client, ticker)
+    client.command(
+        "INSERT INTO security_type_map (mapping_version, match_on, value, security_type, admitted) "
+        "SELECT 3, match_on, value, security_type, if(match_on = 'category' AND value = {c:String}, 0, admitted) "
+        "FROM security_type_map FINAL WHERE mapping_version = 2", parameters={"c": category},
+    )
+    held_out = _one(
+        client,
+        "SELECT count() FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds') "
+        "AND category = {c:String} AND toFloat64OrZero(siccode) != 6770", c=category,
+    )
+    return held_out, []
+
+
+@pytest.fixture
+def mapping_version_2(chain):
+    """Removes a mapping version a test added, so the next test's gate is version 2's again."""
+    yield
+    chain["client"].command(
+        "ALTER TABLE security_type_map DELETE WHERE mapping_version > 2 SETTINGS mutations_sync = 2")
+    ticker_gate.write_gate(chain["client"])
+
+
+@pytest.mark.parametrize("change", [_change_category, _add_spacmerger, _add_mapping_version],
+                         ids=["category", "spacmerger", "mapping_version"])
+def test_a_run_writes_the_gate_from_its_sources_before_it_reads_it(db, mapping_version_2, change):
+    """Rule 12 (b): the stored rows are built, a source of the gate changes, and the next run's
+    rows follow the change. A run that read the rows stored before it would leave them here."""
+    client = db["client"]
+    ticker, first, _ = _restated_ticker(client)
+    built = _gate_rows(client)
+    admitted = built[0]
+    assert built == (admitted, admitted, 0, 0) and admitted > 1, "the baseline's stored gate is its definition"
+    assert _stored(client, ticker) == [("common_stock", None, None)]
+    assert _one(client, "SELECT engine FROM system.tables WHERE database = currentDatabase() "
+                        "AND name = 'admitted_tickers'") == "MergeTree"
+
+    leaving, after = change(client, ticker, first)
+    assert leaving >= 1 or after, "the change moves the gate"
+    assert _stored(client, ticker) == [("common_stock", None, None)], "stored rows wait for a run"
+    stale = _gate_rows(client)
+    assert stale[:2] == (admitted, admitted - leaving) and stale[2] >= 1, "the definition moved, the stored rows did not"
+
+    _run(client)
+    assert _gate_rows(client) == (admitted - leaving, admitted - leaving, 0, 0)
+    assert _stored(client, ticker) == after
+
+
+# --- the one-off re-key (ADR 0135 rule 12, tests f to i) ---------------------------------------
+
+#: The targets whose view names the gate; daily_metrics_derived is gated through what it reads.
+GATE_READERS = ("daily_prices", "daily_metrics", "weekly_metrics", "broad_market_constituents")
+
+_STATE = ("SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, input_fp, build_id "
+          "FROM build_state FINAL ORDER BY `table`, kind, ticker, period_start, period_end")
+#: Every stored row version: a re-key that writes nothing leaves this as it was.
+_STATE_WRITTEN = "SELECT count(), max(built_at), sum(cityHash64(*)) FROM build_state"
+_HASHES = "SELECT `table`, code_fp, count() FROM build_state FINAL GROUP BY `table`, code_fp ORDER BY `table`, code_fp"
+
+
+def _rows(client, sql):
+    return [tuple(row) for row in client.query(sql).result_rows]
+
+
+def _gate_readers(client):
+    """Each gate reader's (hash before rule 12, hash now), from the views' files."""
+    pop = _populator(client)
+    specs, bodies = pop._get_transform_specs(None), pop._view_bodies()
+    return {
+        node.target: (gate_rekey.old_code_fingerprint(bodies.get(node.spec.view_name) or node.spec.body), node.code_fp)
+        for node in lineage.build_nodes(client, specs, specs, bodies) if node.gated
+    }
+
+
+def _built_before_rule_12(client):
+    """The baseline as a populate before rule 12 recorded it: gate readers' rows at the old hash."""
+    readers = _gate_readers(client)
+    assert set(readers) == set(GATE_READERS), "the gate's readers among this chain's targets"
+    for table, (old, new) in readers.items():
+        assert old != new
+        client.command(
+            "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+            f"input_fp, build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, {old}, "
+            f"input_fp, build_id, addMilliseconds(built_at, 1) FROM build_state FINAL WHERE `table` = '{table}'")
+    return readers
+
+
+def _rekey(client):
+    lines = []
+    return gate_rekey.rekey(_populator(client), log=lines.append), lines
+
+
+def test_the_rekey_rewrites_only_the_code_hash_of_rows_at_the_old_hash_and_a_second_run_nothing(db):
+    """Rule 12 (f), and (h)'s first half: after it a populate finds nothing stale."""
+    client = db["client"]
+    readers = _built_before_rule_12(client)
+    pieces = {table: _one(client, "SELECT count() FROM build_state FINAL WHERE `table` = {s:String}", s=table)
+              for table in GATE_READERS}
+    assert all(n > 0 for n in pieces.values())
+    # daily_metrics also records a row per date, for its by-date readers; the staleness query
+    # reads its per-ticker pieces, and the re-key rewrites both.
+    by_date = _one(client, "SELECT count() FROM build_state FINAL WHERE `table` = 'daily_metrics' AND kind = 'date'")
+    assert by_date > 0
+    read = {**pieces, "daily_metrics": pieces["daily_metrics"] - by_date}
+    assert _stale(client) == {table: {"code": read[table]} for table in GATE_READERS}, "every gated piece reads changed SQL"
+    state = _rows(client, _STATE)
+    others = "SELECT `table`, code_fp, built_at FROM build_state FINAL WHERE `table` NOT IN %(t)s ORDER BY ALL"
+    untouched = client.query(others, parameters={"t": list(GATE_READERS)}).result_rows
+    assert untouched
+
+    results, lines = _rekey(client)
+    assert {r.table: (r.rewritten, r.already, r.left) for r in results} == {t: (pieces[t], 0, 0) for t in GATE_READERS}
+    assert lines[0] == "Re-key of 4 gate readers (ADR 0135 rule 12):"
+    assert sorted(lines[1:]) == sorted(
+        f"  {t}: {pieces[t]:,} rewritten, 0 already at the new hash, 0 left at another hash" for t in GATE_READERS)
+    assert _rows(client, _STATE) == state, "fp, fp_cols, input_fp and build_id are as they were"
+    assert client.query(others, parameters={"t": list(GATE_READERS)}).result_rows == untouched
+    gated = [row for row in _rows(client, _HASHES) if row[0] in GATE_READERS]
+    assert gated == sorted((t, readers[t][1], pieces[t]) for t in GATE_READERS), "every gated row is at the new hash"
+    assert _stale(client) == {}, "nothing stale after the re-key"
+
+    written = _rows(client, _STATE_WRITTEN)
+    again, _ = _rekey(client)
+    assert {r.table: (r.rewritten, r.already, r.left) for r in again} == {t: (0, pieces[t], 0) for t in GATE_READERS}
+    assert _rows(client, _STATE_WRITTEN) == written, "a second run writes nothing"
+
+
+def test_the_rekey_leaves_a_row_at_another_hash_and_reports_it_and_it_stays_stale_by_its_sql(db):
+    """Rule 12 (g): a piece built from other reader SQL keeps its hash and is rebuilt next."""
+    client = db["client"]
+    readers = _built_before_rule_12(client)
+    ticker, _, _ = _restated_ticker(client)
+    other = 4242
+    assert other not in readers["daily_prices"]
+    piece = ("SELECT period_start, period_end, fp, code_fp, built_at FROM build_state FINAL "
+             "WHERE `table` = 'daily_prices' AND ticker = {t:String} ORDER BY period_start LIMIT 1")
+    start = client.query(piece, parameters={"t": ticker}).result_rows[0][0]
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, "
+        f"build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, {other}, input_fp, "
+        "build_id, addMilliseconds(built_at, 1) FROM build_state FINAL WHERE `table` = 'daily_prices' "
+        "AND ticker = {t:String} AND period_start = {s:Date}", parameters={"t": ticker, "s": start})
+    left = client.query(piece, parameters={"t": ticker}).result_rows[0]
+    assert left[3] == other
+    pieces = _one(client, "SELECT count() FROM build_state FINAL WHERE `table` = 'daily_prices'")
+
+    results, lines = _rekey(client)
+    counts = {r.table: (r.rewritten, r.already, r.left) for r in results}
+    assert counts["daily_prices"] == (pieces - 1, 0, 1)
+    assert f"  daily_prices: {pieces - 1:,} rewritten, 0 already at the new hash, 1 left at another hash" in lines
+    assert all(counts[t][1:] == (0, 0) for t in GATE_READERS if t != "daily_prices")
+    assert client.query(piece, parameters={"t": ticker}).result_rows[0] == left, "the row is as it was"
+    assert _stale(client) == {"daily_prices": {"code": 1}}, "found stale by changed SQL"
+
+
+@pytest.mark.parametrize("change", [_change_category, _add_spacmerger, _add_mapping_version],
+                         ids=["category", "spacmerger", "mapping_version"])
+def test_after_the_rekey_a_change_to_a_gate_source_still_rebuilds_the_pieces_it_reaches(db, mapping_version_2, change):
+    """Rule 12 (h): the re-key leaves nothing stale and takes no input fingerprint with it."""
+    client = db["client"]
+    _built_before_rule_12(client)
+    ticker, first, last = _restated_ticker(client)
+    _rekey(client)
+    assert _stale(client) == {}, "nothing stale after the re-key"
+    assert all(_rows_in(client, t, ticker, first, last + timedelta(days=1)) > 0 for t in GATED)
+
+    leaving, after = change(client, ticker, first)
+    recorder = _run(client)
+    assert set(TICKER_TARGETS) <= recorder.targets(), "the change reaches every per-ticker gated table"
+    if after:
+        _assert_no_shell_rows(client, ticker, first, after[0][2], last)
+    else:
+        assert leaving >= 1
+        for table in GATED:
+            assert _rows_in(client, table, ticker, first, last + timedelta(days=1)) == 0, table
+    assert _stale(client) == {}
+
+
+def _held(client, monkeypatch, tmp_path, ticker):
+    """Another run holds the populate lock."""
+    return lineage.populate_lock(_populator(client)._lineage_lock_path())
+
+
+def _seed_differs(client, monkeypatch, tmp_path, ticker):
+    """The gate file's seed is no longer the old file's."""
+    text = ticker_gate.GATE_SCHEMA_FILE.read_text(encoding="utf-8")
+    assert text.count("SELECT 2,") == 1
+    edited = tmp_path / "011-schema-admitted_tickers.sql"
+    edited.write_text(text.replace("SELECT 2,", "SELECT 3,"), encoding="utf-8")
+    monkeypatch.setattr(ticker_gate, "GATE_SCHEMA_FILE", edited)
+
+
+def _piece_with_no_row(client, monkeypatch, tmp_path, ticker):
+    """A gated piece is stale with no row: its state is gone."""
+    client.command("ALTER TABLE build_state DELETE WHERE `table` = 'daily_prices' AND ticker = {t:String} "
+                   "SETTINGS mutations_sync = 2", parameters={"t": ticker})
+
+
+def _stored_gate_not_its_definition(client, monkeypatch, tmp_path, ticker):
+    """The write leaves stored rows that are not the definition's."""
+    _to_warrant(client, ticker)
+    monkeypatch.setattr(ticker_gate, "write_gate", lambda client: None)
+
+
+def _guard_fails(client, monkeypatch, tmp_path, ticker):
+    """A derived table holds a ticker the gate, once written, holds out."""
+    _to_warrant(client, ticker)
+
+
+@pytest.mark.parametrize("fail, error, message", [
+    (_held, lineage.PopulateLockHeld, "another populate holds the lock"),
+    (_seed_differs, gate_rekey.RekeyRefused, "definition or mapping seed differs from the file at 1c234724"),
+    (_piece_with_no_row, gate_rekey.RekeyRefused, r"daily_prices has stale pieces \(26 stale: new 26\)"),
+    (_stored_gate_not_its_definition, gate_rekey.RekeyRefused, "stored gate differs from its definition in 1 rows"),
+    (_guard_fails, gate_rekey.RekeyRefused, "daily_prices"),
+], ids=["lock", "definition_or_seed", "stale_piece", "stored_gate", "guard"])
+def test_the_rekey_writes_nothing_when_a_precondition_fails(db, monkeypatch, tmp_path, fail, error, message):
+    """Rule 12 (i), one case per precondition."""
+    client = db["client"]
+    _built_before_rule_12(client)
+    ticker, _, _ = _restated_ticker(client)
+    held = fail(client, monkeypatch, tmp_path, ticker)
+    written = _rows(client, _STATE_WRITTEN)
+    hashes = _rows(client, _HASHES)
+    try:
+        if held is not None:
+            held.__enter__()
+        with pytest.raises(error, match=message):
+            _rekey(client)
+    finally:
+        if held is not None:
+            held.__exit__(None, None, None)
+    assert _rows(client, _STATE_WRITTEN) == written, "nothing written"
+    assert _rows(client, _HASHES) == hashes
+
+
+def test_a_failed_gate_write_stops_the_run_before_any_transform_and_records_no_piece(db):
+    """Rule 12 (c). The write fails on the server: its definition is not there to read."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _to_warrant(client, ticker)  # work for the run: every piece of the ticker
+    pieces = ("SELECT `table`, kind, ticker, period_start, period_end, fp, build_id FROM build_state FINAL "
+              "WHERE `table` IN {tables:Array(String)} ORDER BY ALL")
+    recorded = lambda tables: client.query(pieces, parameters={"tables": list(tables)}).result_rows  # noqa: E731
+    targets_before = recorded(TARGETS + ("admitted_tickers",))
+    sources_before = recorded(("tickers",))
+    stored = _gate_rows(client)[0]
+    rows_before = _fingerprints(client)
+
+    client.command("RENAME TABLE admitted_tickers_definition TO admitted_tickers_definition_away")
+    try:
+        recorder = Recorder()
+        pop = _populator(client, hook=recorder)
+        with pytest.raises(Exception, match="admitted_tickers_definition"):
+            pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
+    finally:
+        client.command("RENAME TABLE admitted_tickers_definition_away TO admitted_tickers_definition")
+
+    assert recorder.chunks == [], "no transform ran"
+    assert recorded(TARGETS + ("admitted_tickers",)) == targets_before, "no piece recorded"
+    assert _fingerprints(client) == rows_before, "no target row written"
+    assert _one(client, "SELECT count() FROM admitted_tickers") == stored, "the stored rows of before are still read"
+    assert _stored(client, ticker) == [("common_stock", None, None)]
+    assert recorded(("tickers",)) != sources_before, "the source fingerprints already written stay"
+
+    rerun = _run(client)
+    assert rerun.of("daily_prices") and _stored(client, ticker) == []
     _assert_matches_fresh(db)
 
 

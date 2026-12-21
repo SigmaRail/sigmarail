@@ -120,6 +120,20 @@ def test_a_chunk_query_reports_no_orphans():
     assert "'orphan'" not in staleness_sql(node, _inputs()[:1], orphans=False)
 
 
+def test_a_manual_run_lists_its_pieces_without_joining_their_sources():
+    """A manual run builds every piece in its range, so its survey reads the expected pieces
+    only. The staleness query joins each piece to all its sources' pieces, which on a whole
+    per-ticker table failed on memory during a rebuild."""
+    node, inputs = _node(), _inputs()[:1]
+    sql = lineage.manual_pieces_sql(node, inputs, "period_end >= toDate('2020-01-01')")
+    assert sql.startswith("SELECT ticker, period_start, period_end, 'manual' AS cause FROM (")
+    assert lineage.expected_sql(node, inputs) in sql
+    assert sql.endswith(") WHERE period_end >= toDate('2020-01-01')")
+    assert " JOIN " not in sql.replace(lineage.expected_sql(node, inputs), "")
+    survey = lineage.survey_sql(sql, "b1", node.target, 3)
+    assert "'b1', 'daily_metrics', 3, 0, ticker, period_start, period_end, cause" in survey
+
+
 def test_the_driver_reads_a_key_condition_as_prewhere_only_on_key_columns():
     assert lineage.where_on_key(_node())  # ticker and date in the key
     assert lineage.where_on_key(replace(_node("market_breadth", "date"), keys=["date"]))
@@ -294,6 +308,49 @@ def test_a_per_ticker_transform_reading_its_only_source_by_date_expects_that_sou
     assert "`table` = 'screener_forward_returns_daily'" in lineage.expected_sql(node, none), (
         "with no source state, only what is recorded"
     )
+
+
+# --- the gate's shell days (ADR 0135 rule 11) --------------------------------------------------
+
+GATE = "admitted_tickers"
+
+
+def test_a_gate_reader_takes_the_shell_days_as_one_more_input_in_its_own_grain():
+    def gate_input(kind, gated=True):
+        node = replace(_node(kind=kind, sources=()), gated=gated)
+        return lineage.source_inputs(None, node, {})
+
+    assert gate_input("ticker_period") == [
+        lineage.SourceInput(GATE, "ticker", "ticker_period", 0, ticker_pieces=False, input_only=True)]
+    assert gate_input("date") == [lineage.SourceInput(GATE, "date", "date", 0, input_only=True)]
+    assert gate_input("table") == [lineage.SourceInput(GATE, "all", "date", 0, input_only=True)]
+    assert gate_input("ticker_period", gated=False) == []
+
+
+def test_the_shell_days_make_no_piece_expected():
+    shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
+    sep = lineage.SourceInput("sep", "ticker", "ticker_period", 7, ticker_pieces=True)
+    assert "`table` IN ('sep') AND kind = 'ticker_period'" in lineage.expected_sql(_node(), [sep, shell])
+    assert GATE not in lineage.expected_sql(_node(), [shell])
+
+    by_date = _node("broad_market_constituents", "date")
+    dates = lineage.SourceInput("sep", "date", "date", 7)
+    shell_dates = lineage.SourceInput(GATE, "date", "date", input_only=True)
+    assert "`table` IN ('sep') AND kind = 'date'" in lineage.expected_sql(by_date, [dates, shell_dates])
+    assert GATE not in lineage.expected_sql(by_date, [shell_dates])
+
+    whole = _node("t", "table")
+    all_days = lineage.SourceInput(GATE, "all", "date", input_only=True)
+    assert lineage.expected_sql(whole, [all_days]) == lineage.expected_sql(whole, [])
+
+
+def test_only_the_shell_day_input_may_be_missing_from_a_recorded_piece():
+    shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
+    sql = staleness_sql(_node(), [_inputs()[0], shell])
+    assert ("arrayFirst(x -> (NOT mapContains(rin, x) AND x NOT IN ('admitted_tickers')) "
+            "OR rin[x] != inputs[x], ['admitted_tickers', 'sep'])") in sql
+    plain = staleness_sql(_node(), _inputs()[:1])
+    assert "arrayFirst(x -> (NOT mapContains(rin, x)) OR rin[x] != inputs[x], ['sep'])" in plain
 
 
 # --- snapshots are never deleted (#996) --------------------------------------------------------

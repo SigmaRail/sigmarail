@@ -49,17 +49,19 @@ CREATE VIEW IF NOT EXISTS xform_ary_derived (
     revenue_acceleration_fy,
     lastupdated
 )
-COMMENT '{"order":17,"target":"ary_derived","sources":["ary"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"ary":["date","reportperiod","calendardate","revenue","epsdil"]}}'
+COMMENT '{"order":17,"target":"ary_derived","sources":["ary","tickers","security_type_map","actions"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"ary":["date","reportperiod","calendardate","revenue","epsdil"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 -- Every filing, up to the chunk's end, of the tickers that filed in the chunk.
 filings AS (
     SELECT
-        ticker, date AS filed, reportperiod, calendardate,
+        ary.ticker AS ticker, ary.date AS filed, reportperiod, calendardate,
         toYear(calendardate) AS year,
         tuple(revenue, epsdil) AS reported
     FROM ary FINAL
-    WHERE date <= toDate({chunk_end_date:String})
+    INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = ary.ticker
+    WHERE ary.date <= toDate({chunk_end_date:String})
+      AND (g.gate_from IS NULL OR ary.date < g.gate_from OR ary.date >= g.gate_to)
       AND ticker IN (
           SELECT ticker FROM ary FINAL
           WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})

@@ -47,6 +47,24 @@ MODULES = ["analyst_estimates"]
 
 #: The populate's work set, which a scoped view reads its tickers from; not lineage.
 WORK_TABLES = {"lineage_work", "lineage_chunk"}
+#: The ticker gate (ADR 0135): its rows come from declared sources, so its own reads are not a table's.
+GATE_VIEWS = {"admitted_tickers"}
+
+
+def gate_view_ddl() -> str:
+    """The gate over the narrowed sources a reader declares.
+
+    The definition's query under the stored table's name: no run writes the stored table
+    here, and a reader's rows still come from the definition's sources (rule 12).
+    """
+    from sigmarail import ticker_gate
+
+    (definition,) = [
+        statement for statement in ticker_gate.gate_statements(ticker_gate.GATE_SCHEMA_FILE.read_text())
+        if re.match(r"CREATE\s+VIEW", statement, re.I)
+    ]
+    assert definition.count(f" {ticker_gate.GATE_DEFINITION} AS ") == 1
+    return definition.replace(f" {ticker_gate.GATE_DEFINITION} AS ", f" {ticker_gate.GATE_VIEW} AS ")
 
 #: A value for each view parameter, so EXPLAIN can expand the view.
 PARAM_SAMPLES = {
@@ -363,6 +381,8 @@ def check_declared_reads(
         f"{p}={_param_literal(PARAM_SAMPLES[p], spec.param_types.get(p))}" for p in spec.param_names
     )
     try:
+        if "admitted_tickers" in (spec.body or ""):
+            narrowed.command(gate_view_ddl())
         # A view without parameters is analysed when it is created.
         narrowed.command(spec.create_ddl)
         narrowed.query(
@@ -415,7 +435,7 @@ def undeclared_logged_reads(spec: TransformSpec, logged: Dict[str, set], schema)
     reads = spec.lineage.reads
     out = []
     for table, columns in sorted(logged.items()):
-        if table in WORK_TABLES:
+        if table in WORK_TABLES or table in GATE_VIEWS:
             continue
         if table not in reads:
             out.append(f"{table} (table)")

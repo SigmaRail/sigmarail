@@ -55,6 +55,7 @@ from sigmarail import fingerprints
 from sigmarail import lineage
 from sigmarail import populate_retry
 from sigmarail import populate_runs
+from sigmarail import ticker_gate
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
     PendingPlan,
@@ -1388,8 +1389,10 @@ class DataPopulator:
             logger.debug(f"Skipping freshness check for {source_table} -> {target_table} (no timestamp columns)")
             return None
 
-        # Static / dimension tables have no daily (date, lastupdated) grain
-        non_temporal = frozenset({'tickers'})
+        # Static / dimension tables have no daily (date, lastupdated) grain. The ticker gate's
+        # other two tables are read only to decide which rows exist (ADR 0135 rule 1): an action's
+        # date is not a session the target owes a row for, and the mapping has no date.
+        non_temporal = frozenset({'tickers', 'security_type_map', 'actions'})
         if source_table in non_temporal or target_table in non_temporal:
             logger.debug(f"Skipping freshness check for {source_table} -> {target_table} (non-temporal table)")
             return None
@@ -1683,7 +1686,9 @@ class DataPopulator:
         scoped = getattr(self, '_date_scoped', None)
         return scoped is None or spec.target in scoped
 
-    def fingerprint_sources(self, today: Optional[date] = None) -> List[fingerprints.SourceStats]:
+    def fingerprint_sources(
+        self, today: Optional[date] = None, *, write_gate: bool = False,
+    ) -> List[fingerprints.SourceStats]:
         """Fingerprint every loaded source the transforms read (ADR 0068 rule 8, #409).
 
         The first step of every populate run, and all of ``--fingerprint-sources``. It reads
@@ -1691,6 +1696,13 @@ class DataPopulator:
         or a repair. A missing ``build_state`` and any error stop the run before a transform
         runs: transforms must not run on sources whose state is unknown. ``--plan`` does not
         call it.
+
+        A run that executes transforms passes ``write_gate=True``: after the source fingerprints
+        it writes the stored ticker gate, then records the gate's shell days from the rows just
+        stored (ADR 0135 rule 12). A failed write raises, so the run stops before any transform
+        and records no piece; the source fingerprints already written stay. Without it
+        (``--fingerprint-sources``) the gate is not written and the shell days are read from
+        the stored gate as it stands.
         """
         if not fingerprints.table_exists(self.client, "build_state"):
             raise RuntimeError(
@@ -1701,13 +1713,24 @@ class DataPopulator:
         # merge last year's month pieces before the rollover (ADR 0068 rule 11).
         # Its statements read sources and replace build_state rows (rule 2), so each one can
         # wait out a memory failure and run again.
-        return fingerprints.fingerprint_sources(
-            self._retrying_client(),
-            specs,
-            today or lineage.effective_today(self.client, date.today()),
-            settings=self._populate_query_settings(),
-            log=lambda line: (logger.info(line), print(line, flush=True)),
+        today = today or lineage.effective_today(self.client, date.today())
+        settings = self._populate_query_settings()
+
+        def log(line: str) -> None:
+            logger.info(line)
+            print(line, flush=True)
+
+        results = fingerprints.fingerprint_sources(
+            self._retrying_client(), specs, today, settings=settings, log=log, shell_days=not write_gate,
         )
+        if write_gate:
+            if fingerprints.reads_shell_days(specs):
+                ticker_gate.write_gate(self.client)
+                log("🔏 Ticker gate: stored rows written from the definition")
+            results.extend(
+                fingerprints.record_shell_days(self._retrying_client(), specs, today, settings=settings, log=log)
+            )
+        return results
 
     def populate_metrics(
         self,
@@ -1787,7 +1810,7 @@ class DataPopulator:
                 )
 
             if not plan_only:
-                self.fingerprint_sources()
+                self.fingerprint_sources(write_gate=True)
 
             price_derived = set() if manual else self._price_derived_targets()
             self._date_scoped = None if manual else self._date_scoped_targets()
@@ -1845,6 +1868,7 @@ class DataPopulator:
                 self._verify_screener_price_tech_coverage(
                     end_date, tickers=getattr(self, '_manual_scope', None)
                 )
+            self._check_ticker_gate()
             self._refresh_screens()
 
             logger.info("Metrics population process finished.")
@@ -1926,7 +1950,7 @@ class DataPopulator:
             return True
         with lineage.populate_lock(self._lineage_lock_path()):
             effective = lineage.effective_today(self.client, today)
-            self.fingerprint_sources(today=effective)
+            self.fingerprint_sources(today=effective, write_gate=True)
             keep = {spec.target for spec in all_specs if spec.target}
             keep |= {plan.table for plan in fingerprints.source_plans(all_specs)}
             lineage.drop_unscheduled_state(self._retrying_client(), keep, log)
@@ -1945,6 +1969,7 @@ class DataPopulator:
         self._warn_on_empty_targets(specs)
         if any(spec.target == 'screener_price_tech_daily' for spec in specs):
             self._verify_screener_price_tech_coverage(end_date, tickers=getattr(self, '_manual_scope', None))
+        self._check_ticker_gate()
         self._refresh_screens()
         logger.info("Metrics population process finished (lineage).")
         return True
@@ -2003,7 +2028,7 @@ class DataPopulator:
                         return 1
                 bodies = self._view_bodies()
                 effective = lineage.effective_today(self.client, today)
-                self.fingerprint_sources(today=effective)
+                self.fingerprint_sources(today=effective, write_gate=True)
                 self._register_scheduled_views(all_specs)
                 self._split_on_server_drop = True
                 try:
@@ -2091,8 +2116,7 @@ class DataPopulator:
             node = driver.nodes[0]
             survey = lineage.next_round(driver.client, driver.build_text, table)
             everything = "period_end >= toDate('1900-01-01')"
-            driver._survey(node, lineage.staleness_sql(node, driver._inputs(node), restrict=everything, all_rows=True),
-                           survey, "manual")
+            driver._survey(node, lineage.manual_pieces_sql(node, driver._inputs(node), everything), survey)
             where = lineage.work_where(driver.build_text, table, survey)
             first, last, pieces = client.query(
                 f"SELECT min(period_start), max(period_end), count() FROM lineage_work FINAL WHERE {where}"
@@ -2672,6 +2696,18 @@ class DataPopulator:
                 f"expected_tickers={int(expected)}, actual_tickers={int(actual)}, "
                 f"missing_tickers={int(missing)}, extra_tickers={int(extra)}"
             )
+
+    def _check_ticker_gate(self) -> None:
+        """Report the ticker gate and fail the run when a derived table holds what it excludes.
+
+        ADR 0135 rules 4, 5 and 8: the report lists tickers with no ticker-list entry, categories
+        the mapping does not name and every shell window; the guard counts held-out tickers and
+        rows in a shell window in every derived table, and any count above zero fails the run.
+        """
+        targets = {spec.target for spec in discover_transform_specs(modules=self.modules) if spec.target}
+        message = ticker_gate.report_and_guard(self.client, targets, write=False)  # written at the run's start
+        if message:
+            raise RuntimeError(message)
 
     def _warn_on_empty_targets(self, sql_files: List[Path]) -> None:
         """Warn when a processed transform's target table has zero rows.

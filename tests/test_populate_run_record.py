@@ -177,7 +177,7 @@ def test_the_refresh_plan_path_records_each_target_with_its_retries_and_time(mon
     specs = [SimpleNamespace(target="first_target", config={}, param_names=()),
              SimpleNamespace(target="second_target", config={}, param_names=())]
     monkeypatch.setattr(DataPopulator, "_get_transform_specs", lambda self, metrics=None: specs)
-    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None: [])
+    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None, write_gate=False: [])
 
     def run(self, spec, *args, **kwargs):
         if spec.target == "first_target":

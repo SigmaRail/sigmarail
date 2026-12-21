@@ -35,6 +35,7 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.ticker_gate import gate_statements, gate_write_statements
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
@@ -152,7 +153,7 @@ def _tables_ddl() -> list[str]:
     wanted = [s for s in data if re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (tickers|sep|sfp)\s*$", s)]
     assert len(wanted) == 3
     sequence = split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[0]
-    return [*_work(), *wanted, sequence, *split_sql_statements(DAILY.read_text()),
+    return [*_work(), *wanted, *gate_statements(admit_all=True), sequence, *split_sql_statements(DAILY.read_text()),
             *split_sql_statements(WEEKLY.read_text())]
 
 
@@ -193,7 +194,12 @@ def _load(start: int, upto: int, restated: bool, stamp: str) -> list[str]:
     return out
 
 
-def _world_tickers() -> str:
+def _world_tickers() -> list[str]:
+    """The world's ``tickers`` rows, then the stored gate as a run writes it (ADR 0135 rule 12)."""
+    return [_tickers_rows(), *gate_write_statements()]
+
+
+def _tickers_rows() -> str:
     # ODD trades in SEP but TICKERS labels it a fund, so neither table routes it (02's rule).
     return ("INSERT INTO tickers (`table`,permaticker,ticker,lastupdated) VALUES "
             "('SEP','1','AAA',now()),('SEP','2','LIN',now()),('SEP','3','WLN',now()),"
@@ -225,13 +231,13 @@ END = SESSIONS[-1]
 
 def full_build() -> list[str]:
     """The whole history (restated) in one chunk per table: the parity baseline."""
-    return [*_tables_ddl(), _world_tickers(), *_load(0, len(SESSIONS), True, "2021-01-01 00:00:00"),
+    return [*_tables_ddl(), *_world_tickers(), *_load(0, len(SESSIONS), True, "2021-01-01 00:00:00"),
             _insert(DAILY, START, END, 1), _insert(WEEKLY, START, END, 1), *_read("full")]
 
 
 def scoped_build() -> list[str]:
     """The whole history in ticker batches, as a full build runs: two batches, one per table each."""
-    script = [*_tables_ddl(), _world_tickers(), *_load(0, len(SESSIONS), True, "2021-01-01 00:00:00")]
+    script = [*_tables_ddl(), *_world_tickers(), *_load(0, len(SESSIONS), True, "2021-01-01 00:00:00")]
     for chunk, _batch in enumerate(BATCHES, start=2):
         script += [_insert(DAILY, START, END, 1, chunk), _insert(WEEKLY, START, END, 1, chunk)]
     return script + _read("scoped")
@@ -240,7 +246,7 @@ def scoped_build() -> list[str]:
 def extended_build() -> list[str]:
     """A build up to CUT, then the rest of the sessions arrive (SPL restated) and the nightly extends."""
     cut_day = SESSIONS[CUT - 1]
-    script = [*_tables_ddl(), _world_tickers(), *_load(0, CUT, False, "2020-01-01 00:00:00"),
+    script = [*_tables_ddl(), *_world_tickers(), *_load(0, CUT, False, "2020-01-01 00:00:00"),
               _insert(DAILY, START, cut_day, 1), _insert(WEEKLY, START, cut_day, 1), *_read("first"),
               *_load(CUT, len(SESSIONS), True, "2021-01-01 00:00:00")]
     # The nightly: one session, then weekly chunks to the end.

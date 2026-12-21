@@ -27,6 +27,7 @@ import pytest
 
 from sigmarail.refresh_scope import SESSION_DATED_TARGETS, date_scoped_targets, detect_restatements
 from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import install_gate
 
 pytestmark = pytest.mark.integration
 
@@ -83,6 +84,7 @@ def isolated(global_client):
             schema = next(path for path in get_schema_files() if path.name == name)
             for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
                 client.command(statement)
+        install_gate(client, actions_from=SOURCE_DB)  # every target takes its tickers from the gate (ADR 0135)
         specs = {s.target: s for s in discover_transform_specs() if s.target in TARGETS and s.shape == "view"}
         assert set(specs) == set(TARGETS)
         for spec in specs.values():
@@ -103,6 +105,7 @@ def _populator(client):
     pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None  # keep the isolated client
     pop._refresh_screens = lambda: None  # no stored screens in this database
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     return pop
 
 
