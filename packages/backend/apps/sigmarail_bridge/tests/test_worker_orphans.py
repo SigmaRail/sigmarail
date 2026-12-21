@@ -39,6 +39,36 @@ def test_jobs_this_worker_left_running_are_failed_and_their_containers_stopped(u
     assert WorkspaceBacktestReference.objects.get(job_id="finished").status == "done"
 
 
+def test_a_job_whose_worker_was_killed_for_memory_says_so(user, tenant):
+    job = _job(user, tenant, "be56dc8f", "running", WORKER)
+    asked = []
+
+    def killed_for_memory(since):
+        asked.append(since)
+        return True
+
+    assert _fail_orphaned_jobs(WORKER, killed_for_memory=killed_for_memory) == ["be56dc8f"]
+
+    orphan = WorkspaceBacktestReference.objects.get(job_id="be56dc8f")
+    assert orphan.status == "failed"
+    assert orphan.error_message == (
+        "The run was stopped because the backtest worker ran out of memory (Docker reported an out-of-memory "
+        "kill). The job's last update was 2026-12-02T06:26:24+00:00. The same run is likely to end the same way. "
+        "Shorten the date range or narrow the Universe, then submit the backtest again."
+    )
+    # The previous process was alive at the job's last update, so its end is looked for from there.
+    assert asked == [job.updated_at.timestamp()]
+
+
+def test_a_restart_for_another_reason_keeps_the_restart_message(user, tenant):
+    _job(user, tenant, "job-z", "running", WORKER)
+
+    assert _fail_orphaned_jobs(WORKER, killed_for_memory=lambda since: False) == ["job-z"]
+
+    message = WorkspaceBacktestReference.objects.get(job_id="job-z").error_message
+    assert message.startswith("Stopped because the backtest worker restarted while this job was running")
+
+
 def test_a_failed_stop_fails_the_job_but_keeps_its_slot(user, tenant):
     _job(user, tenant, "job-x", "running", WORKER)
     released = []
@@ -75,6 +105,7 @@ def test_run_worker_fails_orphans_before_its_first_claim(user, tenant, monkeypat
     monkeypatch.setattr(worker, "_django_setup", lambda: None)
     monkeypatch.setattr(worker, "_touch_heartbeat", lambda: None)
     monkeypatch.setattr(runner, "preflight", lambda: {"ready": True})
+    monkeypatch.setattr(worker, "_previous_process_killed_for_memory", lambda since: True)
     monkeypatch.setattr(worker, "_stop_orphan_container", lambda job_id: order.append(("stop", job_id)))
     monkeypatch.setattr(worker, "_release_orphan_slot", lambda job_id: order.append(("release", job_id)))
 
@@ -86,3 +117,4 @@ def test_run_worker_fails_orphans_before_its_first_claim(user, tenant, monkeypat
 
     assert worker.run_worker(once=True) == 0
     assert order == [("stop", "orphan"), ("release", "orphan"), ("claim", "failed")]
+    assert "ran out of memory" in WorkspaceBacktestReference.objects.get(job_id="orphan").error_message
