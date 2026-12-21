@@ -6,6 +6,20 @@
 - **Need:** owner, research channel, 2026-12-13: "we need to design the canonical regime so that it can be usable in Sigma Rail, right now we have parts of it, scattered all over the place". Owner, 2026-12-14: "while I would really like to have a model that outperforms the spy on return, I would also accept a model that performs the same with significantly lower drawdown by getting us less exposure before stage 2 pullbacks. Minervini and other Swing traders use exit trategies and exit on profit rules to minimize their exposure before these events. Our goal is to have regimmodel alert us to them before so we can reduce our exposure during them simply be not returning to the market after take profit". Owner, same day: "We are looking for the correct regime model, not just tacking on more paragraphs to an existing ADR".
 - **Cost:** two Float64 columns on `market_context_daily` (`spy_rv20d`, `spy_rv252d`, about 7,000 rows), computed in the existing populate from SPY closes; no new table. Trace fields for the gate's inputs per decision. A Check widening so limits and rules may read document `defs` built from `mkt` and `param`. One catalog recipe with its parity test.
 
+## Review, 2026-12-20
+
+The review recommends revising this record and keeping it: it is the one regime record worth keeping. Rules 1 to 5 stand. Rule 6 (moving saved documents and removing tables and columns) is taken out of this record, because it removes contract surfaces; it becomes a separate later record. Open owner question: may the migration and removals wait for their own record, after this one is accepted and built?
+
+Every figure in this record was computed on `broad_market_breadth` as it stood on 2026-12-14. Accepted 0130 and 0135 rebuild that table, so **every figure here is to be rerun on the rebuilt table** and none is evidence for acceptance until then.
+
+**Conditions of acceptance:**
+
+1. The Evidence figures are rerun on the rebuilt `broad_market_breadth`, and the record is corrected where they move.
+2. The real strategy backtest in Open items is run and reported under the success test. Its blocker, the backtest worker's memory fix ([#1234](https://github.com/SigmaRail/sigmarail/issues/1234)), is closed.
+3. The scripts and outputs behind the figures are committed under `docs/research/`. Today they are in the research project files, outside the repository, so nobody else can rerun them.
+
+The recipe also cannot run until 0095 is built (accepted, not built, #773).
+
 ## Purpose and success test
 
 The regime is **drawdown control by gating re-entry**. A strategy exits by its own rules (take-profit, stop, trailing exit). The regime decides only whether the strategy may open or add to positions afterwards. It is not an early warning: the review found no tested signal that lowers exposure before stage 2 pullbacks start (Evidence 3).
@@ -22,7 +36,7 @@ A recipe passes when, after 10 bp per unit change in exposure and with cash earn
    - `pct_above_sma200d`, the share of US common stocks above their 200-day average from `broad_market_breadth` (exists; the review's breadth series);
    - `spy_rv20d`, `spy_rv252d`, new: the standard deviation of SPY's daily log returns over 20 and 252 sessions, annualized (×√252). The ratio the gate reads doesn't change with annualizing.
 
-   No score, tier, allocation or on/off column is a decision input. `composite_score_*`, `weekly_allocation_*`, `allocation_*`, `allocation_reason`, `clamp_risk_off`, `bear_*`, `is_bear_market_*` and `market_regime_signal` stay readable for display until rule 6 removes them.
+   No score, tier, allocation or on/off column is a decision input. `composite_score_*`, `weekly_allocation_*`, `allocation_*`, `allocation_reason`, `clamp_risk_off`, `bear_*`, `is_bear_market_*` and `market_regime_signal` stay readable for display. This record removes none of them (rule 6).
 2. **The decision is a recipe in each strategy's document.** The method catalog offers one recipe, "trend and breadth with a calm-volatility re-entry gate", inserted as plain `defs` the author can read and change:
    - `market_on` = `mkt.spy_close > mkt.spy_sma200d` and `mkt.pct_above_sma200d >= 0.50`
    - `vol_calm` = `mkt.spy_rv20d / mkt.spy_rv252d <= 1.20`
@@ -34,10 +48,10 @@ A recipe passes when, after 10 bp per unit change in exposure and with cash earn
    - **Risk (forced exit), optional and not the default:** an index or ETF allocation strategy that also wants to leave the market writes a Risk rule, `exit_fraction 1` when not `market_on`. A swing or breakout strategy does not: its exits stay its own.
    - **Alpha** may read `entry_allowed` in entry rules for a strategy that sets no limit.
 
-   0033's `pause_entries` is not used for this: it runs per open position and counts calendar days, so it can't hold a market gate while nothing is held. Check widens 0095 rule 1 so limits and rules may read `defs` whose inputs are only `mkt`, `param` and literals.
+   0033's `pause_entries` is not used for this: it runs per open position and counts calendar days, so it can't hold a market gate while nothing is held. Check adds to 0095 rule 1: a limit may read a `def` whose inputs are all in that rule's list. The list is literals, `param`, `mkt` and `regime`, and `scr` once accepted 0122's phase 2 is built (0122 section 6 extends 0095 rule 1 with `scr`, and its example already reads `def.positions_level` in a limit). So this record and 0122 make one widening, stated once: a `def` is allowed in a limit exactly when everything it reads is allowed there. This recipe's `defs` read only `mkt`, `param` and literals. Nothing in 0095 or 0122 is removed or redefined.
 4. **Every decision records the gate.** The run's trace stores, per decision, `market_on`, `vol_calm`, `entry_allowed`, and each input with its value and whether its condition held (`spy_close`, `spy_sma200d`, `pct_above_sma200d`, the volatility ratio, the threshold). Backtest attribution, Studio's market lane and SigmaRail MCP read this record for a run, not a recomputation, which also removes attribution's same-week lookahead (#1048). For the market with no run, Studio and MCP evaluate the catalog recipe over the stored facts with the same lowering.
 5. **No platform default regime.** A strategy with no recipe has no gate. The catalog entry carries its result under the success test and names the base and the asset it was tested on, because results differ with both (Evidence 4). The Part 7b recipe, refit each January, is listed as an option for ETF strategies that go fully in or out, not as the default (Evidence 7). Other recipes enter the catalog only by passing the same test: the weekly four-vote trend and breadth set (Evidence 1, V4), Faber's 10-month average, the 2-year yield once its feed lands (#1228).
-6. **Direct migration, then removal.** Saved documents that use 0033's `regime` block (at least nine, three with signed copies) move to the recipe with parity evidence over each signed run's window, or keep their block if the owner chooses. After that, `regime_signals_canonical`'s `s_*` columns and per-ticker broadcast, the stored allocation and score columns listed in rule 1, and the three `regime_gate.py` copies are removed, each on the owner's yes (0066).
+6. **Migration and removal are not decided here** (moved out by the review of 2026-12-20). The first draft moved the saved documents that use 0033's `regime` block (at least nine, three with signed copies) to the recipe, then removed `regime_signals_canonical`'s `s_*` columns and per-ticker broadcast, the stored allocation and score columns listed in rule 1, and the three `regime_gate.py` copies. Each of those removes a contract surface, so each needs the owner's yes (0066) and belongs in a separate later record, written after this one is accepted and built. Until then saved documents keep their block and every stored column stays.
 
 ## Why
 
@@ -49,7 +63,9 @@ The review tested two stored composites, a four-pillar scorecard, a volatility d
 
 ## Evidence
 
-Engine for every row: signal known at close t, exposure earns close t to t+1, 10 bp per unit change in exposure, cash earns BIL from 2007-05-30 and 0 before, SPY adjusted closes, `broad_market_breadth.pct_above_sma200d`. Window 2003-01-02..2026-12-10 unless stated. Figures are return a year / maximum drawdown / Calmar. Scripts and outputs: `regime-review/part9`.
+**To be rerun on the rebuilt table.** Every figure below, and every figure quoted from it in the Decision, Why, Rejected options, Open items and the appendix, read `broad_market_breadth` before the 0130 and 0135 rebuild. Each stands as the first run's result until the rerun (condition 1).
+
+Engine for every row: signal known at close t, exposure earns close t to t+1, 10 bp per unit change in exposure, cash earns BIL from 2007-05-30 and 0 before, SPY adjusted closes, `broad_market_breadth.pct_above_sma200d`. Window 2003-01-02..2026-12-10 unless stated. Figures are return a year / maximum drawdown / Calmar. Scripts and outputs: `regime-review/part9` in the research project files, not yet in the repository (condition 3).
 
 1. **SPY in or out of the market (Part 9, check 3).** SPY 11.0% / −55.2% / 0.20. Trend and breadth daily (D) 6.9% / −21.5% / 0.32, 7.4 switches a year. D, out while volatility is high, 7.6% / −13.8% / 0.55. D with volatility blocking re-entry only 7.8% / −15.3% / 0.51. The same rule weekly 6.9% / −18.8% / 0.37. Part 7's weekly four-vote set (V4) 8.6% / −18.9% / 0.45; V4 with the volatility block 9.3% / −13.8% / 0.67; V4 was chosen on the full sample. The 9.8% often quoted for "trend and breadth" is Part 7b's walk-forward recipe, which changes its set each year (9.5% / −19.3% / 0.49 to 2026 on this engine; Evidence 7); the two-condition rule makes 6.9%. Nothing tested beats SPY's return.
 2. **Threshold (checks 2 and 4).** Walk-forward (expanding from 1999-06, best Calmar on 1.10–1.50, applied to the next year) chose 1.20 in 18 of 24 years; out of sample, D with the block made 7.1% / −15.1% / 0.47 against fixed 1.25 at 0.55. In a 162-setting grid the block beat D's Calmar in 87–94% of settings, so "some volatility block helps" is a plateau, while 20/252 at 1.25 is a local peak. With breadth known one day later, D-with-block drawdown goes from −13.8% to −17.6%.
@@ -84,11 +100,11 @@ Engine for every row: signal known at close t, exposure earns close t to t+1, 10
 - **Data:** populate `spy_rv20d` and `spy_rv252d` in `market_context_daily`, with a lookahead test. Separate defects stay open whatever is decided: #1048 (attribution lookahead), #1201–#1205, #467 (`*_sma5` truncation), #1235.
 - **Spec and runtime:** Check allows `defs` over `mkt` and `param` in limits and rules; the trace records rule 4's fields; generated documents and one example.
 - **Studio and MCP:** the market lane and the regime tools read rule 4's record or the catalog recipe; the entry gate tool reports `entry_allowed` and its inputs.
-- **Not changed:** each strategy's exits; saved documents until rule 6's migration.
+- **Not changed:** each strategy's exits; saved documents and the stored score and allocation columns (rule 6).
 
 ## Open items
 
-- **The real backtest:** the breakout strategy gated by `entry_allowed`, 2003–2025 in 5-year windows, against no gate and SPY above 200 days alone, after the backtest worker's memory fix (#1234). Evidence 3 used SPY with a fixed stop, not the strategy.
+- **The real backtest (condition 2 of acceptance):** the breakout strategy gated by `entry_allowed`, 2003–2025 in 5-year windows, against no gate and SPY above 200 days alone. The backtest worker's memory fix (#1234) is closed, so nothing blocks the run. Evidence 3 used SPY with a fixed stop, not the strategy.
 - **Breadth survivorship:** `broad_market_constituents` fails on every query, so whether breadth counts stocks that later delisted is unverified; delisted banks do have price rows (LEHMQ, WAMUQ, WB1 on 2007-06-29).
 - **Threshold and cadence:** 1.20 (walk-forward) or 1.25 (in-sample peak); daily without hysteresis (7.4 switches a year) or weekly. The swing result doesn't depend on the choice; the SPY overlay does.
 - **Weekly 2-of-3 reading:** the two-condition rule read weekly and treated as on when it was on in at least 2 of the last 3 weeks made 8.9% / −17.3% / 0.51 as a SPY overlay (2.1 switches a year) and the best swing-gate results so far (9.8% / −17.5% at a 10% take-profit with the volatility block). It is fragile: the 3-of-5-week version fell to −26.7% drawdown, and it is one pick out of three lengths tried. Needs an out-of-sample choice of length before it is considered.
@@ -97,7 +113,7 @@ Engine for every row: signal known at close t, exposure earns close t to t+1, 10
 
 ## Appendix: evidence trail
 
-Each part's scripts, data and results are in `regime-review/partN` in the research project files.
+Each part's scripts, data and results are in `regime-review/partN` in the research project files. They are committed under `docs/research/` before acceptance (condition 3). The figures below are the first run's and are rerun with the Evidence (condition 1).
 
 - **Parts 1–2, the two stores.** Strategies read `regime_signals_canonical` (A); Studio's market view, the screener, the entry gate, readiness and the regime MCP tools read `market_regime_signals*` and `market_context_daily` (B). Defects found: attribution reads the same week's `market_regime_signals` row (label wrong in 224 of 1,509 weeks, #1048); breadth `*_sma5` truncated at populate-chunk starts (115 rows, #467); A's breadth stale from 2022-06-30 and a 1970-default join; `rv_z_252` short preload; `sma40w_slope_pct` NULL in 100 weeks; `^VIX` missing on 2026-11-27; B's "3-of-3" daily demote fires on the second day; a latent SQL injection in the market-context view.
 - **Part 3, exposure-only on SPY 2008–2025 at 5 bp.** SPY above 200 days 7.9% (Sharpe 0.73); A as the swing strategies use it 5.9% (0.65); B weekly 6.5% (0.65); B daily 3.9% (0.56); Faber 9.1% (0.77). Neither store beats the 200-day rule after costs. Part 3b: volatility is a sizing input, not an on/off signal.
