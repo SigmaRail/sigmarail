@@ -241,6 +241,70 @@ def test_the_guard_counts_held_out_tickers_and_window_rows_in_each_derived_table
     assert ticker_gate.guard_message(counts[:2]) is None
 
 
+WEEKLY = """
+CREATE TABLE {name} (ticker String, date Date) ENGINE = MergeTree ORDER BY (ticker, date);
+INSERT INTO {name} VALUES {rows};
+"""
+# MRG's window is 2021-03-01 (a Monday) to its merger on Wednesday 2021-09-15; SPL's is Thursday
+# 2020-01-02 to its merger on Monday 2020-06-01. Each row is dated its week's Monday.
+KEPT_WEEKS = [
+    ("AAA", "2021-01-04"),
+    ("MRG", "2021-02-22"),   # the week before the listing
+    ("MRG", "2021-09-13"),   # the merger's week: Monday and Tuesday in the window, built from Wednesday on
+    ("MRG", "2021-09-20"),
+    ("SPL", "2019-12-30"),   # the listing's week: its Monday is before the window
+    ("SPL", "2020-06-01"),   # the merger's own Monday
+]
+SHELL_WEEKS = [
+    ("MRG", "2021-03-01"),   # Monday 1 to Sunday 7 March: the window's first week
+    ("MRG", "2021-09-06"),   # Monday 6 to Sunday 12 September: the last week wholly before the merger
+    ("SPL", "2020-05-25"),   # Monday 25 to Sunday 31 May: ends the day before the merger
+]
+
+
+@needs_local
+@pytest.mark.parametrize("table", sorted(ticker_gate.WEEK_DATED_TABLES))
+def test_the_guard_counts_a_weekly_row_only_when_its_whole_week_is_in_the_window(table):
+    """ADR 0135 rule 8: the merger week's row, dated a Monday inside the window, is kept."""
+    kept = LocalClient(_world() + WEEKLY.format(name=table, rows=_values(KEPT_WEEKS)))
+    assert ticker_gate.guard_counts(kept, [(table, True)]) == [ticker_gate.GuardCount(table, 0, 0)]
+
+    both = LocalClient(_world() + WEEKLY.format(name=table, rows=_values(KEPT_WEEKS + SHELL_WEEKS)))
+    assert ticker_gate.guard_counts(both, [(table, True)]) == [ticker_gate.GuardCount(table, 0, 3)]
+
+
+@needs_local
+def test_the_guard_counts_a_daily_row_on_the_merger_weeks_monday():
+    # The same rows in a table dated by the day: MRG's Monday 13 September is a shell day, so it
+    # counts with the three shell weeks' Mondays.
+    daily = LocalClient(_world() + WEEKLY.format(name="derived_daily", rows=_values(KEPT_WEEKS + SHELL_WEEKS)))
+    assert ticker_gate.guard_counts(daily, [("derived_daily", True)]) == [
+        ticker_gate.GuardCount("derived_daily", 0, 4)
+    ]
+
+
+def _schema_tables() -> dict[str, str]:
+    """Each stored table of the schema files, with its column lines."""
+    tables = {}
+    for path in sorted(ticker_gate.GATE_SCHEMA_FILE.parent.glob("*.sql")):
+        for name, columns in re.findall(
+            r"CREATE TABLE IF NOT EXISTS\s+`?(\w+)`?\s*\((.*?)\n\)\s*\n?\s*ENGINE", path.read_text(), re.S
+        ):
+            tables[name] = columns
+    return tables
+
+
+def test_the_week_dated_tables_are_the_ticker_tables_whose_date_is_a_weeks_monday():
+    """Every stored table with a ticker whose ``date`` column says it is a week's Monday."""
+    weekly = set()
+    for name, columns in _schema_tables().items():
+        dated = re.search(r"^\s*`date`\s+Date\b[^\n]*COMMENT\s+'([^\n]*)'", columns, re.M)
+        if dated and re.search(r"^\s*`ticker`\s", columns, re.M) and re.search(r"\bMonday\b", dated.group(1)):
+            weekly.add(name)
+    assert weekly == {"ema_weekly", "weekly_metrics", "weekly_metrics_derived"}
+    assert ticker_gate.WEEK_DATED_TABLES == weekly
+
+
 def test_the_guard_message_names_every_failing_table():
     counts = [ticker_gate.GuardCount("a", 1, 0), ticker_gate.GuardCount("b", 0, 3), ticker_gate.GuardCount("c", 0, 0)]
     assert ticker_gate.guard_message(counts) == (

@@ -7,7 +7,7 @@ derived table takes its tickers from. After each populate this module:
   fall to the mapping's fallback row with their ticker counts (rule 5), and every shell
   window with its dates (rule 3);
 - counts, in every derived table, the held-out tickers and the rows dated inside a shell
-  window, and fails the run on any count above zero (rule 8).
+  window (a weekly row by its whole week), and fails the run on any count above zero (rule 8).
 
 It also holds the query for the gate's shell days, which ``fingerprints.py`` records as pieces
 at the start of each run (rule 11).
@@ -28,6 +28,10 @@ GATE_SCHEMA_FILE = Path(__file__).resolve().parent / "sql" / "schema" / "011-sch
 PRICE_LISTS = "'SEP', 'stocks', 'SFP', 'funds'"
 # Each guard and report query reads at most this much (the nightly job's limits).
 QUERY_SETTINGS = {"max_memory_usage": 2_000_000_000, "max_threads": 4}
+
+#: The derived tables that date a row its week's Monday. Such a row is built from the week's
+#: admitted days only, so the guard counts it when its whole week is inside a window (rule 8).
+WEEK_DATED_TABLES = frozenset({"ema_weekly", "weekly_metrics", "weekly_metrics_derived"})
 
 _GATE_ROWS = (
     "(SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to "
@@ -164,10 +168,15 @@ def gate_report(client) -> GateReport:
 
 
 def guard_sql(table: str, has_date: bool) -> str:
-    """Held-out tickers and rows dated inside a shell window, in one derived table."""
+    """Held-out tickers and rows dated inside a shell window, in one derived table.
+
+    A row of a week-dated table counts when its whole week, Monday to Sunday, is inside the
+    window: the merger's week keeps its row, dated a Monday before the merger (rule 8).
+    """
+    last_day = "toMonday(d.date) + 6" if table in WEEK_DATED_TABLES else "d.date"
     window = (
         "countIf(g.gate_ticker != '' AND g.gate_from IS NOT NULL "
-        "AND d.date >= g.gate_from AND d.date < g.gate_to)"
+        f"AND d.date >= g.gate_from AND {last_day} < g.gate_to)"
         if has_date
         else "toUInt64(0)"
     )
