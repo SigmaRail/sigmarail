@@ -468,9 +468,15 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     ticker, _, _ = _restated_ticker(client)
     renamed = f"{ticker}NEW"
     # The membership table is a source here: its rows carry the ticker the company's prices carry
-    # (ADR 0130 decision 1), so a rename moves them with sep and tickers. So do the ticker's
-    # actions, which the load renames with its prices and the gate reads (ADR 0135 rule 1).
-    for table in ("sep", "tickers", "actions", "sp500_membership_periods"):
+    # (ADR 0130 decision 1), so a rename moves them with sep and tickers. Its actions stay under
+    # the old symbol: nothing rewrites them (the load and the rename detection only read actions,
+    # whose key includes the ticker).
+    pieces = ("SELECT groupArray((period_start, period_end, fp)) FROM (SELECT period_start, period_end, fp "
+              "FROM build_state FINAL WHERE `table` = {s:String} AND ticker = {t:String} ORDER BY period_start)")
+    actions = _one(client, "SELECT count() FROM actions FINAL WHERE ticker = {t:String}", t=ticker)
+    assert actions > 0, "the ticker has actions"
+    built = {table: _one(client, pieces, s=table, t=ticker) for table in TICKER_TARGETS}
+    for table in ("sep", "tickers", "sp500_membership_periods"):
         client.command(
             # Filter in a subquery: in the outer WHERE, `ticker` would mean the REPLACE alias.
             f"INSERT INTO {table} SELECT * REPLACE ({{n:String}} AS ticker) "
@@ -483,7 +489,20 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     for table in TICKER_TARGETS + ("broad_market_constituents",):
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=renamed) > 0, table
-    assert _one(client, "SELECT count() FROM build_state FINAL WHERE ticker = {t:String}", t=ticker) == 0
+    assert _one(client, "SELECT count() FROM actions FINAL WHERE ticker = {t:String}", t=ticker) == actions
+    assert _one(client, "SELECT count() FROM actions WHERE ticker = {t:String}", t=renamed) == 0
+    # The old symbol's actions keep its pieces expected, so they are not orphans: each target
+    # piece is written again with no rows and keeps its state row. Only the state of the moved
+    # sources goes.
+    recorded = _one(client, "SELECT arraySort(groupUniqArray(`table`)) FROM build_state FINAL WHERE ticker = {t:String}",
+                    t=ticker)
+    assert recorded == sorted(("actions",) + TICKER_TARGETS)
+    empty = lineage.empty_fingerprint(client)
+    for table in TICKER_TARGETS:
+        before, after = built[table], _one(client, pieces, s=table, t=ticker)
+        assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
+        assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")
+        assert after == [(start, end, empty) for start, end, _ in before], table
     _assert_matches_fresh(db)
 
 
