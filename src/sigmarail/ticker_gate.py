@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 GATE_VIEW = "admitted_tickers"
 GATE_SCHEMA_FILE = Path(__file__).resolve().parent / "sql" / "schema" / "011-schema-admitted_tickers.sql"
-PRICE_LISTS = "('SEP', 'stocks', 'SFP', 'funds')"
+PRICE_LISTS = "'SEP', 'stocks', 'SFP', 'funds'"
 # Each guard and report query reads at most this much (the nightly job's limits).
 QUERY_SETTINGS = {"max_memory_usage": 2_000_000_000, "max_threads": 4}
 
@@ -54,7 +54,7 @@ FROM (
     UNION ALL
     SELECT 'sfp' AS price_table, ticker FROM sfp GROUP BY ticker
 )
-WHERE ticker NOT IN (SELECT ticker FROM tickers FINAL WHERE `table` IN {PRICE_LISTS})
+WHERE ticker NOT IN (SELECT ticker FROM tickers FINAL WHERE `table` IN ({PRICE_LISTS}))
 ORDER BY price_table, ticker
 """
 
@@ -66,7 +66,7 @@ WITH map AS (
 )
 SELECT category, uniqExact(ticker) AS tickers
 FROM tickers FINAL
-WHERE `table` IN {PRICE_LISTS}
+WHERE `table` IN ({PRICE_LISTS})
   AND category NOT IN (SELECT value FROM map WHERE match_on = 'category')
   AND toFloat64OrZero(siccode) NOT IN (SELECT toFloat64(value) FROM map WHERE match_on = 'siccode')
 GROUP BY category
