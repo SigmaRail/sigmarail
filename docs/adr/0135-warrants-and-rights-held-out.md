@@ -1,0 +1,32 @@
+# 0135. Warrants and rights are held out of every derived table at one ticker gate
+
+- **Status:** Proposed. Removes the value `warrant` from `security_type`, as the owner decided (2026-12-20, [#1327](https://github.com/SigmaRail/sigmarail/issues/1327)). Rule 3's treatment of tickers with no known category removes more than warrants and rights, so it needs the owner's yes before acceptance ([0066](0066-contract-changes-and-principles.md)).
+- **Date:** 2026-12-20
+- **Context doc:** [populate-lineage.md](../architecture/populate-lineage.md). Amends [0016](0016-security-type-universe.md) rules 1 and 2 and its last consequence, and [0024](0024-price-history-renames.md) rule 6 for warrants and, under rule 3, symbols with no known category. Keeps 0016 rules 3–5 and [0047](0047-pit-classification.md).
+- **Need:** the owner's decision on [#1327](https://github.com/SigmaRail/sigmarail/issues/1327): warrants and rights "are to be excluded formally from everything downstream of the raw price tables, so that they do not come back if the data vendor serves them again".
+- **Cost:** one mapping table, one view, 17 schema and 2 extension SQL files switch their `tickers` read to the view, and one check query per derived table after each populate. Removes 1,090 warrant tickers (680,857 screener rows; staging, 2026-12-20). Rule 3 would also remove 756 tickers with no ticker-list entry (629,803 `sep` rows) from `daily_prices`, and 735 from `screener_ratings`, which reads `daily_prices`.
+
+## In short
+
+Derived tables take their tickers from one view, which admits only the security types we keep. Warrants, and rights, which the vendor files under the same warrant categories, never pass it; a ticker whose category is unknown doesn't pass either, and each populate reports what it held out. The raw price rows stay as loaded.
+
+*Example:* `AEVAW` is in the ticker list as `Domestic Common Stock Warrant`. Today the screener has 1,519 rows for it with `security_type = 'warrant'`, the last on 2026-03-13. After: its rows stay in `sep`, no derived table has it, and the populate log reads "held out: warrant 1,090". `ABVEW` has no ticker-list entry: today it is in `daily_prices` (1,255 rows) but not in `daily_metrics`. After, under rule 3, it is held out as `unknown` and counted.
+
+## Decision
+
+1. **One gate.** A view, `admitted_tickers`, holds the ticker-list rows for the price tables (`table` in `SEP`, `stocks`, `SFP`, `funds`) with their `security_type`, admitted types only. Every transform and view that reads `tickers` reads it instead. The five price roots (`daily_prices`, `daily_metrics`, `weekly_metrics`, `ema_daily`, `ema_weekly`) take their tickers only through an inner join to it; `daily_prices` gains that join. Every other table that reads prices is built from those roots, so the gate covers it.
+2. **The mapping** moves from the screener's SQL into one versioned table, as 0016 rule 1 asks (mapping version 2). It names every vendor `category` (ADR 0021). Its four warrant categories (`Domestic Common Stock Warrant`, `ADR Common Stock Warrant`, `Canadian Common Stock Warrant`, `CEF Warrant`) map to `warrant`, which is not admitted. A right is recognised by the same categories: every `.R` ticker in the list is filed under one of them (40 of 40, for example `RQI.R` is `CEF Warrant`). No rule reads the ticker's spelling.
+3. **Unknown.** A ticker with no list entry, or a `category` the mapping does not name, reads `unknown`. It is held out, and every populate reports the count by reason and names each unmapped category. A new category passes only once the mapping names it. `daily_metrics` and everything built from it already hold these tickers out; this extends that to `daily_prices` and `screener_ratings`.
+4. **`warrant` is no longer a value** a query returns. A saved screen that names it still compiles (`security_type` has no enumerated check); `security_type = 'warrant'` matches no row, and an `IN` list keeps its other values. No preset or recipe names it.
+5. **Raw rows stay.** `sep`, `sfp` and `tickers` keep what was loaded; deleting stored price history is a separate owner decision. The first rebuild writes held-out tickers' pieces empty. `ticker_classification_daily`, which the populate never rewrites (0047 rule 3), gets a one-time delete of those tickers' rows by the Lead ([0133](0133-work-folder-staging-channel.md)); no label is rewritten.
+6. **Guard.** After each populate, a check counts held-out tickers in every derived table, and any count above zero fails the run. It covers the tables the gate doesn't reach.
+
+## Why
+
+Today nothing stops a warrant from coming back: 0016 keeps every instrument and leaves the filter to the author. The issue undercounts in two places: the fourth category, `CEF Warrant`, brings the warrant total to 1,090, and right-like tickers with no list entry (for example `CELG.R`) are absent from `daily_metrics` but present in `daily_prices` and `screener_ratings`. Filtering in each consumer, or by ticker spelling, would drift; one gate on the vendor's own field does not. Principle 3 leaves behaviour to the author's rules; which instruments the platform carries at all is data scope, like version 1 scope ([0011](0011-version-1-scope.md)), and the owner has set it for warrants and rights. For unknown tickers that scope is the owner's call (Status).
+
+## Consequences
+
+- **Tables that bypass the gate** (they take tickers from a raw table other than the price tables): `arq`, `ary`, `mrq`, `mrt`, `mry`, `art` (`sf1`), `daily_valuation` (`daily`), `ownership_signals_daily` (`sf2`, `sf3a`), `ext_analyst_estimates_screener_estimates_daily` (analyst tables), and the plain view `recalculation_events_view` (`sep`, `sfp`). None holds a warrant today (0 in `daily`, `sf1`, `sf2`, `sf3a`); rule 6 catches a change. `daily_price_sequence` reads dates only.
+- **Generated and test files:** the `security_type` column comment in `176-schema-screener_price_tech_daily.sql` and its `.entities.yaml` definition drop `warrant`; then regenerate the Spec catalogs (`fields.json`, `fields/price_technical.json`, `lineage.json`) and the Spec lock (`build.py --write-lock`), the LEAN subset (`sync_lean_vendor.py`), and `spec/lineage-manifest.json` with its `src/sigmarail/spec/` copy. `tests/test_universe_api.py` and the Spec authoring fixture drop the value.
+- **Open for the owner:** whether SPAC units (`unit`: 24 tickers, 90,198 screener rows) are held out by the same rule. No record settles it; until then they pass.
