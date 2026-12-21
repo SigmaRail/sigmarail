@@ -61,7 +61,7 @@ class SessionRows(Mapping[str, Any]):
             if common is None:
                 common = frozenset(row)
             elif row.keys() != common:
-                common &= row.keys()
+                common = common.intersection(row)
         # Dates almost always have the same fields: they share one set.
         self._common[as_of] = None if common is None else self._known_fields.setdefault(common, common)
         self._spans[as_of] = (offset, length)

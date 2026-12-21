@@ -23,6 +23,7 @@ from typing import Any, Iterator, Mapping
 
 from sigmarail_spec.run_costs import RunCosts, RunCostsError, parse_run_costs
 
+from .package_reader import NotCanonical, read_canonical_package
 from .session_rows import CANONICAL, SessionRows
 
 RUN_PACKAGE_KIND = "sigmarail.run_package"
@@ -183,14 +184,28 @@ class RunPackage:
         }
 
 
-def _hashes_for(strategy: Any, params: Any, run_spec: Any, capture: Any) -> dict[str, str]:
+def _hashes_for(strategy: Any, params: Any, run_spec: Any, capture: Any, digests: Any = None) -> dict[str, str]:
+    """A package's hashes. ``digests`` are ``read_canonical_package``'s, when it has read the capture."""
+    if digests is None:
+        digests = (hashlib.sha256(), hashlib.sha256(b'{"capture":'))
+        for piece in canonical_json_pieces(capture):
+            data = piece.encode("utf-8")
+            for digest in digests:
+                digest.update(data)
+    # ADR 0014: the captured Universe rows are part of the run's identity. The package hash is
+    # over {"capture", "params", "run_spec", "strategy"}: the capture's text once for both.
+    capture_digest, package = digests
+    for name, value in (("params", params), ("run_spec", run_spec), ("strategy", strategy)):
+        package.update(f',"{name}":'.encode())
+        for piece in canonical_json_pieces(value):
+            package.update(piece.encode("utf-8"))
+    package.update(b"}")
     return {
         "strategy": content_hash(strategy),
         "params": content_hash(params),
         "run_spec": content_hash(run_spec),
-        # ADR 0014: the captured Universe rows are part of the run's identity.
-        "capture": content_hash(capture),
-        "package": content_hash({"strategy": strategy, "params": params, "run_spec": run_spec, "capture": capture}),
+        "capture": "sha256:" + capture_digest.hexdigest(),
+        "package": "sha256:" + package.hexdigest(),
     }
 
 
@@ -289,6 +304,10 @@ def build_run_package(
 
 def parse_run_package(value: Any, *, expected_package_hash: str | None = None) -> RunPackage:
     """Validate a run package document and verify every stated hash."""
+    return _checked_package(value, expected_package_hash, None)
+
+
+def _checked_package(value: Any, expected_package_hash: str | None, digests: Any) -> RunPackage:
     problems: list[str] = []
     if not _check_fields("run package", value, PACKAGE_FIELDS, problems):
         raise RunPackageError("Invalid run package: " + "; ".join(problems) + ".")
@@ -304,7 +323,7 @@ def parse_run_package(value: Any, *, expected_package_hash: str | None = None) -
     if problems:
         raise RunPackageError("Invalid run package: " + "; ".join(problems) + ".")
     run_spec = parse_run_spec(value["run_spec"])
-    actual = _hashes_for(value["strategy"], value["params"], value["run_spec"], value["capture"])
+    actual = _hashes_for(value["strategy"], value["params"], value["run_spec"], value["capture"], digests)
     stated = value["hashes"]
     mismatched = sorted(k for k in HASH_FIELDS if stated.get(k) != actual[k])
     if mismatched:
@@ -334,15 +353,49 @@ def resolve_package_path(project_root: Path, relative: str) -> Path:
 
 
 def load_run_package(path: Path, *, expected_package_hash: str | None) -> RunPackage:
-    """Read and verify a run package file. The expected hash is required."""
+    """Read and verify a run package file. The expected hash is required.
+
+    A file ``write_run_package`` wrote is read one date at a time and its captured rows stay in
+    it (issue #1331); one with other spacing, such as the indented files before issue #1234, is
+    read whole.
+    """
     if not expected_package_hash or not expected_package_hash.strip():
         raise RunPackageError(f"The {LEAN_PARAMETER_SHA256} parameter is not set (ADR 0007).")
+    expected = expected_package_hash.strip()
     try:
-        raw = path.read_text(encoding="utf-8")
+        package = _load_canonical(path, expected)
+        raw = None if package else path.read_text(encoding="utf-8")
     except OSError as exc:
         raise RunPackageError(f"Cannot read run package {path}: {exc}") from exc
+    if package:
+        return package
     try:
         document = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise RunPackageError(f"Run package {path} is not JSON: {exc.msg}") from exc
-    return parse_run_package(document, expected_package_hash=expected_package_hash.strip())
+    return parse_run_package(document, expected_package_hash=expected)
+
+
+def _load_canonical(path: Path, expected_package_hash: str) -> RunPackage | None:
+    """The package of a canonical file, or ``None`` when the file is laid out another way."""
+    file = path.open("rb")
+    keep = False
+    try:
+        try:
+            document, digests = read_canonical_package(file)
+        except NotCanonical:
+            return None
+        except ValueError as exc:
+            raise RunPackageError(f"Run package {path} is not JSON: {getattr(exc, 'msg', exc)}") from exc
+        package = _checked_package(document, expected_package_hash, digests)
+        on_disk = [name for name, value in document["capture"].items() if isinstance(value, SessionRows)]
+        if package.run_spec.is_paper:
+            # A deployment's capture gains a date each session (ADR 0099 rule 2).
+            for name in on_disk:
+                document["capture"][name] = dict(document["capture"][name])
+        else:
+            keep = bool(on_disk)
+        return package
+    finally:
+        if not keep:
+            file.close()

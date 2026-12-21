@@ -767,8 +767,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # deployment's capture starts empty; it also subscribes what its restored state holds or
         # has ordered, and each session's new tickers as their files arrive (ADR 0099 rule 4).
         tickers = sorted(
-            {str(r["ticker"]) for rows in capture.members.values() for r in rows}
-            | {t for rows in capture.others.values() for t in rows}
+            capture.tickers()
             | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
         )
         self._symbols = {}
