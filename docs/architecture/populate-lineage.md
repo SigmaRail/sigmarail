@@ -32,7 +32,7 @@ The build issue fixes the exact types. Logically:
 | `table`, `kind`, `ticker`, `period_start`, `period_end` | The piece key. `kind` is `ticker_period`, `date`, `ticker` or `table`. |
 | `fp` | Fingerprint of the piece over every value column |
 | `fp_cols` Map(UInt64, UInt64) | One fingerprint per column set a reader declares, keyed by the set's hash. Written when the piece is written, for each set its readers declare. A new set (after a view change) is filled in by one pass over the table. |
-| `code_fp` | Hash of the view's normalised `SELECT`, without its `COMMENT`. Empty for sources. |
+| `code_fp` | Hash of the view's normalised `SELECT`, without its `COMMENT`. For a view that reads the ticker gate, the hash also covers the gate's definition and mapping seed (ADR 0135 rule 12). Empty for sources. |
 | `input_fp` Map(String, UInt64) | One combined input fingerprint per source table. Empty for sources. |
 | `build_id`, `built_at` | The run that wrote the piece |
 
