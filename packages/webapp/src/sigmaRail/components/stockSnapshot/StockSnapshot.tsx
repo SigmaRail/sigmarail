@@ -487,10 +487,16 @@ function useSize(node: HTMLElement | null, side: "width" | "height"): number {
   return size;
 }
 
+/**
+ * The window's height as the page is laid out. `innerHeight` also counts a phone browser zooming out
+ * to fit a page still as wide as before it was turned, and no event follows when that zoom ends.
+ */
+const layoutHeight = () => document.documentElement.clientHeight;
+
 function useWindowHeight(): number {
-  const [height, setHeight] = useState(() => window.innerHeight);
+  const [height, setHeight] = useState(layoutHeight);
   useEffect(() => {
-    const measure = () => setHeight(window.innerHeight);
+    const measure = () => setHeight(layoutHeight());
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);

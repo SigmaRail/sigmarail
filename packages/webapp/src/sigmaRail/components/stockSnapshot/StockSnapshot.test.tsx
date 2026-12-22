@@ -372,3 +372,35 @@ test("the chart isn't drawn again when the page renders again, which would end a
   fireEvent.click(screen.getByRole("button", { name: "Expand" }));
   expect(mockSeries).toEqual([]);
 });
+
+test.each([
+  ["", 362, 320],
+  // Expanded, the chart takes the window but for its controls (65 px) and 16 px below it.
+  ["Expand", 731, 320],
+])("a phone turned on its side and back shows the chart at its first height again: %s", (button, upright, onItsSide) => {
+  const page = document.documentElement;
+  let layout = 812;
+  jest.spyOn(page, "clientHeight", "get").mockImplementation(() => layout);
+  const inner = window.innerHeight;
+  const turn = (innerHeight: number, clientHeight: number) => {
+    layout = clientHeight;
+    window.innerHeight = innerHeight;
+    fireEvent(window, new Event("resize"));
+  };
+  try {
+    window.innerHeight = 812;
+    open(pages.fullData, 375);
+    jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 375, height: 500, top: 0 } as DOMRect);
+    if (button) fireEvent.click(screen.getByRole("button", { name: button }));
+    const height = () => (screen.getByTestId("stock-chart-engine").lastElementChild!.lastElementChild as HTMLElement).style.height;
+    const heights = [height()];
+    turn(375, 375);
+    heights.push(height());
+    // The browser zooms out to fit the chart, still as wide as on its side, and sends no second event.
+    turn(969, 812);
+    heights.push(height());
+    expect(heights).toEqual([`${upright}px`, `${onItsSide}px`, `${upright}px`]);
+  } finally {
+    window.innerHeight = inner;
+  }
+});
