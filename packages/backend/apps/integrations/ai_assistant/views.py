@@ -82,6 +82,8 @@ TOOL_PERMISSIONS = {
     "get_action_logs": "security.logs.view",
     "get_sigmarail_stock_snapshot": None,
     "get_sigma_rail_stock_snapshot": None,
+    "get_sigmarail_stock_summary": None,
+    "get_sigma_rail_stock_summary": None,
     "introspect": None,
     "search": None,
 }
@@ -157,6 +159,8 @@ TOOL_DISPLAY_NAMES = {
     "get_action_logs": "Searching activity logs",
     "get_sigmarail_stock_snapshot": "Reading SigmaRail stock context",
     "get_sigma_rail_stock_snapshot": "Reading SigmaRail stock context",
+    "get_sigmarail_stock_summary": "Reading one stock's facts",
+    "get_sigma_rail_stock_summary": "Reading one stock's facts",
 }
 
 

@@ -12,6 +12,7 @@ import graphene
 from graphene.types.generic import GenericScalar
 from django.conf import settings
 from django.utils import timezone
+from graphql import GraphQLError
 from graphql_relay import from_global_id, to_global_id
 from rest_framework.exceptions import ValidationError
 from sigmarail_lab.run_failure import failure_reason
@@ -21,6 +22,8 @@ from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
 from .evidence import run_evidence
 from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
+from .stock_summary import StockSummaryUnavailable, checked_as_of_date, checked_ticker, stock_summary
+from .stock_summary_graphql import STOCK_SUMMARY_FIELD, requested_parts
 
 logger = logging.getLogger(__name__)
 
@@ -662,6 +665,7 @@ class Query(graphene.ObjectType):
         description="Rank a supplied list of already-passing tickers using SigmaRail regime and alpha context.",
     )
 
+    sigmarail_stock_summary = STOCK_SUMMARY_FIELD
     sigmarail_stock_snapshot = graphene.Field(
         SigmaRailStockSnapshot,
         ticker=graphene.String(required=True),
@@ -1941,23 +1945,24 @@ class Query(graphene.ObjectType):
             client.close()
 
     @staticmethod
+    def resolve_sigmarail_stock_summary(root, info, ticker, tenant_id, as_of_date=None):
+        _authorize_tenant(info, tenant_id)
+
+        parts, sessions = requested_parts(info)
+        try:
+            return stock_summary(ticker, as_of_date, parts=parts, sessions=sessions)
+        except StockSummaryUnavailable as exc:
+            raise GraphQLError(str(exc)) from exc
+
+    @staticmethod
     def resolve_sigmarail_stock_snapshot(root, info, ticker, tenant_id, as_of_date=None):
         _authorize_tenant(info, tenant_id)
 
-        normalized_ticker = ticker.strip().upper()
-        if not normalized_ticker or len(normalized_ticker) > 24:
-            raise ValidationError("ticker must contain 1 to 24 characters.")
-        if any(not (char.isalnum() or char in ".-_") for char in normalized_ticker):
-            raise ValidationError("ticker contains unsupported characters.")
-
-        where_date = "AND date <= {as_of:Date}" if as_of_date else ""
+        normalized_ticker = checked_ticker(ticker)
+        parsed_as_of = checked_as_of_date(as_of_date)
+        where_date = "AND date <= {as_of:Date}" if parsed_as_of else ""
         params = {"ticker": normalized_ticker}
-        parsed_as_of = None
-        if as_of_date:
-            try:
-                parsed_as_of = date.fromisoformat(str(as_of_date))
-            except ValueError as exc:
-                raise ValidationError("asOfDate must be an ISO date (YYYY-MM-DD).") from exc
+        if parsed_as_of:
             params["as_of"] = parsed_as_of.isoformat()
         client = _clickhouse_client()
         try:

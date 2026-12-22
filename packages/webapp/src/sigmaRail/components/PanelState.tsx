@@ -12,6 +12,7 @@ import { errorText, SLOW_REQUEST_MS } from "./RequestState";
 
 /** After this long a load says it is taking longer than usual, and offers Retry. */
 export const LONG_WAIT_MS = 30_000;
+const LONG_WAIT = "This is taking longer than usual.";
 
 /** A step Studio offers from an empty panel: a button, or a link when it has an address. */
 export type NextStep = { label: string; onClick?: () => void; to?: string };
@@ -22,6 +23,8 @@ export type LoadingStatus = {
   what: string;
   /** What the load waits on, said from 3 s: "the server to read the run's trades". */
   waitingOn?: string;
+  /** False leaves out the seconds counted from 3 s; the 30 s text and Retry stay. */
+  elapsed?: boolean;
   /** Offered from 30 s. */
   onRetry?: () => void;
 };
@@ -126,7 +129,7 @@ function Loading({
   common: Record<string, string | undefined>;
 }) {
   const seconds = useSecondsSince();
-  const slow = seconds * 1_000 >= SLOW_REQUEST_MS;
+  const slow = status.elapsed !== false && seconds * 1_000 >= SLOW_REQUEST_MS;
   const long = seconds * 1_000 >= LONG_WAIT_MS;
   return (
     <div role="status" aria-live="polite" {...common} className={`${place} text-ink-muted`}>
@@ -137,8 +140,10 @@ function Loading({
           <span className="block text-[11px] text-ink-muted">
             {status.waitingOn ? `Waiting for ${status.waitingOn}. ` : ""}
             <span className="tabular-nums">{formatElapsed(seconds)}</span>
-            {long ? " This is taking longer than usual." : ""}
+            {long ? ` ${LONG_WAIT}` : ""}
           </span>
+        ) : long ? (
+          <span className="block text-[11px] text-ink-muted">{LONG_WAIT}</span>
         ) : null}
       </span>
       {long && status.onRetry ? (

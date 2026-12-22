@@ -26,6 +26,15 @@ describe("PanelState: loading", () => {
     expect(screen.getByTestId("state")).toHaveTextContent(/^Loading backtests…$/);
   });
 
+  it("leaves out the seconds when asked, and still offers Retry from 30 s", () => {
+    jest.useFakeTimers();
+    show({ kind: "loading", what: "AAPL", elapsed: false, onRetry: jest.fn() });
+    act(() => jest.advanceTimersByTime(29_000));
+    expect(screen.getByTestId("state")).toHaveTextContent(/^Loading AAPL…$/);
+    act(() => jest.advanceTimersByTime(1_000));
+    expect(screen.getByTestId("state")).toHaveTextContent(/^Loading AAPL…\s*This is taking longer than usual\.\s*Retry$/);
+  });
+
   it("adds the elapsed time and what it waits on from 3 s", () => {
     jest.useFakeTimers();
     show({ kind: "loading", what: "this backtest's report", waitingOn: "the server to read the run's trades" });

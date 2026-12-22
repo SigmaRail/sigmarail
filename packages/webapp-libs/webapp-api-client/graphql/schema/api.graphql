@@ -36,6 +36,15 @@ that will be handled by the multipart request spec
 """
 scalar Upload
 type Query {
+  "One stock's facts, filed periods and price bars for one session. A null value is unknown, not zero. A part that couldn't be loaded is null and has its own error."
+  sigmarailStockSummary(
+    "The tenant to read as."
+    tenantId: ID!,
+    "One ticker, such as AAPL."
+    ticker: String!,
+    "The date to read, as YYYY-MM-DD. The answer is for the stock's latest session on or before it. Leave it out for the stock's own latest session."
+    asOfDate: String
+  ): SigmaRailStockSummary
   "Check authenticated tenant access, effective permission codes, and read-only ClickHouse coverage for the latest price and market-context sessions. Returns actionable status codes; an unavailable dataset is never represented as a zero-valued market result."
   sigmarailReadiness(tenantId: ID!): GenericScalar
   "List schema-registered SigmaRail datasets, grains, time semantics, and lineage roots."
@@ -237,6 +246,187 @@ type Query {
     "The ID of the object"
     id: ID!
   ): Node
+}
+type SigmaRailStockSummary {
+  "The ticker this answer is for."
+  ticker: String!
+  "The session the figures are for. Null when the stock has no session on or before the date asked for."
+  asOfDate: String
+  "The date asked for. Null when no date was given."
+  requestedAsOfDate: String
+  "This stock's own latest session, even when it is after the date asked for. Null when no prices are stored for the ticker."
+  latestAvailableDate: String
+  "The latest session stored for any stock. When asOfDate is earlier than this, the figures are not current. Null only when no prices are stored at all."
+  latestLoadedDate: String
+  "How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part is null."
+  availabilityStatus: String!
+  "True when the stock has sessions earlier than the ones asked for in bars. False when it has none, or when the whole history was asked for. Null when there is no session or bars wasn't requested. Use this, not the number of bars, to tell whether the history is complete."
+  hasEarlierBars: Boolean
+  "The company's name, exchange, sector and industry. On a past session, these may not be the ones it had on that date."
+  names: SigmaRailStockSummaryNames
+  "The closing price and what it is measured against. Prices and volumes are adjusted for splits up to the last data load, so on a past session they can differ from the prices traded that day. They are not adjusted for dividends."
+  price: SigmaRailStockSummaryPrice
+  "The stock's returns and how they rank. Returns are fractions: 0.05 means 5%. They are price change only. Dividends and spin-offs are not included."
+  strength: SigmaRailStockSummaryStrength
+  "SigmaRail's scores for the stock, from 0 to 100. Higher is better. They are scores, not ranks: 80 does not mean better than 80% of stocks."
+  ratings: SigmaRailStockSummaryRatings
+  "The company's market value and what the price pays for. On a filing date, the ratios can already use that day's filing. The filed quarters and years show it from the next session."
+  valuation: SigmaRailStockSummaryValuation
+  "Sales and earnings growth, as filed by this session, as fractions: 0.05 means 5%. A filing counts from the session after its filing date."
+  growth: SigmaRailStockSummaryGrowth
+  "Profitability and liabilities from the company's latest filings, including any later changes to what it first reported. Known only when asOfDate is the same as latestLoadedDate. On any earlier session every figure here is null."
+  restated: SigmaRailStockSummaryRestated
+  "How many institutions held the stock, from the latest quarter that counts by this session. A quarter counts from 45 days after it ends. One with fewer than 50 institutions, or fewer than half as many as the quarter before, counts only from 180 days after it ends, so a small company's figures can be about six months old."
+  ownership: SigmaRailStockSummaryOwnership
+  "The latest 8 fiscal quarters filed before this session, oldest first, as filed by then. Empty when none had been filed. Null when there is no session."
+  quarters: [SigmaRailStockSummaryQuarter!]
+  "The latest 6 fiscal years filed before this session, oldest first, as filed by then. Empty when none had been filed. Null when there is no session."
+  years: [SigmaRailStockSummaryYear!]
+  "Daily price bars, oldest first, ending at asOfDate. Prices and volumes are adjusted for splits up to the last data load, and not for dividends. A session without a complete price has no bar, but still counts toward the sessions asked for and the averages. So fewer bars than you asked for doesn't mean the history is complete: read hasEarlierBars. Null when there is no session."
+  bars(
+    "How many sessions the bars cover, ending at asOfDate: 1 or more. 252 is about one year and 1260 about five. In the API, leave it out for the whole history. The MCP tool always needs a number. Ask for the fewest you need: a long history can be too large for an AI client to read."
+    sessions: Int
+  ): [SigmaRailStockSummaryBar!]
+}
+type SigmaRailStockSummaryNames {
+  "The company's name today, whichever session you ask for. Null when none is stored."
+  companyName: String
+  "The exchange the stock is listed on. On a past session it may not be the one it had then. Null when none is stored."
+  exchange: String
+  "The company's sector. On a past session it may not be the one it had then. Null when none is stored."
+  sector: String
+  "The company's industry. On a past session it may not be the one it had then. Null when none is stored."
+  industry: String
+  "False means the sector, industry and exchange were not recorded at the time of this session, so they may differ from the ones it had then. True does not prove that they were: many older sessions are marked true by mistake. Don't rely on true for a past session. It says nothing about companyName."
+  classificationPit: Boolean
+}
+type SigmaRailStockSummaryPrice {
+  "The closing price, in US dollars, adjusted for splits."
+  close: Float
+  "The average close of the last 50 sessions, in US dollars. Null when the stock has fewer than 50 sessions."
+  sma50d: Float
+  "The average close of the last 200 sessions, in US dollars. Null when the stock has fewer than 200 sessions."
+  sma200d: Float
+  "The highest price of the last 252 sessions, about 52 weeks, in US dollars. Null when the stock has fewer than 252 sessions."
+  high52w: Float
+  "The lowest price of the last 252 sessions, about 52 weeks, in US dollars. Null when the stock has fewer than 252 sessions."
+  low52w: Float
+  "The average number of shares traded a day over the last 50 sessions, adjusted for splits. Null when the stock has fewer than 50 sessions."
+  avgVol50d: Float
+  "The average of the last 14 sessions' true range, as a percent of the closing price: 2.5 means 2.5%. A session's true range runs from its high to its low and includes any gap from the previous close. Null when the stock has fewer than 15 sessions."
+  atr14Pct: Float
+  "The close as a percent of the 52-week high: 100 means at the high, and 90 means 10% below it. Null when the stock has fewer than 252 sessions."
+  priceVs52wHigh: Float
+}
+type SigmaRailStockSummaryStrength {
+  "Price change over the last 5 sessions, as a fraction: 0.05 means 5%. Null when the stock's history is too short."
+  perf5d: Float
+  "Price change over the last 21 sessions, about one month, as a fraction: 0.05 means 5%. Null when the stock's history is too short."
+  perf1m: Float
+  "Price change over the last 63 sessions, about three months, as a fraction: 0.05 means 5%. Null when the stock's history is too short."
+  perf3m: Float
+  "Price change over the last 126 sessions, about six months, as a fraction: 0.05 means 5%. Null when the stock's history is too short."
+  perf6m: Float
+  "Price change over the last 252 sessions, about one year, as a fraction: 0.05 means 5%. Null when the stock's history is too short."
+  perf1y: Float
+  "Relative strength, from 0 to 100: how the stock's returns over 1, 3, 6 and 12 months rank against all stocks and ETFs that session. Higher is stronger. A stock listed for less than a year is ranked on the periods it has. Null when it can't be ranked."
+  rsRating: Float
+  "How the stock's industry group ranks against other groups that session, from 0 to 100, by the average relative strength of its stocks. Higher is stronger, so 1 is weak, not first. The group comes from the stock's SIC code, a US government industry code, so it can differ from the industry field under names. On a past session, this rank may use industries that some stocks didn't have on that date. Null when it can't be ranked."
+  industryGroupRank: Float
+}
+type SigmaRailStockSummaryRatings {
+  "A 0 to 100 score for the strength of the price trend: relative strength, price against its 50-day and 200-day averages, place in the 52-week range, and volume. With less than a year of history, the averages and the range cover only the sessions the stock has, and a missing relative strength scores no points, so the score can be too high or too low. Null when no score is stored for this session."
+  technicalRating: Float
+  "A 0 to 100 score for how tight the price is: narrow daily ranges over the last 30 sessions, a 5-session range that is small next to the 90-session range, and volume that is drying up. Being near the 90-day high adds nothing. Up to 10 of the points go only to a stock at least 85% below that high, so any other stock scores 90 at most. A missing input scores no points. With less than 90 sessions of history, the score uses the sessions the stock has. Null when no score is stored for this session."
+  setupQualityRating: Float
+  "A 0 to 100 score: the average of yearly sales growth and yearly EPS growth over three years, in percent. An average below 0 scores 0, and one above 100 scores 100. Null when either growth rate is unknown, which includes a loss now or three years ago."
+  growthRating: Float
+  "A 0 to 100 score that is 60% technical and 40% fundamental. Its technical part is the average of technicalRating and setupQualityRating. Its fundamental part always counts dividends as 0, so the highest score possible is 92. Null when either part is unknown."
+  overallScore: Float
+}
+type SigmaRailStockSummaryValuation {
+  "Market value, in millions of US dollars: 2500 means $2.5 billion. Null when unknown."
+  marketcap: Float
+  "Price to earnings: market value divided by net income. A negative figure means the company made a loss, not that the stock is cheap. Null when unknown."
+  pe: Float
+  "Price to sales: market value divided by sales, rounded to one decimal. 0 is a real ratio below 0.05, not a missing one. Null when unknown."
+  ps: Float
+}
+type SigmaRailStockSummaryGrowth {
+  "Sales in the latest filed quarter against the same quarter a year earlier, as a fraction: 0.05 means 5%. Null when the earlier quarter is unknown or had no sales."
+  arqRevenueGrowthYoy: Float
+  "Diluted EPS in the latest filed quarter against the same quarter a year earlier, as a fraction: 0.05 means 5%. When the earlier quarter was a loss, the change is measured against the size of that loss, so a positive figure can still be a loss. Null when the earlier quarter is unknown or was zero."
+  arqEpsGrowthYoy: Float
+  "Sales in the latest filed fiscal year against the year before, as a fraction: 0.05 means 5%. Null when the year before is unknown or had no sales."
+  aryRevenueYoyGrowth: Float
+  "Diluted EPS in the latest filed fiscal year against the year before, as a fraction: 0.05 means 5%. Null when the year before is unknown, zero or a loss."
+  aryEpsGrowthYoy: Float
+}
+type SigmaRailStockSummaryRestated {
+  "Gross profit divided by sales over the last twelve months, as a fraction: 0.4 means 40%. Null on any session before latestLoadedDate, or when there are no twelve-month sales."
+  mrtGrossmargin: Float
+  "Net income divided by sales over the last twelve months, as a fraction: 0.1 means 10%. Null on any session before latestLoadedDate, or when there are no twelve-month sales."
+  mrtNetmargin: Float
+  "Return on equity: net income over the last twelve months divided by average shareholders' equity, as a fraction: 0.15 means 15%. Null on any session before latestLoadedDate, or when twelve-month figures or average equity are missing."
+  mrtRoe: Float
+  "Return on invested capital: earnings before interest and tax over the last twelve months divided by average invested capital, as a fraction: 0.15 means 15%. Null on any session before latestLoadedDate, or when twelve-month figures or average invested capital are missing."
+  mrtRoic: Float
+  "Liabilities to equity: total liabilities divided by shareholders' equity at the latest quarter end. It is a ratio: 1.5 means $1.50 of liabilities for each $1 of equity. It counts all liabilities, not only borrowings. A negative figure means the company owes more than it owns. Null on any session before latestLoadedDate, or when it is unknown."
+  mrqDe: Float
+}
+type SigmaRailStockSummaryOwnership {
+  "The number of institutions holding the stock at the end of the quarter in instCalendardate. Null when no holders are on file."
+  instShrholders: Float
+  "The change in the number of institutions from the last earlier quarter that counts, in percent: 5 means 5% more holders. That is usually the quarter before, but can be older. It counts holders, not shares. Null when either quarter is missing."
+  instShrholdersQoqPct: Float
+  "The last day of the quarter these holdings are for. It is not the date they were filed, which is later. Null when no holders are on file."
+  instCalendardate: String
+}
+type SigmaRailStockSummaryQuarter {
+  "The last day of the fiscal period."
+  reportperiod: String
+  "The date this filing was made. Its figures count from the next session."
+  datekey: String
+  "Sales for the period, in US dollars. Null when unknown. A 0 can mean the company didn't report sales."
+  revenueusd: Float
+  "Diluted earnings per share for the period, in US dollars. It is the filed figure divided by the filing's exchange rate to the dollar, adjusted for later splits. Null when the diluted figure or the exchange rate is missing."
+  epsdilUsd: Float
+  "Gross profit divided by sales for the quarter, as a fraction: 0.4 means 40%. Null when the quarter has no sales."
+  grossmargin: Float
+  "Net income divided by sales for the quarter, as a fraction: 0.1 means 10%. Null when the quarter has no sales."
+  netmargin: Float
+}
+type SigmaRailStockSummaryYear {
+  "The last day of the fiscal period."
+  reportperiod: String
+  "The date this filing was made. Its figures count from the next session."
+  datekey: String
+  "Sales for the period, in US dollars. Null when unknown. A 0 can mean the company didn't report sales."
+  revenueusd: Float
+  "Diluted earnings per share for the period, in US dollars. It is the filed figure divided by the filing's exchange rate to the dollar, adjusted for later splits. Null when the diluted figure or the exchange rate is missing."
+  epsdilUsd: Float
+}
+type SigmaRailStockSummaryBar {
+  "The session's date."
+  date: String
+  "The opening price, in US dollars, adjusted for splits."
+  open: Float
+  "The highest price of the session, in US dollars, adjusted for splits."
+  high: Float
+  "The lowest price of the session, in US dollars, adjusted for splits."
+  low: Float
+  "The closing price, in US dollars, adjusted for splits."
+  close: Float
+  "The number of shares traded, adjusted for splits."
+  volume: Float
+  "The average close of the 50 sessions ending here, in US dollars. Null before the stock's 50th session."
+  sma50d: Float
+  "The average close of the 200 sessions ending here, in US dollars. Null before the stock's 200th session."
+  sma200d: Float
+  "The 21-session exponential average of the close, in US dollars. It gives recent sessions more weight. Null before the stock's 21st session."
+  ema21d: Float
+  "The closing price of SPY, the S&P 500 ETF, that session, in US dollars, adjusted for splits. Null when SPY has no price that session."
+  spyClose: Float
 }
 type SigmaRailStockSnapshot {
   ticker: String!
