@@ -1,0 +1,311 @@
+"""One stock's summary, filed periods and price bars for one session (ADR 0069).
+
+:func:`stock_summary` finds the ticker's session (its latest ``screener_price_tech_daily`` row on
+or before the date asked for), then reads the parts asked for at that exact date, all at once and
+each on its own client.
+
+* **Stored values, by source name and in the stored unit.** A value is ``None`` when it is stored
+  NULL, or when a second stored fact proves it isn't that fact (rules 3 to 5). Any other value is
+  returned, zero included.
+* **Unknown is not failed.** A part whose read fails is ``None`` and has its exception in
+  ``errors``; the caller raises it on that part. A failed date lookup raises.
+* Every read uses ``FINAL``: a reloaded row can be stored twice until the table merges.
+
+Read-only; nothing is stored.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import date
+from typing import Any
+
+PRICES = "screener_price_tech_daily"
+QUARTERS = 8
+YEARS = 6
+#: A ``ps`` stored as 0 is a real ratio only below this; the source rounds to one decimal.
+PS_ROUNDS_TO_ZERO_BELOW = 0.05
+
+#: The last ClickHouse ``Date``. The server reads a date outside its range as the nearest end.
+_LAST_DATE = date(2149, 6, 6)
+
+_ROW = "FINAL WHERE ticker = {ticker:String} AND date = {session:Date}"
+
+
+def _after(sessions: int, column: str, count: str = "{count:UInt32}") -> str:
+    """``column``, or NULL when the ticker has fewer sessions than the figure's window."""
+    return f"if({count} >= {sessions}, {column}, NULL)"
+
+
+def _trailing(column: str, denominator: str) -> str:
+    """A trailing-year ratio, or NULL when there is no trailing year or its denominator is 0.
+
+    Zero trailing sales beside a quarter with sales show that there is no trailing year.
+    """
+    return (f"if(ifNull(mrt_revenue = 0 AND arq_revenue > 0, false) OR ifNull({denominator} = 0, false), "
+            f"NULL, {column})")
+
+
+_HOLDINGS = "ifNull(inst_calendardate > toDate(0), false) AND inst_shrholders > 0"
+
+# Each part's fields, in order, with the SQL that reads them.
+_NAMES = {
+    **{name: f"nullIf({name}, '')" for name in ("company_name", "exchange", "sector", "industry")},
+    "classification_pit": "classification_pit",
+}
+_PRICE = {
+    "close": "close",
+    "sma50d": _after(50, "sma50d"),
+    "sma200d": _after(200, "sma200d"),
+    "high_52w": _after(252, "high_52w"),
+    "low_52w": _after(252, "low_52w"),
+    "avg_vol_50d": _after(50, "avg_vol_50d"),
+    "atr_14_pct": _after(15, "atr_14_pct"),
+    "price_vs_52w_high": _after(252, "price_vs_52w_high"),
+}
+_STRENGTH = {name: name for name in (
+    "perf_5d", "perf_1m", "perf_3m", "perf_6m", "perf_1y", "rs_rating", "industry_group_rank")}
+_RATINGS = {name: name for name in (
+    "technical_rating", "setup_quality_rating", "growth_rating", "overall_score")}
+_VALUATION = {"marketcap": "nullIf(marketcap, 0)", "pe": "nullIf(pe, 0)", "ps": "ps"}
+_GROWTH = {name: name for name in (
+    "arq_revenue_growth_yoy", "arq_eps_growth_yoy", "ary_revenue_yoy_growth", "ary_eps_growth_yoy")}
+# Known only on the newest loaded session; `stock_summary` applies that, from the date lookups.
+_RESTATED = {
+    "mrt_grossmargin": _trailing("mrt_grossmargin", "mrt_revenue"),
+    "mrt_netmargin": _trailing("mrt_netmargin", "mrt_revenue"),
+    "mrt_roe": _trailing("mrt_roe", "mrt_equityavg"),
+    "mrt_roic": _trailing("mrt_roic", "mrt_invcapavg"),
+    "mrq_de": "mrq_de",
+}
+_OWNERSHIP = {
+    "inst_shrholders": f"if({_HOLDINGS}, inst_shrholders, NULL)",
+    "inst_shrholders_qoq_pct": (f"if({_HOLDINGS} AND inst_shrholders_qoq_delta != inst_shrholders, "
+                                "inst_shrholders_qoq_pct, NULL)"),
+    "inst_calendardate": f"if({_HOLDINGS}, inst_calendardate, NULL)",
+}
+#: Trailing sales in dollars, for the ``ps`` check; never returned. A zero ``mrt_fxusd`` would make
+#: them infinite and the check's ratio 0, so it gives NULL.
+_SALES_USD = {"sales_usd": "nullIf(mrt_revenue, 0) / nullIf(mrt_fxusd, 0)"}
+
+_YEAR = {
+    "reportperiod": "p.reportperiod",
+    "datekey": "p.date",
+    "revenueusd": "f.revenueusd",
+    "epsdil_usd": "if(f.fxusd = 0 OR (f.epsdil = 0 AND f.shareswadil = 0), NULL, f.epsdil / f.fxusd)",
+}
+_QUARTER = {
+    **_YEAR,
+    "grossmargin": "if(p.revenue = 0, NULL, p.grossmargin)",
+    "netmargin": "if(p.revenue = 0, NULL, p.netmargin)",
+}
+_BAR = {
+    **{name: f"b.{name}" for name in ("date", "open", "high", "low", "close", "volume")},
+    "sma50d": _after(50, "b.sma50d", "b.nth"),
+    "sma200d": _after(200, "b.sma200d", "b.nth"),
+    "ema21d": "b.ema21d",
+    "spy_close": "spy.close",
+}
+
+_LOADED_SQL = f"SELECT maxOrNull(date) FROM {PRICES} FINAL"
+_SESSION_SQL = f"""
+WITH arraySort(groupArrayIf(date, date <= {{as_of:Date}})) AS days
+SELECT maxOrNull(date), length(days),
+       if(empty(days), NULL, days[-1]),
+       if(empty(days), NULL, days[greatest(1, toInt64(length(days)) - {{sessions:UInt32}} + 1)])
+FROM {PRICES} FINAL
+WHERE ticker = {{ticker:String}}
+"""
+
+
+def _row_sql(table: str, *parts: dict[str, str]) -> str:
+    return f"SELECT {', '.join(sql for part in parts for sql in part.values())} FROM {table} {_ROW}"
+
+
+def _periods_sql(table: str, dimension: str, fields: dict[str, str], count: int) -> str:
+    """The latest ``count`` periods filed before the session, each from its latest such filing.
+
+    ``FINAL`` within each partition halves the read's time. That is enough for ``arq`` and ``ary``,
+    whose partition follows from their key. ``sf1``'s doesn't, so its newest copy is picked here.
+    """
+    return f"""
+SELECT {', '.join(fields.values())}
+FROM (
+    SELECT reportperiod, date, revenue, grossmargin, netmargin
+    FROM {table} FINAL
+    WHERE ticker = {{ticker:String}} AND date < {{session:Date}}
+    ORDER BY reportperiod DESC, date DESC
+    LIMIT 1 BY reportperiod
+    LIMIT {count}
+) AS p
+LEFT JOIN (
+    SELECT reportperiod, date, revenueusd, epsdil, shareswadil, fxusd
+    FROM sf1 FINAL
+    WHERE ticker = {{ticker:String}} AND dimension = '{dimension}' AND date < {{session:Date}}
+    ORDER BY lastupdated DESC
+    LIMIT 1 BY reportperiod, date
+) AS f ON f.date = p.date AND f.reportperiod = p.reportperiod
+ORDER BY p.reportperiod
+SETTINGS join_use_nulls = 1, do_not_merge_across_partitions_select_final = 1
+"""
+
+
+# ``nth`` is the bar's place in the ticker's whole history, not in the bars asked for.
+_BARS_SQL = f"""
+SELECT {', '.join(_BAR.values())}
+FROM (
+    SELECT date, open, high, low, close, volume, sma50d, sma200d, ema21d,
+           row_number() OVER (ORDER BY date) + {{before:UInt32}} AS nth
+    FROM {PRICES} FINAL
+    WHERE ticker = {{ticker:String}} AND date BETWEEN {{first:Date}} AND {{session:Date}}
+) AS b
+LEFT JOIN (
+    SELECT date, close FROM {PRICES} FINAL
+    WHERE ticker = 'SPY' AND date BETWEEN {{first:Date}} AND {{session:Date}}
+) AS spy ON spy.date = b.date
+WHERE b.open != 0 AND b.high != 0 AND b.low != 0 AND b.close != 0
+ORDER BY b.date
+SETTINGS join_use_nulls = 1
+"""
+
+#: Each read: its SQL and the parts whose fields it returns, in the SQL's order.
+_ROW_READS: dict[str, tuple[str, dict[str, dict[str, str]]]] = {
+    "price": (_row_sql(PRICES, _NAMES, _PRICE, _STRENGTH),
+              {"names": _NAMES, "price": _PRICE, "strength": _STRENGTH}),
+    "ratings": (_row_sql("screener_ratings_daily", _RATINGS), {"ratings": _RATINGS}),
+    "valuation": (_row_sql("daily_valuation", _VALUATION), {"valuation": _VALUATION}),
+    "fundamentals": (_row_sql("screener_fundamentals_daily", _GROWTH, _RESTATED, _SALES_USD),
+                     {"growth": _GROWTH, "restated": _RESTATED, "sales": _SALES_USD}),
+    "ownership": (_row_sql("screener_ownership_daily", _OWNERSHIP), {"ownership": _OWNERSHIP}),
+}
+_SERIES_READS: dict[str, tuple[str, dict[str, str]]] = {
+    "quarters": (_periods_sql("arq", "ARQ", _QUARTER, QUARTERS), _QUARTER),
+    "years": (_periods_sql("ary", "ARY", _YEAR, YEARS), _YEAR),
+    "bars": (_BARS_SQL, _BAR),
+}
+#: The reads each part needs. ``valuation`` needs fundamentals for its ``ps`` check.
+_PART_READS: dict[str, tuple[str, ...]] = {
+    "names": ("price",), "price": ("price",), "strength": ("price",), "ratings": ("ratings",),
+    "valuation": ("valuation", "fundamentals"), "growth": ("fundamentals",),
+    "restated": ("fundamentals",), "ownership": ("ownership",),
+    "quarters": ("quarters",), "years": ("years",), "bars": ("bars",),
+}
+PARTS = tuple(_PART_READS)
+
+
+def _read(name: str, client: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """One read's parts. A table with no row for the session gives a part of unknown values."""
+    if name in _SERIES_READS:
+        sql, fields = _SERIES_READS[name]
+        return {name: [dict(zip(fields, row)) for row in client.query(sql, parameters=params).result_rows]}
+    sql, parts = _ROW_READS[name]
+    rows = client.query(sql, parameters=params).result_rows
+    values = iter(rows[0] if rows else (None,) * sum(map(len, parts.values())))
+    return {part: {field: next(values) for field in fields} for part, fields in parts.items()}
+
+
+def _checked_valuation(valuation: dict[str, Any], sales_usd: float | None) -> dict[str, Any]:
+    """``valuation`` with a ``ps`` of 0 kept only when the real ratio rounds to it."""
+    marketcap = valuation["marketcap"]
+    if valuation["ps"] == 0 and not (
+        marketcap is not None and marketcap > 0 and sales_usd is not None
+        and 0 <= marketcap * 1_000_000 / sales_usd < PS_ROUNDS_TO_ZERO_BELOW
+    ):
+        return {**valuation, "ps": None}
+    return valuation
+
+
+def _status(as_of_date: date | None, session: date | None) -> str:
+    if as_of_date is None:
+        return "no_data" if session is None else "latest_available"
+    if session is None:
+        return "no_data_on_or_before_as_of"
+    return "exact" if session == as_of_date else "prior_available"
+
+
+def _close(opened: Future) -> None:
+    if opened.exception() is None:
+        opened.result().close()
+
+
+def stock_summary(
+    ticker: str,
+    as_of_date: date | None = None,
+    *,
+    parts: Iterable[str] = PARTS,
+    sessions: int | None = None,
+    client_factory: Callable[[], Any] | None = None,
+) -> dict[str, Any]:
+    """The ``parts`` of ``ticker`` on its latest session on or before ``as_of_date`` (default: newest).
+
+    ``ticker`` is matched as given. ``sessions`` is how many sessions ``bars`` covers, ending at the
+    session; ``None`` is the whole history. ``client_factory`` opens a ClickHouse client; each is
+    closed before this returns, and carries the caller's time and memory limits.
+
+    Returns ``ticker``, ``asOfDate`` (the session), ``requestedAsOfDate``, ``latestAvailableDate``
+    (the ticker's), ``latestLoadedDate`` (any ticker's), ``availabilityStatus``, ``hasEarlierBars``
+    (``None`` unless ``bars`` is asked for), each part asked for, and ``errors``: the exception of
+    each part whose read failed. With no session every part is ``None``.
+    """
+    wanted = tuple(dict.fromkeys(parts))
+    if unknown := [part for part in wanted if part not in _PART_READS]:
+        raise ValueError(f"unknown parts: {', '.join(unknown)}")
+    if sessions is not None and sessions < 1:
+        raise ValueError("sessions must be at least 1")
+    if client_factory is None:
+        from sigmarail.database import get_client
+
+        client_factory = get_client
+
+    reads = tuple(dict.fromkeys(read for part in wanted for read in _PART_READS[part]))
+    lookup = {"ticker": ticker, "as_of": as_of_date or _LAST_DATE, "sessions": sessions or 0}
+
+    # Clients open at once, one for each read and one for the newest loaded date, which takes the
+    # longest to find and which no read waits for. The first read reuses the session lookup's.
+    needed = 1 + max(1, len(reads))
+    pool = ThreadPoolExecutor(max_workers=needed)
+    clients = [pool.submit(client_factory) for _ in range(needed)]
+    try:
+        loaded = pool.submit(lambda: clients[0].result().query(_LOADED_SQL).result_rows[0][0])
+        latest_available, count, session, first = clients[1].result().query(
+            _SESSION_SQL, parameters=lookup).result_rows[0]
+        running = {}
+        if session is not None:
+            params = {"ticker": ticker, "session": session, "count": count, "first": first,
+                      "before": max(0, count - sessions) if sessions else 0}
+            running = {name: pool.submit(lambda name, client: _read(name, client.result(), params), name, client)
+                       for name, client in zip(reads, clients[1:])}
+        latest_loaded = loaded.result()
+        answer: dict[str, Any] = {
+            "ticker": ticker,
+            "asOfDate": session,
+            "requestedAsOfDate": as_of_date,
+            "latestAvailableDate": latest_available,
+            "latestLoadedDate": latest_loaded,
+            "availabilityStatus": _status(as_of_date, session),
+            "hasEarlierBars": None,
+            **dict.fromkeys(wanted),
+            "errors": {},
+        }
+        if session is None:
+            return answer
+        if "bars" in wanted:
+            answer["hasEarlierBars"] = sessions is not None and count > sessions
+        for part in wanted:
+            failure = next((error for read in _PART_READS[part]
+                            if (error := running[read].exception()) is not None), None)
+            if failure is not None:
+                answer["errors"][part] = failure
+                continue
+            value = running[_PART_READS[part][0]].result()[part]
+            if part == "valuation":
+                value = _checked_valuation(value, running["fundamentals"].result()["sales"]["sales_usd"])
+            elif part == "restated" and session != latest_loaded:
+                value = dict.fromkeys(value)
+            answer[part] = value
+        return answer
+    finally:
+        pool.shutdown()
+        for client in clients:
+            _close(client)
