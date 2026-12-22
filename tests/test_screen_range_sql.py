@@ -12,7 +12,7 @@ import subprocess
 from datetime import date, timedelta
 
 import pytest
-from sigmarail_spec.lang import parse_query
+from sigmarail_spec.lang import parse_query, screener_field_tables, unsupported_look_back_reads
 
 from sigmarail.lang import SqlLoweringError
 from sigmarail.lang.query_range_sql import has_history, query_range_to_sql
@@ -227,6 +227,25 @@ def test_a_history_query_reading_a_sibling_field_is_refused_for_now():
                                       "right": {"type": "lag", "of": ref("closeunadj"), "sessions": lit(5)}}))
     with pytest.raises(SqlLoweringError, match="sibling-table fields"):
         query_to_sql(query, as_of=DATES[0])
+
+
+def test_the_compiler_refuses_the_fields_check_refuses_beside_a_look_back():
+    """ADR 0080 rule 5: over every catalog field, one Spec function decides both."""
+    tables = screener_field_tables()
+    looks_back = {"type": "gt", "left": ref("marketcap"),
+                  "right": {"type": "lag", "of": ref("marketcap"), "sessions": lit(5)}}
+    lowered = set()
+    for name in tables:
+        query = parse_query(_query(fields={"ticker": ref("ticker"), "picked": ref(name)}, where=looks_back,
+                                   order_by=[{"expr": ref("ticker"), "direction": "asc"}]))
+        try:
+            query_to_sql(query, as_of=DATES[0])
+        except SqlLoweringError:
+            assert unsupported_look_back_reads(query) == [("fields.picked", name)]
+        else:
+            assert unsupported_look_back_reads(query) == []
+            lowered.add(name)
+    assert lowered == {name for name, table in tables.items() if table == "screener_price_tech_daily"}
 
 
 def test_queries_with_history_nodes_are_lowered_from_the_start_of_their_warm_up():

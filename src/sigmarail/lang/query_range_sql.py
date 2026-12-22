@@ -149,7 +149,7 @@ class _RangeLowering:
         self.basis = _basis_resolver(self.params)
         self.history = _History(query, self.params)
         self.reach = max(warm_up_sessions, history_reach_of(self.history))
-        _refuse_history_siblings(self.history, sibling_reads(query))
+        _refuse_history_siblings(query)
         self.source: exp.Expression = exp.Final(this=exp.Table(
             this=exp.to_identifier(table), alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
         self.series: HistorySeries | None = None

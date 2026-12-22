@@ -373,6 +373,33 @@ def test_a_backtest_of_a_non_runnable_strategy_is_refused_before_any_record(user
     assert not WorkspaceBacktestReference.objects.exists()
 
 
+def test_a_look_back_beside_a_rating_is_saved_unchanged_and_its_backtest_is_refused(
+    user, tenant, tenant_membership_factory
+):
+    """ADR 0080 rule 5 (#1360): the save keeps the document and names the problem; no run starts."""
+    client = _client(user, tenant, tenant_membership_factory)
+    document = example(LEADERS)
+    close = {"type": "ref", "ns": "row", "field": "close"}
+    document["universe"]["query"]["fields"] |= {
+        "earlier": {"type": "lag", "of": close, "sessions": {"type": "lit", "value": 5}},
+        "picked": {"type": "ref", "ns": "row", "field": "accumulation_distribution_rating"},
+    }
+    saved = _save(client, tenant, document)
+    assert saved.status_code == 201, saved.json()
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").spec == document
+    assert [(d["code"], d["path"]) for d in saved.json()["diagnostics"]] == [
+        ("unsupported_look_back", "universe.query.fields.picked")]
+    assert saved.json()["runnable"] is False
+
+    response = _post(client, tenant, "/api/backtests/jobs", {
+        "ir_id": "leaders", "start_date": "2024-12-02", "end_date": "2024-12-05",
+        "cost_assumptions": STATED_COSTS, "extra_env": {"initial-cash": "100000", "benchmark": "SPY"},
+    })
+    assert response.status_code == 400 and response.json()["code"] == "invalid_strategy_document"
+    assert response.json()["diagnostics"] == saved.json()["diagnostics"]
+    assert not WorkspaceBacktestReference.objects.exists()
+
+
 def test_an_optimization_of_a_non_runnable_strategy_is_refused_before_forwarding(
     user, tenant, tenant_membership_factory
 ):
