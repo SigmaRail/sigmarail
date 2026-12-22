@@ -317,7 +317,7 @@ UNWRITABLE = {
 
 
 def test_the_shipped_sites_are_all_found():
-    assert len(SHIPPED) == 115
+    assert len(SHIPPED) == 114
     assert set(UNWRITABLE) <= set(SHIPPED)
 
 

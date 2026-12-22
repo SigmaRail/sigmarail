@@ -243,8 +243,8 @@ The [example strategies](reference/example-strategies.md) are the shared fixture
 - **Runtime** (no LEAN, `StrategyRuntime` on synthetic sessions): each example has a short scenario with expected decisions per session, written like the existing reference documents:
   - `trend-template-breakout`: entry size from risk, stop set, stop moved to breakeven at 2R once, a third sold at 3R once, a full exit below the 50-day average, and a 10-session cooldown that the Portfolio entry rule reads, so the symbol isn't bought back.
   - `pullback-in-uptrend`: a time exit after `hold_days`, and an exit on recovery.
-  - `liquid-rs-leaders`: an exit when the name leaves the universe, and allocation capped at `max_names`.
-  - `etf-momentum-rotation`: rotation, and going to cash.
+  - `liquid-rs-leaders`: a buy at one rating and a sale at a lower one, an exit when the name leaves the universe, a holding kept when its data is missing, and allocation capped at `max_names`.
+  - `etf-momentum-rotation`: rotation, going to cash, and a holding kept when its data is missing.
 
 ### 7.2 Integration (CI job `backend`, new; job `integration`, ClickHouse)
 
