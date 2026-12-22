@@ -102,7 +102,8 @@ export function fieldCatalog(
   };
   const others = namespaces.map((ns) => ({
     id: ns,
-    title: servedLabel(namespaceName(authoring, ns)),
+    // The served name of this namespace, "Row", is the runtime's word, not a person's.
+    title: ns === "row" ? "Fields" : servedLabel(namespaceName(authoring, ns)),
     fields: named(ns),
   }));
   if (!returned || !readsRow) return { status: "ready", universe: [], others, add: [] };
@@ -224,17 +225,23 @@ function writeAt(doc: V3Document, path: string, value: V3Expr): V3Document | nul
 
 /** Where a rule, setting or definition starts: what "another rule" is counted by. */
 function owner(path: string): string {
-  return /^(?:\w+\.rules\[id=[^\]]*\]|\w+\.\w+)/.exec(path)?.[0] ?? path;
+  return /^(?:\w+\.rules\[[^\]]*\]|\w+\.\w+)/.exec(path)?.[0] ?? path;
 }
 
-/** Every place outside the screen that reads a returned field; a group limit names its field in `by`. */
+/** Every place that reads a returned field, not a stored one; a group limit names its field in `by`. */
 function readerPaths(doc: V3Document, name: string): string[] {
   const paths: string[] = [];
-  walk({ ...rulesParts(doc), defs: doc.defs }, "", (node, path) => {
+  const defs = Object.fromEntries(Object.entries(doc.defs).filter(([def]) => readsUniverse(doc, `defs.${def}`)));
+  walk({ ...rulesParts(doc), defs }, "", (node, path) => {
     if (node.type === "ref" && node.ns === "row" && node.field === name) paths.push(path);
     if (node.by === name && path.startsWith("portfolio.allocation.groups[")) paths.push(path);
   });
   return paths;
+}
+
+/** The rules, settings and definitions that read a returned field, each once, by the path it starts at. */
+export function universeReaders(doc: V3Document, name: string): string[] {
+  return [...new Set(readerPaths(doc, name).map(owner))];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

@@ -7,6 +7,7 @@ import { UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { useExprView } from "./V3ExprView";
 import { servedLabel } from "../../lib/servedTitle";
+import { universeReaders } from "./universeFields";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 
 /**
@@ -21,43 +22,22 @@ const NAME = /^[a-z_][a-z0-9_]*$/;
 const NAMESPACES = ["row", "param", "def"];
 /** The `data-path` of a new computed column's expression, before it has a name. */
 export const NEW_COLUMN_PATH = "universe.query.fields:new";
-const SLOTS = ["universe", "alpha", "portfolio", "risk", "execution"] as const;
 
 /** The table's columns: Ticker first, then the query's other fields in their order. */
 export function queryColumns(fields: QueryFields): string[] {
   return ["ticker", ...Object.keys(fields).filter((name) => name !== "ticker")];
 }
 
-function readsRow(value: unknown, name: string): boolean {
-  if (Array.isArray(value)) return value.some((v) => readsRow(v, name));
-  if (!value || typeof value !== "object") return false;
-  const node = value as Record<string, unknown>;
-  if (node.type === "ref" && node.ns === "row" && node.field === name) return true;
-  return Object.values(node).some((v) => readsRow(v, name));
+/** Who reads a returned field after the screen: rule ids, and definitions and each slot's other settings by name. */
+function readersOf(doc: V3Document, name: string): string[] {
+  return universeReaders(doc, name).map((path) => {
+    const [, slot, id] = /^(\w+)\.rules\[(?:id=(.*)|\d+)\]$/.exec(path) ?? [];
+    if (slot) return id ?? `${slot} rule`;
+    return path.replace(/^defs\./, "definition ").replace(".", " ");
+  });
 }
 
-/** Who reads a returned field after the screen: rule ids, and each slot's other settings by name. */
-export function readersOf(doc: V3Document, name: string): string[] {
-  const readers: string[] = [];
-  const document = doc as unknown as Record<string, Record<string, unknown> | undefined>;
-  for (const slot of SLOTS) {
-    const body = document[slot];
-    if (!body) continue;
-    for (const [key, value] of Object.entries(body)) {
-      if (key === "query") continue;
-      if (key === "rules" && Array.isArray(value)) {
-        for (const rule of value as Array<Record<string, unknown>>) {
-          if (readsRow(rule, name)) readers.push(String(rule.id ?? `${slot} rule`));
-        }
-      } else if (readsRow(value, name)) {
-        readers.push(`${slot} ${key}`);
-      }
-    }
-  }
-  return readers;
-}
-
-/** "that rule", "those settings", "those rules and settings": rule ids are one word, settings two. */
+/** "that rule", "those settings", "those rules and settings": rule ids are one word, settings and definitions two. */
 function readersNoun(readers: string[]): string {
   const settings = readers.filter((r) => r.includes(" ")).length;
   const rules = readers.length - settings;

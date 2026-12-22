@@ -55,6 +55,8 @@ const FUNNEL: UniverseFunnel = {
   members: 50,
 };
 
+const SECTOR: V3Expr = { type: "ref", ns: "row", field: "sector" };
+
 let current: V3Document = doc;
 let opened: string | null = null;
 
@@ -63,8 +65,8 @@ function LearnProbe() {
   return null;
 }
 
-function Harness() {
-  const [d, setD] = useState(doc);
+function Harness({ start }: { start: V3Document }) {
+  const [d, setD] = useState(start);
   current = d;
   return (
     <V3StrategyEditor
@@ -87,13 +89,13 @@ function Harness() {
   );
 }
 
-function renderPage() {
+function renderPage(start = doc) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <LearnProvider content={CONTENT} storage={null}>
         <LearnProbe />
-        <Harness />
+        <Harness start={start} />
       </LearnProvider>
     </QueryClientProvider>,
   );
@@ -495,14 +497,36 @@ describe("returned fields are the table's columns (#833)", () => {
     await screen.findByTestId("v3-universe-rows");
     fireEvent.click(menu("atr_14_pct"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
-    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(/Read by .+\. Removing it makes/);
-    // The sizing rule reads it: a rule, not a setting (#833 review wording).
-    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(/makes (that rule|those rules) fail Check/);
+    // The sizing rule reads it, and so does the stop's definition; the rule counts as a rule (#833 review wording).
+    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(
+      "Read by p1, definition stop_distance. Removing it makes those rules and settings fail Check.",
+    );
     expect(fieldNames()).toContain("atr_14_pct");
     fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
     expect(fieldNames()).not.toContain("atr_14_pct");
     fireEvent.click(within(screen.getByTestId("column-undo")).getByRole("button", { name: "Undo" }));
     expect(fieldNames()).toEqual(Object.keys(doc.universe.query!.fields));
+  });
+
+  test.each<[string, string, Partial<V3Document>]>([
+    ["a group limit", "portfolio allocation", {
+      portfolio: { ...doc.portfolio, allocation: { ...doc.portfolio.allocation, groups: [
+        { by: "sector", max_positions: { type: "lit", value: 2 }, max_weight: null, overflow: "skip" },
+      ] } },
+    }],
+    ["a definition", "definition in_tech", {
+      defs: { in_tech: { type: "eq", left: SECTOR, right: { type: "lit", value: "Technology" } } },
+    }],
+  ])("removing a column %s reads warns first", async (_, reader, change) => {
+    const query = { ...doc.universe.query!, fields: { ...doc.universe.query!.fields, sector: SECTOR } };
+    renderPage({ ...doc, ...change, universe: { ...doc.universe, query } });
+    await screen.findByTestId("v3-universe-rows");
+    fireEvent.click(menu("sector"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
+    expect(fieldNames()).toContain("sector");
+    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(
+      `Read by ${reader}. Removing it makes that setting fail Check.`,
+    );
   });
 
   test("a column's undo puts back only that column, and another column edit disarms it (#834 review)", async () => {

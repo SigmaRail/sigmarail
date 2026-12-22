@@ -130,7 +130,7 @@ describe("fieldCatalog", () => {
     expect(catalog.universe).toEqual([]);
     expect(catalog.add).toEqual([]);
     expect(catalog.others.map((each) => [each.title, each.fields.map((field) => field.name)])).toEqual([
-      ["Row", ["close", "sma50d", "sector", "rs_rating"]],
+      ["Fields", ["close", "sma50d", "sector", "rs_rating"]],
     ]);
   });
 
@@ -171,6 +171,11 @@ it("tells the screen, which reads stored fields, from the rules and definitions"
     defs: { trend: row("close") },
   };
   expect(readsUniverse(used, "defs.trend")).toBe(false);
+  // One the screen and a rule both use reads what the rule does, also through another definition.
+  const trend = { type: "ref", ns: "def", field: "trend" };
+  const rules = [{ ...used.alpha.rules[1]!, when: { type: "ref", ns: "def", field: "outer" } }];
+  const both = { ...used, defs: { ...used.defs, outer: trend }, alpha: { ...used.alpha, rules } } as V3Document;
+  expect(readsUniverse(both, "defs.trend")).toBe(true);
   // A screen on its own page has no Universe to return from.
   expect(readsUniverse(strategy(), "where")).toBe(false);
 });
@@ -216,6 +221,8 @@ describe("adding a field and undoing it", () => {
     expect(canUndoAdd(withFields(doc, renamed), added)).toBe(false);
     expect(canUndoAdd(withFields(doc, { ...doc.universe.query!.fields, sma50d: lit(1) }), added)).toBe(false);
     expect(undoAdd(rules([]), added)).toBeNull();
+    // The rule still has a place to put the old field back, but the column is now something else.
+    expect(undoAdd(withFields(doc, { ...doc.universe.query!.fields, sma50d: lit(1) }), added)).toBeNull();
   });
 
   it("refuses once another rule, a definition or a group limit starts to read the field", () => {
@@ -241,6 +248,25 @@ describe("adding a field and undoing it", () => {
       "sma50d"
     )!;
     expect(canUndoAdd(doc, added)).toBe(true);
+    // Where that rule reads it may move; it still read the field before the pick.
+    const moved = { ...already, when: { type: "not", item: already.when } };
+    expect(canUndoAdd({ ...doc, alpha: { ...doc.alpha, rules: [doc.alpha.rules[0]!, moved] } }, added)).toBe(true);
+  });
+
+  it("refuses once the same rule reads the field a second time", () => {
+    const { doc, added } = pick();
+    const again = JSON.parse(JSON.stringify(doc)) as V3Document;
+    (again.alpha.rules[0]!.when!.items as V3Expr[]).push(above(row("sma50d"), lit(2)));
+    expect(canUndoAdd(again, added)).toBe(false);
+  });
+
+  it("isn't stopped by a definition only the screen uses, which reads the stored field", () => {
+    const { doc, added } = pick();
+    const screened = withFields(doc, {
+      ...doc.universe.query!.fields,
+      before: { type: "ref", ns: "def", field: "trend" },
+    });
+    expect(canUndoAdd({ ...screened, defs: { trend: row("sma50d") } }, added)).toBe(true);
   });
 
   it("never overwrites a returned column or passes 200", () => {
