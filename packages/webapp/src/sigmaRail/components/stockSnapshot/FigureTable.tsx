@@ -70,6 +70,7 @@ export function FigureTable({
   columns,
   beside = false,
   fill = false,
+  tall,
   rows,
 }: {
   name: string;
@@ -78,6 +79,8 @@ export function FigureTable({
   beside?: boolean;
   /** The rows share the panel's height when the panel next to it is taller. */
   fill?: boolean;
+  /** Rows are tall enough to tap: at least 32 px. */
+  tall: boolean;
   /** `explain` is what a row's label means. */
   rows: (FigureRow & { explain?: string })[];
 }) {
@@ -110,7 +113,7 @@ export function FigureTable({
       ) : null}
       <TableBody>
         {rows.map((row, index) => (
-          <TableRow key={row.label} className="border-line/60 hover:bg-transparent">
+          <TableRow key={row.label} className={cn("border-line/60 hover:bg-transparent", tall && "h-8")}>
             <th scope="row" {...opens(keyFor(index))} className="py-[2px] pr-2 text-left font-normal leading-[17px] text-ink-muted">
               {row.explain ? (
                 <Explain text={row.explain} opened={opened(`${index}:label`)} className={cn(CUE, "text-left")}>

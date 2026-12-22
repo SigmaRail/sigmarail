@@ -1,5 +1,5 @@
 import { formatDate, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
-import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
+import { useEffect, useRef, useState, useMemo, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
 import {
   createChart,
   ColorType,
@@ -364,7 +364,10 @@ export function StockChartEngine({
   }, [isDarkTheme]);
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartApiRef = useRef<IChartApi | null>(null);
+  /** The view to keep when the chart is drawn again. In a page's frame, only a view the reader set by hand. */
   const lastLogicalRangeRef = useRef<LogicalRange | null>(null);
+  /** The reader has used the wheel or pressed on the chart since the chart last set its own range. */
+  const handledRef = useRef(false);
   const extraPaneStretchRef = useRef<Record<string, number>>({});
   const visibleRangeRef = useRef(visibleRange);
   visibleRangeRef.current = visibleRange;
@@ -451,6 +454,11 @@ export function StockChartEngine({
       lastLogicalRangeRef.current = null;
     }
   }, [timeframe]);
+
+  // A framed chart shows the whole chosen range for another date. The other pages keep the reader's place.
+  useEffect(() => {
+    if (framed) lastLogicalRangeRef.current = null;
+  }, [framed, screenAsOfDate]);
 
   const isLogScale = framed ? false : settings.isLogScale;
   const [indicatorMenuOpen, setIndicatorMenuOpen] = useState(false);
@@ -801,6 +809,7 @@ export function StockChartEngine({
   // Apply range presets to observed bars. Forecast dates must not move the
   // latest actual session away from the right edge on initial load.
   const applyRangeToChart = (chart: IChartApi, range: ChartRangePreset, candlesList: ChartCandlePoint[]) => {
+    handledRef.current = false;
     if (candlesList.length === 0) return;
     const visibleBars = candlesList.filter((c) => !c.is_forecast && c.close !== null && c.close !== undefined);
     if (visibleBars.length === 0) return;
@@ -1507,7 +1516,8 @@ export function StockChartEngine({
     // 10. Track visible logical range so user's zoom & pan position are preserved across data updates
     chart.timeScale().subscribeVisibleLogicalRangeChange((logicalRange) => {
       if (!logicalRange) return;
-      lastLogicalRangeRef.current = logicalRange;
+      // The library also reports the ranges the chart sets itself, and those a new width leaves.
+      if (!framed || handledRef.current) lastLogicalRangeRef.current = logicalRange;
       if (logicalRange.from < 0 && hasMoreHistory && !isLoadingMoreHistory) {
         onLoadMoreHistory?.();
       }
@@ -1536,16 +1546,27 @@ export function StockChartEngine({
       if (range && visibleRangeRef.current) visibleTimeRef.current = { from: String(range.from), to: String(range.to) };
     });
 
+    const handled = () => {
+      handledRef.current = true;
+    };
+    // Captured, because the library's own elements handle these too.
+    container.addEventListener("wheel", handled, { capture: true, passive: true });
+    container.addEventListener("pointerdown", handled, { capture: true });
+
     // Resize observer
     let fittedWidth = Math.round(width);
     const resizeObserver = new ResizeObserver((entries) => {
       if (entries.length === 0 || !entries[0].contentRect) return;
       const { width, height } = entries[0].contentRect;
       chart.applyOptions({ width, height });
-      // A chart in a page's frame shows the whole chosen range at any width. The library keeps the
-      // bars' spacing instead, which would cut the range short.
+      // At a new width a chart in a page's frame keeps the view the reader set by hand, or else shows
+      // the whole chosen range. The library keeps the bars' spacing instead, which would change the dates.
       // `clientWidth` is a whole number and this width isn't, so whole pixels are compared.
-      if (framed && !visibleRangeRef.current && Math.round(width) !== fittedWidth) applyRangeToChart(chart, activeRange, bars);
+      if (framed && !visibleRangeRef.current && Math.round(width) !== fittedWidth) {
+        const setByHand = lastLogicalRangeRef.current;
+        applyRangeToChart(chart, activeRange, bars);
+        if (setByHand) chart.timeScale().setVisibleLogicalRange(setByHand);
+      }
       fittedWidth = Math.round(width);
     });
     resizeObserver.observe(container);
@@ -1594,6 +1615,8 @@ export function StockChartEngine({
     });
 
     return () => {
+      container.removeEventListener("wheel", handled, { capture: true });
+      container.removeEventListener("pointerdown", handled, { capture: true });
       resizeObserver.disconnect();
       paneObserver.disconnect();
       if (paneLayoutTimer !== null) window.clearTimeout(paneLayoutTimer);
@@ -1649,6 +1672,21 @@ export function StockChartEngine({
     if (chartApiRef.current) {
       applyRangeToChart(chartApiRef.current, r, processedCandles);
     }
+  };
+
+  /** The select says nothing when the reader chooses the range it already shows, so a framed chart listens for it. */
+  const choosesAgain = (range: ChartRangePreset) => {
+    if (!framed || range !== activeRange) return {};
+    const choose = (event: SyntheticEvent) => {
+      if (!event.defaultPrevented) void handleRangePreset(range);
+    };
+    return {
+      onPointerUp: choose,
+      onClick: choose,
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === "Enter" || event.key === " ") choose(event);
+      },
+    };
   };
 
   const isAtScreenDate = inspectedDate === screenAsOfDate;
@@ -1757,7 +1795,7 @@ export function StockChartEngine({
               </SelectTrigger>
               <SelectContent>
                 {(framed ? FRAMED_RANGES : RANGES).map((range) => (
-                  <SelectItem key={range} value={range}>
+                  <SelectItem key={range} value={range} {...choosesAgain(range)}>
                     {range === "6Y" ? "6Y · 4+2" : range}
                   </SelectItem>
                 ))}

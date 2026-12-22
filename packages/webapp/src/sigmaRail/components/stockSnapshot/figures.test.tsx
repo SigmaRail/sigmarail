@@ -58,6 +58,7 @@ test("a column with no figure to show is one cell, below a fact that doesn't exi
   render(
     <TooltipProvider>
       <FigureTable
+        tall={false}
         name="Returns"
         columns={["Stock", "Industry"]}
         rows={[row("5 days", known(1), null), row("1 month", known(2), NOT_AVAILABLE), row("3 months", UNKNOWN, NOT_AVAILABLE)]}
@@ -82,7 +83,7 @@ test("a column with one figure to show keeps a cell for each fact", () => {
 test("in a row whose label and figure both explain themselves, a tap on each opens its own", () => {
   render(
     <TooltipProvider>
-      <FigureTable name="Key facts" rows={[{ ...row("Range", UNKNOWN, null), explain: "What a range is." }]} />
+      <FigureTable tall={false} name="Key facts" rows={[{ ...row("Range", UNKNOWN, null), explain: "What a range is." }]} />
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("rowheader"));

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 
 import { resizeAll, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
 import { mockTimeScale } from "../../../tests/mocks/lightweightCharts";
@@ -119,4 +120,89 @@ test("a framed chart keeps the range the reader picked when its width changes", 
   await settled();
   expect(screen.getByRole("combobox", { name: "Chart range" })).toHaveTextContent("1Y");
   expect(shown(500)).toEqual([[{ from: 6, to: 12 }]]);
+});
+
+/** One bar a year, 2019 to 2026: 5 years back starts at bar 3 and 1 year at bar 6. The last is bar 7, with 5 bars of room. */
+const yearly = Array.from({ length: 8 }, (_, at) => ({ ...candles[0], time: `${2019 + at}-12-08` }));
+const FIVE_YEARS = { from: 3, to: 12 };
+const BY_HAND = { from: 4.5, to: 8.25 };
+// The same lists and function every time, so rendering again doesn't by itself draw the chart again.
+const NONE: never[] = [];
+const ignore = () => {};
+const page = (props: Partial<Parameters<typeof StockChartEngine>[0]> = {}) =>
+  chart({ frame: FRAME, candles: yearly, ticker: "AAA", accountSettings: false, earningsEvents: NONE, quarterlyGrowth: NONE, onSelectDate: ignore, ...props });
+
+/** The library reports each range it draws, whoever set it. */
+const drawn = (range: { from: number; to: number }) =>
+  act(() => mockTimeScale.subscribeVisibleLogicalRangeChange.mock.lastCall![0](range));
+function zoom(range: { from: number; to: number }) {
+  fireEvent.wheel(screen.getByTestId("stock-chart-engine").lastElementChild!.lastElementChild!);
+  drawn(range);
+}
+/** The range the chart is left with after taking a width. */
+function shownAt(width: number) {
+  mockTimeScale.setVisibleLogicalRange.mockClear();
+  act(() => resizeAll(width, 340));
+  return mockTimeScale.setVisibleLogicalRange.mock.lastCall?.[0];
+}
+async function choose(range: string) {
+  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
+  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Chart range" }), { key: "Enter" });
+  fireEvent.keyDown(screen.getByRole("option", { name: range }), { key: "Enter" });
+  await settled();
+}
+async function openPage() {
+  const view = render(page());
+  await settled();
+  await choose("5Y");
+  return view;
+}
+
+test("a framed chart keeps a view set by hand through every width change", async () => {
+  await openPage();
+  shownAt(700);
+  zoom(BY_HAND);
+  const kept = [500, 700, 702].map((width) => {
+    const range = shownAt(width);
+    // Taking a width first draws the old bar spacing at the new width. Nobody set that view.
+    drawn({ from: 1, to: 8.25 });
+    return range;
+  });
+  expect(kept).toEqual([BY_HAND, BY_HAND, BY_HAND]);
+});
+
+test("a framed chart nobody moved shows the whole range again, also when it is drawn again", async () => {
+  const { rerender } = await openPage();
+  // A phone too narrow for every bar draws fewer of them.
+  drawn({ from: 5, to: 12 });
+  expect(shownAt(900)).toEqual(FIVE_YEARS);
+  drawn({ from: 5, to: 12 });
+  mockTimeScale.setVisibleLogicalRange.mockClear();
+  rerender(page({ candles: [...yearly] }));
+  expect(mockTimeScale.setVisibleLogicalRange.mock.lastCall).toEqual([FIVE_YEARS]);
+});
+
+test.each<[string, (rerender: (page: ReactElement) => void) => unknown]>([
+  ["the same range chosen again", () => choose("5Y")],
+  ["another ticker", (rerender) => rerender(page({ ticker: "BBB", candles: [...yearly] }))],
+  ["another date", (rerender) => rerender(page({ screenAsOfDate: "2026-12-07" }))],
+  ["another bar size and back", () => {
+    fireEvent.click(screen.getByRole("button", { name: "1W" }));
+    fireEvent.click(screen.getByRole("button", { name: "1D" }));
+  }],
+])("%s takes a framed chart back to the chosen range", async (_, change) => {
+  const { rerender } = await openPage();
+  shownAt(700);
+  zoom(BY_HAND);
+  mockTimeScale.setVisibleLogicalRange.mockClear();
+  await change(rerender);
+  await settled();
+  expect(mockTimeScale.setVisibleLogicalRange.mock.lastCall).toEqual([FIVE_YEARS]);
+  expect(shownAt(500)).toEqual(FIVE_YEARS);
+});
+
+test("a framed chart doesn't name its ticker, which the page's header does", async () => {
+  await openPage();
+  expect(screen.queryByTestId("chart-ticker")).toBeNull();
 });

@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 
 import { resizeObservers, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
+import { mockSeries } from "../../../tests/mocks/lightweightCharts";
 import type { ChartCandlePoint } from "../../types";
 import * as pages from "../stories/stockSnapshotFixtures";
 
@@ -337,4 +338,37 @@ test("the stories' average true range counts a gap from the previous close", () 
   // Thirteen sessions of 2, then one that gaps up from 100 to 109-110: 10. (13 x 2 + 10) / 14 / 110.
   const bars = [...Array.from({ length: 14 }, () => bar(101, 99, 100)), bar(110, 109, 110)];
   expect(pages.averageTrueRange(bars)).toBeCloseTo(36 / 1540, 12);
+});
+
+test.each([
+  [375, true],
+  [999, true],
+  [1000, false],
+])("at %i px of content, whether every figure row is 32 px tall to tap: %s", (width, tall) => {
+  open(pages.fullData, width);
+  for (const button of screen.queryAllByRole("button", { expanded: false })) {
+    if (button.closest("h2, h3")) fireEvent.click(button);
+  }
+  const rows = screen.getAllByRole("table").flatMap((figures) => within(figures).getAllByRole("rowheader").map((label) => label.closest("tr")!));
+  // Key facts 8, returns 5, ratings 6, valuation 5, profitability 4, financial strength 4, growth 2, ownership 2 (one line when wide).
+  expect([rows.length, rows.every((row) => row.classList.contains("h-8")), rows.some((row) => row.classList.contains("h-8"))]).toEqual([36, tall, tall]);
+});
+
+test.each([
+  // Each row takes 32 px below 1000 px of content: key facts are 8 rows and 8 px of padding, 264 px.
+  [999, ["264", "168", "200", "168", "136"]],
+  [1000, ["184", "118", "140", "118", "96"]],
+])("at %i px of content, a loading panel holds the height of its rows", (width, heights) => {
+  open(pages.loading, width);
+  const held = ["Key facts", "Returns", "Ratings (0 to 100)", "Valuation", "Profitability"].map(
+    (name) => region(name).innerHTML.match(/min-h-\[(\d+)px\]/)?.[1]
+  );
+  expect(held).toEqual(heights);
+});
+
+test("the chart isn't drawn again when the page renders again, which would end a drag", () => {
+  open(pages.fullData, 1120);
+  mockSeries.length = 0;
+  fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+  expect(mockSeries).toEqual([]);
 });

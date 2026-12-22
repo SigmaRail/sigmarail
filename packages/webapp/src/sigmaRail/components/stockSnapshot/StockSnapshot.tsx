@@ -96,9 +96,10 @@ export function StockSnapshot(props: StockSnapshotProps) {
   const restated = (panel: PanelData<{ restated: boolean }>) => panel.status === "ready" && panel.data.restated;
 
   const keyFacts = (
-    <SnapshotPanel {...panel("keyFacts")} loadingClassName="min-h-[184px]">
+    <SnapshotPanel {...panel("keyFacts")} loadingClassName={wide ? "min-h-[184px]" : "min-h-[264px]"}>
       {(facts) => (
         <FigureTable
+          tall={!wide}
           name={words.TITLES.keyFacts}
           rows={[
             { label: words.KEY_FACTS.marketCapUsd, cells: [show(facts.marketCapUsd)], format: formatCompactMoney },
@@ -121,9 +122,10 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const returns = (
-    <SnapshotPanel {...panel("returns")} titleExplanation={words.EXPLAIN.returns} loadingClassName="min-h-[118px]">
+    <SnapshotPanel {...panel("returns")} titleExplanation={words.EXPLAIN.returns} loadingClassName={wide ? "min-h-[118px]" : "min-h-[168px]"}>
       {(data) => (
         <FigureTable
+          tall={!wide}
           name={words.TITLES.returns}
           beside
           columns={[words.COLUMNS.stock, words.COLUMNS.industry]}
@@ -142,9 +144,10 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const ratings = (
-    <SnapshotPanel {...panel("ratings")} loadingClassName="min-h-[140px]">
+    <SnapshotPanel {...panel("ratings")} loadingClassName={wide ? "min-h-[140px]" : "min-h-[200px]"}>
       {(data) => (
         <FigureTable
+          tall={!wide}
           name={words.TITLES.ratings}
           rows={(["relativeStrength", "technical", "setup", "growth", "overall", "industryGroup"] as const).map((key) => ({
             label: words.RATINGS[key],
@@ -157,7 +160,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const valuation = (
-    <SnapshotPanel {...panel("valuation")} loadingClassName="min-h-[118px]">
+    <SnapshotPanel {...panel("valuation")} loadingClassName={wide ? "min-h-[118px]" : "min-h-[168px]"}>
       {({ pe, ps, pb, evToEbit, evToEbitda, evUsd }) => {
         const row = (key: keyof typeof words.VALUATION, stock: Shown, { industry }: StockAndIndustry): FigureRow => ({
           label: words.VALUATION[key],
@@ -166,6 +169,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
         });
         return (
           <FigureTable
+            tall={!wide}
             name={words.TITLES.valuation}
             beside
             columns={[words.COLUMNS.stock, words.COLUMNS.industry]}
@@ -183,11 +187,12 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const profitabilityPanel = (
-    <SnapshotPanel {...panel("profitability")} restated={restated(profitability)} loadingClassName="min-h-[96px]">
+    <SnapshotPanel {...panel("profitability")} restated={restated(profitability)} loadingClassName={wide ? "min-h-[96px]" : "min-h-[136px]"}>
       {(data) => {
         const on = { restated: data.restated, earlierDate };
         return (
           <FigureTable
+            tall={!wide}
             name={words.TITLES.profitability}
             beside
             columns={[words.COLUMNS.stock, words.COLUMNS.industry]}
@@ -210,12 +215,13 @@ export function StockSnapshot(props: StockSnapshotProps) {
         shown: showFiled(data.debtToEquity, { restated: data.restated, earlierDate }),
         format: twoPlaces,
       }))}
-      loadingClassName="min-h-[96px]"
+      loadingClassName={wide ? "min-h-[96px]" : "min-h-[136px]"}
     >
       {(data) => {
         const cell = (key: keyof typeof words.FINANCIAL_STRENGTH) => [showFiled(data[key], { restated: data.restated, earlierDate })];
         return (
           <FigureTable
+            tall={!wide}
             name={words.TITLES.financialStrength}
             fill
             rows={[
@@ -234,10 +240,11 @@ export function StockSnapshot(props: StockSnapshotProps) {
     <SnapshotPanel
       {...panel("growth")}
       closing={closing("growth", (data) => ({ shown: show(data.sales.year1), format: change }))}
-      loadingClassName={wide ? "min-h-[52px]" : "min-h-[76px]"}
+      loadingClassName={wide ? "min-h-[52px]" : "min-h-[114px]"}
     >
       {(data) => (
         <FigureTable
+          tall={!wide}
           name={words.TITLES.growth}
           beside={wide}
           columns={[words.GROWTH.latestQuarter, words.GROWTH.year1, words.GROWTH.years5PerYear]}
@@ -255,14 +262,14 @@ export function StockSnapshot(props: StockSnapshotProps) {
     <SnapshotPanel
       {...panel("ownership")}
       closing={closing("ownership", (data) => ({ shown: show(data.institutions), format: whole }))}
-      loadingClassName={wide ? "min-h-[28px]" : "min-h-[50px]"}
+      loadingClassName={wide ? "min-h-[28px]" : "min-h-[72px]"}
     >
       {(data) => {
         const rows: FigureRow[] = [
           { label: words.OWNERSHIP.institutions, cells: [show(data.institutions)], format: whole },
           { label: words.OWNERSHIP.changeOnQuarter, cells: [show(data.changeOnQuarter)], format: change },
         ];
-        return wide ? <FigureLine name={words.TITLES.ownership} rows={rows} /> : <FigureTable name={words.TITLES.ownership} rows={rows} />;
+        return wide ? <FigureLine name={words.TITLES.ownership} rows={rows} /> : <FigureTable tall name={words.TITLES.ownership} rows={rows} />;
       }}
     </SnapshotPanel>
   );
@@ -370,8 +377,9 @@ function Problem({ problem, ticker, date, onRetry }: { problem: PageProblem; tic
   );
 }
 
-/** One reference, so a new render doesn't rebuild the chart. */
+// One reference each, so a new render, such as the pointer moving over a bar, doesn't rebuild the chart and end a drag.
 const ignoreDate = () => {};
+const NONE: never[] = [];
 
 function ChartPanel({
   ticker,
@@ -421,6 +429,7 @@ function ChartPanel({
       {prices.status === "ready" ? (
         <StockChartEngine
           className="h-auto rounded bg-surface-raised"
+          ticker={ticker}
           accountSettings={accountSettings}
           frame={{
             height,
@@ -447,6 +456,8 @@ function ChartPanel({
             ),
           }}
           candles={prices.data}
+          quarterlyGrowth={NONE}
+          earningsEvents={NONE}
           screenAsOfDate={sessionDate}
           inspectedDate={sessionDate}
           onSelectDate={ignoreDate}
