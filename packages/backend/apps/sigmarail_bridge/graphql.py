@@ -2103,6 +2103,7 @@ def _store_success(result) -> dict:
         "diagnostics": out["diagnostics"],
         "runnable": out["runnable"],
         "rules": out["rules"],
+        "requirements": out["requirements"],
         "lastSaved": out["last_saved"],
     }
     if "touched" in out:
