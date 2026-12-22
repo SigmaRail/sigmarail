@@ -33,24 +33,25 @@ Most drafts reach 1 and stop. Numbers 2 to 4 are what this role is for.
 | What a field, action or setting is | text the Spec serves beside it | don't restate it |
 | How to do a task in Studio or from an agent | one page in `docs/guide/` | link to it |
 | Why a slot exists, and the trade-offs in it | the slot's page in `docs/guide/writing-a-strategy/`, in short form in its Learn topic | one sentence and a link |
+| How to doubt a result | `docs/guide/backtests.md` | the one doubt that matters here, and a link |
 | How the code works | `docs/architecture/` and the records | link only when a user needs it |
 
 If your fact already has a home, improve it there. Two copies will disagree within a month.
 
 ## Method
 
-1. **Find the change.** Read the issue, its agreed words and the pull request's diff summary. Write one sentence: "Before, a person …; now they …". If you can't, there may be nothing to document.
+1. **Find the change.** Fetch `main`, check your claims against it, and name the commit: a branch that is behind behaves differently. Read the issue, its agreed words and the pull request's diff summary. Write one sentence: "Before, a person …; now they …". If you can't, there may be nothing to document.
 2. **Find every place that explains it.** Search the guide, the glossary, `packages/webapp/src/sigmaRail/learn/` and the examples for the old behaviour as well as the new name. Slot teaching text is in `packages/sigmarail-spec/src/sigmarail_spec/rules/slot_profiles.py`; the role file says how to change it.
-3. **Use it.** Do the task in Studio on port 4300, or through the MCP tool, before you describe it. Write down each label exactly as shown. If you can't run it, say so in your report and describe only what the code proves.
+3. **Use it.** Do the task in Studio on port 4300, or through the MCP tool, before you describe it. Write down each label exactly as shown. If the brief rules out signing in, take each label from the component or its test, cite file and line, and list it as not seen on screen. Say which route reaches the feature; when only an agent can use it, say what Studio offers instead.
 4. **Answer the template's questions** in notes, not prose. A blank answer is something to go and find out, never something to write around.
-5. **Work the example** with real numbers, and check the arithmetic by running it.
+5. **Work the example** with real numbers. When a number is something SigmaRail does, run the runtime on synthetic data (`run()` in `tests/test_v3_examples_runtime.py`): arithmetic by hand misses a limit you forgot. Include one case where the setting disappoints.
 6. **Draft.** Start with what the reader gets. Put the common case first, the exceptions after it, and the reason beside the instruction.
 7. **Cut.** Remove every sentence the reader could have guessed, and every one that only describes the page.
 8. **Check** with the list below, then hand over the sentences others must check.
 
 ## Evidence for every claim
 
-Keep a table in your notes, one line per claim, and put it in the report:
+Keep a table in your notes, one line per claim. Put the claims a checker could doubt in your report, and the rest on the issue:
 
 | Kind of claim | What it needs |
 |---|---|
