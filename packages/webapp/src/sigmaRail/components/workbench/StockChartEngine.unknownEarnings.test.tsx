@@ -1,62 +1,20 @@
 import { render, waitFor } from "@testing-library/react";
 
+import { stubBrowserLayout } from "../../../tests/mocks/browserLayout";
+import { mockSeries } from "../../../tests/mocks/lightweightCharts";
 import { fetchChartPreferences } from "../../api/preferences";
 import { DEFAULTS } from "../../lib/chartSettings";
 import type { ChartCandlePoint } from "../../types";
 import { StockChartEngine } from "./StockChartEngine";
 
-type Series = { title?: string; data: Array<{ time: string; value: number }> };
-const mockSeries: Series[] = [];
-
-jest.mock("lightweight-charts", () => {
-  const timeScale = {
-    fitContent: jest.fn(),
-    setVisibleRange: jest.fn(),
-    setVisibleLogicalRange: jest.fn(),
-    subscribeVisibleLogicalRangeChange: jest.fn(),
-    subscribeVisibleTimeRangeChange: jest.fn(),
-  };
-  const pane = { setStretchFactor: jest.fn(), getHeight: () => 100, getStretchFactor: () => 1, getHTMLElement: () => null };
-  return {
-    createChart: () => ({
-      addSeries: (_type: unknown, options: { title?: string }) => {
-        const series: Series = { title: options.title, data: [] };
-        mockSeries.push(series);
-        return { setData: (data: Series["data"]) => (series.data = data), createPriceLine: jest.fn() };
-      },
-      addPane: jest.fn(),
-      panes: () => [pane, pane, pane, pane],
-      priceScale: () => ({ applyOptions: jest.fn() }),
-      timeScale: () => timeScale,
-      subscribeCrosshairMove: jest.fn(),
-      subscribeClick: jest.fn(),
-      applyOptions: jest.fn(),
-      remove: jest.fn(),
-    }),
-    createSeriesMarkers: jest.fn(),
-    ColorType: {},
-    CrosshairMode: {},
-    PriceScaleMode: {},
-  };
-});
+jest.mock("lightweight-charts", () => jest.requireActual("../../../tests/mocks/lightweightCharts"));
 jest.mock("../../api/preferences", () => ({
   fetchChartPreferences: jest.fn(),
   saveChartPreferences: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("@sb/webapp-core/hooks/useTheme", () => ({ useTheme: () => ({ theme: "light" }) }));
 
-beforeAll(() => {
-  window.matchMedia = jest.fn().mockReturnValue({
-    matches: false,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  });
-  window.ResizeObserver = class {
-    observe = jest.fn();
-    unobserve = jest.fn();
-    disconnect = jest.fn();
-  };
-});
+beforeAll(stubBrowserLayout);
 
 beforeEach(() => {
   mockSeries.length = 0;

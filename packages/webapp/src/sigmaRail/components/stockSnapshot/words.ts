@@ -100,6 +100,10 @@ export const EXPLAIN = {
   returns: "Price change only. Dividends and spin-offs are not included.",
 };
 
+/** For a company with no figures at all in the chosen view. */
+export const noTrend = (view: "quarterly" | "annual", ticker: string) =>
+  `SigmaRail has no ${view} figures for ${ticker} on this date.`;
+
 /** What a panel's request was for, in "Couldn't load … ." */
 export const failedPanel = (key: PanelKey, ticker: string) => {
   const what: Record<PanelKey, string> = {

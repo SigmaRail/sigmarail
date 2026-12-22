@@ -559,7 +559,6 @@ export function StockChartEngine({
     ? frame.height
     : Math.min(chartHeight, availableChartHeight, isCompactViewport ? 420 : Number.MAX_SAFE_INTEGER);
   const controlHeight = framed ? "h-11" : "h-7";
-  const segmentHeight = framed ? "h-10" : "h-7";
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -862,7 +861,8 @@ export function StockChartEngine({
 
     const bars = dedupeByTime(processedCandles);
     const container = chartContainerRef.current;
-    const width = Math.max(container.clientWidth || 0, 400);
+    // A framed chart starts at its true width, so the range it opens on isn't cut short on a phone.
+    const width = (framed && container.clientWidth) || Math.max(container.clientWidth || 0, 400);
     const height = Math.max(container.clientHeight || renderedChartHeight, 260);
 
     const chart = createChart(container, {
@@ -1537,10 +1537,15 @@ export function StockChartEngine({
     });
 
     // Resize observer
+    let fittedWidth = width;
     const resizeObserver = new ResizeObserver((entries) => {
       if (entries.length === 0 || !entries[0].contentRect) return;
       const { width, height } = entries[0].contentRect;
       chart.applyOptions({ width, height });
+      // A chart in a page's frame shows the whole chosen range at any width. The library keeps the
+      // bars' spacing instead, which would cut the range short.
+      if (framed && !visibleRangeRef.current && width !== fittedWidth) applyRangeToChart(chart, activeRange, bars);
+      fittedWidth = width;
     });
     resizeObserver.observe(container);
 
@@ -1703,13 +1708,13 @@ export function StockChartEngine({
         {/* Controls Strip: Timeframe & Indicators & Blind Mode */}
         <div className={cn("flex min-w-0 flex-wrap items-center", frame?.tight ? "gap-1" : "gap-1.5")}>
           {/* Timeframe Switcher */}
-          <div className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5">
+          <div className={cn("inline-flex items-center rounded-md border border-border bg-muted/40", !framed && "p-0.5")}>
             <Button
               type="button"
               size="sm"
               variant={timeframe === "1D" ? "secondary" : "ghost"}
               onClick={() => setTimeframe("1D")}
-              className={cn(segmentHeight, "px-2.5 text-xs", framed && "min-w-11")}
+              className={cn(controlHeight, "px-2.5 text-xs", framed && "min-w-11")}
               aria-pressed={timeframe === "1D"}
             >
               1D
@@ -1719,7 +1724,7 @@ export function StockChartEngine({
               size="sm"
               variant={timeframe === "1W" ? "secondary" : "ghost"}
               onClick={() => setTimeframe("1W")}
-              className={cn(segmentHeight, "px-2.5 text-xs", framed && "min-w-11")}
+              className={cn(controlHeight, "px-2.5 text-xs", framed && "min-w-11")}
               aria-pressed={timeframe === "1W"}
             >
               1W

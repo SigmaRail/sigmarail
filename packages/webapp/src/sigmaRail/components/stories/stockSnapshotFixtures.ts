@@ -215,8 +215,8 @@ const motorsPanels: PanelContents = {
       periods: [
         quarter("2024-12-31", "2025-02-20", 1.73e9, -0.7, 0.098, -0.43),
         quarter("2025-03-31", "2025-05-06", 1.24e9, -0.48, 0.166, -0.44),
-        quarter("2025-06-30", "2025-08-05", 1.3e9, -0.97, -0.158, -0.86),
-        quarter("2025-09-30", "2025-11-04", 1.56e9, -0.96, 0.015, -0.75),
+        quarter("2025-06-30", "2025-08-05", 1.38e9, -0.97, -0.158, -0.86),
+        quarter("2025-09-30", "2025-11-04", 1.48e9, -0.96, 0.015, -0.75),
         quarter("2025-12-31", "2026-02-19", 1.29e9, -0.66, 0.093, -0.63),
         quarter("2026-03-31", "2026-05-05", 1.33e9, -0.71, 0.072, -0.64),
         quarter("2026-06-30", "2026-08-04", 1.42e9, -0.67, 0.061, -0.57),
@@ -250,7 +250,7 @@ const motorsPanels: PanelContents = {
   },
   financialStrength: { restated: true, debtToEquity: known(1.1), interestCover: known(-9.7), cashUsd: known(5e9), totalDebtUsd: known(4.4e9) },
   growth: {
-    sales: { latestQuarter: known(0), year1: known(5.6 / 5.83 - 1), years5PerYear: UNKNOWN },
+    sales: { latestQuarter: known(1.56 / 1.48 - 1), year1: known(5.6 / 5.83 - 1), years5PerYear: UNKNOWN },
     eps: { latestQuarter: UNKNOWN, year1: UNKNOWN, years5PerYear: UNKNOWN },
   },
   ownership: { institutions: known(684), changeOnQuarter: known(-0.027) },

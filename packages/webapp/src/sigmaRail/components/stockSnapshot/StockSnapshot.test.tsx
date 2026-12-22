@@ -1,50 +1,24 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { TooltipProvider } from "@sb/webapp-core/components/ui/tooltip";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 
+import { resizeObservers, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
 import * as pages from "../stories/stockSnapshotFixtures";
 
 import { StockSnapshot } from "./StockSnapshot";
+import { TrendCharts } from "./TrendPanel";
+import type { Trend, TrendQuarter } from "./types";
 
-jest.mock("lightweight-charts", () => {
-  const timeScale = {
-    fitContent: jest.fn(),
-    setVisibleRange: jest.fn(),
-    setVisibleLogicalRange: jest.fn(),
-    subscribeVisibleLogicalRangeChange: jest.fn(),
-    subscribeVisibleTimeRangeChange: jest.fn(),
-  };
-  const pane = { setStretchFactor: jest.fn(), getHeight: () => 100, getStretchFactor: () => 1, getHTMLElement: () => null };
-  return {
-    createChart: () => ({
-      addSeries: () => ({ setData: jest.fn(), createPriceLine: jest.fn() }),
-      addPane: jest.fn(),
-      panes: () => [pane, pane, pane, pane],
-      priceScale: () => ({ applyOptions: jest.fn() }),
-      timeScale: () => timeScale,
-      subscribeCrosshairMove: jest.fn(),
-      subscribeClick: jest.fn(),
-      applyOptions: jest.fn(),
-      remove: jest.fn(),
-    }),
-    createSeriesMarkers: jest.fn(),
-    ColorType: {},
-    CrosshairMode: {},
-    PriceScaleMode: {},
-  };
-});
+jest.mock("lightweight-charts", () => jest.requireActual("../../../tests/mocks/lightweightCharts"));
 jest.mock("@sb/webapp-core/hooks/useTheme", () => ({ useTheme: () => ({ theme: "light" }) }));
 
-beforeAll(() => {
-  window.matchMedia = jest.fn().mockReturnValue({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() });
-  window.ResizeObserver = class {
-    observe = jest.fn();
-    unobserve = jest.fn();
-    disconnect = jest.fn();
-  };
-});
+beforeAll(stubBrowserLayout);
 beforeEach(() => window.localStorage.clear());
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 type Page = Omit<ComponentProps<typeof StockSnapshot>, "onTicker" | "onDate" | "onRetry">;
 
@@ -141,7 +115,7 @@ test("one failed panel says so and retries itself; the others keep their figures
   const { onRetry } = open(pages.onePanelFailed, 1120);
   const valuation = within(screen.getByRole("region", { name: "Valuation" }));
   expect(valuation.queryByRole("table")).toBeNull();
-  fireEvent.click(valuation.getByRole("button", { name: /again|retry/i }));
+  fireEvent.click(valuation.getByRole("button", { name: "Retry" }));
   expect(onRetry.mock.calls).toEqual([["valuation"]]);
   expect(table("Ratings (0 to 100)")[0]).toEqual(["Relative strength", "84"]);
 });
@@ -160,4 +134,160 @@ test("the first and latest dates take one period's width each, so they sit under
   const margins = within(screen.getByRole("figure", { name: "Margins (%)" }));
   // Eight quarters: 100% / 8.
   expect(margins.getAllByText(/^\w{3} '?\d{2,4}$/).map((date) => date.style.width)).toEqual(["12.5%", "12.5%"]);
+});
+
+const region = (name: string) => screen.getByRole("region", { name });
+const buttons = (name: string) => within(region(name)).queryAllByRole("button").map((button) => button.textContent);
+const NOT_KNOWN = "This figure is not known for this stock on this date.";
+const NO_FIGURE_YET = "SigmaRail cannot show this figure for any stock yet.";
+
+test("in a closed header only the panel and Restated can be tapped; a dash explains itself once open", () => {
+  open(pages.shortHistory, 736);
+  expect(region("Growth").textContent).toBe("GrowthSales, 1 year—");
+  expect(buttons("Growth")).toEqual(["Growth"]);
+  expect(buttons("Financial strength")).toEqual(["Financial strength", "Restated"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Growth" }));
+  fireEvent.click(within(region("Growth")).getAllByRole("button", { name: "—" })[0]);
+  expect(screen.getByRole("tooltip").textContent).toBe(NOT_KNOWN);
+});
+
+test("below 480 px a closed header leaves out Restated, and the open panel shows it", () => {
+  open(pages.fullData, 343);
+  expect(region("Financial strength").textContent).toBe("Financial strengthDebt to equity1.18");
+  fireEvent.click(screen.getByRole("button", { name: "Financial strength" }));
+  expect(buttons("Financial strength")).toEqual(["Financial strength", "Restated"]);
+});
+
+test("a tap anywhere on a row opens its figure's explanation, and a tap on the explanation closes it", () => {
+  open(pages.lossMaking, 1120);
+  const loss = "The company made a loss over the 12 months this ratio covers, so it does not show how cheap or expensive the stock is.";
+  fireEvent.click(screen.getByRole("rowheader", { name: "P/E" }));
+  expect(screen.getByRole("tooltip").textContent).toBe(loss);
+  // Radix repeats the text for screen readers inside the bubble, so the bubble is the first match.
+  fireEvent.click(screen.getAllByText(loss)[0]);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  fireEvent.click(screen.getByRole("cell", { name: "14.2" }));
+  expect(screen.getByRole("tooltip").textContent).toBe(loss);
+});
+
+test("a row without an explanation opens none, and one row's explanation replaces another's", () => {
+  open(pages.firstBuildPage, 1120);
+  const strength = within(screen.getByRole("table", { name: "Financial strength" }));
+  fireEvent.click(strength.getByRole("rowheader", { name: "Debt to equity" }));
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  const profitability = within(screen.getByRole("table", { name: "Profitability" }));
+  fireEvent.click(profitability.getByRole("rowheader", { name: "Net margin, 12 months" }));
+  expect(screen.getAllByRole("tooltip").map((tip) => tip.textContent)).toEqual([NO_FIGURE_YET]);
+});
+
+test("a company with no annual figures says so in one sentence, without charts", () => {
+  open(pages.shortHistory, 736);
+  const trend = within(region("Sales, earnings and margins"));
+  expect(trend.getAllByRole("figure")).toHaveLength(3);
+  fireEvent.click(trend.getByRole("button", { name: "Annual" }));
+  expect(trend.queryAllByRole("figure")).toEqual([]);
+  expect(region("Sales, earnings and margins").textContent).toBe(
+    "Sales, earnings and marginsAnnualQuarterlySigmaRail has no annual figures for HLBX on this date.",
+  );
+});
+
+const charts = (trend: Trend) =>
+  render(
+    <TooltipProvider>
+      <TrendCharts trend={trend} view="quarterly" ticker="HLBX" wide />
+    </TooltipProvider>,
+  );
+
+test("a company with no quarterly figures says so in one sentence", () => {
+  const { container } = charts({ quarterly: { state: "unknown" }, annual: { state: "unknown" } });
+  expect(container.textContent).toBe("SigmaRail has no quarterly figures for HLBX on this date.");
+});
+
+test("a quarter known between two unknown ones always shows its dot", () => {
+  const margins = [null, 0.4, null, 0.41, 0.42];
+  const periods = margins.map(
+    (grossMargin, index): TrendQuarter => ({ periodEnd: `2025-0${index + 1}-28`, filed: "2026-01-02", salesUsd: 1e9, epsUsd: 1, grossMargin, netMargin: null }),
+  );
+  charts({ quarterly: { state: "known", periods }, annual: { state: "unknown" } });
+  // The lone second quarter and the latest one; the fourth is on a line, so its dot waits for hover.
+  expect(screen.getAllByTestId("dot-grossMargin").map((dot) => !dot.classList.contains("hidden"))).toEqual([true, false, true]);
+});
+
+test("a bar's detail gives its period, its filing date and its figure", () => {
+  open(pages.lossMaking, 1120);
+  const bars = () => within(screen.getByRole("figure", { name: "Sales ($)" })).getAllByRole("button");
+  fireEvent.click(bars()[7]);
+  expect(screen.getByRole("tooltip").textContent).toBe("Quarter ending 30 Sep 2026, filed 5 Nov 2026. Sales $1.6B.");
+  fireEvent.click(screen.getByRole("button", { name: "Annual" }));
+  expect(bars()[3]).toHaveAccessibleName("Fiscal year ending 31 Dec 2025, filed 19 Feb 2026. Sales $5.4B.");
+});
+
+test("the loss-making story's latest quarter has sales growth to show", () => {
+  open(pages.lossMaking, 1120);
+  expect(table("Growth")[0]).toEqual(["Sales", "+5.4%", "−3.9%", "—"]);
+});
+
+test("a stock with 108 sessions has dashes for figures over a longer time, never zero", () => {
+  open(pages.shortHistory, 1120);
+  const facts = Object.fromEntries(table("Key facts"));
+  expect([facts["52-week high"], facts["52-week low"], facts["Below 52-week high"], facts["200-day average"]]).toEqual(["—", "—", "—", "—"]);
+  expect(facts["Market cap"]).toBe("$4.2B");
+  expect(table("Returns").slice(3).map((row) => row[1])).toEqual(["—", "—"]);
+  expect(table("Valuation").map((row) => row[1])).toEqual(["—", "—", "Not yet available", "Not yet available", "Not yet available"]);
+});
+
+test("a loading panel counts no seconds, and from 30 s says it is slow and offers Retry", () => {
+  jest.useFakeTimers();
+  const { onRetry } = open(pages.loading, 1120);
+  const valuation = () => region("Valuation").textContent;
+  act(() => jest.advanceTimersByTime(29_000));
+  expect(valuation()).toBe("ValuationLoading NGDX…");
+  act(() => jest.advanceTimersByTime(1_000));
+  expect(valuation()).toBe("ValuationLoading NGDX…This is taking longer than usual.Retry");
+  fireEvent.click(within(region("Valuation")).getByRole("button", { name: "Retry" }));
+  expect(onRetry.mock.calls).toEqual([["valuation"]]);
+});
+
+test("a panel holds a height only while it loads", () => {
+  const held = () => region("Sales, earnings and margins").innerHTML.includes("min-h-[360px]");
+  const { unmount } = open(pages.loading, 736);
+  expect(held()).toBe(true);
+  unmount();
+  open(pages.fullData, 736);
+  expect(held()).toBe(false);
+});
+
+test("when the whole page fails there is one message and one Retry", () => {
+  const { onRetry } = open(pages.pageFailed, 1120);
+  expect(screen.queryAllByRole("region")).toEqual([]);
+  expect(screen.getByRole("alert").textContent).toBe("Couldn't load NGDX.Retry");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(onRetry.mock.calls).toEqual([["page"]]);
+});
+
+test.each<[string, Page, string]>([
+  ["a ticker SigmaRail doesn't have", pages.noSuchTicker, "SigmaRail has no stock with the ticker ZZZZQ. Check the spelling, then try again."],
+  ["a date before the first price", pages.noPrices, "HLBX has no prices on or before 1 Jul 2026. Choose a later date."],
+])("%s gets one sentence and no panels", (_name, page, sentence) => {
+  open(page, 1120);
+  expect(screen.getByText(sentence)).toBeInTheDocument();
+  expect(screen.queryAllByRole("region")).toEqual([]);
+});
+
+test("a date not loaded yet says which session is shown, with its figures", () => {
+  open(pages.dateNotLoaded, 1120);
+  expect(screen.getByText("22 Dec 2026 is not loaded yet. This is 18 Dec 2026.")).toBeInTheDocument();
+  expect(table("Financial strength")[0]).toEqual(["Debt to equity", "1.18"]);
+});
+
+test("the page keeps its size observer when it renders again", () => {
+  const { container } = open(pages.fullData, 1120);
+  const observing = () => resizeObservers.filter(({ elements }) => elements.has(container.querySelector("[data-form]")!));
+  const [first, ...others] = observing();
+  expect(others).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Annual" }));
+  expect(observing()[0]).toBe(first);
 });

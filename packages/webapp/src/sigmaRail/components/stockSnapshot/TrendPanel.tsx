@@ -6,7 +6,7 @@ import { formatAxisDate, formatCompactMoney, formatMoney, formatPercent, MISSING
 
 import { Explain, NotYetAvailable } from "./figures";
 import type { Trend, TrendPeriod, TrendQuarter, TrendSeries } from "./types";
-import { EXPLAIN, periodDetail, TREND } from "./words";
+import { noTrend, periodDetail, TREND } from "./words";
 
 export type TrendView = "quarterly" | "annual";
 
@@ -36,8 +36,9 @@ export function TrendViewSwitch({ view, onView }: { view: TrendView; onView: (vi
   );
 }
 
-export function TrendCharts({ trend, view, wide }: { trend: Trend; view: TrendView; wide: boolean }) {
+export function TrendCharts({ trend, view, ticker, wide }: { trend: Trend; view: TrendView; ticker: string; wide: boolean }) {
   const series = trend[view];
+  if (series.state === "unknown") return <p className="py-1 text-[13px] text-ink-muted">{noTrend(view, ticker)}</p>;
   const quarterly = view === "quarterly";
   return (
     <div className={cn("grid gap-x-6 gap-y-3", wide && quarterly ? "grid-cols-3" : "grid-cols-2")}>
@@ -47,7 +48,7 @@ export function TrendCharts({ trend, view, wide }: { trend: Trend; view: TrendVi
       <TrendPart title={`${TREND.eps} ($)`} series={series}>
         {(periods) => <Bars view={view} label={TREND.eps} periods={periods} valueOf={(period) => period.epsUsd} format={formatEps} />}
       </TrendPart>
-      {quarterly ? (
+      {quarterly && trend.quarterly.state !== "unknown" ? (
         <div className={wide ? undefined : "col-span-2"}>
           <TrendPart title={`${TREND.margins} (%)`} series={trend.quarterly}>
             {(periods) => <Margins periods={periods} />}
@@ -58,7 +59,7 @@ export function TrendCharts({ trend, view, wide }: { trend: Trend; view: TrendVi
   );
 }
 
-function TrendPart<P>({ title, series, children }: { title: string; series: TrendSeries<P>; children: (periods: P[]) => ReactNode }) {
+function TrendPart<P>({ title, series, children }: { title: string; series: Exclude<TrendSeries<P>, { state: "unknown" }>; children: (periods: P[]) => ReactNode }) {
   return (
     <figure aria-label={title} className="min-w-0">
       <figcaption className="pb-1 text-[11px] font-medium text-ink-muted">{title}</figcaption>
@@ -66,7 +67,7 @@ function TrendPart<P>({ title, series, children }: { title: string; series: Tren
         children(series.periods)
       ) : (
         <div className="flex items-center justify-center text-[13px]" style={{ height: PLOT + 18 }}>
-          {series.state === "not_available" ? <NotYetAvailable fill /> : <Explain text={EXPLAIN.unknown} className="min-h-11 min-w-11">{MISSING}</Explain>}
+          <NotYetAvailable fill />
         </div>
       )}
     </figure>
@@ -107,7 +108,7 @@ function Bars<P extends TrendPeriod>({
           const at = value === null ? zero : y(value);
           const latest = index === periods.length - 1;
           return (
-            <Explain key={period.periodEnd} text={detail} label={detail} className="group relative h-full min-w-0 flex-1">
+            <Explain key={period.periodEnd} text={detail} label={detail} below className="group relative h-full min-w-0 flex-1">
               {value === null ? (
                 <span className="absolute inset-x-0 text-center text-[13px] text-ink-muted" style={{ top: zero - 20 }}>
                   {MISSING}
@@ -173,16 +174,20 @@ function Margins({ periods }: { periods: TrendQuarter[] }) {
             LINES.map(({ key }) => ({ label: TREND[key], text: period[key] === null ? MISSING : formatMargin(period[key]) })),
           );
           return (
-            <Explain key={period.periodEnd} text={detail} label={detail} className="group relative h-full min-w-0 flex-1">
+            <Explain key={period.periodEnd} text={detail} label={detail} below className="group relative h-full min-w-0 flex-1">
               <span aria-hidden="true" className="absolute inset-y-0 left-1/2 hidden border-l border-line-strong group-hover:block group-focus-visible:block" />
               {LINES.map(({ key, fill }) => {
                 const value = period[key];
                 if (value === null) return null;
+                // Between two unknown quarters there is no line, so the dot is the only mark.
+                const alone = (periods[index - 1]?.[key] ?? null) === null && (periods[index + 1]?.[key] ?? null) === null;
+                const always = alone || index === periods.length - 1;
                 return (
                   <svg
                     key={key}
+                    data-testid={`dot-${key}`}
                     aria-hidden="true"
-                    className={cn("absolute left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2", index < periods.length - 1 && "hidden group-hover:block group-focus-visible:block")}
+                    className={cn("absolute left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2", !always && "hidden group-hover:block group-focus-visible:block")}
                     style={{ top: y(value) }}
                     viewBox="0 0 8 8"
                   >

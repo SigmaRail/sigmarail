@@ -2,16 +2,16 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { TooltipProvider } from "@sb/webapp-core/components/ui/tooltip";
 import { cn } from "@sb/webapp-core/lib/utils";
 import { Maximize2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { formatCompactMoney, formatMoney, formatNumber, formatPercent } from "../../lib/format";
 import type { ChartCandlePoint } from "../../types";
 import { PanelState } from "../PanelState";
 import { StockChartEngine } from "../workbench/StockChartEngine";
 
-import { show, showEvRatio, showFiled, ShownFigure, showPe, type Shown } from "./figures";
+import { show, showEvRatio, showFiled, showPe, type Shown } from "./figures";
 import { FigureLine, FigureTable, type FigureRow } from "./FigureTable";
-import { BOXES_BESIDE_FROM, CHART_TOOLBAR, chartHeight, NARROW_BELOW, WIDE_FROM } from "./layout";
+import { BOXES_BESIDE_FROM, CHART_TOOLBAR, chartHeight, NAME_BESIDE_FROM, NARROW_BELOW, WIDE_FROM } from "./layout";
 import { loadOpenPanels, saveOpenPanels, type ClosingPanel } from "./openPanels";
 import { SnapshotHeader } from "./SnapshotHeader";
 import { PanelBody, SnapshotPanel, type Closing } from "./SnapshotPanel";
@@ -50,8 +50,8 @@ export type StockSnapshotProps = {
 
 export function StockSnapshot(props: StockSnapshotProps) {
   const { ticker, date, problem, header, panels, earlierDate, onRetry } = props;
-  const page = useRef<HTMLDivElement>(null);
-  const beside = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState<HTMLElement | null>(null);
+  const [beside, setBeside] = useState<HTMLElement | null>(null);
   const width = useSize(page, "width");
   const besideHeight = useSize(beside, "height");
   const wide = width >= WIDE_FROM;
@@ -71,6 +71,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
       title: words.TITLES[key],
       data: panels[key] as PanelData<PanelContents[Key]>,
       ticker,
+      narrow,
       failedWhat: words.failedPanel(key, ticker),
       onRetry: () => onRetry(key),
     };
@@ -82,12 +83,11 @@ export function StockSnapshot(props: StockSnapshotProps) {
   ): Closing {
     if (wide) return null;
     const data = panels[key] as PanelData<PanelContents[Key]>;
-    const figure = data.status === "ready" ? first(data.data) : null;
     return {
       open: openPanels.includes(key),
       onToggle: () => toggle(key),
       label: words.FIRST_FIGURE[key],
-      figure: figure && <ShownFigure shown={figure.shown} format={figure.format} />,
+      figure: data.status === "ready" ? first(data.data) : null,
     };
   }
 
@@ -96,7 +96,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
   const restated = (panel: PanelData<{ restated: boolean }>) => panel.status === "ready" && panel.data.restated;
 
   const keyFacts = (
-    <SnapshotPanel {...panel("keyFacts")} bodyClassName="min-h-[184px]">
+    <SnapshotPanel {...panel("keyFacts")} loadingClassName="min-h-[184px]">
       {(facts) => (
         <FigureTable
           name={words.TITLES.keyFacts}
@@ -116,7 +116,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const returns = (
-    <SnapshotPanel {...panel("returns")} titleExplanation={words.EXPLAIN.returns} bodyClassName="min-h-[118px]">
+    <SnapshotPanel {...panel("returns")} titleExplanation={words.EXPLAIN.returns} loadingClassName="min-h-[118px]">
       {(data) => (
         <FigureTable
           name={words.TITLES.returns}
@@ -137,7 +137,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const ratings = (
-    <SnapshotPanel {...panel("ratings")} bodyClassName="min-h-[140px]">
+    <SnapshotPanel {...panel("ratings")} loadingClassName="min-h-[140px]">
       {(data) => (
         <FigureTable
           name={words.TITLES.ratings}
@@ -152,7 +152,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const valuation = (
-    <SnapshotPanel {...panel("valuation")} bodyClassName="min-h-[118px]">
+    <SnapshotPanel {...panel("valuation")} loadingClassName="min-h-[118px]">
       {({ pe, ps, pb, evToEbit, evToEbitda, evUsd }) => {
         const row = (key: keyof typeof words.VALUATION, stock: Shown, { industry }: StockAndIndustry): FigureRow => ({
           label: words.VALUATION[key],
@@ -178,7 +178,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const profitabilityPanel = (
-    <SnapshotPanel {...panel("profitability")} restated={restated(profitability)} bodyClassName="min-h-[96px]">
+    <SnapshotPanel {...panel("profitability")} restated={restated(profitability)} loadingClassName="min-h-[96px]">
       {(data) => {
         const on = { restated: data.restated, earlierDate };
         return (
@@ -205,7 +205,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
         shown: showFiled(data.debtToEquity, { restated: data.restated, earlierDate }),
         format: twoPlaces,
       }))}
-      bodyClassName="min-h-[96px]"
+      loadingClassName="min-h-[96px]"
     >
       {(data) => {
         const cell = (key: keyof typeof words.FINANCIAL_STRENGTH) => [showFiled(data[key], { restated: data.restated, earlierDate })];
@@ -229,7 +229,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
     <SnapshotPanel
       {...panel("growth")}
       closing={closing("growth", (data) => ({ shown: show(data.sales.year1), format: change }))}
-      bodyClassName={wide ? "min-h-[52px]" : "min-h-[76px]"}
+      loadingClassName={wide ? "min-h-[52px]" : "min-h-[76px]"}
     >
       {(data) => (
         <FigureTable
@@ -250,7 +250,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
     <SnapshotPanel
       {...panel("ownership")}
       closing={closing("ownership", (data) => ({ shown: show(data.institutions), format: whole }))}
-      bodyClassName={wide ? "min-h-[28px]" : "min-h-[50px]"}
+      loadingClassName={wide ? "min-h-[28px]" : "min-h-[50px]"}
     >
       {(data) => {
         const rows: FigureRow[] = [
@@ -266,9 +266,9 @@ export function StockSnapshot(props: StockSnapshotProps) {
     <SnapshotPanel
       {...panel("trend")}
       action={<TrendViewSwitch view={trendView} onView={setTrendView} />}
-      bodyClassName={wide ? "min-h-[190px]" : "min-h-[360px]"}
+      loadingClassName={wide ? "min-h-[190px]" : "min-h-[360px]"}
     >
-      {(data) => <TrendCharts trend={data} view={trendView} wide={wide} />}
+      {(data) => <TrendCharts trend={data} view={trendView} ticker={ticker} wide={wide} />}
     </SnapshotPanel>
   );
 
@@ -289,13 +289,15 @@ export function StockSnapshot(props: StockSnapshotProps) {
 
   return (
     <TooltipProvider>
-      <div ref={page} data-form={wide ? "wide" : "medium"} className="flex w-full min-w-0 flex-col gap-3 bg-surface text-ink">
+      <div ref={setPage} data-form={wide ? "wide" : "medium"} className="flex w-full min-w-0 flex-col gap-3 bg-surface text-ink">
         {expanded && !problem ? null : (
           <SnapshotHeader
             ticker={ticker}
             date={date}
             header={!problem && header.status === "ready" ? header.data : null}
+            loading={!problem && header.status === "loading"}
             narrow={narrow}
+            twoLines={!narrow && width < NAME_BESIDE_FROM}
             boxesBeside={width >= BOXES_BESIDE_FROM}
             onTicker={props.onTicker}
             onDate={props.onDate}
@@ -309,7 +311,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
             <div className={cn("grid min-w-0 gap-3", wide && !expanded && "grid-cols-[minmax(0,1fr)_340px] items-start")}>
               {chart}
               {wide && !expanded ? (
-                <div ref={beside} className="flex flex-col gap-2">
+                <div ref={setBeside} className="flex flex-col gap-2">
                   {keyFacts}
                   {returns}
                   {ratings}
@@ -456,17 +458,16 @@ function ChartPanel({
   );
 }
 
-function useSize(element: RefObject<HTMLElement | null>, side: "width" | "height"): number {
+function useSize(node: HTMLElement | null, side: "width" | "height"): number {
   const [size, setSize] = useState(0);
   useLayoutEffect(() => {
-    const node = element.current;
     if (!node) return;
     const measure = () => setSize(node.getBoundingClientRect()[side]);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  });
+  }, [node, side]);
   return size;
 }
 

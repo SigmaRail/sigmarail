@@ -1,6 +1,6 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@sb/webapp-core/components/ui/tooltip";
 import { cn } from "@sb/webapp-core/lib/utils";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { MISSING } from "../../lib/format";
 
@@ -41,37 +41,76 @@ export function showEvRatio(ratio: Figure, ev: Figure, loss: "ebit_loss" | "ebit
   return ratio.value < 0 ? { kind: "loss", why: loss } : show(ratio);
 }
 
-/** Text or a mark that explains itself on hover, focus or tap. */
+/** What shows that a word has an explanation. */
+export const CUE = "underline decoration-dotted underline-offset-2";
+
+/** Whether an explanation is open, when a table row opens it too. */
+export type Opened = { open: boolean; onOpenChange: (open: boolean) => void };
+
+/** The bubble's distance from the window's edges. */
+const EDGE = 8;
+/** Room for a bar's detail at its longest, three lines. */
+const DETAIL_HEIGHT = 72;
+
+/**
+ * Text or a mark that explains itself on hover, focus or tap. A tap on the bubble or outside it
+ * closes it. `below` keeps the bubble off whatever is above: with no room under the mark, the
+ * bubble moves up over the mark itself.
+ */
 export function Explain({
   text,
   children,
   className,
   label,
-  side,
+  below = false,
+  opened,
 }: {
   text: string;
   children: ReactNode;
   className?: string;
   label?: string;
-  side?: "top" | "bottom";
+  below?: boolean;
+  opened?: Opened;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const { open, onOpenChange } = opened ?? { open: own, onOpenChange: setOwn };
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [offset, setOffset] = useState(4);
+  const change = (next: boolean) => {
+    if (next && below && trigger.current) {
+      const room = window.innerHeight - trigger.current.getBoundingClientRect().bottom;
+      setOffset(Math.min(4, room - EDGE - DETAIL_HEIGHT));
+    }
+    onOpenChange(next);
+  };
   return (
-    <Tooltip open={open} onOpenChange={setOpen} delayDuration={150}>
+    <Tooltip open={open} onOpenChange={change} delayDuration={150}>
       <TooltipTrigger
+        ref={trigger}
         type="button"
         aria-label={label}
         // Radix closes on press, which would hide the text from a tap.
         onPointerDown={(event) => event.preventDefault()}
         onClick={(event) => {
           event.preventDefault();
-          setOpen(true);
+          change(true);
         }}
         className={cn("rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent", className)}
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent side={side} className="max-w-[17rem] whitespace-normal text-left text-xs font-normal leading-snug">
+      <TooltipContent
+        side={below ? "bottom" : "top"}
+        sideOffset={offset}
+        // A top edge that never fits keeps Radix from turning the bubble upwards.
+        collisionPadding={below ? { top: 10_000, right: EDGE, bottom: EDGE, left: EDGE } : EDGE}
+        onClick={(event) => {
+          // React passes a click in the bubble on to the row it belongs to, which would open it again.
+          event.stopPropagation();
+          change(false);
+        }}
+        className="max-w-[17rem] whitespace-normal text-left text-xs font-normal leading-snug"
+      >
         {text}
       </TooltipContent>
     </Tooltip>
@@ -82,10 +121,11 @@ const HATCH =
   "bg-[repeating-linear-gradient(135deg,transparent_0_5px,hsl(var(--foreground)/0.07)_5px_6px)]";
 
 /** The words on a hatched ground. `fill` covers a whole missing column or chart. */
-export function NotYetAvailable({ fill = false }: { fill?: boolean }) {
+export function NotYetAvailable({ fill = false, opened }: { fill?: boolean; opened?: Opened }) {
   return (
     <Explain
       text={EXPLAIN.not_available}
+      opened={opened}
       className={cn(
         HATCH,
         "text-[11px] leading-[17px] text-ink-muted",
@@ -97,7 +137,31 @@ export function NotYetAvailable({ fill = false }: { fill?: boolean }) {
   );
 }
 
-export function ShownFigure({ shown, format, tone = false }: { shown: Shown; format: (value: number) => string; tone?: boolean }) {
+/** A figure as text only, for a place whose tap does something else. */
+export function PlainFigure({ shown, format }: { shown: Shown; format: (value: number) => string }) {
+  switch (shown.kind) {
+    case "value":
+      return format(shown.value);
+    case "not_available":
+      return <span className={cn(HATCH, "whitespace-nowrap px-1.5 text-[11px] leading-[17px] text-ink-muted")}>{NOT_YET_AVAILABLE}</span>;
+    case "dash":
+      return MISSING;
+    case "loss":
+      return LOSS;
+  }
+}
+
+export function ShownFigure({
+  shown,
+  format,
+  tone = false,
+  opened,
+}: {
+  shown: Shown;
+  format: (value: number) => string;
+  tone?: boolean;
+  opened?: Opened;
+}) {
   switch (shown.kind) {
     case "value":
       return (
@@ -112,10 +176,10 @@ export function ShownFigure({ shown, format, tone = false }: { shown: Shown; for
         </span>
       );
     case "not_available":
-      return <NotYetAvailable />;
+      return <NotYetAvailable opened={opened} />;
     case "dash":
-      return <Explain text={EXPLAIN[shown.why]} className="min-w-6 text-right">{MISSING}</Explain>;
+      return <Explain text={EXPLAIN[shown.why]} opened={opened} className="min-w-6 text-right">{MISSING}</Explain>;
     case "loss":
-      return <Explain text={EXPLAIN[shown.why]}>{LOSS}</Explain>;
+      return <Explain text={EXPLAIN[shown.why]} opened={opened} className={CUE}>{LOSS}</Explain>;
   }
 }

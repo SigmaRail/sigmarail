@@ -4,17 +4,23 @@ import { useId, type ReactNode } from "react";
 
 import { PanelState } from "../PanelState";
 
-import { Explain } from "./figures";
+import { CUE, Explain, PlainFigure, type Shown } from "./figures";
 import type { PanelData } from "./types";
 import { EXPLAIN, RESTATED } from "./words";
 
 /** A closed panel's header shows its first figure; `null` when the panel can't be closed. */
-export type Closing = { open: boolean; onToggle: () => void; label: string; figure: ReactNode } | null;
+export type Closing = {
+  open: boolean;
+  onToggle: () => void;
+  label: string;
+  figure: { shown: Shown; format: (value: number) => string } | null;
+} | null;
 
 export function SnapshotPanel<T>({
   title,
   titleExplanation,
   restated = false,
+  narrow,
   action,
   closing = null,
   data,
@@ -22,12 +28,14 @@ export function SnapshotPanel<T>({
   failedWhat,
   onRetry,
   className,
-  bodyClassName,
+  loadingClassName,
   children,
 }: {
   title: string;
   titleExplanation?: string;
   restated?: boolean;
+  /** A closed header leaves out "Restated", so it keeps to one line. */
+  narrow: boolean;
   action?: ReactNode;
   closing?: Closing;
   data: PanelData<T>;
@@ -36,8 +44,8 @@ export function SnapshotPanel<T>({
   failedWhat: string;
   onRetry: () => void;
   className?: string;
-  /** Holds the panel's size while it loads. */
-  bodyClassName?: string;
+  /** Holds the panel's size, only while it loads. */
+  loadingClassName?: string;
   children: (data: T) => ReactNode;
 }) {
   const bodyId = useId();
@@ -53,25 +61,28 @@ export function SnapshotPanel<T>({
       <header className={cn("relative z-10 flex items-center gap-2 px-3", toggles || action ? "min-h-11" : "min-h-8 pt-1")}>
         <h2 id={titleId} className="text-[13px] font-semibold text-ink">
           {toggles ? (
+            // Its area covers the whole header, arrow and figure included; only "Restated" sits above it.
             <button
               type="button"
               aria-expanded={open}
               aria-controls={bodyId}
               onClick={closing.onToggle}
-              className="text-left after:absolute after:inset-0 after:rounded focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-accent"
+              className="text-left after:absolute after:inset-0 after:z-10 after:rounded focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-accent"
             >
               {title}
             </button>
           ) : titleExplanation ? (
-            <Explain text={titleExplanation}>{title}</Explain>
+            <Explain text={titleExplanation} className={cn(CUE, "relative after:absolute after:inset-x-0 after:-inset-y-3")}>
+              {title}
+            </Explain>
           ) : (
             title
           )}
         </h2>
-        {restated ? (
+        {restated && (open || !narrow) ? (
           <Explain
             text={EXPLAIN.restated}
-            className="relative z-10 rounded border border-line-strong px-1.5 py-0.5 text-[11px] leading-none text-ink-muted"
+            className="relative z-20 rounded border border-line-strong px-1.5 py-0.5 text-[11px] leading-none text-ink-muted after:absolute after:-inset-x-1 after:-inset-y-[14.5px]"
           >
             {RESTATED}
           </Explain>
@@ -81,7 +92,9 @@ export function SnapshotPanel<T>({
           {toggles && !open && closing.figure ? (
             <span className="flex flex-wrap items-baseline justify-end gap-x-2 text-[13px]">
               <span className="text-ink-muted">{closing.label}</span>
-              <span className="relative z-10 tabular-nums text-ink">{closing.figure}</span>
+              <span className="tabular-nums text-ink">
+                <PlainFigure {...closing.figure} />
+              </span>
             </span>
           ) : null}
           {toggles ? (
@@ -90,7 +103,7 @@ export function SnapshotPanel<T>({
         </div>
       </header>
       {open ? (
-        <div id={bodyId} className={cn("flex min-h-0 flex-1 flex-col px-3 pb-2", bodyClassName)}>
+        <div id={bodyId} className={cn("flex min-h-0 flex-1 flex-col px-3 pb-2", data.status === "loading" && loadingClassName)}>
           <PanelBody data={data} ticker={ticker} failedWhat={failedWhat} onRetry={onRetry}>
             {children}
           </PanelBody>
@@ -119,7 +132,7 @@ export function PanelBody<T>({
       className="[&_button]:h-11"
       status={
         data.status === "loading"
-          ? { kind: "loading", what: ticker, onRetry }
+          ? { kind: "loading", what: ticker, elapsed: false, onRetry }
           : { kind: "failed", what: failedWhat, error: data.error, onRetry }
       }
     />

@@ -1,7 +1,9 @@
 /** Wide from this width of the content area, whatever the window's width. */
 export const WIDE_FROM = 1000;
-/** From this width the ticker and date boxes fit on the header's first line. */
+/** From this width the ticker and date boxes fit on one line with the price. */
 export const BOXES_BESIDE_FROM = 640;
+/** From this width the name can share that line, when it is short enough. A tablet held upright is narrower. */
+export const NAME_BESIDE_FROM = 800;
 
 /** Under this width, a phone's, paired panels stack, the header stacks and the chart's controls tighten. */
 export const NARROW_BELOW = 480;

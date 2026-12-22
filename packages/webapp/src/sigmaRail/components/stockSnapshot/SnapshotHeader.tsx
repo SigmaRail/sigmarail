@@ -15,7 +15,9 @@ export function SnapshotHeader({
   ticker,
   date,
   header,
+  loading,
   narrow,
+  twoLines,
   boxesBeside,
   onTicker,
   onDate,
@@ -24,8 +26,12 @@ export function SnapshotHeader({
   /** The chosen date. */
   date: string;
   header: Header | null;
+  /** The lines still to come keep their height, so nothing below moves when they arrive. */
+  loading: boolean;
   /** The price and its date sit beside the ticker, and the name has the next line to itself. */
   narrow: boolean;
+  /** The price and boxes always have the second line. */
+  twoLines: boolean;
   boxesBeside: boolean;
   onTicker: (ticker: string) => void;
   onDate: (date: string) => void;
@@ -33,13 +39,14 @@ export function SnapshotHeader({
   const path = header ? [header.sector, header.industry, header.exchange] : [];
   return (
     <header className="flex flex-col gap-2">
-      {/* The name keeps its line: when it doesn't fit beside them, the price and boxes go under it. */}
+      {/* When the name doesn't fit beside them, the price goes under it at the left and the boxes at the right. */}
       <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="min-w-0 grow text-lg leading-tight text-ink [overflow-wrap:anywhere]">
+        <h1 className={cn("min-w-0 grow-[9999] text-lg leading-tight text-ink [overflow-wrap:anywhere]", twoLines && "basis-full")}>
           <span className="mr-3 font-semibold">{ticker}</span>
           {header ? <span className={cn(narrow && "block pt-1")}>{header.company ?? <Unknown />}</span> : null}
+          {loading && narrow ? <span className="block pt-1">&nbsp;</span> : null}
         </h1>
-        <div className={cn("ml-auto flex shrink-0", narrow ? "absolute right-0 top-0 items-baseline gap-2" : "items-center gap-4")}>
+        <div className={cn("flex shrink-0", narrow ? "absolute right-0 top-0 items-baseline gap-2" : "grow items-center justify-between gap-4")}>
           {header ? (
             <span data-testid="price" className="text-lg font-semibold leading-tight tabular-nums text-ink">
               {header.priceUsd === null ? <Unknown /> : formatMoney(header.priceUsd, { digits: 2 })}
@@ -61,6 +68,8 @@ export function SnapshotHeader({
           </span>
           {narrow ? null : <SessionDate date={header.sessionDate} />}
         </div>
+      ) : loading ? (
+        <div className="text-[13px]">&nbsp;</div>
       ) : null}
       {boxesBeside ? null : <Boxes ticker={ticker} date={date} onTicker={onTicker} onDate={onDate} spread />}
       {header?.notLoadedDate ? (
@@ -90,7 +99,7 @@ function Boxes({
   const label = "flex items-center gap-2 text-[13px] text-ink-muted";
   return (
     <form
-      className={cn("flex shrink-0 gap-3", spread && "shrink")}
+      className={cn("flex gap-3", spread ? "shrink" : "ml-auto shrink-0")}
       onSubmit={(event) => {
         event.preventDefault();
         const next = typed.trim().toUpperCase();

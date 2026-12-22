@@ -1,56 +1,21 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { resizeAll, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
+import { mockTimeScale } from "../../../tests/mocks/lightweightCharts";
 import { fetchChartPreferences, saveChartPreferences } from "../../api/preferences";
 import { DEFAULTS } from "../../lib/chartSettings";
 import type { ChartCandlePoint } from "../../types";
 
 import { StockChartEngine } from "./StockChartEngine";
 
-jest.mock("lightweight-charts", () => {
-  const timeScale = {
-    fitContent: jest.fn(),
-    setVisibleRange: jest.fn(),
-    setVisibleLogicalRange: jest.fn(),
-    subscribeVisibleLogicalRangeChange: jest.fn(),
-    subscribeVisibleTimeRangeChange: jest.fn(),
-  };
-  const pane = { setStretchFactor: jest.fn(), getHeight: () => 100, getStretchFactor: () => 1, getHTMLElement: () => null };
-  return {
-    createChart: () => ({
-      addSeries: () => ({ setData: jest.fn(), createPriceLine: jest.fn() }),
-      addPane: jest.fn(),
-      panes: () => [pane, pane, pane, pane],
-      priceScale: () => ({ applyOptions: jest.fn() }),
-      timeScale: () => timeScale,
-      subscribeCrosshairMove: jest.fn(),
-      subscribeClick: jest.fn(),
-      applyOptions: jest.fn(),
-      remove: jest.fn(),
-    }),
-    createSeriesMarkers: jest.fn(),
-    ColorType: {},
-    CrosshairMode: {},
-    PriceScaleMode: {},
-  };
-});
+jest.mock("lightweight-charts", () => jest.requireActual("../../../tests/mocks/lightweightCharts"));
 jest.mock("../../api/preferences", () => ({
   fetchChartPreferences: jest.fn(),
   saveChartPreferences: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("@sb/webapp-core/hooks/useTheme", () => ({ useTheme: () => ({ theme: "light" }) }));
 
-beforeAll(() => {
-  window.matchMedia = jest.fn().mockReturnValue({
-    matches: false,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  });
-  window.ResizeObserver = class {
-    observe = jest.fn();
-    unobserve = jest.fn();
-    disconnect = jest.fn();
-  };
-});
+beforeEach(stubBrowserLayout);
 
 const saved = {
   ...DEFAULTS,
@@ -107,4 +72,23 @@ test("the chart on the other pages keeps its own controls", async () => {
   await settled();
   expect(screen.getByLabelText("Chart height")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "LIN" })).toBeInTheDocument();
+});
+
+/** How often the chart fits the chosen range again as it takes each size. */
+async function refits(props: Partial<Parameters<typeof StockChartEngine>[0]>, sizes: [number, number][]) {
+  render(chart(props));
+  await settled();
+  return sizes.map(([width, height]) => {
+    mockTimeScale.setVisibleLogicalRange.mockClear();
+    act(() => resizeAll(width, height));
+    return mockTimeScale.setVisibleLogicalRange.mock.calls.length;
+  });
+}
+
+test("a framed chart shows the whole range again when its width changes, not its height", async () => {
+  expect(await refits({ frame: FRAME }, [[700, 340], [500, 340], [500, 400], [900, 400]])).toEqual([1, 1, 0, 1]);
+});
+
+test("the chart on the other pages keeps the reader's place when its width changes", async () => {
+  expect(await refits({}, [[700, 340], [500, 340], [900, 400]])).toEqual([0, 0, 0]);
 });
