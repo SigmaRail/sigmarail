@@ -175,6 +175,7 @@ describe("the screen itself", () => {
     const path = "universe.query.order_by[0].expr";
     await user.click(screen.getByRole("button", { name: "Edit sort order" }));
     await openList(user, path);
+    expect(titles(group(/^Fields/))).toContain(ABOVE_50);
     expect(screen.queryByText(/^Add to Universe/)).toBeNull();
     await choose(user, ABOVE_50);
     expect(edits.length).toBe(1);
@@ -193,6 +194,16 @@ describe("Undo", () => {
     expect(edits[1]).toEqual(leaders);
     expect(screen.getByText(`Removed ${ABOVE_50} from Universe. This rule is back as it was.`)).toBeVisible();
     expect(fieldAt(WHEN)).toHaveFocus();
+  });
+
+  it("is not undone by the next edit", async () => {
+    const { user, edits } = open(leaders);
+    await pick(user, ABOVE_50);
+    await user.click(undo(ABOVE_50)!);
+    // Universe already returns this one, so the pick is an ordinary edit.
+    await pick(user, ABOVE_200);
+    expect(edits.length).toBe(3);
+    expect(edits[2]!.universe.query!.fields).toEqual(leaders.universe.query!.fields);
   });
 
   it("leaves later edits elsewhere alone", async () => {
