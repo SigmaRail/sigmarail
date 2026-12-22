@@ -91,6 +91,20 @@ def test_liquid_rs_leaders_capabilities():
     assert doc["risk"] == {"mode": "none"}
 
 
+def test_liquid_rs_leaders_never_sells_at_a_rating_it_buys():
+    """No allowed pair of values has the sell number above the buy number (#1356)."""
+    params = load("liquid-rs-leaders")["params"]
+    assert params["min_rs"] == {"type": "number", "value": 80, "min": 75, "max": 95}
+    assert params["exit_rs"] == {"type": "number", "value": 70, "min": 50, "max": 75}
+
+
+def test_liquid_rs_leaders_universe_keeps_every_liquid_stock():
+    """The rating is a buy rule, so the query neither filters on it nor cuts the list by it (#1356)."""
+    query = load("liquid-rs-leaders")["universe"]["query"]
+    assert query["where"] == {"type": "ref", "ns": "def", "field": "liquid"}
+    assert "limit" not in query
+
+
 def test_trend_template_breakout_capabilities():
     doc = load("trend-template-breakout")
     assert {"target_quantity", "set_stop", "exit_fraction", "cooldown"} <= actions(doc)

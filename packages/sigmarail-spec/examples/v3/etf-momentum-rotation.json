@@ -146,6 +146,22 @@
               "field": "is_open"
             },
             {
+              "type": "is_known",
+              "arg": {
+                "type": "ref",
+                "ns": "row",
+                "field": "perf_3m"
+              }
+            },
+            {
+              "type": "is_known",
+              "arg": {
+                "type": "ref",
+                "ns": "row",
+                "field": "price_above_sma200d"
+              }
+            },
+            {
               "type": "not",
               "item": {
                 "type": "ref",

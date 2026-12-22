@@ -97,7 +97,7 @@ def test_expression_descriptions_skip_what_does_not_parse():
     described = edits.describe_expressions(doc)
     assert "universe.query.where" not in described
     assert "alpha.rules[id=a1].when" not in described
-    assert described["universe.query.limit"] == "100"
+    assert described["alpha.rules[id=a1].then[0].period_days"] == "1"
 
 
 @pytest.mark.parametrize("name", EXAMPLES)

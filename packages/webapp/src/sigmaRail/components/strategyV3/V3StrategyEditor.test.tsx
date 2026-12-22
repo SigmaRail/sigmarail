@@ -230,8 +230,7 @@ describe("collapsed expressions (issue #152)", () => {
     fireEvent.click(toggle);
     expect(at(container, "universe.query.where:open")).toBeNull();
     expect(screen.getByTestId("query-summary").textContent).toBe(
-      "where liquid and Relative strength rating (percentile 0-100) is at least parameter min_rs; " +
-        "order by Relative strength rating (percentile 0-100) desc, Ticker (text) asc; limit 100",
+      "where liquid; order by Relative strength rating (percentile 0-100) desc, Ticker (text) asc",
     );
     // The Universe rules below the query stay on screen.
     expect(screen.getByRole("article", { name: "Rule u1" })).toBeTruthy();

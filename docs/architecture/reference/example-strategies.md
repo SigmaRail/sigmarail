@@ -12,22 +12,24 @@ Files: `packages/sigmarail-spec/examples/v3/<id>.json`. Each file validates with
 
 ## 1. `liquid-rs-leaders`: relative-strength leaders, rebalanced daily
 
-Holds up to N liquid common stocks with the highest relative strength. It exits a name when it falls out of leadership.
+Holds up to N liquid common stocks above their 200-day average, taking the highest relative strength first. It buys at a rating of `min_rs` or more and sells when the rating falls below `exit_rs` or the stock is no longer in the Universe. A rating between the two neither buys nor sells. The ranges of the two params meet at 75, so the sell number can't be above the buy number.
 
 | Part | Content |
 |---|---|
-| Params | `max_names` 10 (5–20); `min_rs` 80 (70–95); `exit_rs` 70 (50–85); `min_dollar_volume` 20,000,000 |
+| Params | `max_names` 10 (5–20); `min_rs` 80 (75–95); `exit_rs` 70 (50–75); `min_dollar_volume` 20,000,000 |
 | Defs | `liquid`: `security_type == "common_stock"` and `closeunadj >= 10` and `adv20_dollar >= param.min_dollar_volume` |
-| Universe | query: `def.liquid` and `rs_rating >= param.min_rs`, order `rs_rating` desc, limit 100; rule `u1`: true → include |
-| Alpha | `a1`: `price_above_sma200d` → insight up, 1 day |
-| Portfolio | `p1` (priority 10): `pos.is_open` and (not `row.in_universe` or `row.rs_rating < param.exit_rs`) → exit. `p2`: not `pos.is_open` and not `order.is_pending` → target_weight `0.95 ÷ param.max_names` |
+| Universe | query: `def.liquid`, order `rs_rating` desc, then `ticker` asc, no limit; rule `u1`: true → include |
+| Alpha | `a1`: `rs_rating >= param.min_rs` and `price_above_sma200d` → insight up, 1 day |
+| Portfolio | `p1` (priority 10): `pos.is_open` and `is_known(row.rs_rating)` and (not `row.in_universe` or `row.rs_rating < param.exit_rs`) → exit. `p2`: not `pos.is_open` and not `order.is_pending` → target_weight `0.95 ÷ param.max_names` |
 | Allocation | order `rs_rating` desc, then `ticker` asc; `max_positions` `param.max_names`; `max_weight` 0.1; `max_exposure` 0.95; `cash_buffer` 0.02; `overflow` skip |
 | Risk | none |
 | Execution | `e1`: true → market on close |
 
-**Exercises:** params in rules and allocation; a def; an allocation ranking; exits for names that left the universe (`row.in_universe`); rule priority.
+**Exercises:** params in rules and allocation; a def; an allocation ranking; separate buy and sell numbers; exits for names that left the universe (`row.in_universe`); keeping a holding whose data is missing (`is_known`); rule priority.
 
-**Runtime scenario:** the 10 highest-rated of 12 names are bought at 9.5% each. When one drops out of the query, it is sold and the 11th takes its slot in the same session.
+**Runtime scenario:** the 10 highest-rated of 12 names are bought at 9.5% each. When one drops out of the query, it is sold and the 11th takes its slot in the same session. In a second scenario a stock rated 75 is not bought, but a holding rated 75 is kept; one rated 69 is sold, and so is one rated 85 that has left the Universe. A holding with no data row, or no rating, is kept that day.
+
+**Known limit:** a missing rating never sells, so a holding whose data doesn't come back is not sold by these rules.
 
 ## 2. `trend-template-breakout`: trend template with a risk ladder
 
@@ -84,14 +86,16 @@ Holds the 3 ETFs with the best three-month performance, and goes to cash when no
 | Params | `top_n` 3 (1–6) |
 | Universe | query: `security_type == "etf"` and `adv20_dollar >= 50,000,000`; order `perf_3m` desc; limit 20. `u1`: `price_above_sma200d` → include |
 | Alpha | `a1`: true → insight up, 21 days, weight `perf_3m` |
-| Portfolio | `p1` (priority 10): `pos.is_open` and not `row.in_universe` → exit. `p2`: not `pos.is_open` and not `order.is_pending` and `row.in_universe` → target_weight `0.95 ÷ param.top_n` |
+| Portfolio | `p1` (priority 10): `pos.is_open` and `is_known(row.perf_3m)` and `is_known(row.price_above_sma200d)` and not `row.in_universe` → exit. `p2`: not `pos.is_open` and not `order.is_pending` and `row.in_universe` → target_weight `0.95 ÷ param.top_n` |
 | Allocation | order `perf_3m` desc, then `ticker` asc; `max_positions` `param.top_n`; `max_weight` 0.34; `max_exposure` 0.95; `cash_buffer` 0; `overflow` skip |
 | Risk | none |
 | Execution | `e1`: true → market on close |
 
-**Exercises:** an ETF universe (ADR 0016); a Universe rule that leaves out some query rows, which then read `row.in_universe` false; insight weight; going to cash when no names qualify.
+**Exercises:** an ETF universe (ADR 0016); a Universe rule that leaves out some query rows, which then read `row.in_universe` false; insight weight; going to cash when no names qualify; keeping a holding whose data is missing (`is_known`).
 
-**Runtime scenario:** the best-momentum ETF is below its average and left out; the next three are bought. When all fall below their averages, all are sold and nothing is bought.
+**Runtime scenario:** the best-momentum ETF is below its average and left out; the next three are bought. When all fall below their averages, all are sold and nothing is bought. A holding with no data row, no three-month return or no 200-day average flag is kept that day.
+
+**Known limit:** missing data never sells, so a holding whose data doesn't come back is not sold by these rules.
 
 **Authoring note:** an insight lives for its whole period, even after the symbol leaves the universe, so Portfolio still sees it as a candidate. An entry rule that should buy only members must test `row.in_universe`.
 
@@ -105,7 +109,7 @@ Holds the 3 ETFs with the best three-month performance, and goes to cash when no
 | `target_quantity` from account state | | | ✓ | | |
 | stops, `once`, priority | | | ✓ | | |
 | partial exits, cooldown (`sym`) | | | ✓ | | |
-| missing data (`coalesce`, `is_known`) | | | ✓ | ✓ | |
+| missing data (`coalesce`, `is_known`) | | ✓ | ✓ | ✓ | ✓ |
 | time-based exits, re-entry wait | | | | ✓ | |
 | `if` | | | | ✓ | |
 | Universe rules that leave rows out | | | | | ✓ |
