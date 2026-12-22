@@ -1537,15 +1537,16 @@ export function StockChartEngine({
     });
 
     // Resize observer
-    let fittedWidth = width;
+    let fittedWidth = Math.round(width);
     const resizeObserver = new ResizeObserver((entries) => {
       if (entries.length === 0 || !entries[0].contentRect) return;
       const { width, height } = entries[0].contentRect;
       chart.applyOptions({ width, height });
       // A chart in a page's frame shows the whole chosen range at any width. The library keeps the
       // bars' spacing instead, which would cut the range short.
-      if (framed && !visibleRangeRef.current && width !== fittedWidth) applyRangeToChart(chart, activeRange, bars);
-      fittedWidth = width;
+      // `clientWidth` is a whole number and this width isn't, so whole pixels are compared.
+      if (framed && !visibleRangeRef.current && Math.round(width) !== fittedWidth) applyRangeToChart(chart, activeRange, bars);
+      fittedWidth = Math.round(width);
     });
     resizeObserver.observe(container);
 

@@ -34,7 +34,7 @@ export type Header = {
 export type KeyFacts = {
   marketCapUsd: Figure;
   averageVolume50d: Figure;
-  averageDailyRange14d: Figure;
+  averageTrueRange14d: Figure;
   high52wUsd: Figure;
   low52wUsd: Figure;
   /** How far the price is below the high: 0.05 is 5% below it. */

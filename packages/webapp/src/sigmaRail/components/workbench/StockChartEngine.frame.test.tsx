@@ -16,6 +16,7 @@ jest.mock("../../api/preferences", () => ({
 jest.mock("@sb/webapp-core/hooks/useTheme", () => ({ useTheme: () => ({ theme: "light" }) }));
 
 beforeEach(stubBrowserLayout);
+afterEach(() => jest.restoreAllMocks());
 
 const saved = {
   ...DEFAULTS,
@@ -91,4 +92,31 @@ test("a framed chart shows the whole range again when its width changes, not its
 
 test("the chart on the other pages keeps the reader's place when its width changes", async () => {
   expect(await refits({}, [[700, 340], [500, 340], [900, 400]])).toEqual([0, 0, 0]);
+});
+
+test("a fraction of a pixel in a framed chart's width doesn't fit the range again", async () => {
+  jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(700);
+  expect(await refits({ frame: FRAME }, [[700.4, 340], [699.6, 340], [701.2, 340]])).toEqual([0, 0, 1]);
+});
+
+test("a framed chart keeps the range the reader picked when its width changes", async () => {
+  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
+  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  // One bar a year, 2019 to 2026. The last is bar 7, and the chart leaves 5 bars of room after it.
+  const yearly = Array.from({ length: 8 }, (_, at) => ({ ...candles[0], time: `${2019 + at}-12-08` }));
+  render(chart({ frame: FRAME, candles: yearly }));
+  await settled();
+  const shown = (width: number) => {
+    mockTimeScale.setVisibleLogicalRange.mockClear();
+    act(() => resizeAll(width, 340));
+    return mockTimeScale.setVisibleLogicalRange.mock.calls;
+  };
+  // 5 years of 365 days back from 8 Dec 2026 is 9 Dec 2021, so the first bar is 2022's.
+  expect(shown(700)).toEqual([[{ from: 3, to: 12 }]]);
+
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Chart range" }), { key: "Enter" });
+  fireEvent.keyDown(screen.getByRole("option", { name: "1Y" }), { key: "Enter" });
+  await settled();
+  expect(screen.getByRole("combobox", { name: "Chart range" })).toHaveTextContent("1Y");
+  expect(shown(500)).toEqual([[{ from: 6, to: 12 }]]);
 });

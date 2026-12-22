@@ -36,9 +36,9 @@ function madeUpBars({ seed, sessions, until, close, yearChange, swing }: { seed:
     return { level, index };
   });
   const end = path[path.length - 1];
-  const closes = path.map((point) => close * Math.exp(point.level - end.level));
-  const mean = (at: number, count: number) => (at + 1 < count ? null : closes.slice(at + 1 - count, at + 1).reduce((sum, value) => sum + value, 0) / count);
   const cents = (value: number) => Math.round(value * 100) / 100;
+  const closes = path.map((point) => cents(close * Math.exp(point.level - end.level)));
+  const mean = (at: number, count: number) => (at + 1 < count ? null : closes.slice(at + 1 - count, at + 1).reduce((sum, value) => sum + value, 0) / count);
   let ema = closes[0];
   return days.map((time, at) => {
     const open = at === 0 ? closes[0] : closes[at - 1] * (1 + random() * swing * 0.4);
@@ -51,7 +51,7 @@ function madeUpBars({ seed, sessions, until, close, yearChange, swing }: { seed:
       open: cents(open),
       high: cents(high),
       low: cents(low),
-      close: cents(closes[at]),
+      close: closes[at],
       volume: Math.round(24e6 * (1 + random() * 0.8)),
       ema21: at < 20 ? null : ema,
       sma50: mean(at, 50),
@@ -70,13 +70,19 @@ function over(bars: ChartCandlePoint[], sessions: number, figure: (window: Chart
   return bars.length < sessions ? UNKNOWN : known(figure(bars.slice(-sessions)));
 }
 
+/** Of every bar after the first, which only gives its close, over the last close. */
+export function averageTrueRange(bars: ChartCandlePoint[]): number {
+  const ranges = bars.slice(1).map((bar, at) => Math.max(bar.high, bars[at].close) - Math.min(bar.low, bars[at].close));
+  return average(ranges) / bars[bars.length - 1].close;
+}
+
 function keyFacts(bars: ChartCandlePoint[], shares: number): KeyFacts {
   const close = bars[bars.length - 1].close;
   const high = (year: ChartCandlePoint[]) => Math.max(...year.map((bar) => bar.high));
   return {
     marketCapUsd: known(close * shares),
     averageVolume50d: over(bars, 50, (window) => average(window.map((bar) => bar.volume))),
-    averageDailyRange14d: over(bars, 14, (window) => average(window.map((bar) => bar.high / bar.low - 1))),
+    averageTrueRange14d: over(bars, 15, averageTrueRange),
     high52wUsd: over(bars, 252, high),
     low52wUsd: over(bars, 252, (year) => Math.min(...year.map((bar) => bar.low))),
     below52wHigh: over(bars, 252, (year) => 1 - close / high(year)),

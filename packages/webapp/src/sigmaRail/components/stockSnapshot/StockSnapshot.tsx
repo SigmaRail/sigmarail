@@ -103,7 +103,12 @@ export function StockSnapshot(props: StockSnapshotProps) {
           rows={[
             { label: words.KEY_FACTS.marketCapUsd, cells: [show(facts.marketCapUsd)], format: formatCompactMoney },
             { label: words.KEY_FACTS.averageVolume50d, cells: [show(facts.averageVolume50d)], format: millions },
-            { label: words.KEY_FACTS.averageDailyRange14d, cells: [show(facts.averageDailyRange14d)], format: percent },
+            {
+              label: words.KEY_FACTS.averageTrueRange14d,
+              explain: words.EXPLAIN.average_true_range,
+              cells: [show(facts.averageTrueRange14d)],
+              format: percent,
+            },
             { label: words.KEY_FACTS.high52wUsd, cells: [show(facts.high52wUsd)], format: money },
             { label: words.KEY_FACTS.low52wUsd, cells: [show(facts.low52wUsd)], format: money },
             { label: words.KEY_FACTS.below52wHigh, cells: [show(facts.below52wHigh)], format: percent },

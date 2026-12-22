@@ -23,7 +23,7 @@ export const COLUMNS = { stock: "Stock", industry: "Industry" };
 export const KEY_FACTS = {
   marketCapUsd: "Market cap",
   averageVolume50d: "Average volume, 50 days",
-  averageDailyRange14d: "Average daily range, 14 days",
+  averageTrueRange14d: "Average true range, 14 days",
   high52wUsd: "52-week high",
   low52wUsd: "52-week low",
   below52wHigh: "Below 52-week high",
@@ -97,6 +97,8 @@ export const EXPLAIN = {
   ebit_loss: `Earnings before interest and tax were negative ${noMeaning}`,
   ebitda_loss: `Earnings before interest, tax, depreciation and amortization were negative ${noMeaning}`,
   restated: "These figures come from the company's latest filings. They include any later changes to what it first reported.",
+  average_true_range:
+    "The average of the last 14 sessions' true range, as a percent of the closing price. A session's true range runs from its high to its low and includes any gap from the previous close.",
   returns: "Price change only. Dividends and spin-offs are not included.",
 };
 

@@ -2,7 +2,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@sb/webapp-core/lib/utils";
 import { Fragment, useState } from "react";
 
-import { NotYetAvailable, ShownFigure, type Opened, type Shown } from "./figures";
+import { CUE, Explain, NotYetAvailable, ShownFigure, type Opened, type Shown } from "./figures";
 
 /** `null` is a fact that doesn't exist, such as an industry return over 5 days: the cell is blank. */
 export type FigureRow = {
@@ -78,15 +78,18 @@ export function FigureTable({
   beside?: boolean;
   /** The rows share the panel's height when the panel next to it is taller. */
   fill?: boolean;
-  rows: FigureRow[];
+  /** `explain` is what a row's label means. */
+  rows: (FigureRow & { explain?: string })[];
 }) {
   const count = rows[0]?.cells.length ?? 0;
   const spans = Array.from({ length: count }, (_, column) => missingSpan(rows, column));
   const { opened, opens } = useExplanations();
-  /** The figure whose explanation a tap opens: the tapped column's, or else the row's first. */
+  /** The explanation a tap opens: the tapped figure's, or else the label's, or else the row's first figure's. */
   const keyFor = (index: number, tapped?: number): string | null => {
     const cells = rows[index]?.cells ?? [];
-    const column = tapped !== undefined && explained(cells[tapped]) ? tapped : cells.findIndex(explained);
+    const own = tapped !== undefined && explained(cells[tapped]);
+    if (!own && rows[index]?.explain) return `${index}:label`;
+    const column = own ? tapped : cells.findIndex(explained);
     if (column < 0) return null;
     const span = spans[column];
     return `${span && index > span.first ? span.first : index}:${column}`;
@@ -109,7 +112,13 @@ export function FigureTable({
         {rows.map((row, index) => (
           <TableRow key={row.label} className="border-line/60 hover:bg-transparent">
             <th scope="row" {...opens(keyFor(index))} className="py-[2px] pr-2 text-left font-normal leading-[17px] text-ink-muted">
-              {row.label}
+              {row.explain ? (
+                <Explain text={row.explain} opened={opened(`${index}:label`)} className={cn(CUE, "text-left")}>
+                  {row.label}
+                </Explain>
+              ) : (
+                row.label
+              )}
             </th>
             {row.cells.map((cell, column) => {
               const span = spans[column];

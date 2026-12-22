@@ -78,3 +78,15 @@ test("a column with one figure to show keeps a cell for each fact", () => {
   expect(missingSpan(rows, 1)).toBeNull();
   expect(missingSpan(rows.slice(0, 1), 1)).toBeNull();
 });
+
+test("in a row whose label and figure both explain themselves, a tap on each opens its own", () => {
+  render(
+    <TooltipProvider>
+      <FigureTable name="Key facts" rows={[{ ...row("Range", UNKNOWN, null), explain: "What a range is." }]} />
+    </TooltipProvider>,
+  );
+  fireEvent.click(screen.getByRole("rowheader"));
+  expect(screen.getByRole("tooltip").textContent).toBe("What a range is.");
+  fireEvent.click(screen.getAllByRole("cell")[0]);
+  expect(screen.getByRole("tooltip").textContent).toBe("This figure is not known for this stock on this date.");
+});

@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 
 import { resizeObservers, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
+import type { ChartCandlePoint } from "../../types";
 import * as pages from "../stories/stockSnapshotFixtures";
 
 import { StockSnapshot } from "./StockSnapshot";
@@ -290,4 +291,50 @@ test("the page keeps its size observer when it renders again", () => {
   expect(others).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Annual" }));
   expect(observing()[0]).toBe(first);
+});
+
+const TRUE_RANGE =
+  "The average of the last 14 sessions' true range, as a percent of the closing price. A session's true range runs from its high to its low and includes any gap from the previous close.";
+
+test("a tap anywhere on the average true range row opens what it means", () => {
+  open(pages.fullData, 1120);
+  const label = screen.getByRole("button", { name: "Average true range, 14 days" });
+  expect(label).toHaveClass("underline", "decoration-dotted");
+  const row = label.closest("tr")!;
+  expect(within(row).getByRole("cell").textContent).toMatch(/^\d+\.\d%$/);
+  for (const target of [label, within(row).getByRole("rowheader"), within(row).getByRole("cell")]) {
+    fireEvent.click(target);
+    expect(screen.getByRole("tooltip").textContent).toBe(TRUE_RANGE);
+    fireEvent.click(screen.getAllByText(TRUE_RANGE)[0]);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  }
+});
+
+test("only the dashes for an enterprise value below zero have the underline", () => {
+  const underlined = (name: string) =>
+    within(screen.getByRole("table", { name })).getAllByRole("button", { name: "—" }).map((dash) => dash.classList.contains("underline"));
+  const { unmount } = open(pages.negativeEv, 1120);
+  expect(underlined("Valuation")).toEqual([true, true]);
+  unmount();
+  open(pages.shortHistory, 1120);
+  expect(underlined("Valuation")).toEqual([false, false]);
+});
+
+test.each<[string, Page]>([
+  ["full data", pages.fullData],
+  ["a loss", pages.lossMaking],
+  ["a short history", pages.shortHistory],
+])("with %s the averages in Key facts are the chart's", (_name, page) => {
+  if (page.prices.status !== "ready" || page.panels.keyFacts.status !== "ready") throw new Error("the story has no figures");
+  const last = page.prices.data[page.prices.data.length - 1];
+  const facts = page.panels.keyFacts.data;
+  const figure = (value: number | null | undefined) => (value == null ? { state: "unknown" } : { state: "known", value });
+  expect([facts.average50dUsd, facts.average200dUsd]).toEqual([figure(last.sma50), figure(last.sma200)]);
+});
+
+test("the stories' average true range counts a gap from the previous close", () => {
+  const bar = (high: number, low: number, close: number) => ({ high, low, close }) as ChartCandlePoint;
+  // Thirteen sessions of 2, then one that gaps up from 100 to 109-110: 10. (13 x 2 + 10) / 14 / 110.
+  const bars = [...Array.from({ length: 14 }, () => bar(101, 99, 100)), bar(110, 109, 110)];
+  expect(pages.averageTrueRange(bars)).toBeCloseTo(36 / 1540, 12);
 });

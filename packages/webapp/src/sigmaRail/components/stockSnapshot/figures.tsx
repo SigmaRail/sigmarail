@@ -178,7 +178,11 @@ export function ShownFigure({
     case "not_available":
       return <NotYetAvailable opened={opened} />;
     case "dash":
-      return <Explain text={EXPLAIN[shown.why]} opened={opened} className="min-w-6 text-right">{MISSING}</Explain>;
+      return (
+        <Explain text={EXPLAIN[shown.why]} opened={opened} className={cn("min-w-6 text-right", shown.why === "negative_ev" && CUE)}>
+          {MISSING}
+        </Explain>
+      );
     case "loss":
       return <Explain text={EXPLAIN[shown.why]} opened={opened} className={CUE}>{LOSS}</Explain>;
   }
