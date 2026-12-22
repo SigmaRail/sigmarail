@@ -195,34 +195,39 @@ def test_liquid_rs_leaders_replaces_a_name_that_left():
 
 LEADER = {"security_type": "common_stock", "closeunadj": 20.0, "adv20_dollar": 60_000_000,
           "price_above_sma200d": True}
+ETF = {"security_type": "etf", "adv20_dollar": 60_000_000, "perf_3m": 0.2, "price_above_sma200d": True}
 
 
-def run_leaders(doc: dict[str, Any], facts: list[dict[str, dict[str, Any]]]):
-    """Run the leaders example on each session's stocks, split by the document's own Universe filter.
+def run_filtered(doc: dict[str, Any], base: dict[str, Any], rank: str, facts: list[dict[str, dict[str, Any]]]):
+    """Run an example on each session's symbols, split by the document's own Universe filter.
 
-    ``facts`` is one ``{ticker: values that differ from LEADER}`` per session. As in a real
-    capture, a stock that fails the filter is one of the ``others``, and a stock left out of
-    ``facts`` has no row at all.
+    ``facts`` is one ``{ticker: values that differ from base}`` per session. As in a real
+    capture, a symbol that fails the filter is one of the ``others``, and a symbol left out of
+    ``facts`` has no row at all. Rows are ordered by ``rank``, highest first.
     """
     query = doc["universe"]["query"]
-    where = parse_expr(inline_defs(query["where"], doc["defs"]))
+    where = parse_expr(inline_defs(query["where"], doc.get("defs", {})))
     params = {("param", name): value for name, value in param_values(load_document(doc), {}).items()}
     sessions = days(len(facts) + 1)
     rows, others = {}, {}
     for day, stocks in zip(sessions, facts):
         rows[day], others[day] = [], {}
         for ticker, values in stocks.items():
-            full = {"ticker": ticker, **LEADER, **values}
+            full = {"ticker": ticker, **base, **values}
             row = {name: full[name] for name in query["fields"]}
             if evaluate(where, {**params, **{("row", k): v for k, v in full.items()}}) is True:
                 rows[day].append(row)
             else:
                 others[day][ticker] = row
-        rows[day].sort(key=lambda r: (r["rs_rating"] is None, -(r["rs_rating"] or 0), r["ticker"]))
+        rows[day].sort(key=lambda r: (r[rank] is None, -(r[rank] or 0), r["ticker"]))
     tickers = {t for stocks in facts for t in stocks}
     bars = {d: {t: (20.0, 20.0) for t in tickers} for d in sessions}
     rt, _, log = run(doc, sessions, bars, rows, others=others)
     return rt, [entry["orders"] for entry in log]
+
+
+def run_leaders(doc: dict[str, Any], facts: list[dict[str, dict[str, Any]]]):
+    return run_filtered(doc, LEADER, "rs_rating", facts)
 
 
 def test_liquid_rs_leaders_buys_at_80_and_sells_below_70():
@@ -243,6 +248,15 @@ def test_liquid_rs_leaders_sells_a_holding_that_left_the_universe():
         {"AAA": {"rs_rating": 85}},
         {"AAA": {"rs_rating": 85, "adv20_dollar": 49_999_999}},
     ])
+    assert orders == [{"AAA": 475}, {"AAA": -475}]
+    assert matched(rt.records[1], "portfolio", "AAA") == ["p1"]
+
+
+@pytest.mark.parametrize("missing", ["closeunadj", "adv20_dollar"])
+def test_liquid_rs_leaders_sells_a_rated_holding_with_no_price_or_dollar_volume(missing):
+    """The rating of 85 is known, and the stock fails the Universe filter without the other value."""
+    rt, orders = run_leaders(example("liquid-rs-leaders"), [
+        {"AAA": {"rs_rating": 85}}, {"AAA": {"rs_rating": 85, missing: None}}])
     assert orders == [{"AAA": 475}, {"AAA": -475}]
     assert matched(rt.records[1], "portfolio", "AAA") == ["p1"]
 
@@ -337,3 +351,12 @@ def test_etf_momentum_rotation_sells_only_on_known_values(member, other, second_
     # 0.95 / 3 x $100,000 / $50 = 633 whole shares.
     assert [entry["orders"] for entry in log] == [{"E1": 633}, second_day]
     assert matched(rt.records[1], "portfolio", "E1") == (["p1"] if second_day else [])
+
+
+def test_etf_momentum_rotation_sells_a_holding_with_no_dollar_volume():
+    """The return and the average flag are known, and the ETF fails the Universe filter."""
+    rt, orders = run_filtered(example("etf-momentum-rotation"), ETF, "perf_3m", [
+        {"E1": {}}, {"E1": {"adv20_dollar": None}}])
+    # 0.95 / 3 x $100,000 / $20 = 1,583 whole shares.
+    assert orders == [{"E1": 1583}, {"E1": -1583}]
+    assert matched(rt.records[1], "portfolio", "E1") == ["p1"]
