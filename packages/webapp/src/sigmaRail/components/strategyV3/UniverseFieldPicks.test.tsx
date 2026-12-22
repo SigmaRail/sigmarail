@@ -14,7 +14,7 @@ import type { V3Authoring, V3Diagnostic, V3Document, V3Expr } from "./v3Document
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const read = <T,>(path: string): T => JSON.parse(readFileSync(join(SPEC, path), "utf-8")) as T;
 const authoring = read<V3Authoring>("tests/fixtures/editing/authoring.json");
-const leaders = read<V3Document>("examples/v3/liquid-rs-leaders.json");
+const example = read<V3Document>("examples/v3/liquid-rs-leaders.json");
 
 const LEARN = learnContentFromSpec(specTeachingFromAuthoring(authoring));
 
@@ -29,6 +29,8 @@ const withRule = (when: V3Expr, doc = leaders): V3Document => ({
   ...doc,
   alpha: { rules: [{ ...doc.alpha.rules![0]!, when }] },
 });
+/** The example with one field as its long rule's whole condition, whatever the example's own rule says. */
+const leaders: V3Document = withRule(row("price_above_sma200d"), example);
 const withFields = (doc: V3Document, fields: Record<string, V3Expr>): V3Document => ({
   ...doc,
   universe: { ...doc.universe, query: { ...doc.universe.query!, fields } },
