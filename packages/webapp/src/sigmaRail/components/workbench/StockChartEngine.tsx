@@ -108,8 +108,10 @@ interface StockChartEngineProps {
    * bar size, range and indicators, with `action` in its right corner; the day's prices show
    * over the chart only while the pointer is on it. Forecast, valuation and earnings overlays
    * and the log scale are off, whatever the account's saved settings say. `tight` keeps the toolbar to one row on a phone.
+   * `notice` lies over the chart's top left corner, so nothing moves. `onRange` hears the range once the
+   * account's settings are in, and again each time the reader chooses one, the same one included.
    */
-  frame?: { height: number; tight?: boolean; action?: ReactNode };
+  frame?: { height: number; tight?: boolean; action?: ReactNode; notice?: ReactNode; onRange?: (range: ChartRangePreset) => void };
   candles: ChartCandlePoint[];
   screenAsOfDate: string;
   inspectedDate: string;
@@ -137,8 +139,11 @@ type IndicatorOption = {
   weeklyOnly?: boolean;
 };
 
-/** The indicators a framed chart offers: all are drawn from the bars alone. */
-const FRAMED_INDICATORS: readonly ChartIndicatorKey[] = ["rsLine", "ema10", "ema21", "sma50", "sma200", "spxOverlay"];
+/** The indicators a framed chart offers: all are drawn from the bars alone. Daily bars bring no 10 EMA; weekly ones work it out. */
+const FRAMED_INDICATORS: Record<ChartTimeframe, readonly ChartIndicatorKey[]> = {
+  "1D": ["rsLine", "ema21", "sma50", "sma200", "spxOverlay"],
+  "1W": ["rsLine", "ema10", "ema21", "sma50", "sma200", "spxOverlay"],
+};
 const READOUT_LABELS = { open: "Open", high: "High", low: "Low", close: "Close" } as const;
 const RANGES: readonly ChartRangePreset[] = ["3M", "6M", "1Y", "2Y", "6Y", "ALL"];
 /** Without the forecast, "6Y" (four years back, two ahead) has no meaning, so five years takes its place. */
@@ -368,6 +373,8 @@ export function StockChartEngine({
   const lastLogicalRangeRef = useRef<LogicalRange | null>(null);
   /** The reader has used the wheel or pressed on the bars or dates since the chart last set its own range. */
   const handledRef = useRef(false);
+  /** The first bar last drawn, to find how many came before it when earlier prices arrive. */
+  const firstBarRef = useRef<string | null>(null);
   const extraPaneStretchRef = useRef<Record<string, number>>({});
   const visibleRangeRef = useRef(visibleRange);
   visibleRangeRef.current = visibleRange;
@@ -387,17 +394,22 @@ export function StockChartEngine({
   const bag = getTfBag(settings, timeframe);
   const framed = frame !== undefined;
   const indicatorOptions = framed
-    ? INDICATOR_OPTIONS.filter((option) => FRAMED_INDICATORS.includes(option.key))
+    ? INDICATOR_OPTIONS.filter((option) => FRAMED_INDICATORS[timeframe].includes(option.key))
     : INDICATOR_OPTIONS;
   const indicatorConfig = framed
     ? (Object.fromEntries(
         Object.entries(bag.indicators).map(([key, on]) => [
           key,
-          on && FRAMED_INDICATORS.includes(key as ChartIndicatorKey),
+          on && FRAMED_INDICATORS[timeframe].includes(key as ChartIndicatorKey),
         ]),
       ) as typeof bag.indicators)
     : bag.indicators;
   const activeRange = framed && bag.range === "6Y" ? "5Y" : bag.range;
+  const onRangeRef = useRef(frame?.onRange);
+  onRangeRef.current = frame?.onRange;
+  useEffect(() => {
+    if (settingsLoaded) onRangeRef.current?.(activeRange);
+  }, [settingsLoaded, activeRange]);
 
   useEffect(() => {
     if (!accountSettings) return;
@@ -1523,6 +1535,13 @@ export function StockChartEngine({
       }
     });
 
+    const barsBefore = framed ? bars.findIndex((bar) => bar.time === firstBarRef.current) : 0;
+    firstBarRef.current = bars[0]?.time ?? null;
+    if (barsBefore > 0 && lastLogicalRangeRef.current) {
+      const { from, to } = lastLogicalRangeRef.current;
+      lastLogicalRangeRef.current = { from: from + barsBefore, to: to + barsBefore } as LogicalRange;
+    }
+
     // Apply active range
     applyRangeToChart(chart, activeRange, bars);
     // #240: the caller's range controls own the visible dates. Otherwise, if the user already
@@ -1683,7 +1702,9 @@ export function StockChartEngine({
   const choosesAgain = (range: ChartRangePreset) => {
     if (!framed || range !== activeRange) return {};
     const choose = (event: SyntheticEvent) => {
-      if (!event.defaultPrevented) void handleRangePreset(range);
+      if (event.defaultPrevented) return;
+      void handleRangePreset(range);
+      frame?.onRange?.(range);
     };
     return {
       onPointerUp: choose,
@@ -1962,15 +1983,20 @@ export function StockChartEngine({
 
       {/* Chart Canvas Area */}
       <div className="relative w-full">
-      {framed && hoveredCandle ? (
-        <div data-testid="chart-readout" className="pointer-events-none absolute left-2 top-2 z-10 flex flex-wrap gap-x-3 rounded border border-line bg-surface/95 px-2 py-1 text-xs tabular-nums text-ink">
-          <span>{formatDate(hoveredCandle.time)}</span>
-          {(["open", "high", "low", "close"] as const).map((key) => (
-            <span key={key}>
-              <span className="text-ink-muted">{READOUT_LABELS[key]} </span>
-              {formatMoney(hoveredCandle[key], { digits: 2 })}
-            </span>
-          ))}
+      {framed ? (
+        <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] flex-col items-start gap-1">
+          {frame.notice ? <div className="pointer-events-auto rounded border border-line bg-surface/95 px-2 py-1 text-xs text-ink">{frame.notice}</div> : null}
+          {hoveredCandle ? (
+            <div data-testid="chart-readout" className="flex flex-wrap gap-x-3 rounded border border-line bg-surface/95 px-2 py-1 text-xs tabular-nums text-ink">
+              <span>{formatDate(hoveredCandle.time)}</span>
+              {(["open", "high", "low", "close"] as const).map((key) => (
+                <span key={key}>
+                  <span className="text-ink-muted">{READOUT_LABELS[key]} </span>
+                  {formatMoney(hoveredCandle[key], { digits: 2 })}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div

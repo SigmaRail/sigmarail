@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactElement } from "react";
 
 import { resizeAll, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
-import { mockTimeScale } from "../../../tests/mocks/lightweightCharts";
+import { mockSeries, mockTimeScale } from "../../../tests/mocks/lightweightCharts";
 import { fetchChartPreferences, saveChartPreferences } from "../../api/preferences";
 import { DEFAULTS } from "../../lib/chartSettings";
 import type { ChartCandlePoint } from "../../types";
@@ -63,10 +63,10 @@ test("a change in a framed chart keeps the account's settings that it doesn't sh
   fireEvent.click(screen.getByRole("button", { name: /^Indicators/ }));
   expect(screen.queryByRole("button", { name: /forecast/i })).toBeNull();
   jest.mocked(saveChartPreferences).mockClear();
-  fireEvent.click(screen.getByRole("button", { name: /10.*EMA|EMA.*10/i }));
+  fireEvent.click(screen.getByRole("button", { name: /^50 SMA/ }));
   await waitFor(() => expect(saveChartPreferences).toHaveBeenCalled());
   const daily = jest.mocked(saveChartPreferences).mock.lastCall![0]["1D"];
-  expect([daily.range, daily.indicators.ema10, daily.indicators.forecast]).toEqual(["6Y", true, true]);
+  expect([daily.range, daily.indicators.sma50, daily.indicators.forecast]).toEqual(["6Y", !saved["1D"].indicators.sma50, true]);
 });
 
 test("the chart on the other pages keeps its own controls", async () => {
@@ -237,4 +237,75 @@ test.each<[string, (rerender: (page: ReactElement) => void) => unknown]>([
 test("a framed chart doesn't name its ticker, which the page's header does", async () => {
   await openPage();
   expect(screen.queryByTestId("chart-ticker")).toBeNull();
+});
+
+test("a framed chart draws, lists and counts no 10 EMA on daily bars, and keeps the account's choice of it", async () => {
+  const on = { ...saved["1D"].indicators, rsLine: false, ema10: true, ema21: false, sma50: true, sma200: false, spxOverlay: false };
+  jest.mocked(fetchChartPreferences).mockResolvedValue({
+    userId: "u1",
+    configured: true,
+    settings: { ...saved, "1D": { range: "1Y", indicators: on }, "1W": { range: "2Y", indicators: on } },
+  });
+  mockSeries.length = 0;
+  render(chart({ frame: FRAME }));
+  await settled();
+  const menu = () => screen.getByRole("button", { name: /^Indicators/ });
+  expect(menu()).toHaveTextContent(/^Indicators1$/);
+  fireEvent.click(menu());
+  expect(screen.queryByRole("button", { name: /^10 EMA/ })).toBeNull();
+  expect(mockSeries.map(({ title }) => title)).not.toContain("10D");
+
+  mockSeries.length = 0;
+  fireEvent.click(screen.getByRole("button", { name: "1W" }));
+  expect(menu()).toHaveTextContent(/^Indicators2$/);
+  expect(screen.getByRole("button", { name: /^10W EMA/ })).toBeInTheDocument();
+  expect(mockSeries.map(({ title }) => title)).toContain("10W");
+
+  fireEvent.click(screen.getByRole("button", { name: "1D" }));
+  fireEvent.click(screen.getByRole("button", { name: "1W" }));
+  expect(menu()).toHaveTextContent(/^Indicators2$/);
+  await waitFor(() => expect(saveChartPreferences).toHaveBeenCalled());
+  expect(jest.mocked(saveChartPreferences).mock.lastCall![0]["1D"].indicators.ema10).toBe(true);
+});
+
+test("a framed chart tells the page its range once the account's settings are in, and each time one is chosen", async () => {
+  jest.mocked(fetchChartPreferences).mockResolvedValue({
+    userId: "u1",
+    configured: true,
+    settings: { ...saved, "1D": { ...saved["1D"], range: "ALL" }, "1W": { ...saved["1W"], range: "2Y" } },
+  });
+  const onRange = jest.fn();
+  const told = () => onRange.mock.calls.splice(0).map(([range]) => range);
+  render(chart({ frame: { ...FRAME, onRange } }));
+  expect(told()).toEqual([]);
+  await settled();
+  expect(told()).toEqual(["ALL"]);
+  fireEvent.click(screen.getByRole("button", { name: "1W" }));
+  expect(told()).toEqual(["2Y"]);
+  await choose("1Y");
+  expect(told()).toEqual(["1Y"]);
+  await choose("1Y");
+  expect(told()).toEqual(["1Y"]);
+});
+
+/** Two more years before the same bars, so each bar's place is two later. */
+const earlier = ["2017-12-08", "2018-12-08"].map((time) => ({ ...candles[0], time })).concat(yearly);
+
+test("earlier prices leave a view set by hand on the same dates", async () => {
+  const { rerender } = await openPage();
+  zoom(BY_HAND);
+  rerender(page({ candles: earlier }));
+  expect(mockTimeScale.setVisibleLogicalRange.mock.lastCall).toEqual([{ from: 6.5, to: 10.25 }]);
+  expect(shownAt(500)).toEqual({ from: 6.5, to: 10.25 });
+  // Nobody has moved the chart since this choice, so it shows every bar: 10 of them, with 5 of room.
+  await choose("ALL");
+  expect(shownAt(700)).toEqual({ from: 0, to: 14 });
+});
+
+test("the page's notice lies over the chart, and the chart keeps its bars", async () => {
+  render(page({ frame: { ...FRAME, notice: <p>Loading earlier prices for AAA…</p> } }));
+  await settled();
+  const notice = screen.getByText("Loading earlier prices for AAA…");
+  expect(notice.closest(".absolute")).toHaveClass("left-2", "top-2");
+  expect(canvas()).toBeInTheDocument();
 });
