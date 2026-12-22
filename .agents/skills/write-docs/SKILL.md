@@ -85,8 +85,13 @@ Read the piece once as the reader, from the top, following only what it says.
 - [ ] Unknown values, missing data and "nothing happened" are covered wherever the reader can meet them.
 - [ ] Nothing planned is described as working. Nothing that works is missing because the page is old.
 - [ ] No sentence tells the reader what to buy, or suggests a rule makes money.
+- [ ] Every example value was entered and accepted by Check, and a claim about what a run does was run, not only checked.
+- [ ] An example of sharing, cutting or skipping uses unequal sizes. Equal ones hide the rule.
+- [ ] Each protection says when it starts, and what is unprotected before then.
+- [ ] Each role or approval says who does it when the reader works alone, and where it is recorded.
+- [ ] One thing has one name throughout.
 - [ ] Every claim has its line of evidence.
-- [ ] Links work, and generated pages were regenerated, not edited.
+- [ ] Links work and lead to a finished page. If the page is still planned, say what works today instead. Generated pages were regenerated, not edited.
 
 ## Independent checks
 
