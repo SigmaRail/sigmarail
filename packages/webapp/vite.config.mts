@@ -47,7 +47,10 @@ export default defineConfig(({ mode }): UserConfig => {
     try {
       tailscale = JSON.parse(await runIdentityCommand('tailscale', ['serve', 'status', '--json'], 1500));
     } catch (error) {
-      tailscale = { status: 'unavailable', detail: error instanceof Error ? error.message : 'command failed' };
+      tailscale =
+        (error as NodeJS.ErrnoException).code === 'ENOENT'
+          ? { status: 'not checked', detail: "The tailscale command isn't available where this server runs." }
+          : { status: 'unavailable', detail: error instanceof Error ? error.message : 'command failed' };
     }
     // The dev server serves the files as they are now, so its revision is read now, not at start.
     const live = { ...buildIdentity };
