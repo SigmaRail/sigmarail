@@ -143,7 +143,10 @@ const FRAMED_INDICATORS: Record<ChartTimeframe, readonly ChartIndicatorKey[]> = 
 };
 const READOUT_LABELS = { open: "Open", high: "High", low: "Low", close: "Close" } as const;
 const RANGES: readonly ChartRangePreset[] = ["3M", "6M", "1Y", "2Y", "6Y", "ALL"];
-/** Without the forecast, "6Y" (four years back, two ahead) has no meaning, so five years takes its place. */
+/**
+ * Without the forecast, "6Y" (four years back, two ahead) has no meaning, so five years takes its place. Both charts
+ * share one saved range, so each shows the other's long one as its own.
+ */
 const FRAMED_RANGES: readonly ChartRangePreset[] = ["3M", "6M", "1Y", "2Y", "5Y", "ALL"];
 
 /** Price, relative strength and volume use separate panes and scales. */
@@ -398,7 +401,8 @@ export function StockChartEngine({
         ]),
       ) as typeof bag.indicators)
     : bag.indicators;
-  const activeRange = framed && bag.range === "6Y" ? "5Y" : bag.range;
+  const longRange = framed ? "5Y" : "6Y";
+  const activeRange = bag.range === "5Y" || bag.range === "6Y" ? longRange : bag.range;
   const onRangeRef = useRef(frame?.onRange);
   onRangeRef.current = frame?.onRange;
   useEffect(() => {

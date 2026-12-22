@@ -76,6 +76,19 @@ test("the chart on the other pages keeps its own controls", async () => {
   expect(screen.getByRole("button", { name: "LIN" })).toBeInTheDocument();
 });
 
+test("a range saved as 5Y on the stock page is 6Y on the other pages, and showing it doesn't save it", async () => {
+  jest.mocked(fetchChartPreferences).mockResolvedValue({
+    userId: "u1", configured: true, settings: { ...DEFAULTS, "1D": { ...DEFAULTS["1D"], range: "5Y" } },
+  });
+  // One bar a year, 2019 to 2028: 2026's is the screen's date, and the last two are the forecast.
+  const forecast = Array.from({ length: 10 }, (_, at) => ({ ...candles[0], time: `${2019 + at}-12-08`, is_future: at > 7 }));
+  render(chart({ candles: forecast, revealFuture: true }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Chart range" })).toHaveTextContent("6Y · 4+2"));
+  // Four years back from 2026 is bar 3. The last is bar 9, with 5 bars of room after it.
+  expect(mockTimeScale.setVisibleLogicalRange).toHaveBeenLastCalledWith({ from: 3, to: 14 });
+  expect(saveChartPreferences).not.toHaveBeenCalled();
+});
+
 /** How often the chart fits the chosen range again as it takes each size. */
 async function refits(props: Partial<Parameters<typeof StockChartEngine>[0]>, sizes: [number, number][]) {
   render(chart(props));
