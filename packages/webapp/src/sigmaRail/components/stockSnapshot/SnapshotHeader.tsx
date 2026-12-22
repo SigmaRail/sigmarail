@@ -1,0 +1,110 @@
+import { Input } from "@sb/webapp-core/components/ui/input";
+import { cn } from "@sb/webapp-core/lib/utils";
+import { Fragment, useEffect, useState } from "react";
+
+import { formatDate, formatMoney, MISSING } from "../../lib/format";
+
+import { Explain } from "./figures";
+import type { Header } from "./types";
+import { EXPLAIN, HEADER, notLoaded } from "./words";
+
+const SessionDate = ({ date }: { date: string }) => <span className="ml-auto whitespace-nowrap text-[13px] tabular-nums text-ink-muted">{formatDate(date)}</span>;
+const Unknown = () => <Explain text={EXPLAIN.unknown}>{MISSING}</Explain>;
+
+export function SnapshotHeader({
+  ticker,
+  date,
+  header,
+  narrow,
+  boxesBeside,
+  onTicker,
+  onDate,
+}: {
+  ticker: string;
+  /** The chosen date. */
+  date: string;
+  header: Header | null;
+  /** The price and its date sit beside the ticker, and the name has the next line to itself. */
+  narrow: boolean;
+  boxesBeside: boolean;
+  onTicker: (ticker: string) => void;
+  onDate: (date: string) => void;
+}) {
+  const path = header ? [header.sector, header.industry, header.exchange] : [];
+  return (
+    <header className="flex flex-col gap-2">
+      {/* The name keeps its line: when it doesn't fit beside them, the price and boxes go under it. */}
+      <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h1 className="min-w-0 grow text-lg leading-tight text-ink [overflow-wrap:anywhere]">
+          <span className="mr-3 font-semibold">{ticker}</span>
+          {header ? <span className={cn(narrow && "block pt-1")}>{header.company ?? <Unknown />}</span> : null}
+        </h1>
+        <div className={cn("ml-auto flex shrink-0", narrow ? "absolute right-0 top-0 items-baseline gap-2" : "items-center gap-4")}>
+          {header ? (
+            <span data-testid="price" className="text-lg font-semibold leading-tight tabular-nums text-ink">
+              {header.priceUsd === null ? <Unknown /> : formatMoney(header.priceUsd, { digits: 2 })}
+            </span>
+          ) : null}
+          {header && narrow ? <SessionDate date={header.sessionDate} /> : null}
+          {boxesBeside ? <Boxes ticker={ticker} date={date} onTicker={onTicker} onDate={onDate} /> : null}
+        </div>
+      </div>
+      {header ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-[13px] text-ink-muted">
+          <span className="min-w-0">
+            {path.map((part, index) => (
+              <Fragment key={index}>
+                {index > 0 ? " > " : null}
+                {part ?? <Unknown />}
+              </Fragment>
+            ))}
+          </span>
+          {narrow ? null : <SessionDate date={header.sessionDate} />}
+        </div>
+      ) : null}
+      {boxesBeside ? null : <Boxes ticker={ticker} date={date} onTicker={onTicker} onDate={onDate} spread />}
+      {header?.notLoadedDate ? (
+        <p role="status" className="text-right text-[13px] text-ink">
+          {notLoaded(header.notLoadedDate, header.sessionDate)}
+        </p>
+      ) : null}
+    </header>
+  );
+}
+
+function Boxes({
+  ticker,
+  date,
+  onTicker,
+  onDate,
+  spread = false,
+}: {
+  ticker: string;
+  date: string;
+  onTicker: (ticker: string) => void;
+  onDate: (date: string) => void;
+  spread?: boolean;
+}) {
+  const [typed, setTyped] = useState(ticker);
+  useEffect(() => setTyped(ticker), [ticker]);
+  const label = "flex items-center gap-2 text-[13px] text-ink-muted";
+  return (
+    <form
+      className={cn("flex shrink-0 gap-3", spread && "shrink")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const next = typed.trim().toUpperCase();
+        if (next) onTicker(next);
+      }}
+    >
+      <label className={cn(label, spread && "min-w-0 flex-1")}>
+        {HEADER.ticker}
+        <Input value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" spellCheck={false} className={cn("h-11 px-2 uppercase", spread ? "w-full min-w-0" : "w-24")} />
+      </label>
+      <label className={label}>
+        {HEADER.date}
+        <Input type="date" value={date} onChange={(event) => event.target.value && onDate(event.target.value)} className="h-11 w-[9.5rem] px-2 tabular-nums dark:[color-scheme:dark]" />
+      </label>
+    </form>
+  );
+}
