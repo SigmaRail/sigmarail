@@ -13,7 +13,7 @@ from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
 SPY_DOC = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
-DAYS = [date(2025, 3, 3), date(2025, 3, 4), date(2025, 3, 5)]
+DAYS = [date(2025, 3, 3), date(2025, 3, 4), date(2025, 3, 5), date(2025, 3, 6)]
 CASH = 100_000.0
 
 
@@ -48,7 +48,7 @@ def _doc(shares, *, held_shares=None, risk=(), **limits):
 
 
 class Desk:
-    """The runtime with a broker that fills every order at the data date's close."""
+    """The runtime with a broker that fills every order at the data date's close, and rejects one with no close."""
 
     def __init__(self, doc, tickers, cash=CASH):
         members = [{"ticker": t, "sector": "Tech"} for t in tickers]
@@ -58,7 +58,7 @@ class Desk:
             "members": {d.isoformat(): members for d in DAYS}}), initial_cash=cash)
         self.qty, self.last, self.close, self.orders = {}, {}, {}, 0
 
-    def decide(self, i, prices):
+    def decide(self, i, prices, *, reject=False):
         """Decide session ``i`` on ``prices`` (a ticker left out has no bar) and fill; the order quantities."""
         self.close.update(prices)
         session, through = DAYS[i], DAYS[i - 1]
@@ -69,9 +69,11 @@ class Desk:
             positions={s: Position(s, q, self.close[s]) for s, q in self.qty.items()},
             open_orders=(), last_orders=dict(self.last)))
         for intent in intents:
-            if intent.symbol not in self.close:
-                continue
             self.orders += 1
+            if reject or intent.symbol not in self.close:
+                self.last[intent.symbol] = OrderState(
+                    self.orders, intent.symbol, intent.quantity, "moo", "rejected", session)
+                continue
             self.cash -= intent.quantity * self.close[intent.symbol]
             self.qty[intent.symbol] = self.qty.get(intent.symbol, 0) + intent.quantity
             self.last[intent.symbol] = OrderState(self.orders, intent.symbol, intent.quantity, "moo", "filled", session)
@@ -141,12 +143,20 @@ def test_an_unreduced_share_target_is_placed_as_written(cash, price, shares):
     assert desk.decisions("AAA") == [("added", None, None)]
 
 
-def test_no_unreduced_share_target_loses_a_share_to_rounding():
-    # The weight of n shares converts back to n - 1 for some n and prices; untouched targets skip that.
-    for price in (0.07, 3.3, 17.93, 101.01, 333.33):
-        for shares in range(1, 60):
-            desk = Desk(_doc({"AAA": shares}), ["AAA"], cash=99_999.97)
-            assert desk.decide(1, {"AAA": price}) == {"AAA": shares}, (price, shares)
+def test_an_unreduced_share_target_does_not_lose_a_share_to_its_weight():
+    # 100 shares weigh 10,000 ÷ 99,999.97 = 0.100000030000009 as a float, which is worth just under 100 shares.
+    desk = Desk(_doc({"AAA": 100}), ["AAA"], cash=99_999.97)
+    assert desk.decide(1, {"AAA": 100.0}) == {"AAA": 100}
+
+
+def test_a_scaled_share_target_is_sized_like_a_scaled_weight_target():
+    # 20% and 40% into 30% room: AAA's scaled weight is the float 0.09999999999999998, 99 whole shares.
+    shares = _doc({"AAA": 200, "BBB": 400}, max_exposure=lit(0.3), overflow="scale")
+    weights = json.loads(json.dumps(shares))
+    for rule, weight in zip(weights["portfolio"]["rules"], (0.2, 0.4)):
+        rule["then"] = [{"type": "target_weight", "weight": lit(weight)}]
+    for doc in (shares, weights):
+        assert Desk(doc, ["AAA", "BBB"]).decide(1, {"AAA": 100.0, "BBB": 100.0}) == {"AAA": 99, "BBB": 199}
 
 
 def test_a_reduction_to_an_exact_share_count_keeps_that_share():
@@ -161,6 +171,21 @@ def test_a_share_target_with_no_price_stays_as_written_beside_scaled_ones():
     assert desk.decisions("NEW") == [("added", None, None)]
 
 
+def test_a_share_target_with_only_an_older_close_stays_as_written():
+    # No bar on the data date is no price (ADR 0042), though the allocation weighs the older close.
+    desk = Desk(_doc({"AAA": 500}, max_weight=lit(0.25)), ["AAA"])
+    assert desk.decide(1, {"AAA": 100.0}, reject=True) == {"AAA": 250}
+    assert desk.decide(2, {}) == {"AAA": 500}
+    assert desk.decisions("AAA") == [("capped_max_weight", None, None)]
+
+
+def test_an_unpriced_holding_already_at_the_cap_is_held():
+    desk = Desk(_doc({"AAA": 250}, held_shares=400, max_weight=lit(0.25)), ["AAA"])
+    assert desk.decide(1, {"AAA": 100.0}) == {"AAA": 250}
+    assert desk.decide(2, {}) == {}
+    assert desk.decisions("AAA") == [("capped_max_weight", 400, 250)]
+
+
 def test_an_add_to_a_holding_stops_at_max_weight():
     desk = Desk(_doc({"AAA": 200}, held_shares=400, max_weight=lit(0.25)), ["AAA"])
     assert desk.decide(1, {"AAA": 100.0}) == {"AAA": 200}
@@ -173,6 +198,24 @@ def test_an_add_to_a_holding_stops_at_the_room_left():
     assert desk.decide(1, {"AAA": 100.0}) == {"AAA": 200}
     assert desk.decide(2, {"AAA": 100.0}) == {"AAA": 100}
     assert desk.decisions("AAA") == [("capped_room", 400, 300)]
+
+
+def test_an_add_with_no_room_left_does_not_sell_a_share():
+    # At $200 the holding is 18.2% of equity, past the 15% limit; as a float, its weight is worth just
+    # under 100 shares.
+    desk = Desk(_doc({"AAA": 100}, held_shares=200, max_exposure=lit(0.15)), ["AAA"], cash=99_999.97)
+    assert desk.decide(1, {"AAA": 100.0}) == {"AAA": 100}
+    assert desk.decide(2, {"AAA": 200.0}) == {}
+    assert desk.decisions("AAA") == [("capped_room", 200, 100)]
+
+
+def test_an_add_to_a_holding_is_clipped_to_its_groups_room():
+    group = {"by": "sector", "max_positions": lit(5), "max_weight": lit(0.55), "overflow": "clip"}
+    desk = Desk(_doc({"AAA": 200, "BBB": 300}, held_shares=300, groups=[group]), ["AAA", "BBB"])
+    assert desk.decide(1, {"AAA": 100.0, "BBB": 100.0}) == {"AAA": 200, "BBB": 300}
+    # The sector holds 50%, so AAA's add of 100 shares gets the 5% left: 50 shares.
+    assert desk.decide(2, {"AAA": 100.0, "BBB": 100.0}) == {"AAA": 50}
+    assert desk.decisions("AAA") == [("clipped", 300, 250)]
 
 
 def test_a_holding_already_at_the_cap_is_neither_raised_nor_cut():
@@ -206,3 +249,21 @@ def test_a_risk_exit_on_a_holding_at_the_cap_sells_from_the_position():
     desk = Desk(_doc({"AAA": 250}, held_shares=600, risk=[HALF], max_weight=lit(0.25)), ["AAA"])
     assert desk.decide(1, {"AAA": 100.0}) == {"AAA": 250}
     assert desk.decide(2, {"AAA": 100.0}) == {"AAA": -125}
+
+
+PAUSE = {"id": "r_pause", "label": "Pause", "when": lit(True), "then": [{"type": "pause_entries", "days": lit(30)}]}
+
+
+def test_a_pause_stops_reduced_share_targets_the_session_it_starts_and_after():
+    doc = _doc({"AAA": 200, "BBB": 400}, held_shares=400, risk=[PAUSE], max_weight=lit(0.25))
+    desk = Desk(doc, ["AAA", "BBB"])
+    # Nothing is held, so Risk doesn't run. BBB has no price: its order is rejected.
+    assert desk.decide(1, {"AAA": 100.0}) == {"AAA": 200, "BBB": 400}
+    # The allocation cuts both to 250 shares, then Risk starts the pause: no add and no entry.
+    assert desk.decide(2, {"AAA": 100.0, "BBB": 100.0}) == {}
+    assert desk.decisions("AAA") == [("increased", 400, 250)]
+    assert desk.decisions("BBB") == [("capped_max_weight", 400, 250)]
+    # Already paused: the targets are dropped before the allocation, so it cuts nothing.
+    assert desk.decide(3, {"AAA": 100.0, "BBB": 100.0}) == {}
+    assert desk.decisions("AAA") == [("retargeted", None, None)]
+    assert desk.decisions("BBB") == []

@@ -44,6 +44,8 @@ from typing import Any, Literal
 
 from sigmarail_spec.lang import Node, evaluate, is_unknown, parse_expr
 
+from .decision import whole_shares
+
 EPS = 1e-12
 
 
@@ -442,9 +444,9 @@ def reduced_shares(authored: int, *, wanted: float, allowed: float, equity: floa
     """A share target after the allocation: ``authored``, or fewer when ``allowed`` is below ``wanted``.
 
     ``wanted`` is the weight of the authored shares at ``price``. An unreduced target returns
-    ``authored`` without a round trip through its weight, which could lose a share. An increase
-    cut to the room left never goes below the ``held`` shares: a limit doesn't sell a holding.
+    ``authored`` without a round trip through its weight, which could lose a share. For the same
+    reason an increase with no room left never goes below the ``held`` shares.
     """
     if allowed >= wanted - EPS:
         return authored
-    return min(authored, max(target_shares(allowed, equity=equity, price=price), held))
+    return min(authored, max(whole_shares(allowed, equity, price), held))

@@ -669,8 +669,9 @@ class StrategyRuntime:
                               quantity_targets: dict[str, int]) -> None:
         """Lower each share target the allocation reduced, and record both counts on its decision.
 
-        Runs before Risk, so an ``exit_fraction`` takes its fraction of the reduced count. A share
-        target without a price for the data date stays as written (ADR 0042).
+        Runs before Risk, so an ``exit_fraction`` takes its fraction of the reduced count. Without
+        a price for the data date a share target stays as written (ADR 0042), except on a holding
+        already at ``max_weight``, which the allocation holds at its current shares.
         """
         for symbol, authored in quantity_targets.items():
             position = self.book.positions.get(symbol)
