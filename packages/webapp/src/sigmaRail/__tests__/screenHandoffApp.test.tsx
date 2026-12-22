@@ -76,6 +76,84 @@ beforeEach(() => {
   (fetchTemplate as jest.Mock).mockImplementation(async (id: string) => ({ id, label: "High Relative Strength", spec: HIGH_RS }));
 });
 
+const goTo = (path: string) =>
+  act(async () => {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+
+describe("Use in strategy with a never-saved draft stored (#1359)", () => {
+  const SCREENS = "/en/screens?template=high_rs&view=list";
+  const address = () => `${window.location.pathname}${window.location.search}`;
+  const nameField = async () =>
+    (await screen.findByRole("textbox", { name: "Name of this strategy" }, { timeout: 5_000 })) as HTMLInputElement;
+
+  /** Screens, with the button pressed and the question open; the address and the draft as they were. */
+  async function asked() {
+    writeLastStrategy("last-strategy");
+    writeDraft(null, { doc: { ...EXAMPLE, name: "My idea" }, base: null, baseHash: null, savedAt: "2026-12-13T18:46:21Z" } as never);
+    window.history.replaceState(null, "", SCREENS);
+    render(
+      <BrowserRouter>
+        <SigmaRailApplication />
+      </BrowserRouter>,
+    );
+    await screen.findByTestId("screen-query", {}, { timeout: 5_000 });
+    const before = { address: address(), draft: window.localStorage.getItem("sigmarail.strategy-draft.v1:new") };
+    const button = screen.getByRole("button", { name: "Use in strategy" });
+    button.focus();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("alertdialog", { name: "You have an unsaved draft" });
+    expect(dialog.textContent).toContain(
+      '"My idea" isn\'t saved. You can put the screen "High Relative Strength" in its Universe, or discard the draft and start a new one.',
+    );
+    expect(address()).toBe(before.address);
+    return { before, button, dialog };
+  }
+
+  it.each(["Escape", "Keep my draft"])("%s stays on the screen with the draft as it was", async (answer) => {
+    const { before, button, dialog } = await asked();
+    if (answer === "Escape") fireEvent.keyDown(dialog, { key: "Escape" });
+    else fireEvent.click(screen.getByRole("button", { name: answer }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(address()).toBe(before.address);
+    expect(window.localStorage.getItem("sigmarail.strategy-draft.v1:new")).toBe(before.draft);
+    expect(button).toHaveFocus();
+  }, 20_000);
+
+  it("Use the screen in this draft changes only its Universe query", async () => {
+    await asked();
+    fireEvent.click(screen.getByRole("button", { name: "Use the screen in this draft" }));
+    expect((await nameField()).value).toBe("My idea");
+    await waitFor(() => expect(readDraft(null)?.doc.universe.query).toMatchObject({ limit: { type: "lit", value: 50 } }));
+    expect(readDraft(null)?.doc.alpha).toEqual(EXAMPLE.alpha);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  }, 20_000);
+
+  it("Discard starts a new draft named after the screen", async () => {
+    await asked();
+    fireEvent.click(screen.getByRole("button", { name: "Discard it and start a new one" }));
+    expect((await nameField()).value).toBe("High Relative Strength");
+    await waitFor(() => expect(readDraft(null)?.doc.name).toBe("High Relative Strength"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  }, 20_000);
+
+  it("a letter typed just before leaving for Screens is in the draft the question keeps", async () => {
+    window.history.replaceState(null, "", "/en/strategies?new=blank");
+    render(
+      <BrowserRouter>
+        <SigmaRailApplication />
+      </BrowserRouter>,
+    );
+    fireEvent.change(await nameField(), { target: { value: "Typed just now" } });
+    await goTo(SCREENS);
+    await screen.findByTestId("screen-query", {}, { timeout: 5_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Use in strategy" }));
+    expect((await screen.findByRole("alertdialog")).textContent).toContain('"Typed just now" isn\'t saved.');
+    expect(readDraft(null)?.doc.name).toBe("Typed just now");
+  }, 20_000);
+});
+
 it("Use in strategy opens a new draft from the screen and keeps it, not the strategy last open", async () => {
   // A strategy was open before Screens (the e2e's "E2E screen to strategy").
   writeLastStrategy("last-strategy");
