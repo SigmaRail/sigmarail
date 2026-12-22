@@ -171,11 +171,11 @@ class Requirement:
 REQUIREMENTS: tuple[Requirement, ...] = (
     Requirement(
         "stop_acted_on", "risk",
-        "A Risk rule sets a stop, but no Risk rule checks the current stop and no buy has a stop attached. A stop "
-        "set this way is a recorded price: it places no order, so when the price falls past it, nothing is sold "
-        "unless another rule sells. To act on it, add a Risk rule that compares the last close with the current "
-        "stop and sells, or set Attached stop on the buy order in Execution. Once a stop is attached, Set the stop "
-        "moves it from the next session.",
+        "A Risk rule sets a stop, but no rule with an exit, a partial exit or a target written as the number 0 checks "
+        "the current stop, and no buy has a stop attached. A stop set this way is a recorded price: it places no "
+        "order, so when the price falls past it, nothing is sold unless a rule sells. To act on it, add a Risk rule "
+        "that compares the last close with the current stop and sells, or set Attached stop on the buy order in "
+        "Execution. Once a stop is attached, Set the stop moves it from the next session.",
         ("0015", "0028"), _stop_acted_on),
     Requirement(
         "cooldown_read", "risk",
