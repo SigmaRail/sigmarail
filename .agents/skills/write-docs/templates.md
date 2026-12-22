@@ -43,7 +43,7 @@ Questions:
 - Is it a fact SigmaRail stores, a value the author sets, or something that happens in a run?
 - What unit, range and direction does it have? Is higher better, or only higher?
 
-Shape: `definition`, one or two sentences that hold up without the example → `example`, one concrete case with a number → `see_also`, only terms that help. Say what it is not when it is commonly confused with something else. If an entry's meaning would change, stop: that goes to the Architect.
+Shape: `definition`, one or two sentences that hold up without the example → `example`, one concrete case with a number → `see_also`, only terms that help. Say what it is not when it is commonly confused with something else. The example cites no run: no date, ticker or fill. Use round numbers or an example strategy's rule values. If an entry's meaning would change, stop: that goes to the Architect.
 
 ## Worked example
 
@@ -60,7 +60,7 @@ Questions:
 - What will the reader have done, not just seen, by the end?
 - Does each stop need its place on the screen? If not, it is a topic, not a stop.
 
-Shape: at most seven stops. Each says what this is and why it matters now. The last stop hands the reader something to do.
+Shape: at most seven stops in a new tour (some existing ones are longer). Each says what this is and why it matters now. The last stop hands the reader something to do.
 
 ## Pass over a finished goal
 

@@ -40,7 +40,7 @@ If your fact already has a home, improve it there. Two copies will disagree with
 ## Method
 
 1. **Find the change.** Read the issue, its agreed words and the pull request's diff summary. Write one sentence: "Before, a person …; now they …". If you can't, there may be nothing to document.
-2. **Find every place that explains it.** Search the guide, the glossary, `packages/webapp/src/sigmaRail/learn/` and the examples for the old behaviour as well as the new name.
+2. **Find every place that explains it.** Search the guide, the glossary, `packages/webapp/src/sigmaRail/learn/` and the examples for the old behaviour as well as the new name. Slot teaching text is in `packages/sigmarail-spec/src/sigmarail_spec/rules/slot_profiles.py`; the role file says how to change it.
 3. **Use it.** Do the task in Studio on port 4300, or through the MCP tool, before you describe it. Write down each label exactly as shown. If you can't run it, say so in your report and describe only what the code proves.
 4. **Answer the template's questions** in notes, not prose. A blank answer is something to go and find out, never something to write around.
 5. **Work the example** with real numbers, and check the arithmetic by running it.
@@ -95,4 +95,4 @@ You can't see what you left out, so three others look:
 2. **The Architect** checks the sentences that state what the runtime does.
 3. **The slot's research role** checks that the trading is sound.
 
-When a check finds the same kind of fault twice, change this skill in the same pull request.
+When a check finds the same kind of fault twice, report it to the Lead, so the Architect changes this skill.

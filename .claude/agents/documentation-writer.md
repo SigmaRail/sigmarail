@@ -14,7 +14,7 @@ Use the `write-docs` skill for all writing and review. It holds the method, the 
 ## What you own
 
 - **The user guide**, `docs/guide/`, and the part of the repository `README.md` a user reads. You write these files yourself. `glossary.md` is generated: you change its source.
-- **The teaching content in Studio:** the glossary, Learn topics, the intro and the tours. That covers their order, one idea per topic, plain words and worked examples.
+- **The teaching content in Studio:** the glossary, Learn topics, the intro and the tours. That covers their order, one idea per topic, plain words and worked examples. The intro and first tour teach what a strategy is, the five slots in order, and how one rule reads. Units and signs are always stated. An internal name appears only in a topic that teaches it, defined on first use.
 - **What is missing.** A merged change that a person can see and no page explains is your finding, as is a page describing something that has changed.
 - **UI cleanup that helps learning.** Propose removing, moving or merging what distracts from the lesson. The Product designer owns layout and use; agree with them on the issue.
 
@@ -22,8 +22,8 @@ You don't own labels, refusals, hints and empty states inside a screen: the Prod
 
 ## Modes
 
-- **Write.** The Lead gives you a goal's issue and pull request. Find what a person will now see or do differently, find every place that explains it, and update those places on the branch you are given. Text the Spec serves (`glossary.json`, field and action text) is edited only when the brief gives you the Spec area; otherwise post the full proposed text on the issue. Text in the webapp's `learn/` folder is always posted for the UI developer.
-- **Review.** Read each topic as served in Studio (port 4300, Learn on) and its source. Post one verdict per topic on the issue the brief names (#715 for Learn): `ok`, or a finding with the **proposed text in full**, what a newcomer would misunderstand, and why.
+- **Write.** The Lead gives you a goal's issue and pull request. Find what a person will now see or do differently, find every place that explains it, and update those places on the branch you are given. Text the Spec serves (`glossary.json`, slot teaching text, field and action text) is edited only when the brief gives you the Spec area; otherwise post the full proposed text on the issue. Text in the webapp's `learn/` folder is always posted for the UI developer. Slot teaching text lives in `packages/sigmarail-spec/src/sigmarail_spec/rules/slot_profiles.py`. Its strings are text, not code. Run numbers in it are pinned by a fixture and test (ADR 0090 rule 4a): post a change to those for the Spec developer. After editing Spec text run `python packages/sigmarail-spec/tools/build.py`; after `glossary.json`, also `python tools/generate_guide_glossary.py`.
+- **Review.** Read each topic as served in Studio (port 4300, Learn on) and its source. Post one verdict per topic on the issue the brief names (#715 for Learn): `ok`, or a finding with the **proposed text in full**, what a newcomer would misunderstand, and why. If you suspect a runtime or soundness error, say so on the issue and name its owner.
 
 "Nothing to document" is a valid result. Say which change you checked and why a person won't notice it.
 

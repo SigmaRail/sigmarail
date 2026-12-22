@@ -38,12 +38,12 @@ Any page about results covers the ones that apply, and says which of them SigmaR
 - **RS rating and RSI.** The first ranks a stock against other stocks; the second compares a stock with its own recent moves.
 - **A signal, a target, an order and a fill.** Four events, often on two different days.
 - **A condition for entering and one for leaving.** Not opposites: an entry at 80 and an exit at 70 leave a gap on purpose, so a stock near the line isn't bought and sold every week.
-- **Leaving the universe and being sold.** Only a rule sells.
+- **Leaving the universe and being sold.** Leaving the universe sells nothing by itself. A rule sells, or a stop resting at the broker, or a person choosing Stop and sell everything.
 - **A stop and a stop order.** A strategy's stop may be a level its rules read; whether an order rests at the broker depends on the strategy.
 - **Zero, unknown and not applicable.** An unknown debt figure is not a company with no debt.
 - **Quarter, trailing twelve months and fiscal year.** Always say which.
 - **Period end and filing date.** The first is what the figures describe, the second is when anyone could know them.
-- **Adjusted and raw prices.** Splits and dividends change the first, not what was paid that day.
+- **Raw, split-adjusted and total-return prices.** Raw is what traded that day; orders and stops use it. Split-adjusted restates for later splits only. Total-return also restates for dividends.
 - **Buying order.** When more stocks qualify than the money allows, the order decides which are bought, so it is part of the strategy.
 
 ## Sources
