@@ -35,7 +35,8 @@ import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { useUnsavedDraftQuestion } from "./strategyV3/useUnsavedDraftQuestion";
-import { clearDraft, readDraft } from "./strategyV3/v3Draft";
+import { canonical } from "./strategyV3/v3Merge";
+import { clearDraft, readDraft, type KeptDraft } from "./strategyV3/v3Draft";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
 import { RunFunnelPanel } from "./runSlots/RunFunnelPanel";
@@ -1714,10 +1715,13 @@ export function BacktestView({
     }
   }, [screenHandoff, activeTab, routeStrategyIrId, newDraft, navigateToStrategy]);
 
-  /** The answer to "discard the draft?", held for the worked example's load; leaving it drops the answer (#1359). */
-  const discardForExample = useRef(false);
+  /** The draft agreed to be discarded, held for the worked example's load; leaving it drops the answer (#1359). */
+  const discardForExample = useRef<string | null>(null);
+  /** The draft "Keep my draft" opens in the editor at `?new=blank`; leaving that address drops it. */
+  const draftToOpen = useRef<KeptDraft | null>(null);
   useEffect(() => {
-    if (newDraft !== "example") discardForExample.current = false;
+    if (newDraft !== "example") discardForExample.current = null;
+    if (newDraft !== "blank") draftToOpen.current = null;
   }, [newDraft]);
   const openExample = () =>
     navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`), {
@@ -1725,18 +1729,29 @@ export function BacktestView({
     });
   const { askAboutDraft, draftQuestion } = useUnsavedDraftQuestion();
   const startFromLanding = (from: "example" | "blank") => {
-    const start = (discard: boolean) => {
+    const draft = readDraft(null);
+    const start = () => {
       if (from === "example") {
-        discardForExample.current = discard;
+        discardForExample.current = draft && canonical(draft.doc);
         openExample();
         return;
       }
-      if (discard) clearDraft(null);
+      if (draft) clearDraft(null);
       navigateToStrategy(null);
     };
-    const draft = readDraft(null);
-    if (draft) askAboutDraft({ question: { from, draftName: draft.doc.name }, onDiscard: () => start(true) });
-    else start(false);
+    if (!draft) {
+      start();
+      return;
+    }
+    askAboutDraft({
+      question: { from, draftName: draft.doc.name },
+      // The landing has no way back to the draft, so keeping it opens it.
+      onKeep: () => {
+        draftToOpen.current = { ...(readDraft(null) ?? draft), focusName: true };
+        navigateToStrategy(null);
+      },
+      onDiscard: start,
+    });
   };
 
   const handleEditInComposer = useCallback((run: BacktestRunSummary) => {
@@ -1777,13 +1792,15 @@ export function BacktestView({
         />
       ) : activeTab === "compose" ? (
         <V3StrategyPanel
-          initialSpec={loadedComposeSpec}
+          // A new draft asked for by the address replaces the strategy a run was opened with (#1359).
+          initialSpec={newDraft ? null : loadedComposeSpec}
           routeStrategyIrId={routeStrategyIrId}
           draftFrom={newDraft === "example" ? EXAMPLE_WALK_STRATEGY : null}
           onNavigateStrategy={navigateToStrategy}
           onStartFromExample={openExample}
           exampleStart={(location.state as { exampleStart?: number } | null)?.exampleStart ?? null}
           discardForExample={discardForExample}
+          draftToOpen={draftToOpen}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}
         />

@@ -5,11 +5,17 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 
-import { fetchBacktestSpecDetail, fetchBacktestSpecHead } from "../api/backtests";
+import {
+  fetchBacktestReport,
+  fetchBacktestRuns,
+  fetchBacktestSpecDetail,
+  fetchBacktestSpecHead,
+  saveBacktestSpec,
+} from "../api/backtests";
 import { fetchV3Authoring, validateV3Document } from "../api/strategyV3";
 import { strategyIrIdFromPath } from "../routes";
 import { BacktestView } from "./BacktestView";
@@ -43,7 +49,7 @@ function Page() {
   return (
     <>
       <BacktestView
-        activeTab="compose"
+        activeTab={location.pathname.startsWith("/en/backtests") ? "runs" : "compose"}
         onTabChange={jest.fn()}
         savedScreenId={null}
         liveSpec={null}
@@ -79,6 +85,7 @@ const address = () => screen.getByTestId("address").textContent;
 const question = () => screen.findByRole("alertdialog", { name: TITLE });
 const noQuestion = () => expect(screen.queryByRole("alertdialog")).toBeNull();
 const nameField = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
+const goBack = () => fireEvent.click(screen.getByRole("button", { name: "Browser back", hidden: true }));
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 
 const EXAMPLE_BUTTON = "Start from the worked example";
@@ -130,19 +137,23 @@ describe.each([
     ["Escape", BLANK_BUTTON],
     [KEEP, EXAMPLE_BUTTON],
     [KEEP, BLANK_BUTTON],
-  ])("%s after %s leaves the draft and the page, and gives focus back", async (answer, button) => {
+  ])("%s after %s opens the draft in the editor, with nothing left to restore", async (answer, button) => {
     store("Other tab's idea");
-    const before = stored();
+    const kept = readDraft(null)!.doc;
     open(from);
     await ready();
     await press(button);
     await question();
     if (answer === "Escape") await userEvent.keyboard("{Escape}");
     else await press(KEEP);
-    await waitFor(noQuestion);
-    expect(stored()).toBe(before);
-    expect(address()).toBe(from);
-    expect(screen.getByRole("button", { name: button })).toHaveFocus();
+    await waitFor(() => expect(address()).toBe(BLANK));
+    await waitFor(async () => expect((await nameField()).value).toBe("Other tab's idea"));
+    noQuestion();
+    expect(screen.queryByTestId("draft-offer")).toBeNull();
+    expect(readDraft(null)?.doc).toEqual(kept);
+    // Back to the button that asked; the landing's is gone, so to the draft's name.
+    const focused = from === LANDING ? await nameField() : screen.getByRole("button", { name: button });
+    await waitFor(() => expect(focused).toHaveFocus());
   });
 
   it("Discard starts blank with the draft gone", async () => {
@@ -193,6 +204,125 @@ describe.each([
     expect((await nameField()).value).toBe(`Copy of ${EXAMPLE.name}`);
     noQuestion();
     expect(stored()).toBeNull();
+  });
+});
+
+it.each([EXAMPLE_BUTTON, BLANK_BUTTON])("Keep after %s leaves a saved strategy with its own unsaved edits kept (#1359)", async (button) => {
+  store("Other tab's idea");
+  open(SAVED);
+  fireEvent.change(await nameField(), { target: { value: "Edited just now" } });
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  await question();
+  await press(KEEP);
+  await waitFor(async () => expect((await nameField()).value).toBe("Other tab's idea"));
+  expect(readDraft("strat-1")?.doc.name).toBe("Edited just now");
+});
+
+it("edits held back from another tab's are written when Keep leaves the strategy, not when it is asked (#476, #1359)", async () => {
+  store("Other tab's idea");
+  open(SAVED);
+  fireEvent.change(await nameField(), { target: { value: "Mine" } });
+  const key = draftKey("strat-1");
+  const theirs = JSON.stringify({ doc: { ...EXAMPLE, name: "Theirs" }, base: EXAMPLE, baseHash: "h1", savedAt: "2026-12-07T11:00:00Z", tab: "another-tab" });
+  window.localStorage.setItem(key, theirs);
+  act(() => void window.dispatchEvent(new StorageEvent("storage", { key, newValue: theirs })));
+  await screen.findByTestId("other-tab");
+  await press(BLANK_BUTTON);
+  await question();
+  expect(readDraft("strat-1")?.doc.name).toBe("Theirs");
+  await press(KEEP);
+  await waitFor(async () => expect((await nameField()).value).toBe("Other tab's idea"));
+  expect(readDraft("strat-1")?.doc.name).toBe("Mine");
+});
+
+it("typing while a new strategy is being saved leaves no never-saved draft behind (#1359)", async () => {
+  let saved!: () => void;
+  (saveBacktestSpec as jest.Mock).mockImplementationOnce(
+    ({ ir_id }) => new Promise((resolve) => (saved = () => resolve({ ir_id, ir_content_hash: "h2", schema_status: "v3" }))),
+  );
+  open(BLANK);
+  fireEvent.change(await nameField(), { target: { value: "Being saved" } });
+  await press("Save");
+  await waitFor(() => expect(saveBacktestSpec).toHaveBeenCalledTimes(1));
+  fireEvent.change(await nameField(), { target: { value: "Typed meanwhile" } });
+  await act(async () => saved());
+  await waitFor(() => expect(address()).not.toBe(BLANK));
+  expect(stored()).toBeNull();
+});
+
+describe("Discard answers one question, about the draft it named (#1359)", () => {
+  /** On a blank page, "Discard it and open the example" is chosen and the example is still loading. */
+  async function discardedAndLoading() {
+    store("Left behind");
+    open(BLANK);
+    await screen.findByTestId("draft-offer");
+    let settle!: { arrive: () => void; fail: () => void };
+    detail.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          settle = {
+            arrive: () => resolve({ ir_id: "trend-template-breakout", schema_status: "v3", spec: EXAMPLE }),
+            fail: () => reject(new Error("boom")),
+          };
+        }),
+    );
+    await press(EXAMPLE_BUTTON);
+    await question();
+    await press(OPEN_EXAMPLE);
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(1));
+    return settle;
+  }
+  const draftOpen = async () => {
+    await waitFor(async () => expect((await nameField()).value).toBe("Left behind"));
+    expect(address()).toBe(BLANK);
+    expect(readDraft(null)?.doc.name).toBe("Left behind");
+  };
+
+  it("the example failed, was asked for again, and the draft was kept", async () => {
+    (await discardedAndLoading()).fail();
+    await screen.findByTestId("strategy-load-error");
+    await press(EXAMPLE_BUTTON);
+    await question();
+    await press(KEEP);
+    await draftOpen();
+    expect(screen.queryByTestId("strategy-load-error")).toBeNull();
+  });
+
+  it("the example arrives behind the blank strategy's question, and the draft is kept", async () => {
+    const settle = await discardedAndLoading();
+    await press(BLANK_BUTTON);
+    await question();
+    settle.arrive();
+    await waitFor(() => expect(document.querySelector('[data-testid="strategy-name"]')).toHaveValue(`Copy of ${EXAMPLE.name}`));
+    expect(readDraft(null)?.doc.name).toBe("Left behind");
+    await press(KEEP);
+    await draftOpen();
+  });
+
+  it("the draft is kept from the blank strategy's question while the example still loads", async () => {
+    await discardedAndLoading();
+    await press(BLANK_BUTTON);
+    await question();
+    await press(KEEP);
+    await draftOpen();
+  });
+
+  it("the example failed and the draft was edited since: Retry asks again", async () => {
+    (await discardedAndLoading()).fail();
+    const failed = await screen.findByTestId("strategy-load-error");
+    store("Edited since");
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect((await question()).textContent).toContain('"Edited since" isn\'t saved.');
+    expect(detail).toHaveBeenCalledTimes(1);
+    expect(readDraft(null)?.doc.name).toBe("Edited since");
+  });
+
+  it("the draft was edited while the example loaded: it asks again instead of deleting the edits", async () => {
+    const settle = await discardedAndLoading();
+    store("Edited since");
+    settle.arrive();
+    expect((await question()).textContent).toContain('"Edited since" isn\'t saved.');
+    expect(readDraft(null)?.doc.name).toBe("Edited since");
   });
 });
 
@@ -252,19 +382,38 @@ describe("the draft open on the page (#1359)", () => {
       full.mockRestore();
     }
   });
+
+  it("Back to the example with a draft the browser couldn't store: Keep still has it", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      open(FROM_EXAMPLE, BLANK);
+      fireEvent.change(await nameField(), { target: { value: "Not stored" } });
+      goBack();
+      expect((await question()).textContent).toContain('"Not stored" isn\'t saved.');
+      await press(KEEP);
+      await waitFor(() => expect(address()).toBe(BLANK));
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+    } finally {
+      full.mockRestore();
+    }
+  });
 });
 
 describe("the example by address (#1359)", () => {
-  it.each(["a direct link", "a reload"])("%s asks before loading, and Keep offers the draft back", async () => {
+  // A reload is the same: a fresh page at this address.
+  it("a direct link asks before loading, and Keep opens the draft", async () => {
     store("Left behind");
-    const before = stored();
     open(FROM_EXAMPLE);
     expect((await question()).textContent).toContain('"Left behind" isn\'t saved. Opening the worked example');
     expect(detail).not.toHaveBeenCalled();
     await press(KEEP);
     await waitFor(() => expect(address()).toBe(BLANK));
-    expect((await screen.findByTestId("draft-offer")).textContent).toContain("Left behind");
-    expect(stored()).toBe(before);
+    await waitFor(async () => expect((await nameField()).value).toBe("Left behind"));
+    expect(screen.queryByTestId("draft-offer")).toBeNull();
+    expect(readDraft(null)?.doc.name).toBe("Left behind");
+    await waitFor(async () => expect(await nameField()).toHaveFocus());
   });
 
   it("Discard on a direct link opens the example", async () => {
@@ -283,7 +432,7 @@ describe("the example by address (#1359)", () => {
     await press(BLANK_BUTTON);
     await waitFor(async () => expect((await nameField()).value).toBe("Untitled strategy"));
     fireEvent.change(await nameField(), { target: { value: "Typed just now" } });
-    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    goBack();
     expect((await question()).textContent).toContain('"Typed just now" isn\'t saved.');
     expect(readDraft(null)?.doc.name).toBe("Typed just now");
   });
@@ -297,7 +446,7 @@ describe("the example by address (#1359)", () => {
     await question();
     await press(OPEN_EXAMPLE);
     await screen.findByTestId("strategy-load-error");
-    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    goBack();
     await waitFor(() => expect(address()).toBe(BLANK));
     await press(EXAMPLE_BUTTON);
     await question();
@@ -324,5 +473,66 @@ describe("nothing to lose (#1359)", () => {
     await press(BLANK_BUTTON);
     await waitFor(async () => expect((await nameField()).value).toBe("Untitled strategy"));
     noQuestion();
+  });
+});
+
+describe("Back (#1359)", () => {
+  it.each([
+    ["another strategy", "/en/strategies/strat-2", SAVED, "strat-1"],
+    ["a blank strategy", BLANK, SAVED, "strat-1"],
+    ["a saved strategy", SAVED, BLANK, null],
+    ["a blank strategy", BLANK, FROM_EXAMPLE, null],
+  ])("to %s (%s) from %s keeps an edit made just before", async (_place, to, from, edited) => {
+    open(to, from);
+    fireEvent.change(await nameField(), { target: { value: "Typed just now" } });
+    goBack();
+    await waitFor(() => expect(address()).toBe(to));
+    expect(readDraft(edited)?.doc.name).toBe("Typed just now");
+  });
+
+  it("closes a question when only the query changes", async () => {
+    store("Left behind");
+    open(BLANK, LANDING);
+    await userEvent.click(await screen.findByRole("button", { name: BLANK_BUTTON }));
+    await question();
+    goBack();
+    await waitFor(() => expect(address()).toBe(BLANK));
+    await screen.findByTestId("draft-offer");
+    noQuestion();
+  });
+
+  it("to the example leaves only the example's own question", async () => {
+    store("Left behind");
+    open(FROM_EXAMPLE, LANDING);
+    await userEvent.click(await screen.findByRole("button", { name: BLANK_BUTTON }));
+    await question();
+    goBack();
+    await waitFor(() => expect(address()).toBe(FROM_EXAMPLE));
+    await waitFor(() => expect(screen.getAllByRole("alertdialog")).toHaveLength(1));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Opening the worked example discards it");
+  });
+});
+
+describe("after a run was opened in the editor (#1359)", () => {
+  it.each([
+    [BLANK_BUTTON, START_BLANK, BLANK, "Untitled strategy"],
+    [EXAMPLE_BUTTON, OPEN_EXAMPLE, FROM_EXAMPLE, `Copy of ${EXAMPLE.name}`],
+  ])("%s replaces the run's strategy", async (button, discard, to, name) => {
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() });
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-1", ir_id: "strat-1", spec_title: "Saved one", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({ run_id: "run-1", ir_id: "strat-1" });
+    store("Left behind");
+    open("/en/backtests/run-1/overview");
+    await userEvent.click(await screen.findByRole("button", { name: "Open in the editor" }));
+    await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
+    await press(button);
+    await question();
+    await press(discard);
+    await waitFor(() => expect(address()).toBe(to));
+    await waitFor(async () => expect((await nameField()).value).toBe(name));
+    expect(stored()).toBeNull();
+    // Still so once the page has settled.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((await nameField()).value).toBe(name);
   });
 });

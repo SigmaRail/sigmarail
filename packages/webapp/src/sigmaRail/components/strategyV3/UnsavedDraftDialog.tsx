@@ -49,7 +49,7 @@ const CHOICE = "h-auto min-h-11 whitespace-normal lg:min-h-10";
 
 /**
  * The question before a never-saved draft is replaced (#1359). It is open while it is mounted, and
- * gives focus back to the button that asked when it goes.
+ * gives focus back to the button that asked when it goes, if that button is still on the page.
  */
 export function UnsavedDraftDialog({ question, onKeep, onDiscard, onUseScreen }: UnsavedDraftDialogProps) {
   const askedFrom = useRef<HTMLElement | null>(null);
@@ -65,7 +65,8 @@ export function UnsavedDraftDialog({ question, onKeep, onDiscard, onUseScreen }:
         // Radix returns focus only to its own trigger, and the buttons that ask aren't one.
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          askedFrom.current?.focus();
+          const from = askedFrom.current;
+          if (from?.isConnected && from !== document.body) from.focus();
         }}
       >
         <AlertDialogHeader className="min-w-0">

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
 import { UnsavedDraftDialog, type UnsavedDraftQuestion } from "./UnsavedDraftDialog";
 
 type Asked = {
@@ -24,8 +24,16 @@ export function useUnsavedDraftQuestion(): {
   const dropDraftQuestion = useCallback(() => setAsked(null), []);
 
   // The browser's Back leaves the page that asked, and its question with it.
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   useEffect(() => setAsked(null), [pathname]);
+  // Between addresses that differ only in the query, only Back and Forward leave: the page itself
+  // rewrites its query (`?new=blank`, `slot`) while a question is open.
+  const navigationType = useNavigationType();
+  const wentBack = useRef(false);
+  wentBack.current = navigationType === "POP";
+  useEffect(() => {
+    if (wentBack.current) setAsked(null);
+  }, [search]);
 
   const answer = (then?: () => void) => () => {
     setAsked(null);

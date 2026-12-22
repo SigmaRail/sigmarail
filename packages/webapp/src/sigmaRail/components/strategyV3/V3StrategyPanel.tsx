@@ -63,7 +63,7 @@ import {
   type V3MergeConflict,
   type V3Resolution,
 } from "./v3Merge";
-import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type V3Draft } from "./v3Draft";
+import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type KeptDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
 
@@ -128,10 +128,13 @@ export type V3StrategyPanelProps = {
   /** Changes with each press of the worked example's button, so a second press starts a fresh copy. */
   exampleStart?: number | null;
   /**
-   * True once the person agreed to discard the never-saved draft for the worked example (#1359).
-   * The draft goes, and the answer is used up, only when the example has arrived.
+   * The never-saved draft the person agreed to discard for the worked example, as `canonical` text
+   * (#1359). The draft goes, and the answer is used up, only when the example has arrived; a draft
+   * edited since is asked about again.
    */
-  discardForExample?: MutableRefObject<boolean>;
+  discardForExample?: MutableRefObject<string | null>;
+  /** The kept draft a new strategy opens with, instead of offering it (#1359). */
+  draftToOpen?: MutableRefObject<KeptDraft | null>;
   /** A screen sent from Screens → Use in strategy (issue #429). */
   screenHandoff?: ScreenHandoff | null;
   /** The handoff was used, refused or declined; don't send it again. */
@@ -169,6 +172,7 @@ export function V3StrategyPanel({
   onStartFromExample,
   exampleStart,
   discardForExample,
+  draftToOpen,
   screenHandoff,
   onScreenHandoffDone,
 }: V3StrategyPanelProps) {
@@ -285,8 +289,10 @@ export function V3StrategyPanel({
   }, [flushDraftWrite]);
 
   const { askAboutDraft, dropDraftQuestion, draftQuestion } = useUnsavedDraftQuestion();
-  const ownDiscardForExample = useRef(false);
+  const ownDiscardForExample = useRef<string | null>(null);
   const discardAnswer = discardForExample ?? ownDiscardForExample;
+  const ownDraftToOpen = useRef<KeptDraft | null>(null);
+  const opensWith = draftToOpen ?? ownDraftToOpen;
   const navigateStrategyRef = useRef(onNavigateStrategy);
   navigateStrategyRef.current = onNavigateStrategy;
   // The address drops the press's number when a slot tab is chosen; that isn't another press.
@@ -295,11 +301,28 @@ export function V3StrategyPanel({
 
   /** This page's never-saved edits, in case the browser couldn't store them. */
   const unsavedNewRef = useRef<V3Document | null>(null);
-  /** The never-saved draft a new strategy would replace: the stored one, whichever tab wrote it. */
-  const neverSavedDraft = useCallback(
-    (): V3Document | null => readDraft(null)?.doc ?? unsavedNewRef.current,
-    [],
-  );
+  /** Whether the author is looking at never-saved edits, so keeping the draft changes nothing. */
+  const draftOnScreen = useRef(false);
+  /**
+   * The never-saved draft a new strategy would replace: the stored one, whichever tab wrote it, or
+   * this page's edits where the browser couldn't store them.
+   */
+  const neverSavedDraft = useCallback((): KeptDraft | null => {
+    const stored = readDraft(null);
+    const mine = unsavedNewRef.current;
+    const notStored = mine && (!stored || (stored.tab === TAB_ID && canonical(stored.doc) !== canonical(mine)));
+    return notStored ? { doc: mine, savedAt: null } : stored;
+  }, []);
+
+  // Opening another saved strategy starts with every expression collapsed again (issue #152);
+  // saving a new strategy, which gives it an id, keeps what the author has open.
+  const [editorSession, setEditorSession] = useState(0);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  /** Counts the times the name should take focus, because the button that asked is gone (#1359). */
+  const [nameFocus, setNameFocus] = useState(0);
+  useEffect(() => {
+    if (nameFocus) nameInputRef.current?.focus();
+  }, [nameFocus]);
 
   const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);
@@ -329,21 +352,43 @@ export function V3StrategyPanel({
     }
   }, []);
 
+  /** Opens the never-saved draft in the editor: the same as restoring it, without the offer. */
+  const openKeptDraft = useCallback(
+    (kept: KeptDraft) => {
+      applyDetail(null);
+      setDoc(documentForEditing(kept.doc));
+      setDraftOffer(null);
+      if (kept.savedAt) setRemoteNotice(`Restored your unsaved changes from ${formatTime(kept.savedAt)}.`);
+      setEditorSession((n) => n + 1);
+      if (kept.focusName) setNameFocus((n) => n + 1);
+    },
+    [applyDetail],
+  );
+
   // Load from the address bar, or start a new version 3 draft: blank, or from a saved strategy's document.
   useEffect(() => {
     const id = (routeStrategyIrId || initialSpec?.ir_id || "").trim();
     dropDraftQuestion();
+    // Leaving a strategy keeps its last edits. Loading the same one again doesn't write them: they
+    // may be held back from another tab's (issue #476).
+    if (!id || pendingDraft.current?.id !== id) flushDraftWrite();
     if (!id && draftFrom) {
       // A direct link, a reload and Back come here without a button having asked (#1359).
-      flushDraftWrite();
-      const draft = discardAnswer.current ? null : neverSavedDraft();
-      if (draft) {
+      const draft = neverSavedDraft();
+      if (draft && canonical(draft.doc) !== discardAnswer.current) {
+        setLoadingId(null);
         askAboutDraft({
-          question: { from: "example", draftName: draft.name },
-          // Replaces the example's address, so Back doesn't return to the question.
-          onKeep: () => navigateStrategyRef.current?.(null, { replace: true }),
+          question: { from: "example", draftName: draft.doc.name },
+          onKeep: () => {
+            // Edits still on the page stay as they are; otherwise the draft is read back.
+            const shown = draftOnScreen.current ? unsavedNewRef.current : null;
+            const kept = shown ? { doc: shown, savedAt: null } : (neverSavedDraft() ?? draft);
+            opensWith.current = { ...kept, focusName: true };
+            // Replaces the example's address, so Back doesn't return to the question.
+            navigateStrategyRef.current?.(null, { replace: true });
+          },
           onDiscard: () => {
-            discardAnswer.current = true;
+            discardAnswer.current = canonical(draft.doc);
             setLoadAttempt((n) => n + 1);
           },
         });
@@ -357,9 +402,15 @@ export function V3StrategyPanel({
           if (cancelled) return;
           const spec = (detail as unknown as Detail).spec;
           if (!isV3Document(spec)) throw new Error("The worked example isn't a version 3 strategy");
-          if (discardAnswer.current) {
+          if (discardAnswer.current !== null) {
+            const now = neverSavedDraft();
+            const asAgreed = !now || canonical(now.doc) === discardAnswer.current;
+            discardAnswer.current = null;
+            if (!asAgreed) {
+              setLoadAttempt((n) => n + 1);
+              return;
+            }
             clearDraft(null);
-            discardAnswer.current = false;
           }
           applyDetail(null);
           // Unsaved until Save, which gives it its own id; the example itself is never changed.
@@ -381,7 +432,9 @@ export function V3StrategyPanel({
       };
     }
     if (!id) {
-      applyDetail(null);
+      setLoadingId(null);
+      if (opensWith.current) openKeptDraft(opensWith.current);
+      else applyDetail(null);
       return;
     }
     let cancelled = false;
@@ -415,6 +468,8 @@ export function V3StrategyPanel({
     askAboutDraft,
     dropDraftQuestion,
     discardAnswer,
+    opensWith,
+    openKeptDraft,
   ]);
 
   // Strategies reopens the strategy last opened here (#715 C1).
@@ -425,9 +480,6 @@ export function V3StrategyPanel({
   const savedDoc = useMemo(() => (doc ? documentForSave(doc) : null), [doc]);
   const isNew = !loaded?.ir_id;
 
-  // Opening another saved strategy starts with every expression collapsed again (issue #152);
-  // saving a new strategy, which gives it an id, keeps what the author has open.
-  const [editorSession, setEditorSession] = useState(0);
   const shownId = useRef(loaded?.ir_id);
   useEffect(() => {
     const id = loaded?.ir_id;
@@ -605,6 +657,8 @@ export function V3StrategyPanel({
         expected_hash: loaded?.ir_id ? (baseRef.current?.hash ?? undefined) : undefined,
       });
       const savedId = saved.ir_id || irId;
+      // An edit made while saving isn't a never-saved draft: it belongs to the strategy just saved.
+      cancelDraftWrite();
       if (!loaded?.ir_id) clearDraft(null);
       clearDraft(savedId);
       setOtherTab(null);
@@ -841,7 +895,7 @@ export function V3StrategyPanel({
       if (draft) {
         setPendingScreen({ ...pendingScreen, mode: "askDraft" });
         askAboutDraft({
-          question: { from: "screen", screenName: name, draftName: draft.name },
+          question: { from: "screen", screenName: name, draftName: draft.doc.name },
           onKeep: () => {
             setPendingScreen(null);
             onScreenHandoffDone?.();
@@ -904,21 +958,40 @@ export function V3StrategyPanel({
   }, [screenQuestionClosed, declineScreen]);
 
   /** Runs `start`, after asking when it would replace a never-saved draft (#1359). */
-  const startOver = (from: "blank" | "example", start: (discard: boolean) => void) => {
+  const startOver = (from: "blank" | "example", start: (discarded: KeptDraft | null) => void) => {
     // Finish the pending write, so the draft kept has the last edit. A saved strategy's edits are
     // written only when it is left: they may be held back from another tab's (issue #476).
     if (isNew) flushDraftWrite();
-    const leave = (discard: boolean) => {
-      flushDraftWrite();
-      start(discard);
-    };
+    // An earlier answer was about an earlier question.
+    discardAnswer.current = null;
+    opensWith.current = null;
     const draft = neverSavedDraft();
-    if (draft) askAboutDraft({ question: { from, draftName: draft.name }, onDiscard: () => leave(true) });
-    else leave(false);
+    const leave = () => {
+      flushDraftWrite();
+      start(draft);
+    };
+    if (!draft) {
+      leave();
+      return;
+    }
+    askAboutDraft({
+      question: { from, draftName: draft.doc.name },
+      onKeep: () => {
+        if (draftOnScreen.current) return;
+        const kept = neverSavedDraft() ?? draft;
+        if (!routeStrategyIrId && !initialSpec?.ir_id && !draftFrom) {
+          openKeptDraft(kept);
+          return;
+        }
+        opensWith.current = kept;
+        onNavigateStrategy?.(null);
+      },
+      onDiscard: leave,
+    });
   };
   const startNew = () =>
-    startOver("blank", (discard) => {
-      if (discard) clearDraft(null);
+    startOver("blank", (discarded) => {
+      if (discarded) clearDraft(null);
       onNavigateStrategy?.(null);
       applyDetail(null);
       // A fresh editor: the Universe counts and rows of the strategy left behind don't carry over
@@ -926,8 +999,8 @@ export function V3StrategyPanel({
       setEditorSession((n) => n + 1);
     });
   const startFromExample = () =>
-    startOver("example", (discard) => {
-      discardAnswer.current = discard;
+    startOver("example", (discarded) => {
+      discardAnswer.current = discarded && canonical(discarded.doc);
       onStartFromExample?.();
     });
 
@@ -1013,6 +1086,7 @@ export function V3StrategyPanel({
   const choosingScreen = pendingScreen?.mode === "ask";
   /** Editing waits until the author restores or discards an offered draft, or places a screen. */
   const editable = showBody && !draftOffer && !choosingScreen;
+  draftOnScreen.current = editable && isNew && dirty;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
@@ -1042,6 +1116,7 @@ export function V3StrategyPanel({
                 <V3NameInput
                   aria-label="Name of this strategy"
                   data-testid="strategy-name"
+                  inputRef={nameInputRef}
                   value={doc.name}
                   placeholder="Name this strategy"
                   onCommit={commitName}
