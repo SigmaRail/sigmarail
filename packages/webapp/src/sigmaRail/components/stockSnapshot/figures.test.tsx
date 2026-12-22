@@ -34,6 +34,9 @@ test.each<[string, Shown, string, string]>([
   ["EV below zero with a profit, a negative ratio", showEvRatio(known(-0.5), known(-1.5e9), "ebit_loss"), "—", NEGATIVE_EV],
   ["a ratio whose EV isn't known", showEvRatio(known(12), UNKNOWN, "ebit_loss"), "—", "This figure is not known for this stock on this date."],
   ["a restated figure on an earlier date", showFiled(known(0.45), { restated: true, earlierDate: true }), "—", "This page has only the restated figure, which may not have been known on this date."],
+  ["a restated figure the server holds back on an earlier date", showFiled(UNKNOWN, { restated: true, earlierDate: true }), "—", "This page has only the restated figure, which may not have been known on this date."],
+  ["a restated figure SigmaRail can't show yet, on an earlier date", showFiled(NOT_AVAILABLE, { restated: true, earlierDate: true }), "Not yet available", "SigmaRail cannot show this figure for any stock yet."],
+  ["an unknown restated figure on the latest session", showFiled(UNKNOWN, { restated: true, earlierDate: false }), "—", "This figure is not known for this stock on this date."],
 ])("%s", (_name, shown, text, explanation) => {
   expect(shownText(shown)).toEqual([text, explanation]);
 });

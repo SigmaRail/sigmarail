@@ -239,6 +239,10 @@ test("the page says when its session isn't the one expected, and holds restated 
   await loaded();
   expect(screen.getByText("SigmaRail has no prices for ABCD after 18 Dec 2026.")).toBeInTheDocument();
   expect(table("Profitability").map(([, stock]) => stock)).toEqual(["—", "—", "—", "—"]);
+  fireEvent.click(screen.getByRole("rowheader", { name: "Return on equity" }));
+  fireEvent.click(screen.getByRole("rowheader", { name: "Liabilities to equity" }));
+  const why = "This page has only the restated figure, which may not have been known on this date.";
+  expect(screen.getAllByRole("tooltip").map((tip) => tip.textContent)).toEqual([why, why]);
   unmount();
   server({ first: [() => summary({ asOfDate: "2026-12-18", requestedAsOfDate: "2026-12-20", availabilityStatus: "prior_available", restated })] });
   open({ date: "2026-12-20" });

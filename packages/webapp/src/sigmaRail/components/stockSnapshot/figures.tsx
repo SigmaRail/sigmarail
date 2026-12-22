@@ -19,9 +19,9 @@ export function show(figure: Figure): Shown {
   return figure.state === "not_available" ? { kind: "not_available" } : { kind: "dash", why: "unknown" };
 }
 
-/** A restated figure may not have been known on an earlier date, so there it isn't shown. */
+/** A restated figure may not have been known on an earlier date, so there it isn't shown, and the server sends none. */
 export function showFiled(figure: Figure, { restated, earlierDate }: { restated: boolean; earlierDate: boolean }): Shown {
-  if (restated && earlierDate && figure.state === "known") return { kind: "dash", why: "restated_only" };
+  if (restated && earlierDate && figure.state !== "not_available") return { kind: "dash", why: "restated_only" };
   return show(figure);
 }
 
