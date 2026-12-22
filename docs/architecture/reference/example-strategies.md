@@ -12,7 +12,7 @@ Files: `packages/sigmarail-spec/examples/v3/<id>.json`. Each file validates with
 
 ## 1. `liquid-rs-leaders`: relative-strength leaders, rebalanced daily
 
-Holds up to N liquid common stocks above their 200-day average, taking the highest relative strength first. It buys at a rating of `min_rs` or more and sells when the rating falls below `exit_rs` or the stock is no longer in the Universe. A rating between the two neither buys nor sells. The ranges of the two params meet at 75, so the sell number can't be above the buy number. The Universe leaves out ratings below 50, the lowest `exit_rs` allows, so that floor never sells a stock the sell number would keep. The floor and the 50,000,000 minimum also keep the run's record small: by estimate, a one-year backtest fits under the size limit and a two-year one may not.
+Holds up to N liquid common stocks, bought above their 200-day average, taking the highest relative strength first. It buys at a rating of `min_rs` or more and sells when the rating falls below `exit_rs` or the stock is no longer in the Universe. Falling below the 200-day average doesn't sell. A rating between the two neither buys nor sells. The ranges of the two params meet at 75, so the sell number can't be above the buy number. The Universe leaves out ratings below 50, the lowest `exit_rs` allows, so that floor never sells a stock the sell number would keep. The floor and the 50,000,000 minimum also keep the run's record small: by estimate, a one-year backtest fits under the size limit and a two-year one may not.
 
 | Part | Content |
 |---|---|
