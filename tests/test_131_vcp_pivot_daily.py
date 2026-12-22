@@ -1,15 +1,14 @@
-"""T5 — the VCP satellite's SQL is validated against the Python reference, column for column.
+"""The VCP satellite's SQL is validated against the Python reference, column for column.
 
-This is the test the whole Phase 2 exercise exists for. The transform
-(`sql/transform/metrics/131-screener-vcp-pivot-daily.sql`) carries a ZigZag state machine in SQL; the
-oracle is `scripts/vcp_zigzag.py`, whose own semantics are pinned by 38 unit tests. Here the two are
-run over the same bars and every published column must agree.
+The transform (`src/sigmarail/sql/schema/201-schema-screener_vcp_pivot_daily.sql`) carries a ZigZag
+state machine in SQL; the oracle is `tests/support/vcp_zigzag_reference.py`, whose own semantics are
+pinned by the `test_vcp_zigzag_*` unit tests. Here the two are run over the same bars. Long histories,
+the one-year limit, chunk edges and splits are in `test_vcp_one_year_clickhouse.py`.
 
 Why a database test and not a unit test: the SQL is where the fold actually runs in production, and
 four separate bugs survived a clean parse-check and several careful readings — a stale-extreme
 comparison, a one-bar iteration offset, a vacuous-truth arity guard, and an array typed as
-Array(Nullable(Float64)) instead of a tuple. Only execution caught them. (See the transform header;
-`git log -- sql/transform/metrics/131-screener-vcp-pivot-daily.sql` has the details.)
+Array(Nullable(Float64)) instead of a tuple. Only execution caught them.
 
 Two cases:
 
