@@ -5,6 +5,7 @@
  */
 import { fieldName, namespaceName, servedLabel } from "../../lib/servedTitle";
 import type { FieldFit, PickableField, ReadyCatalog } from "../ruleFieldPicker/fieldSearch";
+import { rowFieldsIn } from "./plainFieldNames";
 import { type V3Authoring, type V3Document, type V3Expr, V3_SLOTS } from "./v3Document";
 
 /** The most fields a version 3 query returns (Spec `lang/query.py`). */
@@ -171,6 +172,11 @@ function definitionsRead(doc: V3Document, value: unknown): Set<string> {
     });
   collect(value);
   return found;
+}
+
+/** The stored fields a part of the screen reads, also through the definitions it uses. */
+export function screenFieldsRead(doc: V3Document, value: V3Expr): Set<string> {
+  return rowFieldsIn([value, [...definitionsRead(doc, value)].map((name) => doc.defs[name])]);
 }
 
 /** Whether the screen reads past sessions, in its fields, filter or sort, or in a definition they use. */

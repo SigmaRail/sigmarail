@@ -34,7 +34,7 @@ const withFields = (doc: V3Document, fields: Record<string, V3Expr>): V3Document
   universe: { ...doc.universe, query: { ...doc.universe.query!, fields } },
 });
 
-type Options = { tab?: string; diagnostics?: V3Diagnostic[]; learn?: boolean };
+type Options = { tab?: string; diagnostics?: V3Diagnostic[] | ((doc: V3Document) => V3Diagnostic[]); learn?: boolean };
 
 /** The editor over a draft that keeps its edits, as the page holds it. */
 function open(start: V3Document, { tab = "alpha", diagnostics = [], learn = false }: Options = {}) {
@@ -53,7 +53,7 @@ function open(start: V3Document, { tab = "alpha", diagnostics = [], learn = fals
           setDoc(next);
         }}
         authoring={authoring}
-        diagnostics={diagnostics}
+        diagnostics={typeof diagnostics === "function" ? diagnostics(doc) : diagnostics}
         activeTab={activeTab}
         onTabChange={setTab}
         saves={saves}
@@ -340,5 +340,101 @@ describe("the first-time explanation", () => {
     const { user } = open(leaders, { learn: true });
     await openList(user);
     expect(screen.queryByText(HINT)).toBeNull();
+  });
+});
+
+describe("a screen that looks back over past sessions", () => {
+  const STAGE_2 = "Stage 2 advancing (yes/no)";
+  const problemOf = (title: string) =>
+    `Universe can't use ${title} while it also looks back over past sessions. Remove the field, or remove what looks back: a condition, a computed column or the sort order.`;
+  /** The fields used here that the main price table doesn't hold. */
+  const ELSEWHERE: Record<string, string> = {
+    is_stage_2_advancing: STAGE_2,
+    arq_de: "Debt to equity, quarter as reported (ratio)",
+  };
+  const FIVE_AGO: V3Expr = { type: "lag", expr: row("rs_rating"), sessions: { type: "lit", value: 5 } };
+
+  /** What Check reports for this: each returned field of another table, once something looks back. */
+  const check = ({ universe }: V3Document): V3Diagnostic[] => {
+    const fields = Object.entries(universe.query!.fields);
+    if (!fields.some(([, expr]) => expr!.type === "lag")) return [];
+    return fields.flatMap(([name, expr]) => {
+      const title = expr!.type === "ref" && ELSEWHERE[String(expr!.field)];
+      return title
+        ? [
+            {
+              code: "unsupported_look_back",
+              path: `universe.query.fields.${name}`,
+              message: problemOf(title),
+              rule_id: null,
+            },
+          ]
+        : [];
+    });
+  };
+  const backwards = (more: Record<string, V3Expr> = {}) =>
+    withFields(leaders, { ...leaders.universe.query!.fields, rs_five_ago: FIVE_AGO, ...more });
+  const tabNamed = (name: RegExp) => screen.getByRole("tab", { name });
+
+  it("shows the problem a pick causes beside its notice, with the way to Universe", async () => {
+    const { user } = open(backwards(), { diagnostics: check });
+    await pick(user, STAGE_2);
+    const problem = screen.getByText(problemOf(STAGE_2));
+    expect(problem.closest(".border-l-amber-700")).toHaveTextContent(`${problemOf(STAGE_2)} Go to Universe`);
+    expect(screen.getByText(`Added ${STAGE_2} to Universe.`)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+    expect(tabNamed(/^Universe/)).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByText(problemOf(STAGE_2)).length).toBe(1);
+  });
+
+  it("leaves out of the notice a problem that was there before the pick", async () => {
+    const { user } = open(backwards({ arq_de: row("arq_de") }), { diagnostics: check });
+    await pick(user, ABOVE_50);
+    expect(screen.getByText(`Added ${ABOVE_50} to Universe.`)).toBeVisible();
+    expect(screen.queryByText(/looks back/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go to Universe" })).toBeNull();
+  });
+
+  it("shows only the pick's own problem beside one that was there before", async () => {
+    const { user } = open(backwards({ arq_de: row("arq_de") }), { diagnostics: check });
+    await pick(user, STAGE_2);
+    expect(screen.getAllByText(/looks back/).map((e) => e.textContent)).toEqual([problemOf(STAGE_2)]);
+  });
+
+  it("clears the notice and the problem with Undo", async () => {
+    const { user, showTab } = open(backwards(), { diagnostics: check });
+    await pick(user, STAGE_2);
+    await user.click(undo(STAGE_2)!);
+    expect(screen.queryByText(`Added ${STAGE_2} to Universe.`)).toBeNull();
+    expect(screen.queryByText(/looks back/)).toBeNull();
+    showTab("universe");
+    expect(screen.queryByText(/looks back/)).toBeNull();
+    expect(tabNamed(/^Universe/)).not.toHaveTextContent("problem");
+  });
+
+  it("counts the problem once, on Universe's tab", async () => {
+    const { user } = open(backwards(), { diagnostics: check });
+    const [universe, alpha] = [tabNamed(/^Universe/).textContent, tabNamed(/^Alpha/).textContent];
+    await pick(user, STAGE_2);
+    expect(tabNamed(/^Universe/).textContent).toBe(`${universe}1`);
+    expect(tabNamed(/^Alpha/).textContent).toBe(alpha);
+  });
+
+  it("adds nothing to an ordinary pick", async () => {
+    const { user } = open(leaders, { diagnostics: check });
+    await pick(user, STAGE_2);
+    expect(screen.getByText(`Added ${STAGE_2} to Universe.`)).toBeVisible();
+    expect(screen.queryByText(/looks back/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go to Universe" })).toBeNull();
+  });
+
+  it("names the column in Universe when the author named it, and shows no notice for picking it", async () => {
+    const { user, showTab } = open(backwards({ advancing: row("is_stage_2_advancing") }), { diagnostics: check });
+    await openList(user);
+    await choose(user, "advancing", STAGE_2);
+    expect(screen.queryByText(/looks back/)).toBeNull();
+    showTab("universe");
+    const shown = screen.getByText(problemOf(STAGE_2)).closest<HTMLElement>('[role="alert"]')!;
+    expect(shown).toHaveTextContent(`advancing${problemOf(STAGE_2)}`);
   });
 });
