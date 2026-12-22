@@ -52,7 +52,7 @@ function servedField(authoring: V3Authoring, field: ServedField): PickableField 
 /** What a computed column holds, when its outermost step says. */
 function computedType(expr: V3Expr | null, authoring: V3Authoring, doc: V3Document): FieldFit | undefined {
   if (!expr) return undefined;
-  if (expr.type === "lit") return asFit(typeof expr.value);
+  if (expr.type === "lit") return typeof expr.value === "boolean" ? "bool" : asFit(typeof expr.value);
   if (expr.type === "ref") return expr.ns === "param" ? asFit(doc.params[String(expr.field)]?.type) : undefined;
   return asFit(authoring.nodes.find((node) => node.type === expr.type)?.returns);
 }
@@ -228,12 +228,21 @@ function owner(path: string): string {
   return /^(?:\w+\.rules\[[^\]]*\]|\w+\.\w+)/.exec(path)?.[0] ?? path;
 }
 
-/** Every place that reads a returned field, not a stored one; a group limit names its field in `by`. */
+/** What a rule can read of a group limit's group: `grp.<by>_positions` and `grp.<by>_weight` (ADR 0045). */
+const GROUP_SUFFIXES = ["positions", "weight"];
+
+/**
+ * Every place that reads a returned field, not a stored one. A group limit names its field in `by`,
+ * and the values of its group come from that field too.
+ */
 function readerPaths(doc: V3Document, name: string): string[] {
   const paths: string[] = [];
   const defs = Object.fromEntries(Object.entries(doc.defs).filter(([def]) => readsUniverse(doc, `defs.${def}`)));
+  const grouped = doc.portfolio.allocation.groups?.some((group) => group.by === name);
+  const groupFields = grouped ? GROUP_SUFFIXES.map((suffix) => `${name}_${suffix}`) : [];
   walk({ ...rulesParts(doc), defs }, "", (node, path) => {
     if (node.type === "ref" && node.ns === "row" && node.field === name) paths.push(path);
+    if (node.type === "ref" && node.ns === "grp" && groupFields.includes(String(node.field))) paths.push(path);
     if (node.by === name && path.startsWith("portfolio.allocation.groups[")) paths.push(path);
   });
   return paths;
@@ -242,6 +251,17 @@ function readerPaths(doc: V3Document, name: string): string[] {
 /** The rules, settings and definitions that read a returned field, each once, by the path it starts at. */
 export function universeReaders(doc: V3Document, name: string): string[] {
   return [...new Set(readerPaths(doc, name).map(owner))];
+}
+
+/** Who uses each definition the paths are in, also through another definition, as "<owner> <definition>". */
+function definitionUses(doc: V3Document, paths: string[]): string[] {
+  const names = new Set(paths.map(owner).flatMap((path) => (path.startsWith("defs.") ? [path.slice(5)] : [])));
+  const uses = new Set<string>();
+  walk({ ...rulesParts(doc), universe: doc.universe, defs: doc.defs }, "", (node, path) => {
+    if (node.type !== "ref" || node.ns !== "def") return;
+    for (const name of definitionsRead(doc, node)) if (names.has(name)) uses.add(`${owner(path)} ${name}`);
+  });
+  return [...uses];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -254,18 +274,21 @@ export type AddedField = {
   before: V3Expr;
   /** Every place that read the field right after the pick. */
   readers: string[];
+  /** Who used the definitions among those places right after the pick. */
+  uses: string[];
 };
 
 /** Returns a stored field from Universe in the same edit that made the rule at `path` read it; null when it can't be. */
 export function returnField(
   doc: V3Document,
-  { path, name, before }: Omit<AddedField, "readers">
+  { path, name, before }: Omit<AddedField, "readers" | "uses">
 ): { doc: V3Document; added: AddedField } | null {
   const query = doc.universe.query;
   if (!query || name in query.fields || Object.keys(query.fields).length >= MAX_UNIVERSE_FIELDS) return null;
   const fields = { ...query.fields, [name]: rowRef(name) };
   const next = { ...doc, universe: { ...doc.universe, query: { ...query, fields } } };
-  return { doc: next, added: { path, name, before, readers: readerPaths(next, name) } };
+  const readers = readerPaths(next, name);
+  return { doc: next, added: { path, name, before, readers, uses: definitionUses(next, [path, ...readers]) } };
 }
 
 /** Whether taking the field back out would still only undo the pick. */
@@ -274,10 +297,11 @@ export function canUndoAdd(doc: V3Document, added: AddedField): boolean {
   if (!same(readAt(doc, path), rowRef(name)) || !same(doc.universe.query?.fields[name], rowRef(name))) return false;
   const owners = new Set(added.readers.map(owner));
   const places = new Set(added.readers);
+  const readers = readerPaths(doc, name);
+  // Anything that has since come to use a definition the pick changed, or one that reads the field, needs it.
+  if (definitionUses(doc, [path, ...readers]).some((use) => !added.uses.includes(use))) return false;
   // In the rule itself every place counts; in another rule only that it already read the field.
-  return readerPaths(doc, name).every((reader) =>
-    owner(reader) === owner(path) ? places.has(reader) : owners.has(owner(reader))
-  );
+  return readers.every((reader) => (owner(reader) === owner(path) ? places.has(reader) : owners.has(owner(reader))));
 }
 
 /** Puts both parts of the pick back on the document as it is now; later edits elsewhere stay. */

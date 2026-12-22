@@ -8,6 +8,7 @@ import {
   readsUniverse,
   returnField,
   undoAdd,
+  universeReaders,
 } from "./universeFields";
 import { type V3Authoring, type V3Document, type V3Expr, blankV3Document } from "./v3Document";
 
@@ -88,6 +89,15 @@ describe("fieldCatalog", () => {
       { id: "row.close", name: "close", title: "Close", type: "number", meaning: "The closing price." },
       { id: "row.rs", name: "rs", title: "rs", type: "number", meaning: undefined, storedTitle: "RS rating" },
       { id: "row.ratio", name: "ratio", title: "ratio", type: "number", computed: true },
+    ]);
+  });
+
+  it("types a column of one fixed value by that value", () => {
+    const doc = withFields(strategy(), { flag: lit(true), count: lit(3), name: lit("Technology") });
+    expect(fieldCatalog(doc, authoring, NS, true).universe.map(({ name, type }) => [name, type])).toEqual([
+      ["flag", "bool"],
+      ["count", "number"],
+      ["name", "string"],
     ]);
   });
 
@@ -180,6 +190,27 @@ it("tells the screen, which reads stored fields, from the rules and definitions"
   expect(readsUniverse(strategy(), "where")).toBe(false);
 });
 
+it("counts a rule or definition that reads a group's holdings as reading the group's column", () => {
+  const start = strategy();
+  const held = (field: string) => above({ type: "ref", ns: "grp", field }, lit(2));
+  const [first, second] = start.alpha.rules;
+  const doc = (groups: unknown[]) =>
+    ({
+      ...start,
+      defs: { crowded: held("sector_weight") },
+      alpha: { ...start.alpha, rules: [first!, { ...second!, when: held("sector_positions") }] },
+      portfolio: { ...start.portfolio, allocation: { ...start.portfolio.allocation, groups } },
+    }) as unknown as V3Document;
+  expect(universeReaders(doc([{ by: "sector" }]), "sector").sort()).toEqual([
+    "alpha.rules[id=a2]",
+    "defs.crowded",
+    "portfolio.allocation",
+  ]);
+  // Another column's group, and a group no limit makes, don't come from this column.
+  expect(universeReaders(doc([{ by: "sector" }]), "close")).toEqual(["alpha.rules[id=a1]"]);
+  expect(universeReaders(doc([]), "sector")).toEqual([]);
+});
+
 describe("adding a field and undoing it", () => {
   const pick = () => add(strategy(), "sma50d")!;
 
@@ -267,6 +298,57 @@ describe("adding a field and undoing it", () => {
       before: { type: "ref", ns: "def", field: "trend" },
     });
     expect(canUndoAdd({ ...screened, defs: { trend: row("sma50d") } }, added)).toBe(true);
+  });
+
+  describe("in a definition", () => {
+    const def = (field: string): V3Expr => ({ type: "ref", ns: "def", field });
+    const withDefs = (defs: Record<string, V3Expr>) => ({ ...strategy(), defs });
+    const secondRule = (doc: V3Document, when: V3Expr): V3Document => ({
+      ...doc,
+      alpha: { ...doc.alpha, rules: [doc.alpha.rules[0]!, { ...doc.alpha.rules[1]!, when }] },
+    });
+    /** The author picks sma50d in a definition whose field was still blank. */
+    const pickInTrend = (start: V3Document) =>
+      returnField(
+        { ...start, defs: { ...start.defs, trend: above(row("sma50d"), lit(1)) } },
+        { path: "defs.trend.left", name: "sma50d", before: row("") }
+      )!;
+    const blank = withDefs({ trend: above(row(""), lit(1)) });
+
+    it("undoes while nothing new uses the definition", () => {
+      const { doc, added } = pickInTrend(blank);
+      expect(undoAdd(doc, added)).toEqual(blank);
+      // A rule that used it before the pick is back where it was.
+      const used = secondRule(blank, def("trend"));
+      const later = pickInTrend(used);
+      expect(undoAdd(later.doc, later.added)).toEqual(used);
+    });
+
+    it("refuses once a rule uses the definition, also through another one", () => {
+      const { doc, added } = pickInTrend(blank);
+      expect(undoAdd(secondRule(doc, def("trend")), added)).toBeNull();
+      const outer = { ...doc, defs: { ...doc.defs, outer: def("trend") } };
+      expect(undoAdd(secondRule(outer, def("outer")), added)).toBeNull();
+    });
+
+    it("refuses once the screen uses the definition", () => {
+      const { doc, added } = pickInTrend(blank);
+      expect(undoAdd(withFields(doc, { ...doc.universe.query!.fields, up: def("trend") }), added)).toBeNull();
+    });
+
+    it("refuses once a rule that already read the field uses the definition", () => {
+      const { doc, added } = pickInTrend(secondRule(blank, above(row("sma50d"), lit(80))));
+      const both = { type: "and", items: [above(row("sma50d"), lit(80)), def("trend")] };
+      expect(undoAdd(secondRule(doc, both), added)).toBeNull();
+    });
+  });
+
+  it("refuses once a rule uses a definition that already read the field", () => {
+    const { doc, added } = add({ ...strategy(), defs: { trend: row("sma50d") } }, "sma50d")!;
+    expect(canUndoAdd(doc, added)).toBe(true);
+    const when = above({ type: "ref", ns: "def", field: "trend" }, lit(80));
+    const rules = [doc.alpha.rules[0]!, { ...doc.alpha.rules[1]!, when }];
+    expect(canUndoAdd({ ...doc, alpha: { ...doc.alpha, rules } }, added)).toBe(false);
   });
 
   it("never overwrites a returned column or passes 200", () => {

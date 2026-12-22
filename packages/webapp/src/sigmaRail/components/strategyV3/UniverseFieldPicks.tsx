@@ -65,7 +65,7 @@ export function useFieldPicksState({
   const learn = useLearn();
   const [last, setLast] = useState<LastPick | null>(null);
   const [savesSeen, setSavesSeen] = useState(saves);
-  const adding = useRef<(Omit<AddedField, "readers"> & { title: string }) | null>(null);
+  const adding = useRef<(Omit<AddedField, "readers" | "uses"> & { title: string }) | null>(null);
 
   // Once Undo would do more than undo the pick, the notice is gone for good, also if the edit is taken back.
   const holds = last && saves === savesSeen && (last.undone ? isUndone(doc, last.added) : canUndoAdd(doc, last.added));
