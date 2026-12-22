@@ -4815,7 +4815,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/201-schema-screener_vcp_pivot_daily.sql",
-      "sql_sha256": "7e53bacdae2b372d442d78329ccf6a57900400139f3fc5e9d4fae78d3b0d2a69",
+      "sql_sha256": "bcd546bd135b6d8e3796538735cf4ed51ee3ad76c9de71107479279a1e99f4da",
       "target": "screener_vcp_pivot_daily",
       "view": "xform_screener_vcp_pivot_daily"
     },

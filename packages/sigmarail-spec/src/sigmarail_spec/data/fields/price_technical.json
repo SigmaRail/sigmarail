@@ -3840,7 +3840,7 @@
     },
     {
       "column": "base_qualified",
-      "description": "Depth and duration within limits, at least two legs",
+      "description": "Base at most 35% deep and at most 260 sessions (one year) long, with at least two legs",
       "id": "sigmarail.field.screener_vcp_pivot_daily.base_qualified.base_qualified",
       "lineage_roots": [
         "actions",

@@ -52,7 +52,8 @@ class VcpConfig:
     min_leg_depth: float = 0.0  # noise floor: shallower legs are not contractions
     noise_floor_atr_k: float = 0.0  # ...or k · atr_pct, whichever is larger
     max_base_depth: float = 0.35  # base qualification — a 40% slide is not a base
-    max_base_bars: int = 520  # base qualification — nor is a two-year drift
+    max_base_bars: int = 260  # base qualification — nor is a drift longer than one year
+    trail_bars: int = 520  # swings are folded over the newest 520 sessions, twice max_base_bars
     max_contractions: int = 4  # Node D: 2–4, counted newest-last
     halving_lo: float = 0.40  # "roughly half" band
     halving_hi: float = 1.60
@@ -344,12 +345,13 @@ def state_at(
     """VCP state using **only** bars ≤ ``as_of_idx`` (the point-in-time contract)."""
     cfg = config or VcpConfig(threshold_pct=threshold if threshold is not None else VcpConfig.threshold_pct)
     limit = max_contractions if max_contractions is not None else cfg.max_contractions
-    window_h, window_l = list(highs[: as_of_idx + 1]), list(lows[: as_of_idx + 1])
-    window_atr = list(atr_pct[: as_of_idx + 1]) if atr_pct is not None else None
+    first = max(0, as_of_idx + 1 - cfg.trail_bars)
+    window_h, window_l = list(highs[first : as_of_idx + 1]), list(lows[first : as_of_idx + 1])
+    window_atr = list(atr_pct[first : as_of_idx + 1]) if atr_pct is not None else None
     pivots = [
-        p
+        Pivot(p.idx + first, p.confirm_idx + first, p.kind, p.price)
         for p in find_pivots(window_h, window_l, config=cfg, atr_pct=window_atr)
-        if p.confirm_idx <= as_of_idx
+        if p.confirm_idx + first <= as_of_idx
     ]
 
     # Noise floor: an ATR-scaled floor adapts per stock; `min_leg_depth` is an absolute floor.
@@ -362,6 +364,11 @@ def state_at(
     state.as_of_idx = as_of_idx
     state.leg_depths_all = [round(leg.depth, 6) for leg in all_legs]
     state.ignored_legs = sum(1 for leg in all_legs if leg.ignored)
+    # The day's own volume ratio is a fact with or without a base.
+    if avg_vol_50d is not None and volumes is not None:
+        base_vol = avg_vol_50d[as_of_idx]
+        if base_vol and np.isfinite(float(base_vol)) and float(base_vol) > 0:
+            state.breakout_volume_ratio = round(float(volumes[as_of_idx]) / float(base_vol), 6)
     if not all_legs:
         return state
 
@@ -430,10 +437,6 @@ def state_at(
             len(ratios) >= 2 and all(ratios[i + 1] < ratios[i] for i in range(len(ratios) - 1))
         )
 
-    if avg_vol_50d is not None and volumes is not None:
-        base_vol = avg_vol_50d[as_of_idx]
-        if base_vol and np.isfinite(float(base_vol)) and float(base_vol) > 0:
-            state.breakout_volume_ratio = round(float(volumes[as_of_idx]) / float(base_vol), 6)
     if closes is not None and state.pivot_line:
         state.breakout = float(closes[as_of_idx]) > state.pivot_line
         state.breakout_on_volume = bool(

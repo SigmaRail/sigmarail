@@ -1,22 +1,11 @@
 -- =============================================================================
 -- VCP pivot satellite: successive contractions, dry-up and breakout (Phase 2, finding V4)
 -- =============================================================================
--- Canon: docs/plans/Mark Minervini SEPA & VCP Algorithmic Framework Architecture.md (Node D/E)
--- Findings: docs/decisions/2026-09-25-120539-screener-stage-vcp-math-conformance/episode.md (V1-V4)
--- Method:  docs/ai/session-notes/research/2026-09-27-vcp-external-algorithm-review.md
--- Reference: VeraBase/scripts/vcp_zigzag.py (38 tests), fold verified against it on 7/7 tickers
--- Fold evidence: VeraBase/sql/admin/vcp_zigzag_fold_check.sql (SQL fold == pandas reference, 7/7)
--- Populated by: NOT YET. Planned producer is sql/transform/metrics/131-screener-vcp-pivot-daily.sql
---   (after L7; fold must start at a FIXED floor date, not the chunk boundary, or the same
---   (ticker, date) would get a different answer depending on which chunk computed it).
---   Until that file exists, this table has no producer and stays empty.
--- Registration: registered in sql/schema/screener_l7_join.yaml (2026-09-27) as table
---   screener_vcp_pivot_daily, prefix `vp`, grain [ticker, date] — which is how the L7 join path
---   (l7_from.column_homes / l7_from_sql), the ADM security entities and query_table_v1 discover it.
---   Gate check_table_query_v1_catalog validates the manifest's internals; it cannot detect a table
---   that is missing from it, so that entry is the registration. `atr_14` is deliberately NOT a column
---   here: the spine already owns that name and the join graph needs one owner per column.
---   Contract note still owed on this slice: C-TEMPLATE-CATALOG-V1.
+-- Reference: tests/support/vcp_zigzag_reference.py; tests/test_131_vcp_pivot_daily.py compares every
+--   published column with it.
+-- Populated by: xform_screener_vcp_pivot_daily, below. It is on hold (#1240): the stored rows stop at
+--   2026-10-21 and carry build_id 0, so nothing records which run wrote them.
+-- `atr_14` is deliberately not a column here: screener_price_tech_daily already owns that name.
 --
 -- Why a separate table: VCP as specified is a *sequence* — successive swing highs and lows with each
 -- pullback compressing roughly by half, on drying volume, confirmed by a volume breakout. Every
@@ -69,7 +58,7 @@ CREATE TABLE IF NOT EXISTS screener_vcp_pivot_daily
     `first_leg_deep_enough` UInt8 DEFAULT 0 COMMENT 'First leg >= 10%',
     `legs_long_enough` UInt8 DEFAULT 0 COMMENT 'Every leg >= 5 sessions',
     `base_long_enough` UInt8 DEFAULT 0 COMMENT 'Base >= 30 sessions',
-    `base_qualified` UInt8 DEFAULT 0 COMMENT 'Depth and duration within limits, at least two legs',
+    `base_qualified` UInt8 DEFAULT 0 COMMENT 'Base at most 35% deep and at most 260 sessions (one year) long, with at least two legs',
     `wide_and_loose` UInt8 DEFAULT 0 COMMENT 'Final contraction > 15% — not a tight pivot',
     `has_shakeout` UInt8 DEFAULT 0 COMMENT 'A leg 1.25x deeper than its predecessor',
     `volume_dryup_compressing` UInt8 DEFAULT 0 COMMENT 'Per-leg volume ratios declining',
@@ -93,47 +82,27 @@ COMMENT 'VCP sequence facts (contractions, pivot line, per-leg volume/ATR) plus 
 -- =============================================================================
 -- TRANSFORM: materialize screener_vcp_pivot_daily from the L7 px spine
 -- =============================================================================
--- Run after L7 screener_*_daily (120-126) on nightly populate.
--- PRODUCTION COST, MEASURED 2026-09-27 (read-only, no rows written): the current unbounded fold does
--- NOT fit. For a single one-week chunk against the prod spine (63.1M rows, 32,881 tickers) the fold must
--- process 30,963,105 bars, and it exceeds the populate's 4 GiB limit in ~5s. The first failure was in
--- ARRAY JOIN'ing arrayEnumerate(b) un-filtered, which materialised every bar of every emitting ticker;
--- restricting that join to the chunk's own bars is a pure optimisation (no semantic change) and is still
--- the right change. But the second measurement still fails, in the aggregation itself
--- (ConvertingAggregatedToChunksWithMergingSource), because groupArray holds every ticker's whole history
--- at once. So T6 is BLOCKED until the fold window is bounded -- a fixed calendar floor, not a per-chunk
--- one, or the same (ticker, date) answers differently depending on the chunk. That is a semantic change
--- and needs re-validation against the reference (the test's oracle must then be sliced to the same floor).
--- Production has partial rows (max date observed 2026-10-21), not verified full coverage; keep the
--- transform on_hold in the schedule until a production-sized run fits and passes its coverage checks.
---   that reference on 7/7 real tickers in sql/admin/vcp_zigzag_fold_check.sql.
--- WHY THE FOLD STARTS AT THE TICKER'S FIRST BAR, NOT THE CHUNK BOUNDARY
---   The ZigZag state machine is path-dependent: it carries a running extreme and a confirmation
---   state. Starting it at a chunk boundary would give the same (ticker, date) different answers
---   depending on which chunk computed it. So the window is the ticker's whole history and the chunk
---   only selects which rows are *emitted*. Cost: the nightly re-reads each ticker's history (~60M
---   rows for the full universe), which ClickHouse handles; correctness first.
---   1,482 fixture rows (2021-01-01..2021-02-28) across all 29 compared columns: contraction_count,
---   contraction_depths, leg_days, leg_depths_len, pivot_line, dist_to_pivot_pct, execution_state,
---   ignored_legs, and every UInt8 flag including the tolerance variants and the breakout family.
---   The 3-bar known-answer reproducer below also matches: three bars (13.65/12.96, 13.44/13.09,
---   13.24/12.59) give ('low', pos 3, 12.59, confirmed bar 3) on both sides.
---   THE LAST BUG, worth recording because it was invisible to four earlier passes: condition 1 tested the
---   *stale* running low (`tupleElement(acc, 6)`) where the reference compares the UPDATED one
---   (`min(plo, low_i)`). Condition 2 already had its inline max; condition 1 never got its inline min —
---   the update-before-test ordering was half-applied. On a wide bar, which sets a new extreme and
---   reverses within the same bar, the low-confirmation therefore failed where the reference's succeeded,
---   and the bar fell through to the high-confirmation and confirmed a high at itself. That single
---   omission produced every symptom chased across four passes: the 12% leg-set divergence, the NVDA
---   first-pivot mismatch, and the "identical expressions decide differently inside and outside a lambda"
---   paradox (they did not — the fold's expression was not the one tested outside it).
---   LANDED AS A TEST: tests/vera/test_131_vcp_pivot_daily.py — the whole-window comparison against
---   scripts/vcp_zigzag.py plus the 3-bar known-answer case. Both pass (2 passed).
---   STILL OUTSTANDING before this table can be trusted in production:
---     T3/T4  wire into populate and rehearse via vera-populate on the test instance (26.5.7.64 vs prod
---            26.6.1.121 — re-verified there, not assumed portable)
---     T6     prod backfill (bounded window first), T7 smoke kit with invariants, T8 lineage,
---            T9 contract note, T10 close. Production rows remain partial; max observed date was 2026-10-21.
+-- Reads screener_price_tech_daily, so it runs after it.
+--
+-- Base length: a base is at most 260 sessions, one year (max_base_bars; owner, 2026-12-21, #1240).
+--
+-- The swing fold is path-dependent: it carries a running extreme and a confirmation state. Each
+-- emitted row therefore folds its own trailing window of trail_bars sessions, ending at that row, and
+-- the chunk only selects which rows are written. Two runs that split the dates differently write the
+-- same rows, provided the lookback covers the window plus the volume and ATR baseline before it:
+-- 520 + 50 = 570 sessions, about 830 calendar days.
+--
+-- trail_bars is twice max_base_bars so that a base longer than a year is measured at its real length
+-- and fails base_qualified. A window as short as the cap would cut such a base to its last year and
+-- pass it.
+--
+-- Memory: the fold takes each bar's high and low as arguments and the steps carry plain arrays, not
+-- the bar tuples. Measured read-only on staging, 2026-12-21, every ticker, 2026-12-14..18, 4 threads:
+-- 1.92 GiB, 41 s.
+--
+-- Fold order: condition 1 tests the UPDATED running low (min(plo, low_i)) and condition 2 the updated
+-- running high. Testing the stale extreme fails on a bar that sets a new extreme and reverses in the
+-- same session; test_wide_bar_known_answer holds that case.
 DROP VIEW IF EXISTS xform_screener_vcp_pivot_daily;
 
 CREATE VIEW IF NOT EXISTS xform_screener_vcp_pivot_daily (
@@ -186,7 +155,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_vcp_pivot_daily (
     pivot_proximity_band,
     execution_state
 )
-COMMENT '{"order":131,"target":"screener_vcp_pivot_daily","sources":["screener_price_tech_daily"],"chunk_size":"1w","max_memory_usage":6500000000,"max_memory_usage_for_user":7000000000,"on_hold":true,"grain":"ticker","lookback":"1150d","lookahead_sessions":0,"benchmarks":[],"reads":{"screener_price_tech_daily":["high","low","close","volume","sma200d","avg_vol_50d","atr_14"]}}'
+COMMENT '{"order":131,"target":"screener_vcp_pivot_daily","sources":["screener_price_tech_daily"],"chunk_size":"1w","max_memory_usage":6500000000,"max_memory_usage_for_user":7000000000,"on_hold":true,"grain":"ticker","lookback":"850d","lookahead_sessions":0,"benchmarks":[],"reads":{"screener_price_tech_daily":["high","low","close","volume","sma200d","avg_vol_50d","atr_14"]}}'
 AS
 WITH
     -- Parameters of the shipped reference defaults. Kept as literals rather than hidden constants so
@@ -204,13 +173,13 @@ WITH
     0.50  AS overextended_sma200_pct,
     1.40  AS breakout_volume_mult,
     0.35  AS max_base_depth,
-    520   AS max_base_bars,
+    260   AS max_base_bars,        -- one year
     50    AS volume_baseline_bars,
     40    AS halving_lo,
     160   AS halving_hi,
     125   AS shakeout_factor_pct,
     4     AS max_contractions,
-    780   AS trail_bars,
+    520   AS trail_bars,           -- twice max_base_bars; see the header
 
     -- Rows this chunk must publish.
     emit AS
@@ -243,16 +212,9 @@ WITH
             ) AS b
         FROM screener_price_tech_daily FINAL
         WHERE ticker IN (SELECT ticker FROM emit)
-          -- The fold runs per emitted row over a trailing `trail_bars` window (below), so the bar
-          -- array must reach trail_bars sessions back — ~1150 days — before the chunk. Bounded by
-          -- the emit set, not the whole universe, so memory stays proportional to emitted tickers.
-          --
-          -- Contract, stated plainly: the fold origin is (emitted row - 780 bars), i.e. a trailing
-          -- per-row window — deterministic under ANY chunk boundary: two populate runs that split
-          -- the same dates differently emit byte-identical rows, because each emitted row's fold
-          -- sees exactly the same input bars. 780 = 1.5× max_base_bars, so a maximum-length base
-          -- still gets ~260 bars of fold warmup before its first leg.
-          AND date >= toDate({chunk_start_date:String}) - INTERVAL 1150 DAY
+          -- Covers trail_bars plus the baseline before it (see the header), for the emitting tickers
+          -- only.
+          AND date >= toDate({chunk_start_date:String}) - INTERVAL 850 DAY
           -- Upper bound too: without it an EARLY chunk reads from its own lookback all the way to
           -- the present. The 1997 chunk asked for 1997-04-15..2026-09-23, ~62M bars across 8,468
           -- tickers, and blew the memory limit -- the first chunk of the full-history backfill.
@@ -270,12 +232,17 @@ WITH
     (
         SELECT
             ticker,
-            b,
-            -- Per-bar volume and ATR, built once per ticker. The derivation below slices these per
-            -- leg; building them inline there copied the whole bar array for every leg of every
-            -- emitted row, which is what exhausted memory on production data (7.85 GiB for one week).
+            -- One plain array per input, built once per ticker. The steps below carry only what they
+            -- read: carrying the bar tuples (b) copied all eight fields of every bar into every
+            -- emitted row.
+            arrayMap(v -> tupleElement(v, 1), b) AS dates,
+            arrayMap(v -> tupleElement(v, 2), b) AS highs,
+            arrayMap(v -> tupleElement(v, 3), b) AS lows,
+            arrayMap(v -> tupleElement(v, 4), b) AS closes,
             arrayMap(v -> tupleElement(v, 5), b) AS vols,
-            arrayMap(v -> tupleElement(v, 7), b) AS atrs
+            arrayMap(v -> tupleElement(v, 6), b) AS base_vols,
+            arrayMap(v -> tupleElement(v, 7), b) AS atrs,
+            arrayMap(v -> tupleElement(v, 8), b) AS sma200s
         FROM bars
     ),
 
@@ -285,91 +252,86 @@ WITH
     (
         SELECT
             ticker,
-            b,
+            dates,
             vols,
             atrs,
             pos,
             greatest(1, toInt64(pos) - trail_bars + 1) AS wstart,
-            tupleElement(b[pos], 1) AS date,
-            tupleElement(b[pos], 2) AS high,
-            tupleElement(b[pos], 3) AS low,
-            tupleElement(b[pos], 4) AS close,
-            tupleElement(b[pos], 5) AS volume,
-            tupleElement(b[pos], 6) AS avg_vol_50d,
-            tupleElement(b[pos], 7) AS atr_14,
-            tupleElement(b[pos], 8) AS sma200d,
-            if(pos > 1, tupleElement(b[pos - 1], 4), tupleElement(b[pos], 4)) AS prev_close,
-            -- Trailing-window fold: identical accumulator and transitions to
-            -- sql/admin/vcp_zigzag_fold_check.sql, but seeded from b[wstart] and iterated to pos —
-            -- the pivots it emits are already confirmed-by-pos, so no further pos filter is needed.
+            dates[pos] AS date,
+            closes[pos] AS close,
+            vols[pos] AS volume,
+            base_vols[pos] AS avg_vol_50d,
+            sma200s[pos] AS sma200d,
+            if(pos > 1, closes[pos - 1], closes[pos]) AS prev_close,
+            -- Trailing-window fold: seeded from the bar at wstart and iterated to pos, so every pivot
+            -- it emits is already confirmed by pos and needs no further filter.
             tupleElement(
                 arrayFold(
-                    (acc, i) -> multiIf(
+                    (acc, hi, lo, i) -> multiIf(
                         tupleElement(acc, 1) = 0,
                           multiIf(
-                            tupleElement(b[i], 2) >= if(tupleElement(b[i], 3) < tupleElement(acc, 6), tupleElement(b[i], 3), tupleElement(acc, 6)) * (1 + thr_pct),
-                              (toInt8(1), toUInt32(i), tupleElement(b[i], 2),
-                               if(tupleElement(b[i], 2) > tupleElement(acc, 4), tupleElement(b[i], 2), tupleElement(acc, 4)),
-                               if(tupleElement(b[i], 2) > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
-                               if(tupleElement(b[i], 3) < tupleElement(acc, 6), tupleElement(b[i], 3), tupleElement(acc, 6)),
-                               if(tupleElement(b[i], 3) < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
+                            hi >= if(lo < tupleElement(acc, 6), lo, tupleElement(acc, 6)) * (1 + thr_pct),
+                              (toInt8(1), toUInt32(i), hi,
+                               if(hi > tupleElement(acc, 4), hi, tupleElement(acc, 4)),
+                               if(hi > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
+                               if(lo < tupleElement(acc, 6), lo, tupleElement(acc, 6)),
+                               if(lo < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
                                arrayPushBack(tupleElement(acc, 8),
                                  tuple(CAST('low' AS String),
-                                       if(tupleElement(b[i], 3) < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
-                                       if(tupleElement(b[i], 3) < tupleElement(acc, 6), tupleElement(b[i], 3), tupleElement(acc, 6)),
+                                       if(lo < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
+                                       if(lo < tupleElement(acc, 6), lo, tupleElement(acc, 6)),
                                        toUInt32(i)))),
-                            tupleElement(b[i], 3) <= if(tupleElement(b[i], 2) > tupleElement(acc, 4), tupleElement(b[i], 2), tupleElement(acc, 4)) * (1 - thr_pct),
-                              (toInt8(-1), toUInt32(i), tupleElement(b[i], 3),
-                               if(tupleElement(b[i], 2) > tupleElement(acc, 4), tupleElement(b[i], 2), tupleElement(acc, 4)),
-                               if(tupleElement(b[i], 2) > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
-                               if(tupleElement(b[i], 3) < tupleElement(acc, 6), tupleElement(b[i], 3), tupleElement(acc, 6)),
-                               if(tupleElement(b[i], 3) < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
+                            lo <= if(hi > tupleElement(acc, 4), hi, tupleElement(acc, 4)) * (1 - thr_pct),
+                              (toInt8(-1), toUInt32(i), lo,
+                               if(hi > tupleElement(acc, 4), hi, tupleElement(acc, 4)),
+                               if(hi > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
+                               if(lo < tupleElement(acc, 6), lo, tupleElement(acc, 6)),
+                               if(lo < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
                                arrayPushBack(tupleElement(acc, 8),
                                  tuple(CAST('high' AS String),
-                                       if(tupleElement(b[i], 2) > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
-                                       if(tupleElement(b[i], 2) > tupleElement(acc, 4), tupleElement(b[i], 2), tupleElement(acc, 4)),
+                                       if(hi > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
+                                       if(hi > tupleElement(acc, 4), hi, tupleElement(acc, 4)),
                                        toUInt32(i)))),
                               (toInt8(0), tupleElement(acc, 2), tupleElement(acc, 3),
-                               if(tupleElement(b[i], 2) > tupleElement(acc, 4), tupleElement(b[i], 2), tupleElement(acc, 4)),
-                               if(tupleElement(b[i], 2) > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
-                               if(tupleElement(b[i], 3) < tupleElement(acc, 6), tupleElement(b[i], 3), tupleElement(acc, 6)),
-                               if(tupleElement(b[i], 3) < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
+                               if(hi > tupleElement(acc, 4), hi, tupleElement(acc, 4)),
+                               if(hi > tupleElement(acc, 4), toUInt32(i), tupleElement(acc, 5)),
+                               if(lo < tupleElement(acc, 6), lo, tupleElement(acc, 6)),
+                               if(lo < tupleElement(acc, 6), toUInt32(i), tupleElement(acc, 7)),
                                tupleElement(acc, 8))
                           ),
                         tupleElement(acc, 1) = 1,
-                          if(tupleElement(b[i], 2) > tupleElement(acc, 3),
-                             (toInt8(1), toUInt32(i), tupleElement(b[i], 2),
+                          if(hi > tupleElement(acc, 3),
+                             (toInt8(1), toUInt32(i), hi,
                               tupleElement(acc, 4), tupleElement(acc, 5), tupleElement(acc, 6), tupleElement(acc, 7), tupleElement(acc, 8)),
-                             if(tupleElement(b[i], 3) <= tupleElement(acc, 3) * (1 - thr_pct),
-                                (toInt8(-1), toUInt32(i), tupleElement(b[i], 3),
+                             if(lo <= tupleElement(acc, 3) * (1 - thr_pct),
+                                (toInt8(-1), toUInt32(i), lo,
                                  tupleElement(acc, 4), tupleElement(acc, 5), tupleElement(acc, 6), tupleElement(acc, 7),
                                  arrayPushBack(tupleElement(acc, 8),
                                    tuple(CAST('high' AS String), tupleElement(acc, 2), tupleElement(acc, 3), toUInt32(i)))),
                                 acc)),
-                          if(tupleElement(b[i], 3) < tupleElement(acc, 3),
-                             (toInt8(-1), toUInt32(i), tupleElement(b[i], 3),
+                          if(lo < tupleElement(acc, 3),
+                             (toInt8(-1), toUInt32(i), lo,
                               tupleElement(acc, 4), tupleElement(acc, 5), tupleElement(acc, 6), tupleElement(acc, 7), tupleElement(acc, 8)),
-                             if(tupleElement(b[i], 2) >= tupleElement(acc, 3) * (1 + thr_pct),
-                                (toInt8(1), toUInt32(i), tupleElement(b[i], 2),
+                             if(hi >= tupleElement(acc, 3) * (1 + thr_pct),
+                                (toInt8(1), toUInt32(i), hi,
                                  tupleElement(acc, 4), tupleElement(acc, 5), tupleElement(acc, 6), tupleElement(acc, 7),
                                  arrayPushBack(tupleElement(acc, 8),
                                    tuple(CAST('low' AS String), tupleElement(acc, 2), tupleElement(acc, 3), toUInt32(i)))),
                                 acc))
                     ),
-                    -- Iterate from the SECOND bar, exactly as the reference does: its loop is
-                    -- `for i in range(1, len(...))` over 0-based bars, with phi/plo seeded from bar 0.
-                    -- Folding over arrayEnumerate(b) starts one bar earlier instead, which lets the
-                    -- opening bar confirm a pivot at itself (^VIX 2021-01-04: the SQL reported confirm
-                    -- at bar 1, the reference at bar 2) and shifts the sequence after it.
                     -- Iterate from the SECOND bar of the trailing window, exactly as the
                     -- reference does over 0-based bars: folding from the first index would let
-                    -- the opening bar confirm a pivot at itself (the divergence T5 catches).
-                    arraySlice(arrayEnumerate(b), toUInt64(wstart + 1), toUInt64(pos - wstart)),
+                    -- the opening bar confirm a pivot at itself.
+                    -- Each bar's high and low are folded as arguments, not looked up inside the lambda:
+                    -- a lambda that captures an array copies all of it for every folded bar.
+                    arraySlice(highs, toUInt64(wstart + 1), toUInt64(pos - wstart)),
+                    arraySlice(lows, toUInt64(wstart + 1), toUInt64(pos - wstart)),
+                    arraySlice(arrayEnumerate(dates), toUInt64(wstart + 1), toUInt64(pos - wstart)),
                     -- Seeded with the WINDOW's first bar high/low (phi = highs[wstart],
-                    -- plo = lows[wstart]) — positions stay absolute indices into `b`.
-                    (toInt8(0), toUInt32(wstart), toFloat64(tupleElement(b[wstart], 2)),
-                     toFloat64(tupleElement(b[wstart], 2)), toUInt32(wstart),
-                     toFloat64(tupleElement(b[wstart], 3)), toUInt32(wstart),
+                    -- plo = lows[wstart]) — positions stay absolute indices into the ticker's arrays.
+                    (toInt8(0), toUInt32(wstart), highs[wstart],
+                     highs[wstart], toUInt32(wstart),
+                     lows[wstart], toUInt32(wstart),
                      CAST([] AS Array(Tuple(String, UInt32, Float64, UInt32))))
                 ),
                 8
@@ -379,9 +341,9 @@ WITH
         -- emitted bar (path-dependent), but exploding all bars materialised ~31M rows for a
         -- one-week chunk. Pure optimisation: identical emitted rows, far fewer of them.
         ARRAY JOIN arrayFilter(
-            i -> tupleElement(b[i], 1) >= toDate({chunk_start_date:String})
-                 AND tupleElement(b[i], 1) <= toDate({chunk_end_date:String}),
-            arrayEnumerate(b)
+            i -> dates[i] >= toDate({chunk_start_date:String})
+                 AND dates[i] <= toDate({chunk_end_date:String}),
+            arrayEnumerate(dates)
         ) AS pos
     ),
 
@@ -443,7 +405,7 @@ WITH
         SELECT
             ticker,
             date,
-            b,
+            dates,
             pos,
             close,
             prev_close,
@@ -494,7 +456,7 @@ WITH
             -- Every relational flag is guarded on arity, because `arrayAll` over an empty range is
             -- vacuously TRUE while the reference fails CLOSED (its early return leaves the defaults,
             -- all False). Without the guard, 0- and 1-leg rows claim properties they cannot have.
-            toUInt8(n >= 1 AND arrayAll(i -> tupleElement(c_legs[i + 1], 1) <= tupleElement(c_legs[i], 1),
+            toUInt8(n >= 1 AND arrayAll(i -> tupleElement(c_legs[i + 1], 1) < tupleElement(c_legs[i], 1),
                      range(1, n))) AS depths_descending,
             toUInt8(n >= 1 AND arrayAll(i -> tupleElement(c_legs[i + 1], 1) <= tupleElement(c_legs[i], 1) * (1 + level_tolerance),
                      range(1, n))) AS depths_descending_tol,
@@ -550,8 +512,8 @@ SELECT
     toUInt16(days_in_base) AS days_in_base,
     if(last_low IS NULL, NULL, toFloat32(last_low)) AS last_pivot_low,
     if(piv_price IS NULL, NULL, toFloat32(piv_price)) AS pivot_line,
-    if(piv_pos IS NULL, NULL, tupleElement(b[piv_pos], 1)) AS pivot_line_date,
-    if(piv_confirm IS NULL, NULL, tupleElement(b[piv_confirm], 1)) AS pivot_confirm_date,
+    if(piv_pos IS NULL, NULL, dates[piv_pos]) AS pivot_line_date,
+    if(piv_confirm IS NULL, NULL, dates[piv_confirm]) AS pivot_confirm_date,
     if(piv_pos IS NULL, NULL, toUInt16(pos - piv_pos)) AS days_since_pivot,
     if(piv_price IS NULL, NULL, toFloat32(close / piv_price - 1)) AS dist_to_pivot_pct,
     arrayMap(x -> toFloat32(assumeNotNull(x)), vol_ratios) AS leg_volume_ratios,
