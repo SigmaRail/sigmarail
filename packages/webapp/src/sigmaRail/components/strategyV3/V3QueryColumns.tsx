@@ -37,13 +37,22 @@ function readersOf(doc: V3Document, name: string): string[] {
   });
 }
 
-/** "that rule", "those settings", "those rules and settings": rule ids are one word, settings and definitions two. */
+/** "that rule", "those settings", "those rules and settings": rule ids are one word, settings two. */
 function readersNoun(readers: string[]): string {
   const settings = readers.filter((r) => r.includes(" ")).length;
   const rules = readers.length - settings;
   if (rules && settings) return "those rules and settings";
   if (rules) return rules === 1 ? "that rule" : "those rules";
   return settings === 1 ? "that setting" : "those settings";
+}
+
+/** What fails Check without the column. Check reports a definition's error only where a rule or setting uses it. */
+function whatFails(readers: string[]): string {
+  const direct = readers.filter((r) => !r.startsWith("definition "));
+  const definitions = readers.length - direct.length;
+  if (!definitions) return readersNoun(direct);
+  const uses = `rule or setting that uses ${definitions === 1 ? "that definition" : "those definitions"}`;
+  return direct.length ? `${readersNoun(direct)}, and any other ${uses},` : `any ${uses}`;
 }
 
 function renamed(fields: QueryFields, from: string, to: string): QueryFields {
@@ -204,7 +213,7 @@ function ColumnMenu({
           {confirm ? (
             <div className="space-y-2 p-1" data-testid="column-remove-warning">
               <p>
-                Read by {readers.join(", ")}. Removing it makes {readersNoun(readers)} fail Check.
+                Read by {readers.join(", ")}. Removing it makes {whatFails(readers)} fail Check.
               </p>
               <div className="flex gap-2">
                 <Button type="button" size="sm" variant="destructive" className="h-7 px-2 text-[11px]" onClick={act(onRemove)}>
