@@ -159,7 +159,7 @@ export function FundamentalsRail({
             {fundRow("ROIC", formatPercent(roic === null ? null : roic / 100))}
             {fundRow("Net mgn", formatPercent(netMgn === null ? null : netMgn / 100))}
             {fundRow("Gross mgn", formatPercent(grossMgn === null ? null : grossMgn / 100))}
-            {fundRow("D/E", formatNum(kpiNum(kpis, "mrq_de"), 2))}
+            {fundRow("Liabilities to equity", formatNum(kpiNum(kpis, "mrq_de"), 2))}
             {fundRow("P/E", formatNum(kpiNum(kpis, "pe"), 1))}
             {fundRow("P/S", formatNum(kpiNum(kpis, "ps"), 1))}
           </section>

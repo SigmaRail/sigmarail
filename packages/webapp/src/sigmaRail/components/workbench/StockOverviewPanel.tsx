@@ -86,7 +86,7 @@ export function StockOverviewPanel({
     ["ROIC", plainPct(valueOf(kpis, "mrt_roic"))],
     ["Net margin", plainPct(valueOf(kpis, "mrt_netmargin"))],
     ["Gross margin", plainPct(valueOf(kpis, "mrt_grossmargin"))],
-    ["Debt / equity", formatNumber(valueOf(kpis, "mrq_de"), { digits: 2 })],
+    ["Liabilities to equity", formatNumber(valueOf(kpis, "mrq_de"), { digits: 2 })],
     ["P/E", formatNumber(valueOf(kpis, "pe"), { digits: 1 })],
     ["P/S", formatNumber(valueOf(kpis, "ps"), { digits: 1 })],
   ] as const;
