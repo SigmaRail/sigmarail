@@ -169,7 +169,7 @@ test('6. the Universe tab: the query with its counts, the rules, membership over
     const conditions = target.locator('[data-condition-path]');
     await expect(conditions).toHaveCount(2);
     await expect(conditions.first().getByTestId('query-condition-counts')).toContainText(/[\d,]+ left · (−[\d,]+|none) alone/);
-    await expect(target.getByTestId('query-keep-row')).toContainText(/Keep top [\d,]+ of [\d,]+/);
+    await expect(target.getByTestId('query-keep-row')).toContainText(/Keep all of [\d,]+/);
     await expect(results.getByText('Funnel by condition', { exact: true })).toHaveCount(0);
     await expect(results.getByTestId('v3-universe-funnel-line')).toContainText(/[\d,]+ matched/, { timeout: 60_000 });
     const rows = results.getByTestId('v3-universe-rows');
