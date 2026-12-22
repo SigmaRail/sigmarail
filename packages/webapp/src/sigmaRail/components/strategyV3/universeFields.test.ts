@@ -1,0 +1,260 @@
+import {
+  MAX_UNIVERSE_FIELDS,
+  canUndoAdd,
+  chosenField,
+  fieldCatalog,
+  isUndone,
+  readAt,
+  readsUniverse,
+  returnField,
+  undoAdd,
+} from "./universeFields";
+import { type V3Authoring, type V3Document, type V3Expr, blankV3Document } from "./v3Document";
+
+const row = (field: string): V3Expr => ({ type: "ref", ns: "row", field });
+const lit = (value: unknown): V3Expr => ({ type: "lit", value });
+const above = (left: V3Expr, right: V3Expr): V3Expr => ({ type: "gt", left, right });
+
+const authoring = {
+  nodes: [
+    { type: "gt", returns: "bool", fields: [], group: "comparison" },
+    { type: "div", returns: "number", fields: [], group: "arithmetic" },
+    { type: "lag", returns: "number", fields: [], group: "history" },
+  ],
+  namespaces: [
+    { ns: "row", title: "Row" },
+    { ns: "param", title: "Parameter" },
+    { ns: "def", title: "Definition" },
+    { ns: "pos", title: "Position" },
+  ],
+  fields: [
+    { ns: "row", name: "close", type: "number", basis: "adjusted", title: "Close", meaning: "The closing price." },
+    { ns: "row", name: "sma50d", type: "number", basis: "adjusted", title: "50-day moving average" },
+    { ns: "row", name: "sector", type: "string", basis: "none", title: "Sector" },
+    { ns: "row", name: "rs_rating", type: "number", basis: "none", title: "RS rating" },
+    { ns: "row", name: "in_universe", type: "bool", basis: "none", title: "In the universe" },
+    { ns: "pos", name: "stop", type: "number", basis: "adjusted", title: "Stop price" },
+  ],
+} as unknown as V3Authoring;
+
+const AT = "alpha.rules[id=a1].when.items[0].left";
+
+/** Alpha has two rules; Universe returns the close, the RS rating as `rs`, and a computed ratio. */
+function strategy(): V3Document {
+  const doc = blankV3Document("Leaders");
+  const rule = (id: string, when: V3Expr) => ({ id, when, then: [] });
+  return {
+    ...doc,
+    params: { floor: { type: "number", value: 10 } },
+    defs: {},
+    universe: {
+      rules: [],
+      query: {
+        fields: {
+          close: row("close"),
+          rs: row("rs_rating"),
+          ratio: { type: "div", left: row("close"), right: row("sma50d") },
+        },
+        where: above(row("close"), lit(5)),
+        order_by: [{ expr: row("close"), direction: "desc" }],
+        limit: 50,
+      },
+    },
+    alpha: {
+      ...doc.alpha,
+      rules: [rule("a1", { type: "and", items: [above(row("close"), lit(1))] }), rule("a2", above(row("rs"), lit(80)))],
+    },
+  } as unknown as V3Document;
+}
+/** The rule's own edit, as its editor makes it. */
+const edited = (doc: V3Document, name: string): V3Document => {
+  const copy = JSON.parse(JSON.stringify(doc)) as V3Document;
+  (copy.alpha.rules[0]!.when!.items as { left: V3Expr }[])[0]!.left = row(name);
+  return copy;
+};
+const add = (doc: V3Document, name: string) =>
+  returnField(edited(doc, name), { path: AT, name, before: readAt(doc, AT) as V3Expr });
+const NS = ["def", "param", "pos", "row"];
+const withFields = (doc: V3Document, fields: Record<string, V3Expr>): V3Document => ({
+  ...doc,
+  universe: { ...doc.universe, query: { ...doc.universe.query!, fields } },
+});
+const group = (doc: V3Document, id: string) =>
+  fieldCatalog(doc, authoring, NS, true).others.find((each) => each.id === id);
+
+describe("fieldCatalog", () => {
+  it("lists what Universe returns, with a renamed field under the author's name", () => {
+    expect(fieldCatalog(strategy(), authoring, NS, true).universe).toEqual([
+      { id: "row.close", name: "close", title: "Close", type: "number", meaning: "The closing price." },
+      { id: "row.rs", name: "rs", title: "rs", type: "number", meaning: undefined, storedTitle: "RS rating" },
+      { id: "row.ratio", name: "ratio", title: "ratio", type: "number", computed: true },
+    ]);
+  });
+
+  it("offers to add only stored fields Universe doesn't return under any name", () => {
+    const { add, addBlock } = fieldCatalog(strategy(), authoring, NS, true);
+    expect(add.map((field) => field.name)).toEqual(["sma50d", "sector"]);
+    expect(addBlock).toBeUndefined();
+  });
+
+  it("lists the slot's other values under their served names", () => {
+    expect(group(strategy(), "param")).toEqual({
+      id: "param",
+      title: "Parameter",
+      fields: [{ id: "param.floor", name: "floor", title: "floor", type: "number" }],
+    });
+    expect(group(strategy(), "pos")!.fields.map((field) => field.title)).toEqual(["Stop price"]);
+    // Membership is set by Universe's rules, so it's readable without being returned.
+    expect(group(strategy(), "row")!.fields.map((field) => field.id)).toEqual(["row.in_universe"]);
+  });
+
+  it("marks a stored field whose name a different column has", () => {
+    const doc = withFields(strategy(), { sma50d: { type: "div", left: row("close"), right: lit(2) } });
+    const taken = fieldCatalog(doc, authoring, NS, true).add.filter((field) => field.nameTaken);
+    expect(taken.map((field) => field.name)).toEqual(["sma50d"]);
+  });
+
+  it("blocks adding when Universe has no screen or returns 200 fields", () => {
+    const doc = strategy();
+    expect(fieldCatalog({ ...doc, universe: { ...doc.universe, query: null } }, authoring, NS, true).addBlock).toBe(
+      "no-screen"
+    );
+    const fields = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`f${i}`, lit(i)]));
+    expect(MAX_UNIVERSE_FIELDS).toBe(200);
+    expect(fieldCatalog(withFields(doc, fields(199)), authoring, NS, true).addBlock).toBeUndefined();
+    expect(fieldCatalog(withFields(doc, fields(200)), authoring, NS, true).addBlock).toBe("full");
+  });
+
+  it("offers every stored field, and nothing to add, inside the screen", () => {
+    const catalog = fieldCatalog(strategy(), authoring, ["row"], false);
+    expect(catalog.universe).toEqual([]);
+    expect(catalog.add).toEqual([]);
+    expect(catalog.others.map((each) => [each.title, each.fields.map((field) => field.name)])).toEqual([
+      ["Row", ["close", "sma50d", "sector", "rs_rating"]],
+    ]);
+  });
+
+  it("says when the screen looks back, also through a definition", () => {
+    const doc = strategy();
+    const looksBack = (each: V3Document) => fieldCatalog(each, authoring, NS, true).looksBack;
+    const lag = { type: "lag", value: row("close"), sessions: 5 } as V3Expr;
+    expect(looksBack(doc)).toBe(false);
+    expect(looksBack(withFields(doc, { before: lag }))).toBe(true);
+    // A definition only the rules read doesn't count.
+    expect(looksBack({ ...doc, defs: { earlier: lag } })).toBe(false);
+    expect(
+      looksBack({
+        ...withFields(doc, { before: { type: "ref", ns: "def", field: "earlier" } }),
+        defs: { earlier: lag },
+      })
+    ).toBe(true);
+  });
+});
+
+it("titles the chosen field as the list does, and a missing one as typed", () => {
+  const catalog = fieldCatalog(strategy(), authoring, NS, true);
+  expect(chosenField(row("close"), catalog, authoring)).toEqual({ id: "row.close", title: "Close" });
+  expect(chosenField(row("rs"), catalog, authoring)).toEqual({ id: "row.rs", title: "rs" });
+  expect(chosenField(row("sma50d"), catalog, authoring)).toEqual({ id: "row.sma50d", title: "50-day moving average" });
+  expect(chosenField(row("gone"), catalog, authoring)).toEqual({ id: "row.gone", title: "gone" });
+  expect(chosenField(row(""), catalog, authoring)).toBeNull();
+});
+
+it("tells the screen, which reads stored fields, from the rules and definitions", () => {
+  expect(readsUniverse(strategy(), "universe.query.where")).toBe(false);
+  expect(readsUniverse(strategy(), "universe.rules[id=u1].when")).toBe(true);
+  expect(readsUniverse(strategy(), "portfolio.allocation.order_by[0].expr")).toBe(true);
+  expect(readsUniverse(strategy(), "defs.trend")).toBe(true);
+  // A definition reads whatever the place that uses it reads.
+  const used = {
+    ...withFields(strategy(), { before: { type: "ref", ns: "def", field: "trend" } }),
+    defs: { trend: row("close") },
+  };
+  expect(readsUniverse(used, "defs.trend")).toBe(false);
+  // A screen on its own page has no Universe to return from.
+  expect(readsUniverse(strategy(), "where")).toBe(false);
+});
+
+describe("adding a field and undoing it", () => {
+  const pick = () => add(strategy(), "sma50d")!;
+
+  it("changes the rule and the returned fields only", () => {
+    const before = strategy();
+    const { doc } = pick();
+    expect(readAt(doc, AT)).toEqual(row("sma50d"));
+    expect(doc.universe.query).toEqual({
+      ...before.universe.query,
+      fields: { ...before.universe.query!.fields, sma50d: row("sma50d") },
+    });
+    expect(doc.alpha.rules[1]).toEqual(before.alpha.rules[1]);
+  });
+
+  it("puts both parts back", () => {
+    const { doc, added } = pick();
+    const undone = undoAdd(doc, added)!;
+    expect(undone).toEqual(strategy());
+    expect(isUndone(undone, added)).toBe(true);
+    expect(isUndone(doc, added)).toBe(false);
+  });
+
+  it("leaves a later edit elsewhere alone", () => {
+    const { doc, added } = pick();
+    const later = {
+      ...doc,
+      universe: { ...doc.universe, query: { ...doc.universe.query!, limit: { type: "lit", value: 20 } } },
+    };
+    expect(undoAdd(later, added)!.universe.query!.limit).toEqual({ type: "lit", value: 20 });
+  });
+
+  it("refuses once the rule's field or the added column changed", () => {
+    const { doc, added } = pick();
+    const rules = (list: V3Document["alpha"]["rules"]) => ({ ...doc, alpha: { ...doc.alpha, rules: list } });
+    const renamed: Record<string, V3Expr> = { ...doc.universe.query!.fields, average: row("sma50d") };
+    delete renamed.sma50d;
+    expect(canUndoAdd(add(doc, "sector")!.doc, added)).toBe(false);
+    expect(canUndoAdd(rules(doc.alpha.rules.slice(1)), added)).toBe(false);
+    expect(canUndoAdd(withFields(doc, renamed), added)).toBe(false);
+    expect(canUndoAdd(withFields(doc, { ...doc.universe.query!.fields, sma50d: lit(1) }), added)).toBe(false);
+    expect(undoAdd(rules([]), added)).toBeNull();
+  });
+
+  it("refuses once another rule, a definition or a group limit starts to read the field", () => {
+    const { doc, added } = pick();
+    const [first, second] = doc.alpha.rules;
+    const other = {
+      ...doc,
+      alpha: { ...doc.alpha, rules: [first!, { ...second!, when: above(row("sma50d"), lit(1)) }] },
+    };
+    expect(canUndoAdd(other, added)).toBe(false);
+    expect(canUndoAdd({ ...doc, defs: { trend: row("sma50d") } }, added)).toBe(false);
+    const allocation = { ...doc.portfolio.allocation, groups: [{ by: "sma50d" }] };
+    expect(canUndoAdd({ ...doc, portfolio: { ...doc.portfolio, allocation } } as unknown as V3Document, added)).toBe(
+      false
+    );
+  });
+
+  it("doesn't count a rule that already read the field before the pick", () => {
+    const start = strategy();
+    const already = { ...start.alpha.rules[1]!, when: above(row("sma50d"), lit(80)) };
+    const { doc, added } = add(
+      { ...start, alpha: { ...start.alpha, rules: [start.alpha.rules[0]!, already] } },
+      "sma50d"
+    )!;
+    expect(canUndoAdd(doc, added)).toBe(true);
+  });
+
+  it("never overwrites a returned column or passes 200", () => {
+    const doc = strategy();
+    expect(add(withFields(doc, { sma50d: lit(1) }), "sma50d")).toBeNull();
+    const full = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`f${i}`, lit(i)]));
+    expect(add(withFields(doc, full), "sma50d")).toBeNull();
+  });
+
+  it("doesn't guess which of two rules with one id to undo", () => {
+    const doc = strategy();
+    const twice = [doc.alpha.rules[0]!, { ...doc.alpha.rules[1]!, id: "a1" }];
+    const { doc: after, added } = add({ ...doc, alpha: { ...doc.alpha, rules: twice } }, "sma50d")!;
+    expect(after.universe.query!.fields.sma50d).toEqual(row("sma50d"));
+    expect(canUndoAdd(after, added)).toBe(false);
+  });
+});
