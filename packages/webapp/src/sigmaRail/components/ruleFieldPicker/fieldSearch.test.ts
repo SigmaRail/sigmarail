@@ -51,6 +51,16 @@ describe("listFields", () => {
     expect(listFields(CATALOG, "").leftOut).toBe(false);
   });
 
+  it("with a search, says so only when a field of another kind matches it", () => {
+    expect(listFields(CATALOG, "150-day", "number")).toEqual({ groups: [], leftOut: true });
+    expect(listFields(CATALOG, "50-day", "number").leftOut).toBe(true);
+    expect(listFields(CATALOG, "closing", "number").leftOut).toBe(false);
+    expect(listFields(CATALOG, "zebra", "number")).toEqual({ groups: [], leftOut: false });
+    // By its meaning, once no title or name matches.
+    const add = [field("new_high", "At a high", { type: "bool", meaning: "Highest in a year." })];
+    expect(listFields({ ...CATALOG, add }, "highest year", "number")).toEqual({ groups: [], leftOut: true });
+  });
+
   it("matches every word in any order, past the hyphen", () => {
     expect(listed("average 50 day", "number")).toEqual([["Add to Universe", 5, ["sma50d_slope", "sma50d"]]]);
   });

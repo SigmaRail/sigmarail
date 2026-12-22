@@ -1,6 +1,9 @@
+import { Button } from "@sb/webapp-core/components/ui/button";
 import { cn } from "@sb/webapp-core/lib/utils";
 
-import { TextButton } from "./TextButton";
+/** A link button in a line of text: tall and wide enough to tap without spreading the lines. */
+export const LINK_IN_LINE =
+  "-my-2 h-auto min-h-8 justify-start p-0 text-[13px] font-semibold underline underline-offset-2 max-lg:-my-3 max-lg:min-h-11 max-lg:min-w-11";
 
 export type FieldChange =
   /** `problem` is Check's served message when the added field can't be used as Universe stands. */
@@ -22,7 +25,9 @@ export function FieldProblem({
       {text && onGoToUniverse ? (
         <>
           {" "}
-          <TextButton onClick={onGoToUniverse}>Go to Universe</TextButton>
+          <Button type="button" variant="link" className={LINK_IN_LINE} onClick={onGoToUniverse}>
+            Go to Universe
+          </Button>
         </>
       ) : null}
     </div>
@@ -55,9 +60,15 @@ export function FieldNotice({
           {text}
         </span>
         {added ? (
-          <TextButton aria-label={`Undo adding ${added.title} to Universe`} onClick={onUndo}>
+          <Button
+            type="button"
+            variant="link"
+            className={LINK_IN_LINE}
+            aria-label={`Undo adding ${added.title} to Universe`}
+            onClick={onUndo}
+          >
             Undo
-          </TextButton>
+          </Button>
         ) : null}
       </div>
       <FieldProblem live text={added?.problem} onGoToUniverse={onGoToUniverse} />

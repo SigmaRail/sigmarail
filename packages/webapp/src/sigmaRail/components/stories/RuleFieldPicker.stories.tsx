@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import "../../index.css";
 import { FieldList, type FieldListProps } from "../ruleFieldPicker/FieldList";
@@ -10,6 +10,7 @@ import {
   CLOSE_TAKEN,
   COMPUTED,
   FULL,
+  LONG_MEANING,
   LONG_TITLE,
   LOOK_BACK_PROBLEM,
   NO_SCREEN,
@@ -19,12 +20,14 @@ import {
   SHORT,
   SMA50,
   WITH_COMPUTED,
+  WITH_LONG_MEANING,
 } from "./ruleFieldPickerFixtures";
 
 /*
  * The field a rule reads, chosen from one searchable list that can also add a stored field to the
  * Universe. One story per state; AllStates puts the lists side by side without opening them.
- * The fields and the strategy are made up. PhoneSheet needs a window under 640 px wide.
+ * The fields and the strategy are made up. PhoneSheet needs a window under 640 px wide,
+ * and so does LongMeaningPhone.
  */
 
 type Example = Parameters<typeof RuleFieldPickerExample>[0];
@@ -66,6 +69,16 @@ PhoneSheet.parameters = {
 };
 PhoneSheet.globals = { viewport: { value: "phone" } };
 
+/** The "?" pressed: its sentence comes into view under the group's title. */
+export const HintOpened = () => open({ chosen: RS_RATING });
+HintOpened.play = () =>
+  document.querySelector<HTMLButtonElement>('button[aria-label="What adding a field does"]')?.click();
+
+export const LongMeaning = () => open({ catalog: WITH_LONG_MEANING, chosen: LONG_MEANING });
+export const LongMeaningPhone = () => <LongMeaning />;
+LongMeaningPhone.parameters = PhoneSheet.parameters;
+LongMeaningPhone.globals = PhoneSheet.globals;
+
 export const SearchTitle = () => open({ initialSearch: "50 day average" });
 export const SearchExactName = () => open({ initialSearch: "sma50d" });
 export const SearchMeaning = () => open({ initialSearch: "shareholders" });
@@ -74,7 +87,7 @@ export const NoMatch = () => open({ initialSearch: "zebra" });
 
 export const Loading = () => open({ catalog: { status: "loading" } });
 export const LoadFailed = () => open({ catalog: { status: "failed" } });
-export const NameTaken = () => open({ catalog: CLOSE_TAKEN, initialSearch: "closing price" });
+export const NameTaken = () => open({ catalog: CLOSE_TAKEN, initialSearch: "close" });
 export const UniverseFull = () => open({ catalog: FULL, initialSearch: "average" });
 export const NoScreen = () => open({ catalog: NO_SCREEN });
 
@@ -116,19 +129,38 @@ const LISTS: [string, Partial<FieldListProps>][] = [
   ["Open, first time", { catalog: SHORT, firstTime: true, chosenId: RS_RATING.id }],
   ["Open, after the first time", { chosenId: RS_RATING.id }],
   ["Computed and renamed columns", { catalog: WITH_COMPUTED, chosenId: COMPUTED.id }],
-  ["Not computed yet", { initialSearch: "dividend rating" }],
-  ["Wrong kind of value", { initialSearch: "moving average" }],
-  ["Search: title", { initialSearch: "50 day average" }],
-  ["Search: exact name", { initialSearch: "sma50d" }],
-  ["Search: meaning", { initialSearch: "shareholders" }],
-  ["Same title", { initialSearch: "close distance" }],
-  ["No match", { initialSearch: "zebra" }],
+  ["Not computed yet", { search: "dividend rating" }],
+  ["Wrong kind of value", { search: "moving average" }],
+  ["Search: title", { search: "50 day average" }],
+  ["Search: exact name", { search: "sma50d" }],
+  ["Search: meaning", { search: "shareholders" }],
+  ["Same title", { search: "close distance" }],
+  ["No match", { search: "zebra" }],
   ["Loading", { catalog: { status: "loading" } }],
   ["Load failed", { catalog: { status: "failed" } }],
-  ["Name taken", { catalog: CLOSE_TAKEN, initialSearch: "closing price" }],
-  ["Universe full", { catalog: FULL, initialSearch: "average" }],
+  ["Name taken", { catalog: CLOSE_TAKEN, search: "close" }],
+  ["Long meaning", { catalog: WITH_LONG_MEANING, chosenId: LONG_MEANING.id }],
+  ["Universe full", { catalog: FULL, search: "average" }],
   ["No screen", { catalog: NO_SCREEN }],
 ];
+
+function List(props: Partial<FieldListProps>) {
+  const [search, setSearch] = useState(props.search ?? "");
+  return (
+    <FieldList
+      catalog={READY}
+      fit="number"
+      onPick={none}
+      onRetry={none}
+      onGoToUniverse={none}
+      onLeave={none}
+      {...props}
+      search={search}
+      onSearch={setSearch}
+      className="h-[480px] max-w-[440px] rounded-md border border-line shadow-md"
+    />
+  );
+}
 
 function State({ name, children }: { name: string; children: ReactNode }) {
   return (
@@ -167,16 +199,7 @@ export const AllStates = () => (
     <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {LISTS.map(([name, props]) => (
         <State key={name} name={name}>
-          <FieldList
-            catalog={READY}
-            fit="number"
-            onPick={none}
-            onRetry={none}
-            onGoToUniverse={none}
-            onLeave={none}
-            {...props}
-            className="h-[480px] max-w-[440px] rounded-md border border-line shadow-md"
-          />
+          <List {...props} />
         </State>
       ))}
     </div>

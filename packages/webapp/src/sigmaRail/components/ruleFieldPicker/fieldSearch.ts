@@ -52,6 +52,8 @@ export interface ListedField {
   /** Unique in the list: a taken name is in two groups under one reference. */
   key: string;
   field: PickableField;
+  /** Its name is exactly what was typed. */
+  exact: boolean;
   showName: boolean;
   disabled: boolean;
   adds: boolean;
@@ -68,7 +70,7 @@ export interface ListedGroup {
 
 export interface FieldListing {
   groups: ListedGroup[];
-  /** Some fields were left out because the place needs another kind. */
+  /** Some fields, or with a search some that match it, were left out because the place needs another kind. */
   leftOut: boolean;
 }
 
@@ -125,9 +127,10 @@ export function listFields(catalog: ReadyCatalog, query: string, fit?: FieldFit)
           .map((field) => ({ field, rank: rank(field) }))
           .filter((match): match is { field: PickableField; rank: number } => match.rank !== null)
           .sort((a, b) => a.rank - b.rank)
-          .map(({ field }) => ({
+          .map(({ field, rank: matched }) => ({
             key: `${id}:${field.id}`,
             field,
+            exact: matched === 0,
             adds,
             disabled: adds && (Boolean(catalog.addBlock) || Boolean(field.nameTaken)),
             showName: field.name !== field.title && ((titles.get(field.title) ?? 0) > 1 || nameShown(field)),
@@ -135,11 +138,12 @@ export function listFields(catalog: ReadyCatalog, query: string, fit?: FieldFit)
       }))
       .filter((group) => group.fields.length > 0);
 
-  let groups = narrow((field) => (typed ? matchRank(field, words, typed) : 1), byName);
-  if (groups.length === 0 && words.length > 0)
-    groups = narrow(
-      (field) => meaningRank(field, words),
-      () => false
-    );
-  return { groups, leftOut: sources.some((group) => group.fields.some((field) => !fits(field))) };
+  const named = (field: PickableField) => (typed ? matchRank(field, words, typed) : 1);
+  const meant = (field: PickableField) => meaningRank(field, words);
+  const leftOut = (rank: (field: PickableField) => number | null) =>
+    sources.some((group) => group.fields.some((field) => !fits(field) && rank(field) !== null));
+
+  const groups = narrow(named, byName);
+  if (groups.length > 0 || words.length === 0) return { groups, leftOut: leftOut(named) };
+  return { groups: narrow(meant, () => false), leftOut: leftOut(named) || leftOut(meant) };
 }

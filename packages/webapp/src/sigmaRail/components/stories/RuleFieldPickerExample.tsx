@@ -8,7 +8,7 @@ import { READY } from "./ruleFieldPickerFixtures";
 const BOX = "flex min-h-9 items-center rounded border border-line bg-surface px-2.5 text-sm max-lg:min-h-11";
 
 /** One condition as a rule shows it: the field, the comparison and the value. */
-export function Condition({ field, children }: { field: ReactNode; children?: ReactNode }) {
+function Condition({ field, children }: { field: ReactNode; children?: ReactNode }) {
   return (
     <div className="max-w-3xl rounded-lg border border-line bg-surface p-3">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 max-sm:grid-cols-1">

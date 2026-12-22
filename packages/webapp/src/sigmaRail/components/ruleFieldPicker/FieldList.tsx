@@ -1,7 +1,8 @@
+import { Button } from "@sb/webapp-core/components/ui/button";
 import { cn } from "@sb/webapp-core/lib/utils";
 import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { TextButton } from "./TextButton";
+import { LINK_IN_LINE } from "./FieldNotice";
 import {
   type FieldCatalog,
   type FieldFit,
@@ -31,7 +32,9 @@ export interface FieldListProps {
   chosenId?: string | null;
   /** Nobody has added a field here yet, so what adding does is spelled out. */
   firstTime?: boolean;
-  initialSearch?: string;
+  /** Kept by the parent, so that it outlasts the list moving into the phone's sheet. */
+  search: string;
+  onSearch: (search: string) => void;
   onPick: (field: PickableField, how: { adds: boolean }) => void;
   onRetry: () => void;
   onGoToUniverse: () => void;
@@ -54,7 +57,8 @@ export function FieldList({
   fit,
   chosenId = null,
   firstTime = false,
-  initialSearch = "",
+  search,
+  onSearch,
   onPick,
   onRetry,
   onGoToUniverse,
@@ -62,12 +66,13 @@ export function FieldList({
   className,
 }: FieldListProps) {
   const id = useId();
-  const [search, setSearch] = useState(initialSearch);
   const [movedTo, setMovedTo] = useState<string | null>(null);
   const [hintOpen, setHintOpen] = useState(firstTime);
   const panel = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const hint = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
 
   const listing = useMemo(
     () => (catalog.status === "ready" ? listFields(catalog, search, fit) : { groups: [], leftOut: false }),
@@ -75,27 +80,37 @@ export function FieldList({
   );
   const options = listing.groups.flatMap((group) => group.fields);
   const isChosen = (option: ListedField) => !option.adds && option.field.id === chosenId;
+  const pickable = options.filter((option) => !option.disabled);
   const active =
     options.find((option) => option.key === movedTo) ??
-    options.find((option) => (search.trim() ? !option.disabled : isChosen(option))) ??
+    (search.trim() ? (pickable.find((option) => option.exact) ?? pickable[0]) : options.find(isChosen)) ??
     options[0];
   const activeKey = active?.key;
   const block = catalog.status === "ready" ? catalog.addBlock : undefined;
   const optionId = (key: string) => `${id}-option-${key}`;
   const groupId = (group: ListedGroup) => `${id}-group-${group.id}`;
 
-  // Keep the highlighted field in view below its sticky group title, scrolling the list only.
+  // Keep the highlighted field in view below its sticky group title, scrolling the list only. Offsets,
+  // because rectangles are scaled while the panel zooms open.
   useLayoutEffect(() => {
     const box = scroller.current;
     const row = box?.querySelector<HTMLElement>("[data-active]");
     if (!box || !row) return;
     const title = row.closest("[role=group]")?.parentElement?.firstElementChild as HTMLElement | null | undefined;
-    const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const top = row.offsetTop - box.offsetTop - box.scrollTop;
     const covered = title?.offsetHeight ?? 0;
     if (box.querySelector("[role=option]") === row) box.scrollTop = 0;
     else if (top < covered) box.scrollTop += top - covered;
     else if (top + row.offsetHeight > box.clientHeight) box.scrollTop += top + row.offsetHeight - box.clientHeight;
-  }, [activeKey]);
+  }, [activeKey, search]);
+
+  // The hint opens under its group's title, which can be the last line in view.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box || !hint.current || !hintOpen || firstTime) return;
+    const bottom = hint.current.offsetTop + hint.current.offsetHeight - box.offsetTop;
+    box.scrollTop = Math.max(box.scrollTop, bottom - box.clientHeight);
+  }, [hintOpen, firstTime]);
 
   const pick = (option: ListedField | undefined) => {
     if (option && !option.disabled) onPick(option.field, { adds: option.adds });
@@ -114,14 +129,16 @@ export function FieldList({
     }
   };
 
-  // Tab visits the list's buttons, then goes back to the field; without buttons it goes straight back.
+  // Tab visits the list's buttons and a foot that has more to scroll to, then goes back to the field.
   const onPanelKey = (event: KeyboardEvent) => {
     if (event.key !== "Tab" || !panel.current) return;
-    const stops = [...panel.current.querySelectorAll<HTMLElement>("input, button")];
-    if (document.activeElement !== (event.shiftKey ? stops[0] : stops[stops.length - 1])) return;
     event.preventDefault();
     event.stopPropagation();
-    onLeave();
+    const stops = [...panel.current.querySelectorAll<HTMLElement>("input, button")];
+    if (foot.current && foot.current.scrollHeight > foot.current.clientHeight) stops.push(foot.current);
+    const next = stops[stops.indexOf(document.activeElement as HTMLElement) + (event.shiftKey ? -1 : 1)];
+    if (next) next.focus();
+    else onLeave();
   };
 
   const groupTitle = (group: ListedGroup) => {
@@ -161,7 +178,7 @@ export function FieldList({
       onKeyDown={onPanelKey}
       className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface text-ink", className)}
     >
-      <div className="border-b border-line p-2.5 max-sm:pr-14">
+      <div className="shrink-0 border-b border-line p-2.5 max-sm:pr-14">
         <input
           ref={searchBox}
           type="text"
@@ -176,7 +193,7 @@ export function FieldList({
           placeholder="Find a field"
           value={search}
           onChange={(event) => {
-            setSearch(event.target.value);
+            onSearch(event.target.value);
             setMovedTo(null);
           }}
           onKeyDown={onSearchKey}
@@ -190,23 +207,22 @@ export function FieldList({
         aria-label="Fields"
         aria-owns={listing.groups.map(groupId).join(" ") || undefined}
       />
-      <div
-        ref={scroller}
-        data-testid="field-list-scroller"
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-1.5"
-      >
+      <div ref={scroller} className="min-h-24 flex-1 overflow-y-auto overflow-x-hidden pb-1.5">
         {catalog.status === "loading" ? <Line role="status">Loading fields…</Line> : null}
         {catalog.status === "failed" ? (
           <Line role="alert">
             The fields didn't load. Your strategy is unchanged.{" "}
-            <TextButton
+            <Button
+              type="button"
+              variant="link"
+              className={LINK_IN_LINE}
               onClick={() => {
                 onRetry();
                 searchBox.current?.focus();
               }}
             >
               Try again
-            </TextButton>
+            </Button>
           </Line>
         ) : null}
         {catalog.status === "ready" && options.length === 0 && search.trim() ? (
@@ -218,11 +234,13 @@ export function FieldList({
             {group.adds && block ? (
               <Line>
                 <span id={reasonId}>{BLOCK_WORDS[block]}</span>{" "}
-                <TextButton onClick={onGoToUniverse}>Go to Universe</TextButton>
+                <Button type="button" variant="link" className={LINK_IN_LINE} onClick={onGoToUniverse}>
+                  Go to Universe
+                </Button>
               </Line>
             ) : null}
             {group.adds && !block && hintOpen ? (
-              <div className="border-b border-line">
+              <div ref={hint} className="border-b border-line">
                 <Line>{ADD_HINT}</Line>
               </div>
             ) : null}
@@ -230,6 +248,8 @@ export function FieldList({
               {group.fields.map((option) => {
                 const { field } = option;
                 const highlighted = option.key === activeKey;
+                // Muted ink is too faint on the highlight.
+                const quiet = highlighted ? "text-ink opacity-75" : "text-ink-muted";
                 return (
                   // Focus stays in the search box, which handles the keys (aria-activedescendant).
                   <div
@@ -239,7 +259,9 @@ export function FieldList({
                     aria-selected={isChosen(option)}
                     aria-disabled={option.disabled || undefined}
                     aria-describedby={
-                      cn(option.adds && block && reasonId, highlighted && field.meaning && meaningId) || undefined
+                      [option.adds && block && reasonId, highlighted && field.meaning && meaningId]
+                        .filter(Boolean)
+                        .join(" ") || undefined
                     }
                     data-active={highlighted || undefined}
                     onMouseMove={() => setMovedTo(option.key)}
@@ -251,14 +273,12 @@ export function FieldList({
                     )}
                   >
                     <span className="min-w-0 flex-1 self-center [overflow-wrap:anywhere]">
-                      <span className={cn("block", option.disabled && "text-ink-muted")}>{field.title}</span>
-                      {field.computed ? (
-                        <span className="block text-xs text-ink-muted">Computed in Universe</span>
-                      ) : null}
+                      <span className={cn("block", option.disabled && quiet)}>{field.title}</span>
+                      {field.computed ? <span className={cn("block text-xs", quiet)}>Computed in Universe</span> : null}
                       {field.storedTitle ? (
-                        <span className="block text-xs text-ink-muted">{field.storedTitle}</span>
+                        <span className={cn("block text-xs", quiet)}>{field.storedTitle}</span>
                       ) : null}
-                      {option.showName ? <code className="block text-xs text-ink-muted">{field.name}</code> : null}
+                      {option.showName ? <code className={cn("block text-xs", quiet)}>{field.name}</code> : null}
                       {option.adds && field.nameTaken ? (
                         <span className="block text-xs text-ink">{NAME_TAKEN}</span>
                       ) : null}
@@ -277,9 +297,10 @@ export function FieldList({
         {listing.leftOut && fit ? <Line>{`Only fields that hold ${FIT_WORDS[fit]} fit here.`}</Line> : null}
       </div>
       <div
+        ref={foot}
         id={meaningId}
-        data-testid="field-meaning"
-        className="h-[62px] shrink-0 overflow-y-auto border-t border-line px-3 py-2 text-xs text-ink-muted"
+        tabIndex={-1}
+        className="max-h-[168px] min-h-[62px] overflow-y-auto border-t border-line px-3 py-2 text-xs text-ink-muted focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
       >
         {active?.field.meaning}
       </div>

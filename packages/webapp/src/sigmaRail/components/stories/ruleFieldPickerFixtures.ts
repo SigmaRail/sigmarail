@@ -96,6 +96,13 @@ export const OTHERS: FieldGroup[] = [
   },
 ];
 
+/** The longest meaning a stored field or a slot value has today. */
+export const LONG_MEANING = value(
+  "acct.loss_streak",
+  "Losing trades in a row",
+  "Closed trades in a row, across all symbols and counting back from the latest, that lost money after fees. A trade runs from the buy that opens a position to the sale that leaves it flat. One that breaks even or gains resets it to 0. After a trade whose result is unknown, because its fills don't all explain it, the streak is unknown, so a rule on it holds back, until a later trade breaks even or gains and resets it to 0; a loss in between doesn't make it known. 0 before any trade closes. Not the trades table's count, which closes a trade at every sale."
+);
+
 export const ADD: PickableField[] = [
   SMA50,
   stored("sma150d", "150-day simple moving average (price)", "The average closing price of the last 150 sessions."),
@@ -150,6 +157,11 @@ export const SHORT: ReadyCatalog = {
 export const WITH_COMPUTED: ReadyCatalog = {
   ...READY,
   universe: [RENAMED, COMPUTED, CLOSE, ADV20],
+};
+
+export const WITH_LONG_MEANING: ReadyCatalog = {
+  ...READY,
+  others: [...OTHERS, { id: "acct", title: "Account", fields: [LONG_MEANING] }],
 };
 
 /** The author's `close` holds a formula, so the stored closing price can't be added. */

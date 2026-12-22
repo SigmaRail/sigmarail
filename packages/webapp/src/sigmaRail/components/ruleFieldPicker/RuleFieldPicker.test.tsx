@@ -1,8 +1,10 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { RuleFieldPickerExample } from "../stories/RuleFieldPickerExample";
 import {
+  ADD,
+  CLOSE,
   CLOSE_TAKEN,
   FULL,
   LOOK_BACK_PROBLEM,
@@ -10,6 +12,7 @@ import {
   READY,
   ROE,
   RS_RATING,
+  SMA50,
 } from "../stories/ruleFieldPickerFixtures";
 import { RuleFieldPicker, type RuleFieldPickerProps } from "./RuleFieldPicker";
 
@@ -40,6 +43,8 @@ const setWidth = (width: number) => {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
 };
 beforeEach(() => setWidth(1440));
+/** Closing gives the focus back a moment later. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 describe("picking", () => {
   it("picks a returned field without adding it, and closes", async () => {
@@ -79,6 +84,31 @@ describe("picking", () => {
     await user.click(screen.getByRole("button", { name: "Go to Universe" }));
     expect(onGoToUniverse).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("combobox")).toBeNull();
+    // The person is on the way to Universe, so the field doesn't pull the focus back.
+    await settle();
+    expect(closedField()).not.toHaveFocus();
+  });
+
+  it("marks only the field the rule reads as chosen, wherever the highlight is", async () => {
+    const { user } = setup({ chosen: CLOSE, defaultOpen: true });
+    await user.type(searchBox(), "{Home}");
+    expect(highlighted()).not.toBe("Closing price (price)");
+    const marked = screen.getAllByRole("option").filter((option) => option.getAttribute("aria-selected") === "true");
+    expect(marked.map((option) => option.textContent)).toEqual(["Closing price (price)✓"]);
+  });
+
+  it("shows what the highlighted field means at the foot, and reads it with the field", async () => {
+    const { user } = setup({ catalog: FULL, chosen: RS_RATING, defaultOpen: true });
+    const meaning = "How the stock's price performance ranks against all others. 99 is the strongest.";
+    expect(screen.getByText(meaning)).toBeVisible();
+    expect(screen.getByRole("option", { selected: true })).toHaveAccessibleDescription(meaning);
+    await user.type(searchBox(), "{End}");
+    expect(screen.queryByText(meaning)).toBeNull();
+    await user.type(searchBox(), "return on equity");
+    expect(screen.queryByText(meaning)).toBeNull();
+    expect(screen.getByRole("option")).toHaveAccessibleDescription(
+      "Your Universe already returns 200 fields, the most it can. Remove one to add another. Net income divided by shareholders' equity."
+    );
   });
 });
 
@@ -109,6 +139,26 @@ describe("searching", () => {
     expect(highlighted()).toBe("Range B");
   });
 
+  it("picks the exact name with Enter, though a longer name comes first in the Universe", async () => {
+    const slope = ADD.filter(({ name }) => name === "sma50d_slope_20d");
+    const { user, onPick } = setup({
+      catalog: { ...READY, universe: slope, add: ADD.filter((field) => !slope.includes(field)) },
+      defaultOpen: true,
+    });
+    await user.type(searchBox(), " SMA50d ");
+    expect(optionTitles()[0]).toBe("50-day moving average change over 20 sessions (fraction)");
+    expect(highlighted()).toBe(SMA50_TITLE);
+    await user.keyboard("{Enter}");
+    expect(onPick.mock.calls).toEqual([[SMA50, { adds: true }]]);
+  });
+
+  it("passes over an exact name that can't be picked", () => {
+    const add = [{ ...CLOSE, nameTaken: true }, SMA50];
+    setup({ catalog: { ...READY, universe: [RS_RATING], add }, initialSearch: "close", defaultOpen: true });
+    expect(optionTitles()).toEqual(["VIX close", "Closing price (price)"]);
+    expect(highlighted()).toBe("VIX close");
+  });
+
   it("says when nothing matches", async () => {
     const { user } = setup({ defaultOpen: true });
     await user.type(searchBox(), "zebra");
@@ -116,10 +166,17 @@ describe("searching", () => {
     expect(screen.queryAllByRole("option")).toEqual([]);
   });
 
-  it("says which kind of value fits", () => {
-    setup({ defaultOpen: true });
-    expect(screen.getByText("Only fields that hold a number fit here.")).toBeVisible();
+  it("says which kind of value fits, unless the search has nothing to do with a field left out", async () => {
+    const { user } = setup({ defaultOpen: true });
+    const kind = "Only fields that hold a number fit here.";
+    expect(screen.getByText(kind)).toBeVisible();
     expect(screen.queryByRole("option", { name: /^Sector/ })).toBeNull();
+    await user.type(searchBox(), "zebra");
+    expect(screen.queryByText(kind)).toBeNull();
+    await user.clear(searchBox());
+    await user.type(searchBox(), "sector");
+    expect(screen.getByText('No field matches "sector".')).toBeVisible();
+    expect(screen.getByText(kind)).toBeVisible();
   });
 });
 
@@ -178,6 +235,30 @@ describe("the keyboard", () => {
     expect(closedField()).toHaveFocus();
   });
 
+  it("leaves with Shift+Tab from the search box, back to the field", async () => {
+    const { user } = setup();
+    await user.click(closedField());
+    await user.tab({ shift: true });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(closedField()).toHaveFocus();
+  });
+
+  it("reaches a meaning too long for the foot with Tab, so the arrows scroll it", async () => {
+    const { user } = setup({ firstTime: true, chosen: RS_RATING });
+    await user.click(closedField());
+    const foot = screen.getByText(/^How the stock's price performance ranks/);
+    Object.defineProperty(foot, "clientHeight", { value: 168 });
+    Object.defineProperty(foot, "scrollHeight", { value: 200 });
+    await user.tab();
+    expect(foot).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(searchBox()).toHaveFocus();
+    await user.tab();
+    await user.tab();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(closedField()).toHaveFocus();
+  });
+
   it("reaches the list's button with Tab first, which brings the hint back", async () => {
     const { user } = setup();
     await user.click(closedField());
@@ -191,6 +272,48 @@ describe("the keyboard", () => {
 });
 
 describe("a phone", () => {
+  it("picks from the sheet, back to the field", async () => {
+    setWidth(390);
+    const { user, onPick } = setup();
+    await user.click(closedField());
+    await user.click(screen.getByRole("option", { name: SMA50_TITLE }));
+    expect(onPick.mock.calls).toEqual([[SMA50, { adds: true }]]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await settle();
+    expect(closedField()).toHaveFocus();
+  });
+
+  it("goes to Universe from the sheet, the focus not pulled back", async () => {
+    setWidth(390);
+    const { user, onGoToUniverse } = setup({ catalog: NO_SCREEN });
+    await user.click(closedField());
+    await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+    expect(onGoToUniverse).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await settle();
+    expect(closedField()).not.toHaveFocus();
+  });
+
+  it("keeps the search when the window crosses into a phone's width and back", async () => {
+    const { user } = setup();
+    await user.click(closedField());
+    await user.keyboard("equity");
+    for (const [width, sheet] of [
+      [600, true],
+      [1024, false],
+    ] as const) {
+      setWidth(width);
+      fireEvent(window, new Event("resize"));
+      await settle();
+      expect(screen.getByRole("dialog", { name: "Find a field" }).classList.contains("bottom-0")).toBe(sheet);
+      expect(searchBox()).toHaveValue("equity");
+      expect(searchBox()).toHaveFocus();
+    }
+    await user.keyboard("{Escape}");
+    await user.click(closedField());
+    expect(searchBox()).toHaveValue("");
+  });
+
   it("opens as a dialog that Escape closes, back to the field", async () => {
     setWidth(390);
     const { user } = setup();
