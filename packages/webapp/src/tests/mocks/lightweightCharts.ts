@@ -6,6 +6,9 @@ type Point = { time: string; value: number };
 /** Every series added since the test emptied it, with the data it was last given. */
 export const mockSeries: { title?: string; data: Point[] }[] = [];
 
+/** The options each chart was made with, newest last. */
+export const mockChartOptions: { timeScale?: { minBarSpacing?: number } }[] = [];
+
 export const mockTimeScale = {
   fitContent: jest.fn(),
   setVisibleRange: jest.fn(),
@@ -16,7 +19,7 @@ export const mockTimeScale = {
 
 const pane = { setStretchFactor: jest.fn(), getHeight: () => 100, getStretchFactor: () => 1, getHTMLElement: () => null };
 
-export const createChart = () => ({
+const chart = {
   addSeries: (_type: unknown, options: { title?: string }) => {
     const series: (typeof mockSeries)[number] = { title: options.title, data: [] };
     mockSeries.push(series);
@@ -30,7 +33,11 @@ export const createChart = () => ({
   subscribeClick: jest.fn(),
   applyOptions: jest.fn(),
   remove: jest.fn(),
-});
+};
+export const createChart = (_container: unknown, options: (typeof mockChartOptions)[number]) => {
+  mockChartOptions.push(options);
+  return chart;
+};
 export const createSeriesMarkers = jest.fn();
 export const ColorType = {};
 export const CrosshairMode = {};

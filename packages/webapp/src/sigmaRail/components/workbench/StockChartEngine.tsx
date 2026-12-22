@@ -908,6 +908,9 @@ export function StockChartEngine({
         secondsVisible: false,
         rightOffset: 0,
         barSpacing: 8,
+        // The library stops at half a pixel a bar, about 5 years on this page. A framed chart's ALL
+        // is every bar, so it goes as close as fits them all in 150 pixels, less than a phone's chart.
+        minBarSpacing: framed ? Math.min(0.5, 150 / bars.length) : 0.5,
         // When the caller sets the dates, a resize (a phone's width settling) keeps them.
         lockVisibleTimeRangeOnResize: Boolean(visibleRangeRef.current),
       },

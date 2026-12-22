@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactElement } from "react";
 
 import { resizeAll, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
-import { mockSeries, mockTimeScale } from "../../../tests/mocks/lightweightCharts";
+import { mockChartOptions, mockSeries, mockTimeScale } from "../../../tests/mocks/lightweightCharts";
 import { fetchChartPreferences, saveChartPreferences } from "../../api/preferences";
 import { DEFAULTS } from "../../lib/chartSettings";
 import type { ChartCandlePoint } from "../../types";
@@ -204,7 +204,7 @@ test("a drag on the price axis leaves a framed chart's dates as they were", asyn
 
 test("a framed chart nobody moved shows the whole range again, also when it is drawn again", async () => {
   const { rerender } = await openPage();
-  // A phone too narrow for every bar draws fewer of them.
+  // The library reports a range that nobody set by hand.
   drawn({ from: 5, to: 12 });
   expect(shownAt(900)).toEqual(FIVE_YEARS);
   drawn({ from: 5, to: 12 });
@@ -300,6 +300,21 @@ test("earlier prices leave a view set by hand on the same dates", async () => {
   // Nobody has moved the chart since this choice, so it shows every bar: 10 of them, with 5 of room.
   await choose("ALL");
   expect(shownAt(700)).toEqual({ from: 0, to: 14 });
+});
+
+test("a framed chart can draw its bars close enough to show every one of them on a phone", async () => {
+  const days = (count: number) => Array.from({ length: count }, (_, at) => ({ ...candles[0], time: new Date(Date.UTC(2000, 0, 1 + at)).toISOString().slice(0, 10) }));
+  const closest = async (props: Partial<Parameters<typeof StockChartEngine>[0]>) => {
+    const { unmount } = render(chart(props));
+    await settled();
+    unmount();
+    return mockChartOptions.at(-1)?.timeScale?.minBarSpacing;
+  };
+  // 150 pixels over 7,500 bars and over 1,250 bars; the library's own half pixel is enough for 200.
+  expect(await closest({ frame: FRAME, candles: days(7500) })).toBe(0.02);
+  expect(await closest({ frame: FRAME, candles: days(1250) })).toBe(0.12);
+  expect(await closest({ frame: FRAME, candles: days(200) })).toBe(0.5);
+  expect(await closest({ candles: days(1250) })).toBe(0.5);
 });
 
 test("the page's notice lies over the chart, and the chart keeps its bars", async () => {
