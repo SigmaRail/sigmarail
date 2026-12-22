@@ -22,6 +22,8 @@ dns.setDefaultResultOrder('verbatim');
 
 export default defineConfig(({ mode }): UserConfig => {
   const env = loadEnv(mode, process.cwd());
+  // The backend that /api goes to; the frontend-dev container sets the Compose address.
+  const apiProxyTarget = process.env.SIGMARAIL_API_PROXY_TARGET || 'http://localhost:5001';
   const git = (args: string[]) => {
     try { return execFileSync('git', args, { cwd: __dirname, encoding: 'utf8' }).trim(); }
     catch { return 'unknown'; }
@@ -29,7 +31,7 @@ export default defineConfig(({ mode }): UserConfig => {
   const buildIdentity = {
     revision: env.SIGMARAIL_BUILD_REVISION || git(['rev-parse', 'HEAD']),
     branch: env.SIGMARAIL_BUILD_BRANCH || git(['branch', '--show-current']),
-    source_tree: env.SIGMARAIL_BUILD_TREE || git(['rev-parse', '--show-toplevel']),
+    source_tree: env.SIGMARAIL_BUILD_TREE || process.env.SIGMARAIL_BUILD_TREE || git(['rev-parse', '--show-toplevel']),
   };
   // The running build's identity, at /runtime/identity on the dev server and on preview (#734):
   // Studio's top bar reads it on every page load, so it never blocks the server (no execFileSync).
@@ -109,14 +111,14 @@ export default defineConfig(({ mode }): UserConfig => {
       },
       proxy: {
         '/api': {
-          target: 'http://localhost:5001',
+          target: apiProxyTarget,
           changeOrigin: true,
           ws: true,
           cookieDomainRewrite: 'localhost',
           secure: false,
         },
         '/static/graphene_django': {
-          target: 'http://localhost:5001',
+          target: apiProxyTarget,
           changeOrigin: true,
         },
       },
