@@ -524,3 +524,31 @@ test.each([
     window.innerHeight = inner;
   }
 });
+
+test.each<[string, () => void]>([
+  ["its X", () => fireEvent.click(screen.getByRole("button", { name: "Expand" }))],
+  ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+])("Expand fits the chart below the page's header, and closing it with %s goes back to where the page was", (_name, close) => {
+  jest.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(812);
+  const { container } = open(pages.fullData, 375);
+  // The page scrolls inside the app, and one with only the chart on it has less to scroll: the browser moves it up.
+  let scrolled = 120;
+  container.style.overflowY = "auto";
+  Object.defineProperty(container, "scrollTop", {
+    get: () => (scrolled = Math.min(scrolled, screen.queryByRole("region", { name: "Returns" }) ? 1666 : 52)),
+    set: (to: number) => (scrolled = to),
+  });
+  // Not scrolled, the expanded panel is 92 px down: headers of 76 px, then the page's 16 px of padding.
+  jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(() => ({ width: 375, height: 500, top: 92 - container.scrollTop }) as DOMRect);
+
+  fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+  // 812 px less the 92 above the panel, its controls (65) and the padding below it (16).
+  expect((screen.getByTestId("stock-chart-engine").lastElementChild!.lastElementChild as HTMLElement).style.height).toBe("639px");
+  expect(container.scrollTop).toBe(0);
+
+  close();
+  expect(screen.getByRole("region", { name: "Returns" })).toBeInTheDocument();
+  expect(container.scrollTop).toBe(120);
+});

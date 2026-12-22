@@ -430,11 +430,22 @@ function ChartPanel({
   const panel = useRef<HTMLElement>(null);
   const windowHeight = useWindowHeight();
   const [top, setTop] = useState(0);
-  // Expanded, the chart runs from where the content area starts to the bottom of the window.
+  const scrolledTo = useRef<number | null>(null);
+  const expand = () => {
+    // Read before expanding: the page is then shorter, and the browser moves it up.
+    if (panel.current) scrolledTo.current = scrollerOf(panel.current).scrollTop;
+    onExpand(true);
+  };
+  useLayoutEffect(() => {
+    if (!panel.current || scrolledTo.current === null) return;
+    const scroller = scrollerOf(panel.current);
+    scroller.scrollTop = expanded ? 0 : scrolledTo.current;
+    if (!expanded) scrolledTo.current = null;
+  }, [expanded]);
+  // Expanded, the chart runs from its place on the unscrolled page, below the app's headers, to the bottom of the window.
   useLayoutEffect(() => {
     if (!expanded || !panel.current) return;
-    panel.current.scrollIntoView?.({ block: "nearest" });
-    setTop(Math.max(0, panel.current.getBoundingClientRect().top));
+    setTop(panel.current.getBoundingClientRect().top + scrollerOf(panel.current).scrollTop);
   }, [expanded, windowHeight]);
   useEffect(() => {
     if (!expanded) return;
@@ -475,7 +486,7 @@ function ChartPanel({
                 size="sm"
                 aria-pressed={expanded}
                 aria-label={words.CHART.expand}
-                onClick={() => onExpand(!expanded)}
+                onClick={() => (expanded ? onExpand(false) : expand())}
                 className={cn("ml-auto h-11 gap-1.5 text-xs", expanded || narrow ? "w-11 px-0" : "px-3")}
               >
                 {expanded ? (
@@ -506,6 +517,14 @@ function ChartPanel({
       )}
     </section>
   );
+}
+
+/** What scrolls the page: the app's content area, or the window where nothing around the page scrolls. */
+function scrollerOf(node: HTMLElement): Element {
+  for (let around = node.parentElement; around; around = around.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(around).overflowY)) return around;
+  }
+  return document.scrollingElement ?? document.documentElement;
 }
 
 function useSize(node: HTMLElement | null, side: "width" | "height"): number {
