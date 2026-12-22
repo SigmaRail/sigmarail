@@ -48,6 +48,7 @@ class StoreResult:
     written: bool
     diagnostics: list[dict[str, Any]]
     rules: dict[str, str]
+    requirements: list[dict[str, Any]]
     touched: tuple[str, ...] | None = None
 
     @property
@@ -61,6 +62,7 @@ class StoreResult:
             "diagnostics": self.diagnostics,
             "runnable": self.runnable,
             "rules": self.rules,
+            "requirements": self.requirements,
             "last_saved": last_saved(self.reference),
         }
         if self.touched is not None:
@@ -114,8 +116,8 @@ def document_diagnostics(document: Any) -> list[dict[str, Any]]:
 
 
 def validate_document(document: Any) -> dict[str, Any]:
-    """Validate without saving (ADR 0038): Save's diagnostics, ``runnable``, and rule and expression
-    descriptions. Shared by Studio's validate endpoint and the MCP's validate query."""
+    """Validate without saving (ADR 0038): Save's diagnostics, ``runnable``, requirements (ADR 0086),
+    and rule and expression descriptions. Shared by Studio's validate endpoint and the MCP's validate query."""
     diagnostics = document_diagnostics(document)
     describable = is_v3_document(document) and not any(d["code"] == "invalid_outline" for d in diagnostics)
     return {
@@ -123,6 +125,7 @@ def validate_document(document: Any) -> dict[str, Any]:
         "runnable": not diagnostics,
         "rules": describe_rules(document) if describable else {},
         "expressions": describe_expressions(document) if describable else {},
+        "requirements": document_requirements(document) if describable else [],
     }
 
 
@@ -136,6 +139,13 @@ def describe_expressions(document: dict[str, Any]) -> dict[str, str]:
     from sigmarail_spec.edits import describe_expressions as describe
 
     return describe(document)
+
+
+def document_requirements(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """Whether the document meets each coverage requirement; never part of ``runnable`` (ADR 0086 rule 3)."""
+    from sigmarail_spec.edits import requirements
+
+    return requirements(document)
 
 
 def last_saved(reference: WorkspaceStrategyReference) -> dict[str, Any] | None:
@@ -304,7 +314,8 @@ def save_document(workspace, user, ir_id: str, title: str, document: Any, expect
                          current_hash=current_hash(existing) if same_workspace else None) from exc
     if written:
         _register_revision(reference, *previous)
-    return StoreResult(reference, created, written, document_diagnostics(document), describe_rules(document))
+    return StoreResult(reference, created, written, document_diagnostics(document), describe_rules(document),
+                       document_requirements(document))
 
 
 def edit_document(workspace, user, ir_id: str, expected_hash: str | None, operations: Any,
@@ -334,7 +345,7 @@ def edit_document(workspace, user, ir_id: str, expected_hash: str | None, operat
         _register_revision(reference, *previous)
     document = reference.spec
     return StoreResult(reference, False, written, document_diagnostics(document), describe_rules(document),
-                       touched=tuple(sorted(result.touched)))
+                       document_requirements(document), touched=tuple(sorted(result.touched)))
 
 
 def _register_revision(reference: WorkspaceStrategyReference, previous_document: Any, previous_hash: str) -> None:
