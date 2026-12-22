@@ -10,7 +10,7 @@
     },
     {
       "id": "liquid-rs-leaders",
-      "description": "Holds up to 10 common stocks, bought above their 200-day average, from the 100 with the highest relative strength (RS) rating among those priced at $10 or more, heavily traded and rated 80 or more, and sells a stock when it leaves that group."
+      "description": "Holds up to 10 common stocks, bought above their 200-day average with a relative strength (RS) rating of 80 or more, from those priced at $10 or more and heavily traded, and sells one when it leaves that group or its rating falls below 70."
     },
     {
       "id": "pullback-in-uptrend",

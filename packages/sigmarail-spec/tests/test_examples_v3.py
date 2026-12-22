@@ -91,6 +91,31 @@ def test_liquid_rs_leaders_capabilities():
     assert doc["risk"] == {"mode": "none"}
 
 
+def test_liquid_rs_leaders_never_sells_at_a_rating_it_buys():
+    """No allowed pair of values has the sell number above the buy number (#1356)."""
+    params = load("liquid-rs-leaders")["params"]
+    assert params["min_rs"] == {"type": "number", "value": 80, "min": 75, "max": 95}
+    assert params["exit_rs"] == {"type": "number", "value": 70, "min": 50, "max": 75}
+
+
+def test_liquid_rs_leaders_universe_floor_is_not_above_the_lowest_sell_number():
+    """The floor keeps the run's record small; it must never sell what ``exit_rs`` would keep (#1356)."""
+    doc = load("liquid-rs-leaders")
+    query = doc["universe"]["query"]
+    liquid, floor = query["where"]["items"]
+    assert query["where"]["type"] == "all"
+    assert liquid == {"type": "ref", "ns": "def", "field": "liquid"}
+    assert floor == {"type": "gte", "left": {"type": "ref", "ns": "row", "field": "rs_rating"},
+                     "right": {"type": "lit", "value": 50}}
+    assert floor["right"]["value"] <= doc["params"]["exit_rs"]["min"]
+    assert "limit" not in query
+
+
+def test_liquid_rs_leaders_minimum_dollar_volume():
+    assert load("liquid-rs-leaders")["params"]["min_dollar_volume"] == {
+        "type": "number", "value": 50_000_000, "min": 5_000_000, "max": 100_000_000}
+
+
 def test_trend_template_breakout_capabilities():
     doc = load("trend-template-breakout")
     assert {"target_quantity", "set_stop", "exit_fraction", "cooldown"} <= actions(doc)
