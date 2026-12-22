@@ -12,7 +12,7 @@ from sigmarail_spec.document import document_hash, load_document, parse_document
 from sigmarail_spec.edits import apply, blank_document, check_outline, diagnose
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json"))
+EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json") if p.stem != "manifest")
 
 
 def example(name: str) -> dict[str, Any]:

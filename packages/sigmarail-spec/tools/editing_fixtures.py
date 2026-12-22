@@ -128,7 +128,7 @@ def merge_cases() -> dict[str, dict[str, Any]]:
 
 
 def fixtures() -> dict[str, Any]:
-    names = sorted(p.stem for p in EXAMPLES.glob("*.json"))
+    names = sorted(p.stem for p in EXAMPLES.glob("*.json") if p.stem != "manifest")
     files: dict[str, Any] = {}
     for name in names:
         doc = example(name)
