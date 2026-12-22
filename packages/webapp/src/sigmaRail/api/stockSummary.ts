@@ -4,7 +4,7 @@
  */
 
 import { gql, type SigmaRailStockPageQuery } from "@sb/webapp-api-client/graphql";
-import { print, type DocumentNode } from "graphql";
+import { print, type DocumentNode } from "graphql/language";
 
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
