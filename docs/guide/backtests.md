@@ -23,18 +23,21 @@ The **New backtest** form asks for:
 - **Trading costs**: a commission per share, a minimum commission per order, and slippage in
   basis points (5 bps is 0.05%). Every cost is required: enter 0 to leave one out.
 
-If the strategy has been run before, the form fills in that run's settings, and says so. Change
-what you need, then press **Queue backtest**. The run waits its turn, then runs. **Explain this
-form** opens the Learn panel on the form.
+The form opens with the latest 252 trading days that have data (about a year), $100,000 and SPY. The
+costs start empty; the grey numbers in their boxes are examples, not defaults. If the strategy has
+been run before, the form fills in that run's settings instead, and says so. Change what you need,
+then press **Queue backtest**. The run waits its turn, then runs. **Explain this form** opens the
+Learn panel on the form.
 
 The [glossary](glossary.md#run_backtest) has the same steps in short form.
 
 ## Find a run
 
 The **Runs** page lists every backtest, newest first. Each card shows the strategy's name, the
-period, whether it traded at the open or the close, and its total return, Sharpe ratio and
-maximum drawdown. **⚠ older version** on a card means the strategy has been saved again since
-that run, so the run doesn't show what the strategy does now.
+period, whether it traded at the open or the close, and its total return, Sharpe ratio (the return
+compared with how much it swings from day to day) and maximum drawdown. **⚠ older version** on a
+card means the strategy has been saved again since that run, so the run doesn't show what the
+strategy does now.
 
 To narrow the list, search by strategy name or run ID, pick one strategy, or show only runs that
 are done, still running or failed. **More filters** narrows it by Sharpe ratio, total return or
@@ -146,9 +149,29 @@ It can't show what the market will do next, and its fills are a model:
   explains the difference.
 - Slippage is the fixed amount you entered, on every fill.
 
-A good backtest is also not enough to trade a strategy on paper. [Promotion to
-paper](glossary.md#promotion) needs Risk to sign off the version's limits before its run is made,
-and the Validator to accept the version. A run made before Risk's sign-off doesn't count: run a new
-backtest once Risk has signed off.
+### Before you believe a good result
+
+- **How many trades made it?** Open **Trades**. If two or three trades made most of the profit,
+  you have learned about those trades, not about the rules.
+- **How many versions did you try?** Try 20 versions and the best will look good partly by luck.
+  Keep count, and set aside a period you don't look at until you have finished choosing.
+- **What did the benchmark do?** A gain of 12% in a year when the benchmark gained 20% is a poor
+  result with more work.
+- **Would another start date change the answer?** Run the same version over a period with a bad
+  market in it.
+- **Did you enter real costs?** Commission and slippage are the numbers you typed. At 0, every
+  trade is free, which flatters a strategy that trades often.
+- **Does a rule read a stock's sector, industry, exchange or type, or its industry's rank?** Those
+  labels were recorded daily only from December 2026. Before that, a backtest may use a label the
+  stock didn't have yet. Today's ticker list also decides which stocks a past day includes, which
+  rarely matters.
+
+### From a good result to paper
+
+A good backtest is not enough to trade a strategy on paper. [Promotion to
+paper](glossary.md#promotion) also needs two reviews of that exact version: Risk's sign-off on its
+limits, before the run is made, and the Validator's accept. A run made before Risk's sign-off doesn't
+count, so run a new backtest after it. [Getting started](getting-started.md#4-run-it-on-paper)
+explains both reviews, and what they mean when you work alone.
 
 Next: [Paper trading](paper-trading.md).
