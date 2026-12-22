@@ -124,9 +124,6 @@ interface StockChartEngineProps {
   revealFuture: boolean;
   onToggleRevealFuture?: (reveal: boolean) => void;
   customGrowthRate?: number | null;
-  hasMoreHistory?: boolean;
-  isLoadingMoreHistory?: boolean;
-  onLoadMoreHistory?: () => Promise<void> | void;
   className?: string;
 }
 
@@ -345,9 +342,6 @@ export function StockChartEngine({
   revealFuture,
   onToggleRevealFuture,
   customGrowthRate,
-  hasMoreHistory = false,
-  isLoadingMoreHistory = false,
-  onLoadMoreHistory,
   className,
 }: StockChartEngineProps) {
   const { theme } = useTheme();
@@ -1522,17 +1516,11 @@ export function StockChartEngine({
       }
     });
 
-    // 10. Load more only after the user pans past the left edge (from < 0).
-    // from <= 10 fired on ALL/6Y fit, which requested unbounded 10k-day history
-    // and blocked Django's single-threaded runserver so the page looked hung.
     // 10. Track visible logical range so user's zoom & pan position are preserved across data updates
     chart.timeScale().subscribeVisibleLogicalRangeChange((logicalRange) => {
       if (!logicalRange) return;
       // The library also reports the ranges the chart sets itself, and those a new width leaves.
       if (!framed || handledRef.current) lastLogicalRangeRef.current = logicalRange;
-      if (logicalRange.from < 0 && hasMoreHistory && !isLoadingMoreHistory) {
-        onLoadMoreHistory?.();
-      }
     });
 
     const barsBefore = framed ? bars.findIndex((bar) => bar.time === firstBarRef.current) : 0;
@@ -1684,15 +1672,9 @@ export function StockChartEngine({
     if (chartApiRef.current) applyVisibleRange(chartApiRef.current, visibleRange);
   }, [visibleRange?.from, visibleRange?.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Handle range preset selection with on-demand historical loading
-  const handleRangePreset = async (r: ChartRangePreset) => {
+  const handleRangePreset = (r: ChartRangePreset) => {
     patchActiveBag({ range: r });
     lastLogicalRangeRef.current = null; // Clear preserved zoom so requested preset takes effect
-    if ((r === "ALL" || r === "5Y") && hasMoreHistory && !isLoadingMoreHistory) {
-      if (onLoadMoreHistory) {
-        await onLoadMoreHistory();
-      }
-    }
     if (chartApiRef.current) {
       applyRangeToChart(chartApiRef.current, r, processedCandles);
     }
@@ -1703,7 +1685,7 @@ export function StockChartEngine({
     if (!framed || range !== activeRange) return {};
     const choose = (event: SyntheticEvent) => {
       if (event.defaultPrevented) return;
-      void handleRangePreset(range);
+      handleRangePreset(range);
       frame?.onRange?.(range);
     };
     return {
@@ -1809,11 +1791,8 @@ export function StockChartEngine({
             {isLogScale ? "LOG" : "LIN"}
           </Button>}
 
-          {/* Range Jump Selector & Lazy Loading Indicator */}
+          {/* Range Jump Selector */}
           <div className="flex items-center gap-2">
-            {isLoadingMoreHistory && (
-              <span role="status" className="font-mono text-[10px] text-ink-muted">Loading earlier prices…</span>
-            )}
             {visibleRange ? null : (
             <Select value={activeRange} onValueChange={(value) => handleRangePreset(value as ChartRangePreset)}>
               <SelectTrigger aria-label="Chart range" className={cn(controlHeight, frame?.tight ? "w-14" : "w-[5.5rem]", "px-2 text-xs")}>

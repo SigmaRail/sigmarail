@@ -73,13 +73,13 @@ const BacktestView = lazy(() => loadBacktestView().then(({ BacktestView }) => ({
 /** Views that share one lazy component; switching between them keeps its state. */
 const BACKTEST_VIEW_TABS = new Set<WorkbenchTab>(["compose", "runs", "optimize", "deploy"]);
 // Tabs that open on a market date: with none in the address, the latest loaded session.
-const DATED_TABS = new Set<WorkbenchTab>(["screens", "charts", "market"]);
+const DATED_TABS = new Set<WorkbenchTab>(["screens", "market"]);
 
 const MarketView = lazy(() => import("./components/workbench/MarketView").then(({ MarketView }) => ({ default: MarketView })));
 const MonitorView = lazy(() => import("./components/MonitorView").then(({ MonitorView }) => ({ default: MonitorView })));
 const ScreenerStudioModal = lazy(() => import("./components/workbench/ScreenerStudioModal").then(({ ScreenerStudioModal }) => ({ default: ScreenerStudioModal })));
 const ScreensView = lazy(() => import("./components/workbench/ScreensView").then(({ ScreensView }) => ({ default: ScreensView })));
-const ChartsView = lazy(() => import("./components/workbench/ChartsView").then(({ ChartsView }) => ({ default: ChartsView })));
+const StockPage = lazy(() => import("./components/stockSnapshot/StockPage").then(({ StockPage }) => ({ default: StockPage })));
 const WatchlistsView = lazy(() => import("./components/workbench/WatchlistsView").then(({ WatchlistsView }) => ({ default: WatchlistsView })));
 
 const queryClient = new QueryClient({
@@ -1198,11 +1198,12 @@ function SigmaRailAppContent() {
           }}
         />
       ) : activeTab === "charts" ? (
-        <ChartsView
-          initialTicker={selectedChartTicker || "UBER"}
-          initialAsOfDate={asOf}
-          onSelectTicker={(t) => navigate(withLocalePath(generateLocalePath, stockPath(t)))}
-          onSelectDate={(d) => setAsOf(d)}
+        <StockPage
+          ticker={stock.ticker || selectedChartTicker || "UBER"}
+          // A plain address means this stock's own latest session, which can be before the latest loaded one.
+          date={asOf && asOf !== defaultAsOf ? asOf : null}
+          onTicker={(t) => navigate(withLocalePath(generateLocalePath, stockPath(t)))}
+          onDate={(d) => setAsOf(d)}
         />
       ) : activeTab === "watchlists" ? (
         <WatchlistsView
