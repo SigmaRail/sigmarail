@@ -12,9 +12,9 @@ and loading its data are covered in the [README](../../README.md#get-started).
 Studio's menu runs down the left side, grouped by what you are doing:
 
 - **Research:** Screener, Charts, Watchlists and Market.
-- **Build and test:** Strategies, Runs and Optimize, which backtests one strategy with
-  many parameter values and compares the results.
-- **Trade on paper:** Deploy and Monitor.
+- **Backtests:** Strategies, Runs and Optimize, which backtests one strategy with many parameter
+  values and compares the results.
+- **Paper Trading:** Deploy and Monitor.
 
 **Learn**, at the top right of every page, explains what each part of the page you are on
 means. Open it whenever a number or a word is unfamiliar; the [glossary](glossary.md) has the

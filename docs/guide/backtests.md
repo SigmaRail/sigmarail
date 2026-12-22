@@ -72,17 +72,30 @@ example "Returned −2.8% against −3.5% for SPY over the same sessions (+0.8 p
 A line under the tiles repeats the run's settings: period, starting equity, costs and benchmark.
 
 Further down, **Benchmark comparison & active risk** charts the growth of $100 in the strategy and
-the benchmark, with beta, correlation, up- and down-market capture, alpha and information ratio.
-You can add other benchmarks to the chart. **Drawdowns and recoveries** lists the worst falls,
-when each started, bottomed and recovered, and whether it is still going. **Where the result
-comes from** shows, per session on average, how many stocks each step of the strategy passed
-along: rows the Universe read, its members, the Alpha picks, the targets and the positions held.
+the benchmark. You can add other benchmarks to the chart. Beside correlation and up- and down-market
+capture, it shows three measures worked out from daily returns:
+
+- **Beta**: how much the strategy tended to move when the benchmark moved 1%. A beta of 0.5 means
+  about half as much.
+- **Alpha (annualised)**: the average daily return above the benchmark's, multiplied by 252 trading
+  days. It isn't adjusted for beta, and on a short run it is large and unstable. It has nothing to
+  do with the Alpha step, which picks stocks.
+- **Information ratio**: that alpha divided by how far the strategy's daily returns typically differ
+  from the benchmark's, scaled to a year. Higher means the lead over the benchmark was steadier.
+
+**Drawdowns and recoveries** lists the worst falls, when each started, bottomed and recovered, and
+whether it is still going. **Where the result comes from** shows, per session on average, how many
+stocks each step of the strategy passed along: rows the Universe read, its members, the Alpha picks,
+the targets and the positions held.
 
 ### Trades
 
 The **Trades** tab measures the closed trades: expectancy, average win and loss, largest win and
-loss, average time held, the longest winning and losing streaks, and how far trades went against
-you and for you while they were open. A chart plots each trade's worst point against its best.
+loss, average time held, the longest winning and losing streaks, and how far trades went against you
+and for you while they were open. Expectancy is what each closing sale earned on average, after
+fees, as a multiple of the average losing sale: +0.20 means a fifth of an average loss gained per
+sale, and below zero means the sales lost money on average. A chart plots each trade's worst point
+against its best.
 
 The trades table lists each closed trade with its entry and exit, profit or loss, return, worst
 and best while open, and days held. Filter it to wins or losses, or switch to the lots still open
@@ -125,10 +138,15 @@ by](glossary.md#stopped_by), and the later rules that were [also true](glossary.
 
 ## Compare runs
 
-On the **Runs** page, tick **Select for comparison** on two or more runs, then press
-**Compare**. The comparison charts each run's equity from the same start and lists their results
-side by side: total and annual return, Sharpe and Sortino ratios, maximum drawdown, win rate,
-profit factor, trades, fees and streaks.
+On the **Runs** page, tick **Select for comparison** on two or more runs, then press **Compare**.
+The comparison charts each run's equity from the same start and lists their results side by side:
+total and annual return, Sharpe and Sortino ratios, maximum drawdown, win rate, profit factor,
+trades, fees and streaks. Two of these are new here:
+
+- **Sortino ratio**: like the Sharpe ratio, but it compares the return only with the swings on
+  losing days, so large gains don't count against it.
+- **Profit factor**: the total made on winning trades divided by the total lost on losing ones,
+  before commission. Above 1, the winners made more than the losers lost.
 
 **What differs** lists every setting that isn't the same across the runs. When the runs cover
 different periods, start with different capital or have different costs, Studio says they can't

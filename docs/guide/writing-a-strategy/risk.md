@@ -43,10 +43,19 @@ entry price − first stop). Bought at $100 with a first stop at $92, 1R is $8, 
 is 2R.
 
 **When protection starts.** The strategy trades at the open, so it buys at one session's open and
-makes its next decision after that session's close. That decision sets the first stop and checks it
-straight away: a stock bought at $100 with a $5 stop distance that closes its first session at $94 is
-sold at the next open. During that first session, though, no stop exists, however far the price
-falls. Only a stop attached to the entry order can sell then, and the worked example attaches none.
+makes its next decision after that session's close. During that first session no stop exists,
+however far the price falls. Only a stop attached to the entry order can sell then, and the worked
+example attaches none.
+
+The next decision both sets the first stop and checks it, although "Stopped out" is above "Initial
+stop" in the table. When a rule changes the stop, the Risk rules that haven't matched yet in that
+decision are read again, from the top, with the new stop and the same close. Take a stock bought at
+$100 with a $5 stop distance that closes its first session at $94:
+
+1. On the first reading there is no stop, so "Stopped out" doesn't match. "Initial stop" sets it at
+   $95.
+2. On the second reading the stop is known and $94 is below it, so "Stopped out" matches. The stock
+   is sold at the next open, and the cooldown starts.
 
 Read the first rule as a sentence: "When there is a stop and the last close is below it, sell
 everything, and start a 10-session cooldown."
