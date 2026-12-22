@@ -1,6 +1,6 @@
 # 0069. One reader returns a stock's summary, filed periods and price bars for one session
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-22), by the Lead ([0065](0065-two-issue-threads-and-owner-approvals.md) rule 8): scope check BUILD NOW, contract check found no conflict
 - **Date:** 2026-12-07, amended 2026-12-22 for [#1344](https://github.com/SigmaRail/sigmarail/issues/1344)
 - **Context doc:** [system-architecture.md](../architecture/system-architecture.md), sections 2 and 4; [0003](0003-three-valued-logic.md), [0021](0021-source-field-names.md), [0029](0029-application-boundaries.md), [0047](0047-pit-classification.md), [0105](0105-fundamentals-on-their-filing-date.md), [0135](0135-warrants-and-rights-held-out.md)
 - **Need:** on 2026-12-22 the owner asked for improved pages first, with placeholders, and then for the new fields they need to be added ([quoted](https://github.com/SigmaRail/sigmarail/issues/1344#issuecomment-7948191047)); a direct request is a Need (0063 rule 1). Data issue: [#507](https://github.com/SigmaRail/sigmarail/issues/507)
