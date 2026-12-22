@@ -5,6 +5,7 @@ the MCP operation run over HTTP, with the real client, on synthetic tables in a 
 this file starts (skipped where the binary isn't installed; CI installs it).
 """
 
+import json
 import logging
 import os
 import shutil
@@ -29,6 +30,8 @@ from apps.multitenancy.tests.factories import TenantFactory
 pytestmark = pytest.mark.django_db
 
 OPERATION = Path(__file__).resolve().parents[4] / "mcp-server" / "operations" / "get-sigmarail-stock-summary.graphql"
+#: Every text agreed on the issue, keyed as it is served. Change one there first, then here.
+AGREED = json.loads(Path(__file__).with_name("stock_summary_texts.json").read_text())
 SCHEMA = Path(sigmarail.__file__).parent / "sql" / "schema"
 PRICES = "screener_price_tech_daily"
 TABLES = {
@@ -556,7 +559,19 @@ def test_a_tenant_the_user_is_not_in_is_refused(post):
     other = TenantFactory()
     with patch("apps.sigmarail_bridge.stock_summary._clickhouse_client") as client:
         answer = post(asking("asOfDate"), tenantId=to_global_id("TenantType", other.id))
-    assert list(messages(answer)) == ["sigmarailStockSummary"]
+    assert messages(answer) == {"sigmarailStockSummary": "You are not a member of this tenant."}
+    assert answer["data"] == {"sigmarailStockSummary": None}
+    client.assert_not_called()
+
+
+def test_a_request_that_is_not_signed_in_is_refused(tenant):
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "ticker": "AAPL"}
+    with patch("apps.sigmarail_bridge.stock_summary._clickhouse_client") as client:
+        response = APIClient().post(
+            "/api/graphql/", {"query": asking("asOfDate"), "variables": variables}, format="json"
+        )
+    answer = response.json()
+    assert messages(answer) == {"sigmarailStockSummary": "permission_denied"}
     assert answer["data"] == {"sigmarailStockSummary": None}
     client.assert_not_called()
 
@@ -742,3 +757,23 @@ def test_the_schema_serves_each_part_by_its_source_names():
     assert {name: str(arg.type) for name, arg in types["SigmaRailStockSummary"].fields["bars"].args.items()} == {
         "sessions": "Int"
     }
+
+
+def test_every_field_and_argument_serves_the_agreed_text():
+    from config.schema import schema
+
+    types = schema.graphql_schema.type_map
+    query = types["Query"].fields["sigmarailStockSummary"]
+    bars = types["SigmaRailStockSummary"].fields["bars"]
+    assert query.description == AGREED["answer"]
+    assert {name: arg.description for name, arg in {**query.args, **bars.args}.items()} == AGREED["arguments"]
+    assert {
+        name: {field: f.description for field, f in kind.fields.items()}
+        for name, kind in types.items()
+        if name.startswith("SigmaRailStockSummary")
+    } == AGREED["fields"]
+
+
+def test_the_mcp_tool_has_the_agreed_description():
+    comment = [line for line in OPERATION.read_text().splitlines() if line.startswith("#")]
+    assert comment == [f"# {AGREED['tool']}"]
