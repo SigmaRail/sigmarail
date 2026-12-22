@@ -34,8 +34,8 @@ The editor has one tab per step (**Universe**, **Alpha**, **Portfolio**, **Risk*
 
 SigmaRail has five example strategies. Studio opens only the worked example. An [AI assistant
 connected to SigmaRail](../agents-and-mcp.md) can list all five, copy one, make the change you
-describe, check it, and save it as a new strategy with a name you choose. Three of them
-show the most when read side by side:
+describe, check it, and save it as a new strategy with a name you choose. Three of them show the
+most when read side by side:
 
 | Example | What it does | Read it to learn |
 |---|---|---|
@@ -111,8 +111,9 @@ none. A runnable strategy is one SigmaRail can carry out, with only orders it ca
 
 The check can't tell what you meant. In the worked example, change "below" to "above" in the
 rule that sells a stopped-out stock, and the strategy is still runnable. A stock that closes
-above its new stop is then sold at the next open, right after it was bought. So read the rules aloud after every edit, and open a few trades in
-the first backtest to see that they did what you said.
+above its new stop is then sold at the next open, right after it was bought. So read the rules
+aloud after every edit, and open a few trades in the first backtest to see that they did what you
+said.
 
 Each save makes a new version, and each run records the version it ran. **Change one thing, save,
 and run the same period again**, then [compare the two runs](../backtests.md#compare-runs). If you
