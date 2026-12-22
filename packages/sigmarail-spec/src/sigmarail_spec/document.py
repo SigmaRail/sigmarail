@@ -526,10 +526,10 @@ class Allocation(_Model):
         unit_text="stocks"))
     max_weight: Any = Field(**_text(
         "Largest position", "fraction",
-        "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is "
-        "cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past "
-        "it isn't sold down.",
-        summary="The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
+        "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target is "
+        "cut to it. A share target is cut to whole shares, rounded down, unless the stock has no close on "
+        "the data date. It limits buying only: a holding that grows past it isn't sold down.",
+        summary="The most equity one new target or add may take. It limits buying only: a holding that grows past it isn't sold down.",
         unit_text="share of equity: 0.25 = 25%",
         display="percent_of_equity"))
     max_exposure: Any = Field(**_text(
