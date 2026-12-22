@@ -451,7 +451,8 @@ class Query(graphene.ObjectType):
             "Also returns requirements: [{id, met, paths}], notes on what the strategy leaves out or leaves unused, "
             "with the rules or actions each is about. A requirement that isn't met never changes runnable and never "
             "blocks a save or a run. Read each one's text by its id in GetSigmaRailStrategyAuthoring, and tell the "
-            "user what it says before changing the strategy for it: it may be what they want."
+            "user what it says before changing the strategy for it: it may be what they want. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_expression_parse = GenericScalar(
@@ -2158,7 +2159,8 @@ class Mutation(graphene.ObjectType):
             "your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; "
             "keep it for every revision. "
             "The result also lists requirements: [{id, met, paths}], as ValidateSigmaRailStrategy does. They never "
-            "block a save or a run; their texts are in GetSigmaRailStrategyAuthoring."
+            "block a save or a run; their texts are in GetSigmaRailStrategyAuthoring. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_edit_strategy = GenericScalar(
@@ -2171,7 +2173,8 @@ class Mutation(graphene.ObjectType):
             "expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. "
             "Returns the new irContentHash, the touched items, diagnostics, runnable, requirements and rule "
             "descriptions. Requirements are [{id, met, paths}], as in ValidateSigmaRailStrategy: they never block "
-            "an edit or a run, and their texts are in GetSigmaRailStrategyAuthoring."
+            "an edit or a run, and their texts are in GetSigmaRailStrategyAuthoring. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_submit_backtest = GenericScalar(
