@@ -6,6 +6,7 @@ the shared contract for that:
 - :func:`check_outline`: the only check a save must pass (ADR 0027 rule 1).
 - :func:`diagnose`: every problem with a document, located by rule ID, however incomplete.
 - :func:`describe_rules`: a plain-language line per rule that parses.
+- :func:`requirements`: what the document leaves out or leaves unused; never blocks (ADR 0086).
 - :func:`items`: the document split into the smallest parts that change independently.
 - :func:`apply`: ID-addressed edit operations, applied all or nothing (ADR 0026 rule 5).
 - :func:`merge_documents`: the three-way merge Studio runs (design section 6.4). This is the
@@ -31,6 +32,7 @@ from .document import (
 from .lang import Diagnostic, parse_expr
 from .lang.nodes import FIELD_TITLES
 from .lang.query import Query
+from .requirements import REQUIREMENTS, WrittenParts, has_order_key, written_rule
 from .rules import Rule
 from .rules.slots import SLOTS
 
@@ -445,6 +447,27 @@ def _describe_expressions(document: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+# ----- coverage requirements (ADR 0086) ----------------------------------------------------
+
+
+def requirements(document: Any) -> list[dict[str, Any]]:
+    """Whether the document meets each coverage requirement, read from the parts that parse.
+
+    Empty for a document with a broken outline: a missing result never means met.
+    """
+    if check_outline(document):
+        return []
+    defs, allocation = document["defs"], document["portfolio"]["allocation"]
+    parts = WrittenParts(
+        rules=tuple(written_rule(slot, rule, defs) for slot in SLOTS for rule in _slot_rules(document, slot)),
+        has_order_key=has_order_key(allocation["order_by"], defs))
+    results = []
+    for requirement in REQUIREMENTS:
+        met, paths = requirement.check(parts)
+        results.append({"id": requirement.id, "met": met, "paths": paths})
+    return results
+
+
 # ----- 2. items ----------------------------------------------------------------------------
 
 
@@ -800,4 +823,5 @@ __all__ = [
     "SetQuery", "SetRegime",
     "SetRiskMode", "SetRule", "SetSchedule", "apply", "blank_document", "canonical", "changed_items",
     "check_outline", "describe_expressions", "describe_rules", "diagnose", "from_items", "items", "merge_documents", "parse_operation",
+    "requirements",
 ]
