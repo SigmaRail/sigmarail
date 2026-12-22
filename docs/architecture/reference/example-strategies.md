@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-11-30, #86). These are working examples of what a version 3 strategy can express. They are not claims that a strategy is profitable; that is judged by backtests. They are also the shared test fixtures for the editor, edit operations, the runtime and end-to-end tests ([strategy-editing.md](../strategy-editing.md), section 7).
 
-SPY buy-and-hold proves the plumbing, but it uses one rule per slot, no params, no risk management and no state beyond "not held". The four examples below use the capabilities a real strategy needs. Each one is written only with nodes, fields and actions that exist today. Section 6 lists what still can't be expressed.
+SPY buy-and-hold proves the plumbing, but it uses one rule per slot, no params, no risk management and no state beyond "not held". The four examples below use the capabilities a real strategy needs. Each one is written only with nodes, fields and actions that exist today. Section 8 lists what still can't be expressed.
 
 Files: `packages/sigmarail-spec/examples/v3/<id>.json`. Each file validates with zero diagnostics (`packages/sigmarail-spec/tests/test_examples_v3.py`). Each runs session by session through the runtime against synthetic data (`tests/test_v3_examples_runtime.py`).
 
@@ -146,6 +146,6 @@ A history input can't be a `raw` price (`closeunadj`), because a split inside th
 
 These are gaps for M2 and later, not things the examples work around:
 
-- **Market regime gates:** a rule can't read another symbol, such as "SPY above its 200-day average" (#47).
+- **Another symbol's fields:** a rule can't read them. Market fields (`mkt.*`) are the exception: a rule can gate on SPY being above its 200-day average with `mkt.s_ma200_macro_raw > 0` (ADR 0033).
 - **Allocation by candidate fields:** allocation order keys can't read `cand.confidence` or `cand.weight`.
 - **Short positions:** version 1 is long only (ADR 0011).
