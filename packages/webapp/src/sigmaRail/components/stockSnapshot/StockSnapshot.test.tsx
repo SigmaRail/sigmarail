@@ -465,6 +465,16 @@ test.each([
   expect(held).toEqual(heights);
 });
 
+test.each([
+  // Measured in a browser at 375 px: Profitability's labels wrap there, and the charts stand one above the other.
+  [343, ["157", "374"]],
+  [736, ["136", "360"]],
+])("at %i px of content, Profitability and the trend chart load at the height they fill", (width, heights) => {
+  open(pages.loading, width);
+  const held = ["Profitability", "Sales, earnings and margins"].map((name) => region(name).innerHTML.match(/min-h-\[(\d+)px\]/)?.[1]);
+  expect(held).toEqual(heights);
+});
+
 test("below 1000 px of content, Financial strength loads at the height its own rows will take", () => {
   const { unmount } = open(pages.fullData, 999);
   // The panel starts closed at this width, and the next page remembers that it was opened.

@@ -198,7 +198,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
   );
 
   const profitabilityPanel = (
-    <SnapshotPanel {...panel("profitability")} restated={restated(profitability)} loadingClassName={wide ? "min-h-[96px]" : "min-h-[136px]"}>
+    <SnapshotPanel {...panel("profitability")} restated={restated(profitability)} loadingClassName={wide ? "min-h-[96px]" : narrow ? "min-h-[157px]" : "min-h-[136px]"}>
       {(data) => {
         const on = { restated: data.restated, earlierDate };
         return (
@@ -291,7 +291,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
     <SnapshotPanel
       {...panel("trend")}
       action={<TrendViewSwitch view={trendView} onView={setTrendView} />}
-      loadingClassName={wide ? "min-h-[190px]" : "min-h-[360px]"}
+      loadingClassName={wide ? "min-h-[190px]" : narrow ? "min-h-[374px]" : "min-h-[360px]"}
     >
       {(data) => <TrendCharts trend={data} view={trendView} ticker={ticker} wide={wide} />}
     </SnapshotPanel>
