@@ -342,6 +342,8 @@ export type ScreenHandoff = {
   /** The screen as a version 3 Universe query: the Spec's conversion, asked for by Screens (#624). */
   query: import("./components/strategyV3/v3Document").V3Query;
   name: string;
+  /** What the person chose for the never-saved draft in its way (#1359); absent when there was none. */
+  draft?: "use" | "discard";
 };
 
 export type BacktestPrefill = {
