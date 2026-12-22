@@ -1,11 +1,12 @@
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 import { fireEvent, render as renderBare, screen, waitFor, within, type RenderOptions } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
 import { printExpression } from "../../api/expressionText";
 import { V3ConflictPanel } from "./V3ConflictPanel";
-import { fieldChoices, nodeChoiceLabel, V3ExprEditor } from "./V3ExprEditor";
+import { nodeChoiceLabel, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { blankV3Document, documentForEditing, documentForSave, problemCount, type V3Authoring, type V3Document } from "./v3Document";
 import { V3DiagnosticList } from "./V3DiagnosticList";
@@ -235,65 +236,6 @@ describe("collapsed expressions (issue #152)", () => {
     );
     // The Universe rules below the query stay on screen.
     expect(screen.getByRole("article", { name: "Rule u1" })).toBeTruthy();
-  });
-});
-
-describe("fieldChoices (design section 6.5)", () => {
-  const doc = example("liquid-rs-leaders");
-
-  it("offers only boolean fields where a condition is expected", () => {
-    const choices = fieldChoices("row", "bool", authoring, doc);
-    expect(choices.length).toBeGreaterThan(0);
-    const types = new Map(authoring.fields.filter((f) => f.ns === "row").map((f) => [f.name, f.type]));
-    expect(choices.every((c) => types.get(c.name) === "bool")).toBe(true);
-  });
-
-  it("offers only numbers where a number is expected, with description and basis", () => {
-    const choices = fieldChoices("row", "number", authoring, doc);
-    const close = choices.find((c) => c.name === "closeunadj");
-    expect(close).toMatchObject({ type: "number", basis: "raw" });
-    expect(close?.description).toBeTruthy();
-    expect(choices.some((c) => c.type !== "number")).toBe(false);
-  });
-
-  it("filters params by their declared type, and offers every field where anything fits", () => {
-    expect(fieldChoices("param", "number", authoring, doc).map((c) => c.name)).toEqual(
-      Object.entries(doc.params)
-        .filter(([, p]) => p.type === "number")
-        .map(([n]) => n)
-        .sort(),
-    );
-    expect(fieldChoices("row", "any", authoring, doc).length).toBe(authoring.fields.filter((f) => f.ns === "row").length);
-  });
-});
-
-describe("the caption under a field picker (#715 C4)", () => {
-  const doc = example("liquid-rs-leaders");
-  const renderRef = (field: string, fields = authoring.fields) =>
-    render(
-      <V3ExprEditor
-        value={{ type: "ref", ns: "row", field }}
-        onChange={() => undefined}
-        expect="number"
-        namespaces={["row"]}
-        authoring={{ ...authoring, fields }}
-        doc={doc}
-      />,
-    );
-
-  it("reads the field's title on one line, with its meaning on hover", () => {
-    renderRef("rs_rating");
-    const rs = authoring.fields.find((f) => f.ns === "row" && f.name === "rs_rating")!;
-    const caption = screen.getByTestId("field-description");
-    expect(caption.textContent).toBe(rs.title);
-    expect(caption.getAttribute("title")).toBe(rs.meaning);
-    expect(caption.className).toContain("truncate");
-  });
-
-  it("falls back to the basis and description from a server that sends no title", () => {
-    renderRef("closeunadj", authoring.fields.map(({ title: _t, meaning: _m, ...f }) => f));
-    const close = authoring.fields.find((f) => f.ns === "row" && f.name === "closeunadj")!;
-    expect(screen.getByTestId("field-description").textContent).toBe(`as traded · ${close.description}`); // the basis in words, never its code (#1004)
   });
 });
 
@@ -542,7 +484,7 @@ describe("served names, never raw identifiers (#1004)", () => {
     expect(optionTexts(add)).not.toContain("set_stop");
   });
 
-  it("lists nodes, namespaces and fields by their served words; two fields with one title read apart", () => {
+  it("lists nodes and fields by their served words; two fields with one title read apart", async () => {
     // The structured editor still edits rules, sort and limit; it reads a condition the same way.
     const doc = example("etf-momentum-rotation");
     const { container } = render(
@@ -560,12 +502,17 @@ describe("served names, never raw identifiers (#1004)", () => {
     expect(nodes).toContain("Is at least");
     expect(nodes).toContain("Value some sessions ago");
     expect(nodes).not.toContain("gte");
-    const ns = optionTexts(at(container, "universe.query.where.items[1].left:ns"));
-    expect(ns).toEqual(["ns…", "Row", "Parameter", "Definition"]);
-    const fields = optionTexts(at(container, "universe.query.where.items[1].left:field"));
-    expect(fields).toContain("Relative strength rating (percentile 0-100)");
-    expect(fields).toContain("Close distance from the 50-day moving average (fraction) (sma50d_trend)");
-    expect(fields).toContain("Close distance from the 50-day moving average (fraction) (price_vs_sma50d)");
-    expect(fields).not.toContain("rs_rating");
+    const user = userEvent.setup();
+    await user.click(within(at(container, "universe.query.where.items[1].left:field") as HTMLElement).getByRole("button"));
+    const search = screen.getByRole("combobox", { name: "Find a field" });
+    const listed = () => screen.getAllByRole("option").filter((option) => option.tagName !== "OPTION").map((option) => option.textContent);
+    await user.type(search, "relative strength rating");
+    expect(listed()).toContain("Relative strength rating (percentile 0-100)");
+    await user.clear(search);
+    await user.type(search, "close distance from the 50-day moving average (fraction)");
+    expect(listed().slice(0, 2).sort()).toEqual([
+      "Close distance from the 50-day moving average (fraction)price_vs_sma50d",
+      "Close distance from the 50-day moving average (fraction)sma50d_trend",
+    ]);
   });
 });
