@@ -607,9 +607,10 @@ class Recorded:
     """A real client that notes the tables it read, and whether it was closed."""
 
     def __init__(self):
-        self.client, self.tables, self.closed = _connect(DB), set(), False
+        self.client, self.tables, self.queries, self.closed = _connect(DB), set(), 0, False
 
     def query(self, sql, **kwargs):
+        self.queries += 1
         self.tables |= {table for table in TABLES if f"FROM {table} FINAL" in sql}
         return self.client.query(sql, **kwargs)
 
@@ -618,16 +619,17 @@ class Recorded:
         self.client.close()
 
 
-@pytest.mark.parametrize(("ticker", "parts", "tables"), [
-    ("AAA", (), set()),
-    ("AAA", ("names", "price", "strength", "bars"), set()),
-    ("AAA", ("growth",), {FUNDAMENTALS}),
-    ("AAA", ("valuation",), {"daily_valuation", FUNDAMENTALS}),
-    ("AAA", ("ratings", "ownership"), {RATINGS, OWNERSHIP}),
-    ("AAA", ("quarters",), {"arq", "sf1"}),
-    ("NOPE", PARTS, set()),
+@pytest.mark.parametrize(("ticker", "parts", "tables", "reads"), [
+    ("AAA", (), set(), 0),
+    ("AAA", ("names", "price", "strength"), set(), 1),
+    ("AAA", ("bars",), set(), 1),
+    ("AAA", ("growth",), {FUNDAMENTALS}, 1),
+    ("AAA", ("valuation",), {"daily_valuation", FUNDAMENTALS}, 2),
+    ("AAA", ("ratings", "ownership"), {RATINGS, OWNERSHIP}, 2),
+    ("AAA", ("quarters",), {"arq", "sf1"}, 1),
+    ("NOPE", PARTS, set(), 0),
 ])
-def test_only_the_parts_asked_for_are_read_and_every_client_is_closed(store, ticker, parts, tables):
+def test_only_the_parts_asked_for_are_read_and_every_client_is_closed(store, ticker, parts, tables, reads):
     store.prices("AAA", [FRI])
     clients: list[Recorded] = []
 
@@ -637,6 +639,8 @@ def test_only_the_parts_asked_for_are_read_and_every_client_is_closed(store, tic
 
     answer = stock_summary(ticker, parts=parts, client_factory=factory)
     assert set().union(*(c.tables for c in clients)) - {PRICES} == tables
+    # Besides the two date lookups.
+    assert sum(c.queries for c in clients) - 2 == reads
     assert {part for part in PARTS if part in answer} == set(parts)
     assert all(client.closed for client in clients)
 
