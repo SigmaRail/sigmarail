@@ -34,6 +34,8 @@ import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
 import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
+import { useUnsavedDraftQuestion } from "./strategyV3/useUnsavedDraftQuestion";
+import { clearDraft, readDraft } from "./strategyV3/v3Draft";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
 import { RunFunnelPanel } from "./runSlots/RunFunnelPanel";
@@ -1712,6 +1714,31 @@ export function BacktestView({
     }
   }, [screenHandoff, activeTab, routeStrategyIrId, newDraft, navigateToStrategy]);
 
+  /** The answer to "discard the draft?", held for the worked example's load; leaving it drops the answer (#1359). */
+  const discardForExample = useRef(false);
+  useEffect(() => {
+    if (newDraft !== "example") discardForExample.current = false;
+  }, [newDraft]);
+  const openExample = () =>
+    navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`), {
+      state: { exampleStart: Date.now() },
+    });
+  const { askAboutDraft, draftQuestion } = useUnsavedDraftQuestion();
+  const startFromLanding = (from: "example" | "blank") => {
+    const start = (discard: boolean) => {
+      if (from === "example") {
+        discardForExample.current = discard;
+        openExample();
+        return;
+      }
+      if (discard) clearDraft(null);
+      navigateToStrategy(null);
+    };
+    const draft = readDraft(null);
+    if (draft) askAboutDraft({ question: { from, draftName: draft.doc.name }, onDiscard: () => start(true) });
+    else start(false);
+  };
+
   const handleEditInComposer = useCallback((run: BacktestRunSummary) => {
     const id = run.ir_id || run.run_id;
     setLoadedComposeSpec({
@@ -1741,11 +1768,12 @@ export function BacktestView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
+      {draftQuestion}
       {showLanding ? (
         <StrategiesLanding
           onOpen={navigateToStrategy}
-          onStartFromExample={() => navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`))}
-          onNewBlank={() => navigateToStrategy(null)}
+          onStartFromExample={() => startFromLanding("example")}
+          onNewBlank={() => startFromLanding("blank")}
         />
       ) : activeTab === "compose" ? (
         <V3StrategyPanel
@@ -1753,7 +1781,9 @@ export function BacktestView({
           routeStrategyIrId={routeStrategyIrId}
           draftFrom={newDraft === "example" ? EXAMPLE_WALK_STRATEGY : null}
           onNavigateStrategy={navigateToStrategy}
-          onStartFromExample={() => navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`))}
+          onStartFromExample={openExample}
+          exampleStart={(location.state as { exampleStart?: number } | null)?.exampleStart ?? null}
+          discardForExample={discardForExample}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}
         />

@@ -1,7 +1,7 @@
 import { formatDateTime } from "../../lib/format";
 import { IdBadge } from "../IdBadge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -43,6 +43,7 @@ import { V3NameInput } from "./V3NameInput";
 import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
+import { useUnsavedDraftQuestion } from "./useUnsavedDraftQuestion";
 import { problemCount,
   blankV3Document,
   documentForEditing,
@@ -121,17 +122,35 @@ export type V3StrategyPanelProps = {
   /** A saved strategy whose document starts a new, unsaved draft (Start from the worked example, #715 C1). */
   draftFrom?: string | null;
   /** Update the address bar when opening or saving a strategy; `null` starts a new draft. */
-  onNavigateStrategy?: (irId: string | null) => void;
+  onNavigateStrategy?: (irId: string | null, options?: { replace?: boolean }) => void;
   /** Start a new unsaved draft from the worked example (#867). */
   onStartFromExample?: () => void;
+  /** Changes with each press of the worked example's button, so a second press starts a fresh copy. */
+  exampleStart?: number | null;
+  /**
+   * True once the person agreed to discard the never-saved draft for the worked example (#1359).
+   * The draft goes, and the answer is used up, only when the example has arrived.
+   */
+  discardForExample?: MutableRefObject<boolean>;
   /** A screen sent from Screens → Use in strategy (issue #429). */
   screenHandoff?: ScreenHandoff | null;
   /** The handoff was used, refused or declined; don't send it again. */
   onScreenHandoffDone?: () => void;
 };
 
-/** A converted screen waiting to become a draft; `ask` when an unsaved draft is in the way. */
-type PendingScreen = { name: string; query: V3Query; mode: "auto" | "ask" | "new" | "replace" };
+/**
+ * A converted screen waiting to become a draft. Two questions can hold it: `ask`, a saved strategy
+ * has unsaved edits; `askDraft`, a never-saved draft would be replaced (#1359). The answers are
+ * `replace` (into the open strategy), `new`, `useDraft` (into the never-saved draft) and
+ * `discardDraft`.
+ */
+type PendingScreen = {
+  name: string;
+  query: V3Query;
+  mode: "auto" | "ask" | "askDraft" | "new" | "replace" | "useDraft" | "discardDraft";
+};
+
+const HANDOFF_MODE = { use: "useDraft", discard: "discardDraft" } as const;
 
 /**
  * Studio's strategy page (ADR 0025): version 3 documents are edited slot by slot; every
@@ -148,6 +167,8 @@ export function V3StrategyPanel({
   draftFrom,
   onNavigateStrategy,
   onStartFromExample,
+  exampleStart,
+  discardForExample,
   screenHandoff,
   onScreenHandoffDone,
 }: V3StrategyPanelProps) {
@@ -242,6 +263,44 @@ export function V3StrategyPanel({
 
   const authoringQuery = useAuthoringQuery();
 
+  /** The draft write waiting out its debounce; flushed on unmount and page hide, dropped on save. */
+  const pendingDraft = useRef<{ id: string | null; draft: V3Draft; timer: number } | null>(null);
+  const cancelDraftWrite = useCallback(() => {
+    if (pendingDraft.current) window.clearTimeout(pendingDraft.current.timer);
+    pendingDraft.current = null;
+  }, []);
+  const flushDraftWrite = useCallback(() => {
+    const pendingWrite = pendingDraft.current;
+    if (!pendingWrite) return;
+    window.clearTimeout(pendingWrite.timer);
+    pendingDraft.current = null;
+    writeDraft(pendingWrite.id, pendingWrite.draft);
+  }, []);
+  useEffect(() => {
+    window.addEventListener("pagehide", flushDraftWrite);
+    return () => {
+      window.removeEventListener("pagehide", flushDraftWrite);
+      flushDraftWrite();
+    };
+  }, [flushDraftWrite]);
+
+  const { askAboutDraft, dropDraftQuestion, draftQuestion } = useUnsavedDraftQuestion();
+  const ownDiscardForExample = useRef(false);
+  const discardAnswer = discardForExample ?? ownDiscardForExample;
+  const navigateStrategyRef = useRef(onNavigateStrategy);
+  navigateStrategyRef.current = onNavigateStrategy;
+  // The address drops the press's number when a slot tab is chosen; that isn't another press.
+  const [lastExampleStart, setLastExampleStart] = useState(exampleStart ?? null);
+  if (exampleStart != null && exampleStart !== lastExampleStart) setLastExampleStart(exampleStart);
+
+  /** This page's never-saved edits, in case the browser couldn't store them. */
+  const unsavedNewRef = useRef<V3Document | null>(null);
+  /** The never-saved draft a new strategy would replace: the stored one, whichever tab wrote it. */
+  const neverSavedDraft = useCallback(
+    (): V3Document | null => readDraft(null)?.doc ?? unsavedNewRef.current,
+    [],
+  );
+
   const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);
     setError(null);
@@ -273,16 +332,36 @@ export function V3StrategyPanel({
   // Load from the address bar, or start a new version 3 draft: blank, or from a saved strategy's document.
   useEffect(() => {
     const id = (routeStrategyIrId || initialSpec?.ir_id || "").trim();
+    dropDraftQuestion();
     if (!id && draftFrom) {
+      // A direct link, a reload and Back come here without a button having asked (#1359).
+      flushDraftWrite();
+      const draft = discardAnswer.current ? null : neverSavedDraft();
+      if (draft) {
+        askAboutDraft({
+          question: { from: "example", draftName: draft.name },
+          // Replaces the example's address, so Back doesn't return to the question.
+          onKeep: () => navigateStrategyRef.current?.(null, { replace: true }),
+          onDiscard: () => {
+            discardAnswer.current = true;
+            setLoadAttempt((n) => n + 1);
+          },
+        });
+        return;
+      }
       let cancelled = false;
       setLoadingId(draftFrom);
       setLoadError(null);
       void fetchBacktestSpecDetail(draftFrom)
         .then((detail) => {
           if (cancelled) return;
-          applyDetail(null);
           const spec = (detail as unknown as Detail).spec;
           if (!isV3Document(spec)) throw new Error("The worked example isn't a version 3 strategy");
+          if (discardAnswer.current) {
+            clearDraft(null);
+            discardAnswer.current = false;
+          }
+          applyDetail(null);
           // Unsaved until Save, which gives it its own id; the example itself is never changed.
           // "Copy of …" so it can't be taken for the saved example the tour walks (#688 review).
           const copy = documentForEditing({ ...spec, name: `Copy of ${spec.name}` });
@@ -324,7 +403,19 @@ export function V3StrategyPanel({
     return () => {
       cancelled = true;
     };
-  }, [routeStrategyIrId, initialSpec?.ir_id, draftFrom, applyDetail, loadAttempt]);
+  }, [
+    routeStrategyIrId,
+    initialSpec?.ir_id,
+    draftFrom,
+    lastExampleStart,
+    applyDetail,
+    loadAttempt,
+    flushDraftWrite,
+    neverSavedDraft,
+    askAboutDraft,
+    dropDraftQuestion,
+    discardAnswer,
+  ]);
 
   // Strategies reopens the strategy last opened here (#715 C1).
   useEffect(() => {
@@ -344,6 +435,7 @@ export function V3StrategyPanel({
     if (id) shownId.current = id;
   }, [loaded?.ir_id]);
   const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
+  unsavedNewRef.current = isNew && dirty ? savedDoc : null;
   // Only descriptions of items unchanged since the check that made them (issue #513).
   const shownRuleDescriptions = useMemo(
     () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc, validating ? markUpdating : undefined),
@@ -496,27 +588,6 @@ export function V3StrategyPanel({
     const rest = current.conflicts.filter((c) => c.key !== conflict.key);
     setPending(rest.length ? { ...current, conflicts: rest } : null);
   }, []);
-
-  /** The draft write waiting out its debounce; flushed on unmount and page hide, dropped on save. */
-  const pendingDraft = useRef<{ id: string | null; draft: V3Draft; timer: number } | null>(null);
-  const cancelDraftWrite = useCallback(() => {
-    if (pendingDraft.current) window.clearTimeout(pendingDraft.current.timer);
-    pendingDraft.current = null;
-  }, []);
-  const flushDraftWrite = useCallback(() => {
-    const pendingWrite = pendingDraft.current;
-    if (!pendingWrite) return;
-    window.clearTimeout(pendingWrite.timer);
-    pendingDraft.current = null;
-    writeDraft(pendingWrite.id, pendingWrite.draft);
-  }, []);
-  useEffect(() => {
-    window.addEventListener("pagehide", flushDraftWrite);
-    return () => {
-      window.removeEventListener("pagehide", flushDraftWrite);
-      flushDraftWrite();
-    };
-  }, [flushDraftWrite]);
 
   const save = useCallback(async () => {
     if (!savedDoc || pendingRef.current) return;
@@ -733,7 +804,8 @@ export function V3StrategyPanel({
   useEffect(() => {
     if (!screenHandoff || takenHandoff.current === screenHandoff.id) return;
     takenHandoff.current = screenHandoff.id;
-    setPendingScreen({ name: screenHandoff.name, query: screenHandoff.query, mode: "auto" });
+    const { name, query, draft } = screenHandoff;
+    setPendingScreen({ name, query, mode: draft ? HANDOFF_MODE[draft] : "auto" });
   }, [screenHandoff]);
 
   const navigatedForScreen = useRef(false);
@@ -743,7 +815,7 @@ export function V3StrategyPanel({
   useEffect(() => {
     if (!pendingScreen || !base || (loadingId && loadingId !== loaded?.ir_id)) return;
     const { mode, name, query } = pendingScreen;
-    if (mode === "ask") return;
+    if (mode === "ask" || mode === "askDraft") return;
     const finish = (notice: string) => {
       setPendingScreen(null);
       navigatedForScreen.current = false;
@@ -759,9 +831,26 @@ export function V3StrategyPanel({
       finish(`The Universe query now comes from the screen “${name}”. Nothing else in the draft changed.`);
       return;
     }
-    if (mode === "auto" && (draftOffer || dirty)) {
+    if (mode === "auto" && loaded?.ir_id && (draftOffer || dirty)) {
       setPendingScreen({ ...pendingScreen, mode: "ask" });
       return;
+    }
+    if (mode === "auto" || mode === "new") {
+      if (!loaded?.ir_id) flushDraftWrite();
+      const draft = neverSavedDraft();
+      if (draft) {
+        setPendingScreen({ ...pendingScreen, mode: "askDraft" });
+        askAboutDraft({
+          question: { from: "screen", screenName: name, draftName: draft.name },
+          onKeep: () => {
+            setPendingScreen(null);
+            onScreenHandoffDone?.();
+          },
+          onUseScreen: () => setPendingScreen({ ...pendingScreen, mode: "useDraft" }),
+          onDiscard: () => setPendingScreen({ ...pendingScreen, mode: "discardDraft" }),
+        });
+        return;
+      }
     }
     // A new draft: leave an open strategy's address first and let that load settle, so it
     // can't overwrite the new draft; then start from the screen.
@@ -773,8 +862,13 @@ export function V3StrategyPanel({
       }
       return;
     }
-    if (loaded?.ir_id) flushDraftWrite();
-    else if (draftOffer) clearDraft(null);
+    if (mode === "useDraft") {
+      // The saved strategy just left is still shown until the kept draft is read back.
+      if (!loaded?.ir_id) setPendingScreen({ ...pendingScreen, mode: "replace" });
+      return;
+    }
+    flushDraftWrite();
+    if (mode === "discardDraft") clearDraft(null);
     setDraftOffer(null);
     setPending(null);
     setLoaded(null);
@@ -795,20 +889,47 @@ export function V3StrategyPanel({
     onScreenHandoffDone,
     setActiveTab,
     flushDraftWrite,
+    neverSavedDraft,
+    askAboutDraft,
   ]);
 
-  const declineScreen = () => {
+  const declineScreen = useCallback(() => {
     setPendingScreen(null);
     onScreenHandoffDone?.();
-  };
+  }, [onScreenHandoffDone]);
+  // Leaving the strategy (Back, a link) closes the question unanswered: the screen goes with it.
+  const screenQuestionClosed = pendingScreen?.mode === "askDraft" && !draftQuestion;
+  useEffect(() => {
+    if (screenQuestionClosed) declineScreen();
+  }, [screenQuestionClosed, declineScreen]);
 
-  const startNew = () => {
-    onNavigateStrategy?.(null);
-    applyDetail(null);
-    // A fresh editor: the Universe counts and rows of the strategy left behind don't carry over
-    // while the new one's load (#871).
-    setEditorSession((n) => n + 1);
+  /** Runs `start`, after asking when it would replace a never-saved draft (#1359). */
+  const startOver = (from: "blank" | "example", start: (discard: boolean) => void) => {
+    // Finish the pending write, so the draft kept has the last edit. A saved strategy's edits are
+    // written only when it is left: they may be held back from another tab's (issue #476).
+    if (isNew) flushDraftWrite();
+    const leave = (discard: boolean) => {
+      flushDraftWrite();
+      start(discard);
+    };
+    const draft = neverSavedDraft();
+    if (draft) askAboutDraft({ question: { from, draftName: draft.name }, onDiscard: () => leave(true) });
+    else leave(false);
   };
+  const startNew = () =>
+    startOver("blank", (discard) => {
+      if (discard) clearDraft(null);
+      onNavigateStrategy?.(null);
+      applyDetail(null);
+      // A fresh editor: the Universe counts and rows of the strategy left behind don't carry over
+      // while the new one's load (#871).
+      setEditorSession((n) => n + 1);
+    });
+  const startFromExample = () =>
+    startOver("example", (discard) => {
+      discardAnswer.current = discard;
+      onStartFromExample?.();
+    });
 
   // Whether the problems shown were found in the document now open (#852).
   const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
@@ -895,6 +1016,7 @@ export function V3StrategyPanel({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
+      {draftQuestion}
       <div className="mx-auto w-full max-w-7xl space-y-3 px-3 py-4 sm:px-6">
         {/* Two rows: the name and the actions, then one line of status. The actions wrap under the
             name on a narrow view (an open Learn sidecar, a tablet) instead of squeezing the
@@ -905,7 +1027,7 @@ export function V3StrategyPanel({
             New blank strategy
           </Button>
           {onStartFromExample ? (
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onStartFromExample}>
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={startFromExample}>
               Start from the worked example
             </Button>
           ) : null}
@@ -1074,18 +1196,15 @@ export function V3StrategyPanel({
                 Replace its Universe query
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={() => setPendingScreen({ ...pendingScreen, mode: "new" })}>
-                {/* What the choice costs sits on the button that costs it (#548). */}
-                {loaded?.ir_id ? "Start a new draft" : "Start a new draft and discard the unsaved one"}
+                Start a new draft
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={declineScreen}>
                 Cancel
               </Button>
             </div>
-            {loaded?.ir_id ? (
-              <p className="text-[11px] text-ink-muted">
-                A new draft leaves this strategy&apos;s unsaved changes kept in this browser.
-              </p>
-            ) : null}
+            <p className="text-[11px] text-ink-muted">
+              A new draft leaves this strategy&apos;s unsaved changes kept in this browser.
+            </p>
           </div>
         ) : null}
         {draftOffer && showBody && !choosingScreen ? (
