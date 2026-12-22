@@ -51,7 +51,7 @@ export function StockPage({ ticker, date, onTicker, onDate }: Props) {
   const served = fromSummary(summary, page.isFetching);
 
   return (
-    <div data-testid="charts-workspace" className="flex min-w-0 flex-col gap-3">
+    <div data-testid="charts-workspace" className="flex min-w-0 flex-col gap-3 p-4">
       {origin ? <ChartOriginBanner origin={origin} /> : null}
       <StockSnapshot
         {...served}
