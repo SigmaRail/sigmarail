@@ -1,8 +1,8 @@
 # 0137. Two more coverage items: nothing exits, and no candidate order is set
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-22)
 - **Date:** 2026-12-22
-- **Context doc:** [slot-authoring.md §4](../architecture/slot-authoring.md#4-requirements-adr-0054-rule-4). Adds two rows to [0086](0086-coverage-requirements-served.md) rule 4's table; its other rules are unchanged. Issue [#667](https://github.com/SigmaRail/sigmarail/issues/667)
+- **Context doc:** [slot-authoring.md §4](../architecture/slot-authoring.md#4-requirements-adr-0054-rule-4). Adds two rows to [0086](0086-coverage-requirements-served.md) rule 4's table and rewords its `stop_acted_on` row; its other rules are unchanged. The rewording needs no owner decision, because the item was never built or served before this change. Issue [#667](https://github.com/SigmaRail/sigmarail/issues/667)
 - **Need:** #33 M3, optimization and paper trading: an author should see a missing exit before a strategy is paper traded. [#673](https://github.com/SigmaRail/sigmarail/issues/673), the owner's teaching priority: the teaching says what the runtime doesn't do "at the point where it matters". A document with no exit, or with an empty candidate order, passes every check and runs
 - **Cost:** no tables or data. Two checks in the module 0086 already asks for, with tests
 
