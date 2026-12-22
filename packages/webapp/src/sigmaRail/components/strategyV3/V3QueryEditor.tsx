@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
+import { UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
@@ -558,19 +559,14 @@ function ScreenForEditor({
   };
 
   const undoLine = undo ? (
-    <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
-      Removed condition {undo.n}.{" "}
-      <button
-        type="button"
-        className="text-accent hover:underline"
-        onClick={() => {
-          onChange(undo.before);
-          setUndo(null);
-        }}
-      >
-        Undo
-      </button>
-    </p>
+    <UndoLine
+      testId="condition-undo"
+      text={`Removed condition ${undo.n}.`}
+      onUndo={() => {
+        onChange(undo.before);
+        setUndo(null);
+      }}
+    />
   ) : null;
 
   return (

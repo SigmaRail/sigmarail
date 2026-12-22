@@ -3,6 +3,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 
 import { cn } from "../../lib/utils";
 import { roomBeside } from "../ruleFieldPicker/placeList";
+import { UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { useExprView } from "./V3ExprView";
 import { servedLabel } from "../../lib/servedTitle";
@@ -580,19 +581,14 @@ export function useQueryColumns({
           />
         ) : null}
         {undo ? (
-          <p role="status" data-testid="column-undo" className="text-[11px] text-ink-muted">
-            Removed {undo.name}.{" "}
-            <button
-              type="button"
-              className="text-accent hover:underline"
-              onClick={() => {
-                restore(undo);
-                setUndo(null);
-              }}
-            >
-              Undo
-            </button>
-          </p>
+          <UndoLine
+            testId="column-undo"
+            text={`Removed ${undo.name}.`}
+            onUndo={() => {
+              restore(undo);
+              setUndo(null);
+            }}
+          />
         ) : null}
       </>
     ),

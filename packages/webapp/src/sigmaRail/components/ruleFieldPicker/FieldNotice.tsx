@@ -9,6 +9,36 @@ export type FieldChange =
   /** `problem` is Check's served message when the added field can't be used as Universe stands. */
   { kind: "added"; title: string; problem?: string } | { kind: "removed"; title: string };
 
+/** What an edit did, with the button that takes it back. */
+export function UndoLine({
+  text,
+  undoLabel,
+  onUndo,
+  className,
+  testId,
+}: {
+  text: string | null;
+  /** Says what the button undoes, where the line alone doesn't tell a screen reader. */
+  undoLabel?: string;
+  /** Left out when there is nothing to undo. */
+  onUndo?: () => void;
+  className?: string;
+  testId?: string;
+}) {
+  return (
+    <div data-testid={testId} className={cn("flex flex-wrap items-center gap-x-1.5 text-[13px] text-ink", className)}>
+      <span role="status" className={cn("min-w-0 [overflow-wrap:anywhere]", text && "py-1")}>
+        {text}
+      </span>
+      {onUndo ? (
+        <Button type="button" variant="link" className={LINK_IN_LINE} aria-label={undoLabel} onClick={onUndo}>
+          Undo
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** One of Check's problems at the thing it is about, in Check's own words. */
 export function FieldProblem({
   text,
@@ -55,22 +85,11 @@ export function FieldNotice({
       : null;
   return (
     <div className={cn("text-[13px] text-ink", change && "mt-2.5 rounded px-2.5 py-1", added && "bg-accent-soft")}>
-      <div className="flex flex-wrap items-center gap-x-1.5">
-        <span role="status" className={cn("min-w-0 [overflow-wrap:anywhere]", text && "py-1")}>
-          {text}
-        </span>
-        {added ? (
-          <Button
-            type="button"
-            variant="link"
-            className={LINK_IN_LINE}
-            aria-label={`Undo adding ${added.title} to Universe`}
-            onClick={onUndo}
-          >
-            Undo
-          </Button>
-        ) : null}
-      </div>
+      <UndoLine
+        text={text}
+        undoLabel={added ? `Undo adding ${added.title} to Universe` : undefined}
+        onUndo={added ? onUndo : undefined}
+      />
       <FieldProblem live text={added?.problem} onGoToUniverse={onGoToUniverse} />
     </div>
   );
