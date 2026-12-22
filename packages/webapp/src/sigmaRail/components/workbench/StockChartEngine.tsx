@@ -1798,7 +1798,7 @@ export function StockChartEngine({
           <div className="flex items-center gap-2">
             {visibleRange ? null : (
             <Select value={activeRange} onValueChange={(value) => handleRangePreset(value as ChartRangePreset)}>
-              <SelectTrigger aria-label="Chart range" className={cn(controlHeight, frame?.tight ? "w-14" : "w-[5.5rem]", "px-2 text-xs")}>
+              <SelectTrigger aria-label="Chart range" className={cn(controlHeight, frame?.tight ? "w-14 px-1.5 [&>svg]:ml-0.5" : "w-[5.5rem] px-2", "text-xs")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
