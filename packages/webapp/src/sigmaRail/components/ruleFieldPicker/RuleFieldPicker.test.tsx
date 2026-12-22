@@ -35,8 +35,10 @@ const announced = () =>
 
 function setup(props: Partial<RuleFieldPickerProps> = {}) {
   const calls = { onPick: jest.fn(), onRetry: jest.fn(), onGoToUniverse: jest.fn() };
-  render(<RuleFieldPicker label="First value" catalog={READY} fit="number" chosen={null} {...calls} {...props} />);
-  return { ...calls, user: userEvent.setup() };
+  const { unmount } = render(
+    <RuleFieldPicker label="First value" catalog={READY} fit="number" chosen={null} {...calls} {...props} />
+  );
+  return { ...calls, unmount, user: userEvent.setup() };
 }
 
 const setWidth = (width: number) => {
@@ -268,6 +270,19 @@ describe("the keyboard", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByText(HINT)).toBeVisible();
     expect(searchBox()).toHaveFocus();
+  });
+});
+
+describe("what adding a field does", () => {
+  const SAME_STOCKS = /Adding it doesn't change which stocks the screen returns\./;
+
+  it("promises the same stocks, unless the screen looks back over past sessions", () => {
+    const open = { firstTime: true, defaultOpen: true };
+    const { unmount } = setup(open);
+    expect(screen.getByText(HINT)).toHaveTextContent(SAME_STOCKS);
+    unmount();
+    setup({ ...open, catalog: { ...READY, looksBack: true } });
+    expect(screen.getByText(HINT)).not.toHaveTextContent(SAME_STOCKS);
   });
 });
 

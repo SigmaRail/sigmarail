@@ -14,8 +14,9 @@ import {
 
 const FIT_WORDS: Record<FieldFit, string> = { number: "a number", string: "text", bool: "yes or no" };
 
-const ADD_HINT =
-  "Picking one of these also adds it to the fields your Universe returns. Adding it doesn't change which stocks the screen returns.";
+const ADD_HINT = "Picking one of these also adds it to the fields your Universe returns.";
+/** Not said when the screen looks back over past sessions: there it may not hold. */
+const SAME_STOCKS = " Adding it doesn't change which stocks the screen returns.";
 
 const BLOCK_WORDS = {
   full: "Your Universe already returns 200 fields, the most it can. Remove one to add another.",
@@ -87,6 +88,7 @@ export function FieldList({
     options[0];
   const activeKey = active?.key;
   const block = catalog.status === "ready" ? catalog.addBlock : undefined;
+  const looksBack = catalog.status === "ready" && catalog.looksBack;
   const optionId = (key: string) => `${id}-option-${key}`;
   const groupId = (group: ListedGroup) => `${id}-group-${group.id}`;
 
@@ -241,7 +243,7 @@ export function FieldList({
             ) : null}
             {group.adds && !block && hintOpen ? (
               <div ref={hint} className="border-b border-line">
-                <Line>{ADD_HINT}</Line>
+                <Line>{ADD_HINT + (looksBack ? "" : SAME_STOCKS)}</Line>
               </div>
             ) : null}
             <div id={groupId(group)} role="group" aria-labelledby={`${groupId(group)}-title`}>

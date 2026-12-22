@@ -44,6 +44,8 @@ export type FieldCatalog =
       /** The stored fields the Universe doesn't return. */
       add: PickableField[];
       addBlock?: AddBlock;
+      /** The screen reads past sessions, where a field from another table can change which stocks it returns. */
+      looksBack?: boolean;
     };
 
 export type ReadyCatalog = Extract<FieldCatalog, { status: "ready" }>;
