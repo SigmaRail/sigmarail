@@ -147,6 +147,5 @@ A history input can't be a `raw` price (`closeunadj`), because a split inside th
 These are gaps for M2 and later, not things the examples work around:
 
 - **Market regime gates:** a rule can't read another symbol, such as "SPY above its 200-day average" (#47).
-- **Limit and close orders:** the runtime accepts only market-on-open orders (`runtime.py`).
 - **Allocation by candidate fields:** allocation order keys can't read `cand.confidence` or `cand.weight`.
 - **Short positions:** version 1 is long only (ADR 0011).
