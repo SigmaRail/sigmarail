@@ -2,9 +2,11 @@
 
 **Status:** Accepted (2026-11-30, #86). These are working examples of what a version 3 strategy can express. They are not claims that a strategy is profitable; that is judged by backtests. They are also the shared test fixtures for the editor, edit operations, the runtime and end-to-end tests ([strategy-editing.md](../strategy-editing.md), section 7).
 
-SPY buy-and-hold proves the plumbing, but it uses one rule per slot, no params, no risk management and no state beyond "not held". The four examples below use the capabilities a real strategy needs. Each one is written only with nodes, fields and actions that exist today. Section 6 lists what still can't be expressed.
+SPY buy-and-hold proves the plumbing, but it uses one rule per slot, no params, no risk management and no state beyond "not held". The four examples below use the capabilities a real strategy needs. Each one is written only with nodes, fields and actions that exist today. Section 8 lists what still can't be expressed.
 
 Files: `packages/sigmarail-spec/examples/v3/<id>.json`. Each file validates with zero diagnostics (`packages/sigmarail-spec/tests/test_examples_v3.py`). Each runs session by session through the runtime against synthetic data (`tests/test_v3_examples_runtime.py`).
+
+`manifest.json`, in the same folder, lists the examples in display order, each with one sentence on what it does ([ADR 0074](../../adr/0074-serve-v3-examples.md)). `tools/build.py` copies the manifest and the files it lists into the package. The backend's `sigmarailStrategyExamples` field and the `GetSigmaRailStrategyExamples` tool serve them through `sigmarail_spec.examples.list_v3_examples()`. To add an example, add its file and its manifest line, then run `build.py`.
 
 **Field units** (checked against production on 2026-11-27): `perf_*` and `total_return_*` are fractions (0.017 = 1.7%). `price_vs_sma*` is the close as a percentage of the average (100 = at the average). `atr_14_pct` is a percentage of the close (2.5 = 2.5%). `security_type` takes the values `common_stock`, `etf`, `adr`, `preferred`, `cef`, `etn`, `unit` and `other`. Params have no integer type; whole numbers are `number` params.
 
@@ -21,7 +23,7 @@ Holds up to N liquid common stocks with the highest relative strength. It exits 
 | Portfolio | `p1` (priority 10): `pos.is_open` and (not `row.in_universe` or `row.rs_rating < param.exit_rs`) → exit. `p2`: not `pos.is_open` and not `order.is_pending` → target_weight `0.95 ÷ param.max_names` |
 | Allocation | order `rs_rating` desc, then `ticker` asc; `max_positions` `param.max_names`; `max_weight` 0.1; `max_exposure` 0.95; `cash_buffer` 0.02; `overflow` skip |
 | Risk | none |
-| Execution | `e1`: true → market on open |
+| Execution | `e1`: true → market on close |
 
 **Exercises:** params in rules and allocation; a def; an allocation ranking; exits for names that left the universe (`row.in_universe`); rule priority.
 
@@ -67,7 +69,7 @@ Buys a liquid stock in a long-term uptrend after a sharp short pullback. It exit
 | Portfolio | `p1` (priority 10): `pos.is_open` and (`pos.days_held >= param.hold_days` or `row.price_vs_sma20 >= 100`) → exit. `p2`: not `pos.is_open` and not `order.is_pending` and `row.price_vs_sma20 < 100` and `coalesce(sym.days_since_exit, 1000) >= param.hold_days` → target_weight `if(row.atr_14_pct > 4, 0.06, 0.12)` |
 | Allocation | order `perf_5d` asc, then `ticker` asc; `max_positions` `param.max_names`; `max_weight` 0.12; `max_exposure` 0.9; `cash_buffer` 0.05; `overflow` skip |
 | Risk | `r1`: `pos.return <= −0.08` → exit_fraction 1 |
-| Execution | `e1`: true → market on open |
+| Execution | `e1`: true → market on close |
 
 **Exercises:** `coalesce` for missing data (ADR 0003); time-based exits from `pos.days_held`; a re-entry wait from `sym.days_since_exit`; `if` in sizing; volatility-scaled weights; a percentage stop without `set_stop`.
 
@@ -85,7 +87,7 @@ Holds the 3 ETFs with the best three-month performance, and goes to cash when no
 | Portfolio | `p1` (priority 10): `pos.is_open` and not `row.in_universe` → exit. `p2`: not `pos.is_open` and not `order.is_pending` and `row.in_universe` → target_weight `0.95 ÷ param.top_n` |
 | Allocation | order `perf_3m` desc, then `ticker` asc; `max_positions` `param.top_n`; `max_weight` 0.34; `max_exposure` 0.95; `cash_buffer` 0; `overflow` skip |
 | Risk | none |
-| Execution | `e1`: true → market on open |
+| Execution | `e1`: true → market on close |
 
 **Exercises:** an ETF universe (ADR 0016); a Universe rule that leaves out some query rows, which then read `row.in_universe` false; insight weight; going to cash when no names qualify.
 
@@ -144,7 +146,6 @@ A history input can't be a `raw` price (`closeunadj`), because a split inside th
 
 These are gaps for M2 and later, not things the examples work around:
 
-- **Market regime gates:** a rule can't read another symbol, such as "SPY above its 200-day average" (#47).
-- **Limit and close orders:** the runtime accepts only market-on-open orders (`runtime.py`).
+- **Another symbol's fields:** a rule can't read them. Market fields (`mkt.*`) are the exception: a rule can gate on SPY being above its 200-day average with `mkt.s_ma200_macro_raw > 0` (ADR 0033).
 - **Allocation by candidate fields:** allocation order keys can't read `cand.confidence` or `cand.weight`.
 - **Short positions:** version 1 is long only (ADR 0011).

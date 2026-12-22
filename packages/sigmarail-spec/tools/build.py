@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parents[1]
 LOCK_PATH = ROOT / "spec" / "sources.lock.json"
 OUTPUT_ROOT = ROOT / "src" / "sigmarail_spec" / "data"
+EXAMPLES = "examples/v3"
 
 SOURCES: dict[str, dict[str, Any]] = {
     "sigmarail": {
@@ -398,6 +399,13 @@ FIELD_DOMAINS = {
 }
 
 
+def _served_examples() -> dict[str, bytes]:
+    """ADR 0074: the manifest and each example it lists, copied as they are written."""
+    source = ROOT / EXAMPLES
+    listed = [entry["id"] for entry in json.loads((source / "manifest.json").read_text(encoding="utf-8"))["examples"]]
+    return {f"{EXAMPLES}/{name}.json": (source / f"{name}.json").read_bytes() for name in ["manifest", *listed]}
+
+
 def _render_documents(workspace: Path, lock: dict[str, Any]) -> dict[str, bytes]:
     lineage = _sigmarail_lineage(workspace)
     core_module = json.loads(
@@ -574,7 +582,7 @@ def _render_documents(workspace: Path, lock: dict[str, Any]) -> dict[str, bytes]
         "annotations_sha256": hashlib.sha256(annotations_text.encode("utf-8")).hexdigest(),
     }
     data["provenance.json"] = provenance
-    return {name: _canonical_bytes(value) for name, value in data.items()}
+    return {name: _canonical_bytes(value) for name, value in data.items()} | _served_examples()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -602,14 +610,23 @@ def main(argv: list[str] | None = None) -> int:
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(body)
+    # An example dropped from the manifest must not stay in the package.
+    for leftover in sorted((OUTPUT_ROOT / EXAMPLES).glob("*.json")):
+        name = f"{EXAMPLES}/{leftover.name}"
+        if name in outputs:
+            continue
+        if args.check:
+            mismatches.append(name)
+        else:
+            leftover.unlink()
     if args.check:
         if mismatches:
-            print("Generated artifacts are stale or missing:")
+            print("Generated artifacts are stale, missing or left over:")
             print("\n".join(f"  {name}" for name in mismatches))
             return 1
         print(f"Generated artifacts are current ({len(outputs)} files)")
         return 0
-    print(f"Wrote {len(outputs)} generated documents to {OUTPUT_ROOT.relative_to(ROOT)}")
+    print(f"Wrote {len(outputs)} generated documents to {OUTPUT_ROOT}")
     return 0
 
 
