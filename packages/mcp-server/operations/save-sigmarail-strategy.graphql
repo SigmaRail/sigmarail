@@ -3,6 +3,8 @@
 # document is saved and returned with diagnostics and runnable: false. Prefer EditSigmaRailStrategy for changes.
 # irId is your choice: 1 to 255 characters after trimming, no slash; it names one strategy across all tenants.
 # Keep the same irId for every revision: the first save creates it, later saves need expectedHash. title is required.
+# The result also lists requirements: [{id, met, paths}], as ValidateSigmaRailStrategy does. They never block a save
+# or a run; their texts are in GetSigmaRailStrategyAuthoring.
 mutation SaveSigmaRailStrategy(
   $tenantId: ID!
   $irId: String!

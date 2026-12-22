@@ -4,8 +4,10 @@
 # new hash. Operations: add_rule (slot, rule, after), remove_rule, move_rule (after), set_rule
 # (field label|when|then|priority|once), set_name, set_schedule, set_query, set_allocation (field),
 # set_param, set_def (value null removes), set_regime (value null removes), set_risk_mode (mode
-# none|rules). The result has the new
-# irContentHash, the touched items, diagnostics, runnable and each rule's readable description.
+# none|rules).
+# The result has the new irContentHash, the touched items, diagnostics, runnable, requirements and each rule's
+# readable description. Requirements are [{id, met, paths}], as in ValidateSigmaRailStrategy: they never block an
+# edit or a run, and their texts are in GetSigmaRailStrategyAuthoring.
 mutation EditSigmaRailStrategy(
   $tenantId: ID!
   $irId: String!

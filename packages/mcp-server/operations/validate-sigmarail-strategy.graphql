@@ -1,6 +1,10 @@
 # Validate a version 3 strategy document (kind sigmarail.strategy, version 3) without saving it. Returns the same
 # diagnostics SaveSigmaRailStrategy would, runnable (true when there are none), and each rule's and expression's
 # description. Needs no irId or hash and works on incomplete documents. Read GetSigmaRailStrategyAuthoring first.
+# Also returns requirements: [{id, met, paths}], notes on what the strategy leaves out or leaves unused, with the
+# rules or actions each is about. A requirement that isn't met never changes runnable and never blocks a save or a
+# run. Read each one's text by its id in GetSigmaRailStrategyAuthoring, and tell the user what it says before
+# changing the strategy for it: it may be what they want.
 query ValidateSigmaRailStrategy($tenantId: ID!, $document: GenericScalar!) {
   sigmarailStrategyValidate(tenantId: $tenantId, document: $document)
 }
