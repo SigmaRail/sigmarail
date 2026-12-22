@@ -65,6 +65,7 @@ from .query import (
     dump_query,
     param_specs,
     parse_query,
+    unsupported_look_back_reads,
 )
 from .schema import (
     ALL_BACKENDS,
@@ -208,4 +209,5 @@ __all__ = [
     "screener_held_out",
     "screener_not_joined",
     "screener_text_columns",
+    "unsupported_look_back_reads",
 ]

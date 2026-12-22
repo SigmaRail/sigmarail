@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from .nodes import HISTORY_TYPES, Expr, Node, Rank, Ref
 from .schema import CheckContext, Diagnostic, FieldCatalog, FieldSpec
+from .screener import SCREENER_TABLE, screener_field_tables
 from .values import ResultType, expected_type_message
 
 QUERY_NAMESPACES = frozenset({"row", "param", "def"})
@@ -143,6 +144,27 @@ def check_query(query: Query, catalog: FieldCatalog) -> list[Diagnostic]:
     return out
 
 
+def unsupported_look_back_reads(query: Query) -> list[tuple[str, str]]:
+    """``(path, field)`` of each read the compiler can't lower beside a look-back (ADR 0080 rule 5).
+
+    When a returned field, ``where`` or a sort key of ``query`` holds a history node, a ``row``
+    field of any table but the main screener table is refused wherever those three read it: once
+    per field for each expression, in the query's order, with the expression's path in the query.
+    Empty when nothing looks back. Definitions must be inlined first. :func:`check_query` does
+    not report it, because the funnel and the condition counts compile only the conditions.
+    """
+    roots = [(f"fields.{name}", expr) for name, expr in query.fields.items()]
+    if query.where is not None:
+        roots.append(("where", query.where))
+    roots += [(f"order_by[{i}].expr", key.expr) for i, key in enumerate(query.order_by)]
+    if not any(_has_history(expr) for _, expr in roots):
+        return []
+    tables = screener_field_tables()
+    reads = {(path, ref.field): None for path, expr in roots for ref in _refs(expr)
+             if ref.ns == "row" and tables.get(ref.field, SCREENER_TABLE) != SCREENER_TABLE}
+    return list(reads)
+
+
 __all__ = [
     "QUERY_NAMESPACES",
     "QUERY_SOURCES",
@@ -152,4 +174,5 @@ __all__ = [
     "dump_query",
     "param_specs",
     "parse_query",
+    "unsupported_look_back_reads",
 ]
