@@ -14,7 +14,7 @@ const pair = (stock: number, industry: number): StockAndIndustry => ({ stock: kn
 const ready = <T,>(data: T): PanelData<T> => ({ status: "ready", data });
 
 type Panels = StockSnapshotProps["panels"];
-type Page = Pick<StockSnapshotProps, "ticker" | "date" | "header" | "prices" | "panels" | "earlierDate" | "problem" | "initialTrendView">;
+type Page = Pick<StockSnapshotProps, "ticker" | "date" | "session" | "header" | "prices" | "panels" | "earlierDate" | "problem" | "initialTrendView" | "earlierPrices">;
 
 /** Weekday bars up to the session, ending at the given close. */
 function madeUpBars({ seed, sessions, until, close, yearChange, swing }: { seed: number; sessions: number; until: string; close: number; yearChange: number; swing: number }): ChartCandlePoint[] {
@@ -156,7 +156,7 @@ const fullPanels: PanelContents = {
     sales: { latestQuarter: known(12.3 / 10.6 - 1), year1: known(46.3 / 40.3 - 1), years5PerYear: known((46.3 / 28.4) ** 0.2 - 1) },
     eps: { latestQuarter: known(1.84 / 1.49 - 1), year1: known(6.8 / 5.6 - 1), years5PerYear: known((6.8 / 3.05) ** 0.2 - 1) },
   },
-  ownership: { institutions: known(2841), changeOnQuarter: known(0.013) },
+  ownership: { institutions: known(2841), changeOnQuarter: known(0.013), quarterEnd: "2026-09-30" },
 };
 
 /** The figures no stock has a source for yet become placeholders. */
@@ -189,14 +189,13 @@ function page(company: { ticker: string; name: string; sector: string; industry:
     ticker: company.ticker,
     date,
     earlierDate: false,
+    session: { date: bars[bars.length - 1].time, gap: null },
     header: ready({
       company: company.name,
       sector: company.sector,
       industry: company.industry,
       exchange: company.exchange,
       priceUsd: bars[bars.length - 1].close,
-      sessionDate: bars[bars.length - 1].time,
-      notLoadedDate: null,
     }),
     prices: ready(bars),
     panels: withStatus(panels),
@@ -259,7 +258,7 @@ const motorsPanels: PanelContents = {
     sales: { latestQuarter: known(1.56 / 1.48 - 1), year1: known(5.6 / 5.83 - 1), years5PerYear: UNKNOWN },
     eps: { latestQuarter: UNKNOWN, year1: UNKNOWN, years5PerYear: UNKNOWN },
   },
-  ownership: { institutions: known(684), changeOnQuarter: known(-0.027) },
+  ownership: { institutions: known(684), changeOnQuarter: known(-0.027), quarterEnd: "2026-09-30" },
 };
 const motors = { ticker: "VLTM", name: "VOLTERA MOTORS INC", sector: "Consumer Cyclical", industry: "Auto Manufacturers", exchange: "NASDAQ" };
 export const lossMaking = page(motors, SESSION, motorsBars, motorsPanels);
@@ -306,7 +305,7 @@ export const shortHistory = page(
       sales: { latestQuarter: UNKNOWN, year1: UNKNOWN, years5PerYear: UNKNOWN },
       eps: { latestQuarter: UNKNOWN, year1: UNKNOWN, years5PerYear: UNKNOWN },
     },
-    ownership: { institutions: known(96), changeOnQuarter: UNKNOWN },
+    ownership: { institutions: known(96), changeOnQuarter: UNKNOWN, quarterEnd: "2026-06-30" },
   }),
 );
 
@@ -344,17 +343,22 @@ function allPlaceholders(value: unknown): unknown {
 export const placeholders = page(devices, SESSION, devicesBars, allPlaceholders(fullPanels) as PanelContents);
 
 const loadingPanels = Object.fromEntries(Object.keys(fullPanels).map((key) => [key, { status: "loading" }])) as Panels;
-export const loading: Page = { ...fullData, header: { status: "loading" }, prices: { status: "loading" }, panels: loadingPanels };
+export const loading: Page = { ...fullData, session: null, header: { status: "loading" }, prices: { status: "loading" }, panels: loadingPanels };
 
 export const onePanelFailed: Page = { ...firstBuildPage, panels: { ...firstBuildPage.panels, valuation: { status: "failed", error: null } } };
 export const pageFailed: Page = { ...loading, problem: { kind: "failed", error: null } };
 export const noSuchTicker: Page = { ...loading, ticker: "ZZZZQ", problem: { kind: "no_such_ticker" } };
 export const noPrices: Page = { ...loading, ticker: "HLBX", date: EARLIER, problem: { kind: "no_prices" } };
-export const dateNotLoaded: Page = {
-  ...firstBuildPage,
-  date: "2026-12-22",
-  header: firstBuildPage.header.status === "ready" ? ready({ ...firstBuildPage.header.data, notLoadedDate: "2026-12-22" }) : firstBuildPage.header,
-};
+export const dateNotLoaded: Page = { ...firstBuildPage, date: "2026-12-22", session: { date: SESSION, gap: { kind: "not_on_date", asked: "2026-12-22" } } };
+
+/** Opened without a date, months after the stock's last session. */
+const LAST_TRADED = "2026-03-03";
+const stoppedBars = motorsBars.filter((bar) => bar.time <= LAST_TRADED);
+const stopped = page(motors, LAST_TRADED, stoppedBars, firstBuild({ ...motorsPanels, keyFacts: keyFacts(stoppedBars, 1.2e9), returns: returns(stoppedBars, null) }));
+export const stoppedTrading: Page = { ...stopped, session: { date: LAST_TRADED, gap: { kind: "stopped" } }, earlierDate: true };
+
+export const allLoading: Page = { ...firstBuildPage, earlierPrices: "loading" };
+export const allFailed: Page = { ...firstBuildPage, earlierPrices: "failed" };
 
 /** A company name of 60 characters and an industry of 40. */
 export const longName = page(

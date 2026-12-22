@@ -5,6 +5,7 @@ import { Maximize2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { formatCompactMoney, formatMoney, formatNumber, formatPercent } from "../../lib/format";
+import type { ChartRangePreset } from "../../lib/chartSettings";
 import type { ChartCandlePoint } from "../../types";
 import { PanelState } from "../PanelState";
 import { StockChartEngine } from "../workbench/StockChartEngine";
@@ -16,11 +17,12 @@ import { loadOpenPanels, saveOpenPanels, type ClosingPanel } from "./openPanels"
 import { SnapshotHeader } from "./SnapshotHeader";
 import { PanelBody, SnapshotPanel, type Closing } from "./SnapshotPanel";
 import { TrendCharts, TrendViewSwitch, type TrendView } from "./TrendPanel";
-import type { Header, PanelContents, PanelData, PanelKey, StockAndIndustry } from "./types";
+import type { Header, PanelContents, PanelData, PanelKey, Session, StockAndIndustry } from "./types";
 import * as words from "./words";
 
 const money = (value: number) => formatMoney(value, { digits: 2 });
 const ratio = (value: number) => formatNumber(value, { digits: 1 });
+const salesRatio = (value: number) => (value === 0 ? words.NEAR_ZERO : ratio(value));
 const twoPlaces = (value: number) => formatNumber(value, { digits: 2 });
 const whole = (value: number) => formatNumber(value);
 const percent = (fraction: number) => formatPercent(fraction);
@@ -30,13 +32,19 @@ const millions = (count: number) => `${formatNumber(count / 1e6, { digits: 1 })}
 /** Why there is no page to show for the chosen ticker and date. */
 export type PageProblem = { kind: "failed"; error: unknown } | { kind: "no_such_ticker" } | { kind: "no_prices" };
 
+type EarlierPrices = "loading" | "failed" | null;
+
 export type StockSnapshotProps = {
   ticker: string;
   /** The chosen date, as an ISO date. */
   date: string;
   problem?: PageProblem;
+  /** Unknown until the page has loaded. */
+  session: Session | null;
   header: PanelData<Header>;
   prices: PanelData<ChartCandlePoint[]>;
+  /** What became of the whole history's earlier prices, while the chart's range asks for them. */
+  earlierPrices?: EarlierPrices;
   panels: { [Key in PanelKey]: PanelData<PanelContents[Key]> };
   /** The page shows an earlier date than the latest session, when a restated figure may not have been known. */
   earlierDate: boolean;
@@ -45,11 +53,13 @@ export type StockSnapshotProps = {
   chartAccountSettings?: boolean;
   onTicker: (ticker: string) => void;
   onDate: (date: string) => void;
-  onRetry: (what: PanelKey | "prices" | "page") => void;
+  /** The chart's range, once the account's settings are in and each time one is chosen. */
+  onRange?: (range: ChartRangePreset) => void;
+  onRetry: (what: PanelKey | "prices" | "earlierPrices" | "page") => void;
 };
 
 export function StockSnapshot(props: StockSnapshotProps) {
-  const { ticker, date, problem, header, panels, earlierDate, onRetry } = props;
+  const { ticker, date, problem, session, header, panels, earlierDate, onRetry } = props;
   const [page, setPage] = useState<HTMLElement | null>(null);
   const [beside, setBeside] = useState<HTMLElement | null>(null);
   const width = useSize(page, "width");
@@ -151,6 +161,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
           name={words.TITLES.ratings}
           rows={(["relativeStrength", "technical", "setup", "growth", "overall", "industryGroup"] as const).map((key) => ({
             label: words.RATINGS[key],
+            explain: key === "industryGroup" && earlierDate ? words.EXPLAIN.rank_then : undefined,
             cells: [show(data[key])],
             format: whole,
           }))}
@@ -162,10 +173,10 @@ export function StockSnapshot(props: StockSnapshotProps) {
   const valuation = (
     <SnapshotPanel {...panel("valuation")} loadingClassName={wide ? "min-h-[118px]" : "min-h-[168px]"}>
       {({ pe, ps, pb, evToEbit, evToEbitda, evUsd }) => {
-        const row = (key: keyof typeof words.VALUATION, stock: Shown, { industry }: StockAndIndustry): FigureRow => ({
+        const row = (key: keyof typeof words.VALUATION, stock: Shown, { industry }: StockAndIndustry, format = ratio): FigureRow => ({
           label: words.VALUATION[key],
           cells: [stock, show(industry)],
-          format: ratio,
+          format,
         });
         return (
           <FigureTable
@@ -175,7 +186,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
             columns={[words.COLUMNS.stock, words.COLUMNS.industry]}
             rows={[
               row("pe", showPe(pe.stock), pe),
-              row("ps", show(ps.stock), ps),
+              row("ps", show(ps.stock), ps, salesRatio),
               row("pb", show(pb.stock), pb),
               row("evToEbit", showEvRatio(evToEbit.stock, evUsd, "ebit_loss"), evToEbit),
               row("evToEbitda", showEvRatio(evToEbitda.stock, evUsd, "ebitda_loss"), evToEbitda),
@@ -258,9 +269,11 @@ export function StockSnapshot(props: StockSnapshotProps) {
     </SnapshotPanel>
   );
 
+  const owners = panels.ownership.status === "ready" && panels.ownership.data.institutions.state === "known" ? panels.ownership.data : null;
   const ownership = (
     <SnapshotPanel
       {...panel("ownership")}
+      note={owners?.quarterEnd ? words.quarterEnding(owners.quarterEnd) : null}
       closing={closing("ownership", (data) => ({ shown: show(data.institutions), format: whole }))}
       loadingClassName={wide ? "min-h-[28px]" : "min-h-[72px]"}
     >
@@ -287,15 +300,17 @@ export function StockSnapshot(props: StockSnapshotProps) {
   const chart = (
     <ChartPanel
       ticker={ticker}
-      sessionDate={header.status === "ready" ? header.data.sessionDate : date}
+      sessionDate={session?.date ?? date}
       prices={props.prices}
+      earlierPrices={props.earlierPrices ?? null}
       wide={wide}
       narrow={narrow}
       besideHeight={besideHeight}
       expanded={expanded}
       accountSettings={props.chartAccountSettings ?? true}
       onExpand={setExpanded}
-      onRetry={() => onRetry("prices")}
+      onRange={props.onRange}
+      onRetry={onRetry}
     />
   );
 
@@ -306,7 +321,9 @@ export function StockSnapshot(props: StockSnapshotProps) {
           <SnapshotHeader
             ticker={ticker}
             date={date}
+            session={problem ? null : session}
             header={!problem && header.status === "ready" ? header.data : null}
+            earlierDate={earlierDate}
             loading={!problem && header.status === "loading"}
             narrow={narrow}
             twoLines={!narrow && width < NAME_BESIDE_FROM}
@@ -385,17 +402,20 @@ function ChartPanel({
   ticker,
   sessionDate,
   prices,
+  earlierPrices,
   wide,
   narrow,
   besideHeight,
   expanded,
   accountSettings,
   onExpand,
+  onRange,
   onRetry,
 }: {
   ticker: string;
   sessionDate: string;
   prices: PanelData<ChartCandlePoint[]>;
+  earlierPrices: EarlierPrices;
   wide: boolean;
   /** Expand shows as its icon, so the controls keep to one row. */
   narrow: boolean;
@@ -403,8 +423,10 @@ function ChartPanel({
   expanded: boolean;
   accountSettings: boolean;
   onExpand: (expanded: boolean) => void;
-  onRetry: () => void;
+  onRange?: (range: ChartRangePreset) => void;
+  onRetry: (what: "prices" | "earlierPrices") => void;
 }) {
+  const retryEarlier = () => onRetry("earlierPrices");
   const panel = useRef<HTMLElement>(null);
   const windowHeight = useWindowHeight();
   const [top, setTop] = useState(0);
@@ -434,6 +456,18 @@ function ChartPanel({
           frame={{
             height,
             tight: narrow,
+            onRange,
+            notice: earlierPrices ? (
+              <PanelState
+                size="inline"
+                className="[&_button]:h-11"
+                status={
+                  earlierPrices === "loading"
+                    ? { kind: "loading", what: words.loadingEarlier(ticker), elapsed: false, onRetry: retryEarlier }
+                    : { kind: "failed", what: words.failedEarlier(ticker), error: null, onRetry: retryEarlier }
+                }
+              />
+            ) : null,
             action: (
               <Button
                 type="button"
@@ -465,7 +499,7 @@ function ChartPanel({
         />
       ) : (
         <div className="flex flex-col rounded border border-line bg-surface-raised" style={{ height: height + CHART_TOOLBAR }}>
-          <PanelBody data={prices} ticker={ticker} failedWhat={words.failedChart(ticker)} onRetry={onRetry}>
+          <PanelBody data={prices} ticker={ticker} failedWhat={words.failedChart(ticker)} onRetry={() => onRetry("prices")}>
             {() => null}
           </PanelBody>
         </div>

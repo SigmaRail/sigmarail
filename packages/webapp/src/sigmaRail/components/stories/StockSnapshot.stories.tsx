@@ -60,4 +60,7 @@ export const WholePageFailed = story(pages.pageFailed);
 export const NoSuchTicker = story(pages.noSuchTicker);
 export const NoPricesYet = story(pages.noPrices);
 export const DateNotLoaded = story(pages.dateNotLoaded);
+export const StoppedTrading = story(pages.stoppedTrading);
+export const AllLoading = story(pages.allLoading);
+export const AllFailed = story(pages.allFailed);
 export const LongName = story(pages.longName);

@@ -1,12 +1,12 @@
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "@sb/webapp-core/lib/utils";
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { formatDate, formatMoney, MISSING } from "../../lib/format";
 
-import { Explain } from "./figures";
-import type { Header } from "./types";
-import { EXPLAIN, HEADER, notLoaded } from "./words";
+import { CUE, Explain } from "./figures";
+import type { Header, Session } from "./types";
+import { EXPLAIN, HEADER, sessionGap } from "./words";
 
 const SessionDate = ({ date }: { date: string }) => <span className="ml-auto whitespace-nowrap text-[13px] tabular-nums text-ink-muted">{formatDate(date)}</span>;
 const Unknown = () => <Explain text={EXPLAIN.unknown}>{MISSING}</Explain>;
@@ -14,7 +14,9 @@ const Unknown = () => <Explain text={EXPLAIN.unknown}>{MISSING}</Explain>;
 export function SnapshotHeader({
   ticker,
   date,
+  session,
   header,
+  earlierDate,
   loading,
   narrow,
   twoLines,
@@ -25,7 +27,10 @@ export function SnapshotHeader({
   ticker: string;
   /** The chosen date. */
   date: string;
+  session: Session | null;
   header: Header | null;
+  /** The names are today's, so on an earlier session the page says they may have been different. */
+  earlierDate: boolean;
   /** The lines still to come keep their height, so nothing below moves when they arrive. */
   loading: boolean;
   /** The price and its date sit beside the ticker, and the name has the next line to itself. */
@@ -36,7 +41,7 @@ export function SnapshotHeader({
   onTicker: (ticker: string) => void;
   onDate: (date: string) => void;
 }) {
-  const path = header ? [header.sector, header.industry, header.exchange] : [];
+  const gap = session && sessionGap(ticker, session);
   return (
     <header className="flex flex-col gap-2">
       {/* When the name doesn't fit beside them, the price goes under it at the left and the boxes at the right. */}
@@ -52,33 +57,50 @@ export function SnapshotHeader({
               {header.priceUsd === null ? <Unknown /> : formatMoney(header.priceUsd, { digits: 2 })}
             </span>
           ) : null}
-          {header && narrow ? <SessionDate date={header.sessionDate} /> : null}
+          {session && narrow ? <SessionDate date={session.date} /> : null}
           {boxesBeside ? <Boxes ticker={ticker} date={date} onTicker={onTicker} onDate={onDate} /> : null}
         </div>
       </div>
-      {header ? (
+      {header || session ? (
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-[13px] text-ink-muted">
           <span className="min-w-0">
-            {path.map((part, index) => (
-              <Fragment key={index}>
-                {index > 0 ? " > " : null}
-                {part ?? <Unknown />}
-              </Fragment>
-            ))}
+            {header ? <Path parts={[header.sector, header.industry, header.exchange]} earlierDate={earlierDate} /> : null}
           </span>
-          {narrow ? null : <SessionDate date={header.sessionDate} />}
+          {session && !narrow ? <SessionDate date={session.date} /> : null}
         </div>
       ) : loading ? (
         <div className="text-[13px]">&nbsp;</div>
       ) : null}
       {boxesBeside ? null : <Boxes ticker={ticker} date={date} onTicker={onTicker} onDate={onDate} spread />}
-      {header?.notLoadedDate ? (
+      {gap ? (
         <p role="status" className="text-right text-[13px] text-ink">
-          {notLoaded(header.notLoadedDate, header.sessionDate)}
+          {gap}
         </p>
       ) : null}
     </header>
   );
+}
+
+/** The known parts beside each other share one explanation; an unknown part keeps its own dash. */
+function Path({ parts, earlierDate }: { parts: (string | null)[]; earlierDate: boolean }) {
+  const groups = parts.reduce<(string | null)[]>((done, part) => {
+    const last = done[done.length - 1];
+    return part && last ? [...done.slice(0, -1), `${last} > ${part}`] : [...done, part];
+  }, []);
+  return groups.map((group, index) => (
+    <span key={index}>
+      {index > 0 ? " > " : null}
+      {group === null ? (
+        <Unknown />
+      ) : earlierDate ? (
+        <Explain text={EXPLAIN.names_then} className={cn(CUE, "text-left")}>
+          {group}
+        </Explain>
+      ) : (
+        group
+      )}
+    </span>
+  ));
 }
 
 function Boxes({

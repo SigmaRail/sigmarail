@@ -1,6 +1,6 @@
 import { formatDate } from "../../lib/format";
 
-import type { PanelKey } from "./types";
+import type { PanelKey, Session } from "./types";
 
 /* Every word of the stock page. A word changes on the issue first, then here. */
 
@@ -62,7 +62,7 @@ export const PROFITABILITY = {
   returnOnInvestedCapital: "Return on invested capital",
 };
 export const FINANCIAL_STRENGTH = {
-  debtToEquity: "Debt to equity",
+  debtToEquity: "Liabilities to equity",
   interestCover: "Interest cover",
   cashUsd: "Cash",
   totalDebtUsd: "Total debt",
@@ -78,7 +78,7 @@ export const OWNERSHIP = { institutions: "Institutions holding", changeOnQuarter
 
 /** The first figure of a panel that starts closed, in its header. */
 export const FIRST_FIGURE = {
-  financialStrength: "Debt to equity",
+  financialStrength: "Liabilities to equity",
   growth: "Sales, 1 year",
   ownership: "Institutions",
 };
@@ -86,6 +86,8 @@ export const FIRST_FIGURE = {
 export const NOT_YET_AVAILABLE = "Not yet available";
 export const LOSS = "Loss";
 export const RESTATED = "Restated";
+/** A ratio the reader rounds to zero: the sales are there, but small beside the market value. */
+export const NEAR_ZERO = "<0.1";
 
 const noMeaning = "over the 12 months this ratio covers, so it does not show how cheap or expensive the stock is.";
 export const EXPLAIN = {
@@ -100,6 +102,8 @@ export const EXPLAIN = {
   average_true_range:
     "The average of the last 14 sessions' true range, as a percent of the closing price. A session's true range runs from its high to its low and includes any gap from the previous close.",
   returns: "Price change only. Dividends and spin-offs are not included.",
+  names_then: "The company's name, sector, industry and exchange may not be the ones it had on this date.",
+  rank_then: "This rank may use industries that some stocks didn't have on this date.",
 };
 
 /** For a company with no figures at all in the chosen view. */
@@ -122,13 +126,21 @@ export const failedPanel = (key: PanelKey, ticker: string) => {
   return `the ${what[key]} for ${ticker}`;
 };
 export const failedChart = (ticker: string) => `the prices for ${ticker}`;
+/** The two completions of the line over the chart: "Loading … …" and "Couldn't load … ." */
+export const loadingEarlier = (ticker: string) => `earlier prices for ${ticker}`;
+export const failedEarlier = (ticker: string) => `the earlier prices for ${ticker}`;
 
 export const noSuchTicker = (ticker: string) =>
   `SigmaRail has no stock with the ticker ${ticker}. Check the spelling, then try again.`;
 export const noPrices = (ticker: string, date: string) =>
   `${ticker} has no prices on or before ${formatDate(date)}. Choose a later date.`;
-export const notLoaded = (asked: string, shown: string) =>
-  `${formatDate(asked)} is not loaded yet. This is ${formatDate(shown)}.`;
+export const sessionGap = (ticker: string, { date, gap }: Session): string | null => {
+  if (!gap) return null;
+  return gap.kind === "stopped"
+    ? `SigmaRail has no prices for ${ticker} after ${formatDate(date)}.`
+    : `SigmaRail has no prices for ${ticker} on ${formatDate(gap.asked)}. This is ${formatDate(date)}.`;
+};
+export const quarterEnding = (date: string) => `Quarter ending ${formatDate(date)}`;
 
 export const periodDetail = (
   view: "quarterly" | "annual",

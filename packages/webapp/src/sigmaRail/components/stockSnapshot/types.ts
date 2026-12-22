@@ -25,10 +25,17 @@ export type Header = {
   industry: string | null;
   exchange: string | null;
   priceUsd: number | null;
-  /** The session the page shows, as an ISO date. */
-  sessionDate: string;
-  /** The chosen date, when its session isn't loaded yet and an earlier one is shown. */
-  notLoadedDate: string | null;
+};
+
+/** The session the page shows, as an ISO date, and why it isn't the one a person would expect. */
+export type Session = {
+  date: string;
+  gap:
+    | null
+    /** The date asked for has no prices, so an earlier session is shown. */
+    | { kind: "not_on_date"; asked: string }
+    /** No date was asked for, and the stock's last session is older than the latest one loaded. */
+    | { kind: "stopped" };
 };
 
 export type KeyFacts = {
@@ -105,7 +112,12 @@ export type FinancialStrength = {
 export type GrowthRow = { latestQuarter: Figure; year1: Figure; years5PerYear: Figure };
 export type Growth = { sales: GrowthRow; eps: GrowthRow };
 
-export type Ownership = { institutions: Figure; changeOnQuarter: Figure };
+export type Ownership = {
+  institutions: Figure;
+  changeOnQuarter: Figure;
+  /** The end of the quarter the two figures are for. */
+  quarterEnd: string | null;
+};
 
 export type PanelContents = {
   keyFacts: KeyFacts;

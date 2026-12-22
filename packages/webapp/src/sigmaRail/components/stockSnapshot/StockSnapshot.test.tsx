@@ -10,7 +10,7 @@ import * as pages from "../stories/stockSnapshotFixtures";
 
 import { StockSnapshot } from "./StockSnapshot";
 import { TrendCharts } from "./TrendPanel";
-import type { Trend, TrendQuarter } from "./types";
+import type { Figure, Trend, TrendQuarter } from "./types";
 
 jest.mock("lightweight-charts", () => jest.requireActual("../../../tests/mocks/lightweightCharts"));
 jest.mock("@sb/webapp-core/hooks/useTheme", () => ({ useTheme: () => ({ theme: "light" }) }));
@@ -77,11 +77,11 @@ test("the first build has one missing cell for the whole Industry column", () =>
 test("restated figures are unknown on an earlier date and shown on the latest session", () => {
   const { unmount } = open(pages.earlierDate, 1120);
   expect(table("Profitability").map((row) => row[1])).toEqual(["—", "—", "—", "—"]);
-  expect(table("Financial strength")[0]).toEqual(["Debt to equity", "—"]);
+  expect(table("Financial strength")[0]).toEqual(["Liabilities to equity", "—"]);
   unmount();
 
   open(pages.firstBuildPage, 1120);
-  expect(table("Financial strength")[0]).toEqual(["Debt to equity", "1.18"]);
+  expect(table("Financial strength")[0]).toEqual(["Liabilities to equity", "1.18"]);
 });
 
 const closingPanels = () =>
@@ -92,7 +92,7 @@ test("below 1000 px the last three panels start closed with their first figure",
   expect(closingPanels()).toEqual(["false", "false", "false"]);
   expect(["Financial strength", "Growth", "Ownership"].map((name) => screen.queryByRole("table", { name }))).toEqual([null, null, null]);
   const header = (name: string) => screen.getByRole("region", { name }).textContent;
-  expect(header("Financial strength")).toBe("Financial strengthRestatedDebt to equity1.18");
+  expect(header("Financial strength")).toBe("Financial strengthRestatedLiabilities to equity1.18");
   expect(header("Growth")).toBe("GrowthSales, 1 year+14.9%");
   expect(header("Ownership")).toBe("OwnershipInstitutions2,841");
 });
@@ -156,7 +156,7 @@ test("in a closed header only the panel and Restated can be tapped; a dash expla
 
 test("below 480 px a closed header leaves out Restated, and the open panel shows it", () => {
   open(pages.fullData, 343);
-  expect(region("Financial strength").textContent).toBe("Financial strengthDebt to equity1.18");
+  expect(region("Financial strength").textContent).toBe("Financial strengthLiabilities to equity1.18");
   fireEvent.click(screen.getByRole("button", { name: "Financial strength" }));
   expect(buttons("Financial strength")).toEqual(["Financial strength", "Restated"]);
 });
@@ -177,7 +177,7 @@ test("a tap anywhere on a row opens its figure's explanation, and a tap on the e
 test("a row without an explanation opens none, and one row's explanation replaces another's", () => {
   open(pages.firstBuildPage, 1120);
   const strength = within(screen.getByRole("table", { name: "Financial strength" }));
-  fireEvent.click(strength.getByRole("rowheader", { name: "Debt to equity" }));
+  fireEvent.click(strength.getByRole("rowheader", { name: "Liabilities to equity" }));
   expect(screen.queryByRole("tooltip")).toBeNull();
 
   const profitability = within(screen.getByRole("table", { name: "Profitability" }));
@@ -279,10 +279,109 @@ test.each<[string, Page, string]>([
   expect(screen.queryAllByRole("region")).toEqual([]);
 });
 
-test("a date not loaded yet says which session is shown, with its figures", () => {
-  open(pages.dateNotLoaded, 1120);
-  expect(screen.getByText("22 Dec 2026 is not loaded yet. This is 18 Dec 2026.")).toBeInTheDocument();
-  expect(table("Financial strength")[0]).toEqual(["Debt to equity", "1.18"]);
+/** The page's own header: jsdom also counts each panel's as a banner. */
+const pageHeader = () => within(screen.getAllByRole("banner")[0]);
+
+test.each<[string, Page, string]>([
+  ["the date asked for has no prices", pages.dateNotLoaded, "SigmaRail has no prices for NGDX on 22 Dec 2026. This is 18 Dec 2026."],
+  ["the stock has no recent prices", pages.stoppedTrading, "SigmaRail has no prices for VLTM after 3 Mar 2026."],
+])("when %s, one line says so above the figures", (_name, page, sentence) => {
+  open(page, 1120);
+  expect(screen.getAllByText(/SigmaRail has no prices/).map((line) => line.textContent)).toEqual([sentence]);
+  expect(screen.queryByText(/not loaded yet/)).toBeNull();
+  expect(table("Ratings (0 to 100)")).toHaveLength(6);
+});
+
+test("a stock with no recent prices shows its last session in both places, without restated figures", () => {
+  open(pages.stoppedTrading, 1120);
+  expect(pageHeader().getByText("3 Mar 2026")).toBeInTheDocument();
+  expect(screen.getByLabelText("Date")).toHaveValue("2026-03-03");
+  expect(table("Profitability").map((row) => row[1])).toEqual(["—", "—", "—", "—"]);
+});
+
+test("when the name and price fail, the page still shows its session and says it isn't the date asked for", () => {
+  open({ ...pages.dateNotLoaded, header: { status: "failed", error: null } }, 1120);
+  expect(pageHeader().getByText("18 Dec 2026")).toBeInTheDocument();
+  expect(screen.getByText("SigmaRail has no prices for NGDX on 22 Dec 2026. This is 18 Dec 2026.")).toBeInTheDocument();
+});
+
+test("Ownership says which quarter it counts, only while the panel is open and its count is known", () => {
+  const { unmount } = open(pages.fullData, 1120);
+  const quarter = () => region("Ownership").querySelector("header")!.textContent;
+  expect(quarter()).toBe("OwnershipQuarter ending 30 Sep 2026");
+  unmount();
+
+  const closed = open(pages.fullData, 736);
+  expect(quarter()).toBe("OwnershipInstitutions2,841");
+  closed.unmount();
+
+  const unknown = { status: "ready", data: { institutions: { state: "unknown" }, changeOnQuarter: { state: "unknown" }, quarterEnd: "2026-09-30" } } as const;
+  open({ ...pages.fullData, panels: { ...pages.fullData.panels, ownership: unknown } }, 1120);
+  expect(quarter()).toBe("Ownership");
+});
+
+const NAMES_THEN = "The company's name, sector, industry and exchange may not be the ones it had on this date.";
+const RANK_THEN = "This rank may use industries that some stocks didn't have on this date.";
+
+test("on an earlier session the industry line and the industry rank say they may not be that day's", () => {
+  const { unmount } = open(pages.earlierDate, 1120);
+  for (const [name, text] of [["Technology > Consumer Electronics > NASDAQ", NAMES_THEN], ["Industry group", RANK_THEN]]) {
+    const label = screen.getByRole("button", { name });
+    expect(label).toHaveClass("underline", "decoration-dotted");
+    fireEvent.click(label);
+    expect(screen.getAllByRole("tooltip").map((tip) => tip.textContent)).toContain(text);
+  }
+  unmount();
+
+  open(pages.fullData, 1120);
+  expect(screen.getByText("Technology > Consumer Electronics > NASDAQ")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Technology > Consumer Electronics > NASDAQ" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Industry group" })).toBeNull();
+});
+
+test("on an earlier session an unknown industry keeps its own dash and explanation", () => {
+  const page = pages.earlierDate;
+  if (page.header.status !== "ready") throw new Error("the story has no header");
+  open({ ...page, header: { status: "ready", data: { ...page.header.data, industry: null } } }, 1120);
+  const line = pageHeader();
+  expect(line.getAllByRole("button").map((button) => button.textContent)).toEqual(["Technology", "—", "NASDAQ"]);
+  fireEvent.click(line.getByRole("button", { name: "—" }));
+  expect(screen.getByRole("tooltip").textContent).toBe(NOT_KNOWN);
+});
+
+test("a price to sales ratio returned as zero reads <0.1, and an unknown one stays a dash", () => {
+  const withSales = (ps: Figure): Page => {
+    const valuation = pages.fullData.panels.valuation;
+    if (valuation.status !== "ready") throw new Error("the story has no valuation");
+    return { ...pages.fullData, panels: { ...pages.fullData.panels, valuation: { status: "ready", data: { ...valuation.data, ps: { stock: ps, industry: { state: "unknown" } } } } } };
+  };
+  const { unmount } = open(withSales({ state: "known", value: 0 }), 1120);
+  expect(table("Valuation")[1]).toEqual(["P/S", "<0.1", "—"]);
+  unmount();
+  open(withSales({ state: "unknown" }), 1120);
+  expect(table("Valuation")[1]).toEqual(["P/S", "—", "—"]);
+});
+
+test("while the whole history loads the chart says so, and from 30 s offers Retry", () => {
+  jest.useFakeTimers();
+  const { onRetry } = open(pages.allLoading, 1120);
+  const chart = within(region("NGDX"));
+  expect(chart.getByRole("status").textContent).toBe("Loading earlier prices for NGDX…");
+  expect(chart.queryByRole("button", { name: "Retry" })).toBeNull();
+  act(() => jest.advanceTimersByTime(30_000));
+  expect(chart.getByRole("status").textContent).toBe("Loading earlier prices for NGDX…This is taking longer than usual.Retry");
+  fireEvent.click(chart.getByRole("button", { name: "Retry" }));
+  expect(onRetry.mock.calls).toEqual([["earlierPrices"]]);
+  expect(chart.getByTestId("stock-chart-engine")).toBeInTheDocument();
+});
+
+test("when the whole history fails the chart keeps its bars and offers Retry", () => {
+  const { onRetry } = open(pages.allFailed, 1120);
+  const chart = within(region("NGDX"));
+  expect(chart.getByRole("alert").textContent).toBe("Couldn't load the earlier prices for NGDX.Retry");
+  expect(chart.getByTestId("stock-chart-engine")).toBeInTheDocument();
+  fireEvent.click(chart.getByRole("button", { name: "Retry" }));
+  expect(onRetry.mock.calls).toEqual([["earlierPrices"]]);
 });
 
 test("the page keeps its size observer when it renders again", () => {

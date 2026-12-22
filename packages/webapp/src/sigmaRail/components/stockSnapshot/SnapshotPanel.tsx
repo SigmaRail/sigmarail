@@ -20,6 +20,7 @@ export function SnapshotPanel<T>({
   title,
   titleExplanation,
   restated = false,
+  note = null,
   narrow,
   action,
   closing = null,
@@ -34,6 +35,8 @@ export function SnapshotPanel<T>({
   title: string;
   titleExplanation?: string;
   restated?: boolean;
+  /** What the open panel's figures are for, beside its title. */
+  note?: string | null;
   /** A closed header leaves out "Restated", so it keeps to one line. */
   narrow: boolean;
   action?: ReactNode;
@@ -87,6 +90,7 @@ export function SnapshotPanel<T>({
             {RESTATED}
           </Explain>
         ) : null}
+        {note && open ? <span className="text-[11px] leading-none text-ink-muted">{note}</span> : null}
         <div className="ml-auto flex items-center gap-2">
           {action}
           {toggles && !open && closing.figure ? (
