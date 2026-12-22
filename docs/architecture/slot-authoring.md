@@ -70,6 +70,8 @@ The evaluation is read-only and lives in SigmaRail core next to `universe_v3_res
 
 Initial list. `run` requirements are the diagnostics `edits.diagnose` already emits. This list adds none. A coverage item names the record where its feature is defined. That record does not require the feature.
 
+The coverage items built so far are the table in [ADR 0086](../adr/0086-coverage-requirements-served.md) rule 4, with the two that [ADR 0137](../adr/0137-two-more-coverage-items.md) adds; they ship in `sigmarail_spec.requirements`. The coverage column and the machine checks below are not built. "Exit for a setup" asks a different question from `exit_exists`: whether each setup has an exit, not whether the strategy has one.
+
 | Slot | `run` (blocks; existing diagnostic) | `coverage` (fact only; feature defined in) |
 |---|---|---|
 | Universe | `missing_query`, `missing_ticker`, `empty_slot` | a `security_type` filter (0016); a `closeunadj` floor (0020); a liquidity floor on `adv20_dollar` (0020); an explicit `order_by` and a `limit` ([strategy-expression-architecture.md §4.4](strategy-expression-architecture.md#44-queries)) |

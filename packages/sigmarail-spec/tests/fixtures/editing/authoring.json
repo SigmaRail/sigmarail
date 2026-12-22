@@ -6035,5 +6035,53 @@
       "title": "No Risk rules",
       "meaning": "No Risk rules run: nothing exits, trims, moves a stop or pauses entries. An entry's attached stop still rests at the broker and can fill, and it sets pos.stop and pos.initial_stop."
     }
-  }
+  },
+  "requirements": [
+    {
+      "id": "stop_acted_on",
+      "slot": "risk",
+      "text": "A Risk rule sets a stop, but no rule with an exit, a partial exit or a target written as the number 0 checks the current stop, and no buy has a stop attached. A stop set this way is a recorded price: it places no order, so when the price falls past it, nothing is sold unless a rule sells. To act on it, add a Risk rule that compares the last close with the current stop and sells, or set Attached stop on the buy order in Execution. Once a stop is attached, Set the stop moves it from the next session.",
+      "records": [
+        "0015",
+        "0028"
+      ]
+    },
+    {
+      "id": "cooldown_read",
+      "slot": "risk",
+      "text": "A Risk rule starts a cooldown, but no rule checks whether one is running. A cooldown only counts sessions and blocks nothing by itself, so a Portfolio rule can buy the ticker again while it runs. To hold off new buys, add a condition to the Portfolio rule that buys: Cooldown running is false.",
+      "records": [
+        "0012",
+        "0082"
+      ]
+    },
+    {
+      "id": "holdings_sizing_read",
+      "slot": "portfolio",
+      "text": "A Portfolio rule sets a target without checking the position, so it applies to holdings as well as new candidates. At every decision where its target applies to a holding, the strategy trades back to it: a holding above the target is sold down, and one below is bought up, though the Allocation limits can hold a buy back. If that is what you want, nothing needs to change. To size new positions only, add a condition to that rule in Portfolio: Position open is false.",
+      "records": [
+        "0013",
+        "0081"
+      ]
+    },
+    {
+      "id": "exit_exists",
+      "slot": "risk",
+      "text": "This strategy has no written exit: no rule has an exit, a partial exit, a target written as the number 0 or a stop attached to a buy. Any other Portfolio target can still trim a holding or close it. The strategy places no order for a holding that no rule changes. For buy and hold, nothing needs to change. To add an exit, use a Portfolio rule that exits, a Risk rule that sells, or an attached stop in Execution.",
+      "records": [
+        "0006",
+        "0028",
+        "0072"
+      ]
+    },
+    {
+      "id": "candidate_order_set",
+      "slot": "portfolio",
+      "text": "No candidate order is set. When the limits leave too little room for every buy, adds to holdings are considered first, then new candidates, each A to Z by ticker. To rank them by something else, set Candidate order under Allocation in Portfolio; adds to holdings still come first.",
+      "records": [
+        "0013",
+        "0044"
+      ]
+    }
+  ]
 }

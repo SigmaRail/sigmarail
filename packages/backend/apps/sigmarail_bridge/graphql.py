@@ -403,8 +403,11 @@ class Query(graphene.ObjectType):
             "SigmaRail does in it on its own. decision_timeline gives, for each schedule.decide value, one "
             "decision session step by step: the data read and when it is cut, the decision, when orders are sent, "
             "when each order type fills and where stops are checked, for backtest, paper and live, with every way "
-            "paper differs from the backtest and the record that allows it. Then validate, save or edit, submit a "
-            "backtest, read its job, report and run facts, and compare runs."
+            "paper differs from the backtest and the record that allows it. "
+            "requirements lists each requirement's id, slot, text and records: what a strategy may leave out or "
+            "leave unused, and what happens then. Validate, save and edit say which ones a strategy meets. They are "
+            "notes, not errors, and never block. Then validate, save or edit, submit a backtest, read its job, "
+            "report and run facts, and compare runs."
         ),
     )
     sigmarail_glossary = GenericScalar(
@@ -444,7 +447,12 @@ class Query(graphene.ObjectType):
         description=(
             "Validate a version 3 strategy document without saving it. Returns the diagnostics Save would "
             "return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId "
-            "or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version."
+            "or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version. "
+            "Also returns requirements: [{id, met, paths}], notes on what the strategy leaves out or leaves unused, "
+            "with the rules or actions each is about. A requirement that isn't met never changes runnable and never "
+            "blocks a save or a run. Read each one's text by its id in GetSigmaRailStrategyAuthoring, and tell the "
+            "user what it says before changing the strategy for it: it may be what they want. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_expression_parse = GenericScalar(
@@ -2103,6 +2111,7 @@ def _store_success(result) -> dict:
         "diagnostics": out["diagnostics"],
         "runnable": out["runnable"],
         "rules": out["rules"],
+        "requirements": out["requirements"],
         "lastSaved": out["last_saved"],
     }
     if "touched" in out:
@@ -2148,7 +2157,10 @@ class Mutation(graphene.ObjectType):
             "its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension "
             "PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes. irId is "
             "your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; "
-            "keep it for every revision."
+            "keep it for every revision. "
+            "The result also lists requirements: [{id, met, paths}], as ValidateSigmaRailStrategy does. They never "
+            "block a save or a run; their texts are in GetSigmaRailStrategyAuthoring. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_edit_strategy = GenericScalar(
@@ -2159,7 +2171,10 @@ class Mutation(graphene.ObjectType):
         description=(
             "Apply edit operations, addressed by rule ID, to a saved version 3 strategy in one step. "
             "expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. "
-            "Returns the new irContentHash, the touched items, diagnostics, runnable and rule descriptions."
+            "Returns the new irContentHash, the touched items, diagnostics, runnable, requirements and rule "
+            "descriptions. Requirements are [{id, met, paths}], as in ValidateSigmaRailStrategy: they never block "
+            "an edit or a run, and their texts are in GetSigmaRailStrategyAuthoring. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_submit_backtest = GenericScalar(
