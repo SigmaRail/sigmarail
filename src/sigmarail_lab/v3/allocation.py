@@ -28,6 +28,9 @@ Every limit is an expression (so parameters can optimize it) and every field is 
 except ``groups``.
 The step reports why each candidate was added, capped, scaled or skipped.
 
+A share target (``target_quantity``) is weighed here like any other; when its weight is
+reduced, the runtime places the whole shares of the reduced weight (``reduced_shares``).
+
 Interpretation recorded for review: a candidate whose desired weight exceeds
 ``max_weight`` is capped to ``max_weight`` (reason ``capped_max_weight``) rather than
 skipped; ADR 0013 does not say which. A holding is never cut to ``max_weight`` (step 1).
@@ -36,7 +39,7 @@ skipped; ADR 0013 does not say which. A holding is never cut to ``max_weight`` (
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from sigmarail_spec.lang import Node, evaluate, is_unknown, parse_expr
@@ -144,6 +147,9 @@ class Decision:
     #: ADR 0045: ``group_limit`` when a group limit skipped or clipped it, with the group.
     limit: str | None = None
     group: dict[str, Any] | None = None
+    #: For a share target the allocation reduced: the shares the rule asked for and the shares left.
+    requested_quantity: int | None = None
+    quantity: int | None = None
 
 
 @dataclass
@@ -151,6 +157,11 @@ class AllocationResult:
     targets: dict[str, float]
     decisions: list[Decision] = field(default_factory=list)
     limits: dict[str, Any] = field(default_factory=dict)
+
+    def record_quantity(self, symbol: str, *, requested: int, placed: int) -> None:
+        """Put a reduced share target's two counts on the symbol's last decision, whose reason says why."""
+        last = max(i for i, d in enumerate(self.decisions) if d.symbol == symbol)
+        self.decisions[last] = replace(self.decisions[last], requested_quantity=requested, quantity=placed)
 
 
 @dataclass
@@ -425,3 +436,15 @@ def target_shares(weight: float, *, equity: float, price: float) -> int:
     if not (price > 0 and math.isfinite(price)):
         raise AllocationError(f"price must be positive, got {price}")
     return int(math.floor(weight * equity / price + 1e-9))
+
+
+def reduced_shares(authored: int, *, wanted: float, allowed: float, equity: float, price: float, held: int) -> int:
+    """A share target after the allocation: ``authored``, or fewer when ``allowed`` is below ``wanted``.
+
+    ``wanted`` is the weight of the authored shares at ``price``. An unreduced target returns
+    ``authored`` without a round trip through its weight, which could lose a share. An increase
+    cut to the room left never goes below the ``held`` shares: a limit doesn't sell a holding.
+    """
+    if allowed >= wanted - EPS:
+        return authored
+    return min(authored, max(target_shares(allowed, equity=equity, price=price), held))

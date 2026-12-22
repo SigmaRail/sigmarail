@@ -66,7 +66,7 @@ from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
 from . import universe_step
-from .allocation import AllocationConfig, Desired, allocate
+from .allocation import AllocationConfig, AllocationResult, Desired, allocate, reduced_shares
 from .decision import DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
@@ -518,9 +518,11 @@ class StrategyRuntime:
         result = allocate(self.allocation, desired=desired, holdings=holdings,
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
+        self._reduce_share_targets(result, desired, quantity_targets)
         record["allocation"] = {"limits": result.limits,
                                 # held and requested are set for increases only (ADR 0044), limit
-                                # and group when a group limit decided (ADR 0045).
+                                # and group when a group limit decided (ADR 0045), requested_quantity
+                                # and quantity when a share target was reduced.
                                 "decisions": [{k: v for k, v in d.__dict__.items()
                                                if v is not None or k not in _OPTIONAL_DECISION_KEYS}
                                               for d in result.decisions], "targets": targets}
@@ -662,6 +664,29 @@ class StrategyRuntime:
         return intents
 
     # ----- helpers ----------------------------------------------------------------------
+
+    def _reduce_share_targets(self, result: AllocationResult, desired: Mapping[str, Desired],
+                              quantity_targets: dict[str, int]) -> None:
+        """Lower each share target the allocation reduced, and record both counts on its decision.
+
+        Runs before Risk, so an ``exit_fraction`` takes its fraction of the reduced count. A share
+        target without a price for the data date stays as written (ADR 0042).
+        """
+        for symbol, authored in quantity_targets.items():
+            position = self.book.positions.get(symbol)
+            held = position.quantity if position is not None else 0
+            if symbol not in result.targets:
+                if position is None:
+                    continue  # a candidate the allocation left out: nothing is placed
+                shares = held  # already at max_weight: the allocation keeps the holding as it is
+            elif self.book.price_known(symbol):
+                shares = reduced_shares(authored, wanted=desired[symbol].weight, allowed=result.targets[symbol],
+                                        equity=self.book.equity(), price=self.book.last_prices[symbol], held=held)
+            else:
+                continue
+            if shares < authored:
+                quantity_targets[symbol] = shares
+                result.record_quantity(symbol, requested=authored, placed=shares)
 
     def _drop_entries_desired(self, desired: dict[str, Desired], quantity_targets: dict[str, int],
                               holdings: Mapping[str, float]) -> None:
@@ -1050,8 +1075,8 @@ def _order_result(order) -> dict[str, Any]:
     return result
 
 
-#: Decision keys recorded only when set (ADR 0044, 0045).
-_OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group")
+#: Decision keys recorded only when set (ADR 0044, 0045, 0013).
+_OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group", "requested_quantity", "quantity")
 
 
 #: Namespaces built in-run whose values a rule trace records (ADR 0061 rule 1).
