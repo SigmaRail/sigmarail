@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { Button } from "@sb/webapp-core/components/ui/button";
 
 import { cn } from "../../lib/utils";
+import { roomBeside } from "../ruleFieldPicker/placeList";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { useExprView } from "./V3ExprView";
 import { servedLabel } from "../../lib/servedTitle";
@@ -87,10 +88,9 @@ type Place = { top?: number; bottom?: number; left: number; maxHeight: number };
  */
 export function placePopover(rect: { top: number; bottom: number; left: number }, viewport: { width: number; height: number }): Place {
   const left = Math.max(EDGE, Math.min(rect.left, viewport.width - 288));
-  const below = viewport.height - rect.bottom - 4 - EDGE;
-  const above = rect.top - 4 - EDGE;
-  if (below >= MIN_ROOM_BELOW || below >= above) return { top: rect.bottom + 4, left, maxHeight: Math.max(below, 120) };
-  return { bottom: viewport.height - rect.top + 4, left, maxHeight: above };
+  const { up, room } = roomBeside(rect, viewport.height, 4 + EDGE, MIN_ROOM_BELOW);
+  if (!up) return { top: rect.bottom + 4, left, maxHeight: Math.max(room, 120) };
+  return { bottom: viewport.height - rect.top + 4, left, maxHeight: room };
 }
 
 /** A small fixed panel by its opener on wider screens; a bottom sheet on a phone. */
