@@ -182,6 +182,18 @@ describe("a look-back problem shows at what reads the field (#1360)", () => {
     expect(rows().map(problemsIn)).toEqual([[], [problemOf(DEBT)]]);
   });
 
+  // Two fields are both titled "Sessions in the current stage (sessions)".
+  test.each([
+    ["days_in_stage", "stage_duration"],
+    ["stage_duration", "days_in_stage"],
+  ])("in the filter, a title two of its fields share (%s, then %s): in the list below, under neither", (...fields) => {
+    const title = "Sessions in the current stage (sessions)";
+    const items = fields.map((field): V3Expr => ({ ...LOW_DEBT, left: { type: "ref", ns: "row", field } }));
+    renderEditor({ query: { ...QUERY, where: { type: "all", items } }, diagnostics: [problem("where", title)] });
+    expect(rows().map(problemsIn)).toEqual([[], []]);
+    expect(screen.getByRole("alert").textContent).toBe(problemOf(title));
+  });
+
   test("in a filter that isn't one list: under its row", () => {
     const query: V3Query = { ...QUERY, where: { type: "any", items: [A, LOW_DEBT] } };
     renderEditor({ query, diagnostics: [problem("where")] });

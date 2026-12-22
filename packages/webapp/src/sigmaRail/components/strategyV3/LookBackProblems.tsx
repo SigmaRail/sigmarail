@@ -29,11 +29,16 @@ export function placeLookBackProblems(
   const items = where?.type === "all" && Array.isArray(where.items) ? (where.items as V3Expr[]) : where ? [where] : [];
   const read = items.map((item) => screenFieldsRead(doc, item));
 
-  /** The field a message names: the longest title in it, since one title can hold another. */
-  const named = (message: string) =>
-    [...new Set(read.flatMap((fields) => [...fields]))]
+  /**
+   * The field a message names: the longest title in it, since one title can hold another. Two fields
+   * can share a title; when the filter reads both, the message doesn't say which, so neither is named.
+   */
+  const named = (message: string) => {
+    const [first, second] = [...new Set(read.flatMap((fields) => [...fields]))]
       .filter((field) => titles.has(field) && message.includes(titles.get(field)!))
-      .sort((a, b) => titles.get(b)!.length - titles.get(a)!.length)[0];
+      .sort((a, b) => titles.get(b)!.length - titles.get(a)!.length);
+    return first && second && titles.get(first) === titles.get(second) ? undefined : first;
+  };
 
   for (const problem of diagnostics) {
     const column = problem.path.startsWith(`${path}.fields.`) ? problem.path.slice(`${path}.fields.`.length) : null;
