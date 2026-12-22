@@ -135,8 +135,22 @@ const page = (props: Partial<Parameters<typeof StockChartEngine>[0]> = {}) =>
 /** The library reports each range it draws, whoever set it. */
 const drawn = (range: { from: number; to: number }) =>
   act(() => mockTimeScale.subscribeVisibleLogicalRangeChange.mock.lastCall![0](range));
+const canvas = () => screen.getByTestId("stock-chart-engine").lastElementChild!.lastElementChild!;
 function zoom(range: { from: number; to: number }) {
-  fireEvent.wheel(screen.getByTestId("stock-chart-engine").lastElementChild!.lastElementChild!);
+  fireEvent.wheel(canvas());
+  drawn(range);
+}
+/** The bars are 300 px wide here, and the price axis is to their right. jsdom has no PointerEvent with a position. */
+function press(x: number) {
+  Object.assign(mockTimeScale, { width: () => 300 });
+  fireEvent(canvas(), new MouseEvent("pointerdown", { bubbles: true, clientX: x }));
+}
+function drag(range: { from: number; to: number }) {
+  press(299);
+  drawn(range);
+}
+function dragPriceAxis(range: { from: number; to: number }) {
+  press(300);
   drawn(range);
 }
 /** The range the chart is left with after taking a width. */
@@ -145,11 +159,12 @@ function shownAt(width: number) {
   act(() => resizeAll(width, 340));
   return mockTimeScale.setVisibleLogicalRange.mock.lastCall?.[0];
 }
-async function choose(range: string) {
+const enter = (option: HTMLElement) => fireEvent.keyDown(option, { key: "Enter" });
+async function choose(range: string, pick: (option: HTMLElement) => unknown = enter) {
   window.HTMLElement.prototype.hasPointerCapture = jest.fn();
   window.HTMLElement.prototype.scrollIntoView = jest.fn();
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Chart range" }), { key: "Enter" });
-  fireEvent.keyDown(screen.getByRole("option", { name: range }), { key: "Enter" });
+  pick(screen.getByRole("option", { name: range }));
   await settled();
 }
 async function openPage() {
@@ -159,10 +174,13 @@ async function openPage() {
   return view;
 }
 
-test("a framed chart keeps a view set by hand through every width change", async () => {
+test.each([
+  ["the wheel", zoom],
+  ["a drag", drag],
+])("a framed chart keeps a view set by hand with %s through every width change", async (_, setByHand) => {
   await openPage();
   shownAt(700);
-  zoom(BY_HAND);
+  setByHand(BY_HAND);
   const kept = [500, 700, 702].map((width) => {
     const range = shownAt(width);
     // Taking a width first draws the old bar spacing at the new width. Nobody set that view.
@@ -170,6 +188,18 @@ test("a framed chart keeps a view set by hand through every width change", async
     return range;
   });
   expect(kept).toEqual([BY_HAND, BY_HAND, BY_HAND]);
+});
+
+test("a drag on the price axis leaves a framed chart's dates as they were", async () => {
+  await openPage();
+  shownAt(700);
+  // Wider price labels leave less room for the bars, so the library draws fewer.
+  dragPriceAxis({ from: 3.5, to: 12 });
+  expect(shownAt(900)).toEqual(FIVE_YEARS);
+
+  drag(BY_HAND);
+  dragPriceAxis({ from: 4.75, to: 8.25 });
+  expect(shownAt(700)).toEqual(BY_HAND);
 });
 
 test("a framed chart nobody moved shows the whole range again, also when it is drawn again", async () => {
@@ -184,7 +214,9 @@ test("a framed chart nobody moved shows the whole range again, also when it is d
 });
 
 test.each<[string, (rerender: (page: ReactElement) => void) => unknown]>([
-  ["the same range chosen again", () => choose("5Y")],
+  ["the same range chosen again with Enter", () => choose("5Y")],
+  ["the same range chosen again with a mouse", () => choose("5Y", (option) => fireEvent.pointerUp(option))],
+  ["the same range chosen again with a click", () => choose("5Y", (option) => fireEvent.click(option))],
   ["another ticker", (rerender) => rerender(page({ ticker: "BBB", candles: [...yearly] }))],
   ["another date", (rerender) => rerender(page({ screenAsOfDate: "2026-12-07" }))],
   ["another bar size and back", () => {

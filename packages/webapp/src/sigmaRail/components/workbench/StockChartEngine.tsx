@@ -366,7 +366,7 @@ export function StockChartEngine({
   const chartApiRef = useRef<IChartApi | null>(null);
   /** The view to keep when the chart is drawn again. In a page's frame, only a view the reader set by hand. */
   const lastLogicalRangeRef = useRef<LogicalRange | null>(null);
-  /** The reader has used the wheel or pressed on the chart since the chart last set its own range. */
+  /** The reader has used the wheel or pressed on the bars or dates since the chart last set its own range. */
   const handledRef = useRef(false);
   const extraPaneStretchRef = useRef<Record<string, number>>({});
   const visibleRangeRef = useRef(visibleRange);
@@ -1551,7 +1551,12 @@ export function StockChartEngine({
     };
     // Captured, because the library's own elements handle these too.
     container.addEventListener("wheel", handled, { capture: true, passive: true });
-    container.addEventListener("pointerdown", handled, { capture: true });
+    const pressed = (event: PointerEvent) => {
+      // A drag on the price axis sets no dates, but wider price labels leave fewer bars in view.
+      const onPriceAxis = event.clientX - container.getBoundingClientRect().left >= chart.timeScale().width();
+      handledRef.current = !onPriceAxis;
+    };
+    container.addEventListener("pointerdown", pressed, { capture: true });
 
     // Resize observer
     let fittedWidth = Math.round(width);
@@ -1616,7 +1621,7 @@ export function StockChartEngine({
 
     return () => {
       container.removeEventListener("wheel", handled, { capture: true });
-      container.removeEventListener("pointerdown", handled, { capture: true });
+      container.removeEventListener("pointerdown", pressed, { capture: true });
       resizeObserver.disconnect();
       paneObserver.disconnect();
       if (paneLayoutTimer !== null) window.clearTimeout(paneLayoutTimer);

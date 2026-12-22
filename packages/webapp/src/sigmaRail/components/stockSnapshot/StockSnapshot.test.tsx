@@ -366,6 +366,17 @@ test.each([
   expect(held).toEqual(heights);
 });
 
+test("below 1000 px of content, Financial strength loads at the height its own rows will take", () => {
+  const { unmount } = open(pages.fullData, 999);
+  // The panel starts closed at this width, and the next page remembers that it was opened.
+  fireEvent.click(within(region("Financial strength")).getByRole("button", { name: "Financial strength" }));
+  const rows = within(region("Financial strength")).getAllByRole("rowheader").length;
+  unmount();
+  open(pages.loading, 999);
+  // 32 px a row and 8 px of padding. This table has no column names.
+  expect(region("Financial strength").innerHTML).toContain(`min-h-[${rows * 32 + 8}px]`);
+});
+
 test("the chart isn't drawn again when the page renders again, which would end a drag", () => {
   open(pages.fullData, 1120);
   mockSeries.length = 0;
