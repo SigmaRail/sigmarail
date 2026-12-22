@@ -429,6 +429,7 @@ def optimize_tables(
 def get_client(
     db_config: Optional[DatabaseConfig] = None,
     database: Optional[str] = None,
+    autogenerate_session_id: Optional[bool] = None,
 ) -> clickhouse_connect.driver.Client:
     """Get a configured ClickHouse client instance.
 
@@ -436,6 +437,9 @@ def get_client(
         db_config: Optional DatabaseConfig. If None, uses get_database_config().
         database: Optional database override, used to connect to a control database
             while the configured application database does not exist.
+        autogenerate_session_id: False gives a client with no session id, which can run
+            queries at the same time from several threads. None keeps clickhouse_connect's
+            default, a session id, with which the server refuses simultaneous queries.
 
     Returns:
         Configured ClickHouse client instance.
@@ -470,6 +474,7 @@ def get_client(
         database=database_name,
         connect_timeout=db_config.connect_timeout,
         send_receive_timeout=db_config.send_receive_timeout or 3600,
+        autogenerate_session_id=autogenerate_session_id,
     )
 
 def adjust_clickhouse_settings_for_large_imports() -> bool:

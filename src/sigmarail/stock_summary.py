@@ -1,23 +1,27 @@
 """One stock's summary, filed periods and price bars for one session (ADR 0069).
 
 :func:`stock_summary` finds the ticker's session (its latest ``screener_price_tech_daily`` row on
-or before the date asked for), then reads the parts asked for at that exact date, all at once and
-each on its own client.
+or before the date asked for), then reads the parts asked for at that exact date, all at once on
+one client.
 
 * **Stored values, by source name and in the stored unit.** A value is ``None`` when it is stored
   NULL, or when a second stored fact proves it isn't that fact (rules 3 to 5). Any other value is
   returned, zero included.
 * **Unknown is not failed.** A part whose read fails is ``None`` and has its exception in
   ``errors``; the caller raises it on that part. A failed date lookup raises.
-* Every read uses ``FINAL``: a reloaded row can be stored twice until the table merges.
+* Every read uses ``FINAL``, because a reloaded row can be stored twice until the table merges. The
+  one exception is the newest loaded date: a second copy has the same date, so it can't change the
+  answer, and without ``FINAL`` ClickHouse answers from stored counts and dates instead of reading
+  the table.
 
 Read-only; nothing is stored.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
 from datetime import date
 from typing import Any
 
@@ -108,7 +112,7 @@ _BAR = {
     "spy_close": "spy.close",
 }
 
-_LOADED_SQL = f"SELECT maxOrNull(date) FROM {PRICES} FINAL"
+_LOADED_SQL = f"SELECT if(count() = 0, NULL, max(date)) FROM {PRICES}"
 _SESSION_SQL = f"""
 WITH arraySort(groupArrayIf(date, date <= {{as_of:Date}})) AS days
 SELECT maxOrNull(date), length(days),
@@ -224,24 +228,23 @@ def _status(as_of_date: date | None, session: date | None) -> str:
     return "exact" if session == as_of_date else "prior_available"
 
 
-def _close(opened: Future) -> None:
-    if opened.exception() is None:
-        opened.result().close()
-
-
 def stock_summary(
     ticker: str,
     as_of_date: date | None = None,
     *,
     parts: Iterable[str] = PARTS,
     sessions: int | None = None,
-    client_factory: Callable[[], Any] | None = None,
+    client: Any = None,
 ) -> dict[str, Any]:
     """The ``parts`` of ``ticker`` on its latest session on or before ``as_of_date`` (default: newest).
 
     ``ticker`` is matched as given. ``sessions`` is how many sessions ``bars`` covers, ending at the
-    session; ``None`` is the whole history. ``client_factory`` opens a ClickHouse client; each is
-    closed before this returns, and carries the caller's time and memory limits.
+    session; ``None`` is the whole history.
+
+    ``client`` is a ClickHouse client with no session id (``autogenerate_session_id=False``), because
+    the reads run on it at the same time and ClickHouse refuses simultaneous queries in one session.
+    It carries the caller's time and memory limits, and the caller closes it. Left out, one is opened
+    and closed here.
 
     Returns ``ticker``, ``asOfDate`` (the session), ``requestedAsOfDate``, ``latestAvailableDate``
     (the ticker's), ``latestLoadedDate`` (any ticker's), ``availabilityStatus``, ``hasEarlierBars``
@@ -253,30 +256,26 @@ def stock_summary(
         raise ValueError(f"unknown parts: {', '.join(unknown)}")
     if sessions is not None and sessions < 1:
         raise ValueError("sessions must be at least 1")
-    if client_factory is None:
+    if client is None:
         from sigmarail.database import get_client
 
-        client_factory = get_client
+        opened = closing(get_client(autogenerate_session_id=False))
+    else:
+        opened = nullcontext(client)
 
     reads = tuple(dict.fromkeys(read for part in wanted for read in _PART_READS[part]))
     lookup = {"ticker": ticker, "as_of": as_of_date or _LAST_DATE, "sessions": sessions or 0}
 
-    # Clients open at once, one for each read and one for the newest loaded date, which takes the
-    # longest to find and which no read waits for. The first read reuses the session lookup's.
-    needed = 1 + max(1, len(reads))
-    pool = ThreadPoolExecutor(max_workers=needed)
-    clients = [pool.submit(client_factory) for _ in range(needed)]
-    try:
-        loaded = pool.submit(lambda: clients[0].result().query(_LOADED_SQL).result_rows[0][0])
-        latest_available, count, session, first = clients[1].result().query(
-            _SESSION_SQL, parameters=lookup).result_rows[0]
+    # A thread for each read and one for the newest loaded date, which no read waits for.
+    with opened as shared, ThreadPoolExecutor(max_workers=1 + len(reads)) as pool:
+        loaded = pool.submit(shared.query, _LOADED_SQL)
+        latest_available, count, session, first = shared.query(_SESSION_SQL, parameters=lookup).result_rows[0]
         running = {}
         if session is not None:
             params = {"ticker": ticker, "session": session, "count": count, "first": first,
                       "before": max(0, count - sessions) if sessions else 0}
-            running = {name: pool.submit(lambda name, client: _read(name, client.result(), params), name, client)
-                       for name, client in zip(reads, clients[1:])}
-        latest_loaded = loaded.result()
+            running = {name: pool.submit(_read, name, shared, params) for name in reads}
+        latest_loaded = loaded.result().result_rows[0][0]
         answer: dict[str, Any] = {
             "ticker": ticker,
             "asOfDate": session,
@@ -305,7 +304,3 @@ def stock_summary(
                 value = dict.fromkeys(value)
             answer[part] = value
         return answer
-    finally:
-        pool.shutdown()
-        for client in clients:
-            _close(client)

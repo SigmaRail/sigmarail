@@ -7,12 +7,15 @@ this file's own: ``pytest --sigmarail-clickhouse`` starts the test container.
 from __future__ import annotations
 
 import os
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 import sigmarail
+from sigmarail.config import DatabaseConfig
+from sigmarail.database import get_client
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.stock_summary import PARTS, stock_summary
 
@@ -53,6 +56,7 @@ def _connect(database: str | None = None, **settings):
         host=os.environ.get("SIGMARAIL_TEST_CLICKHOUSE_HOST", "127.0.0.1"),
         port=int(os.environ["SIGMARAIL_TEST_CLICKHOUSE_HTTP_PORT"]),
         username="default", password="", database=database or "default", settings=settings,
+        autogenerate_session_id=False,
     )
 
 
@@ -82,7 +86,7 @@ class Store:
                          "shareswadil": 100.0, **values})
 
     def read(self, ticker: str = "AAA", as_of: date | None = None, **kwargs) -> dict:
-        return stock_summary(ticker, as_of, client_factory=lambda: _connect(DB), **kwargs)
+        return stock_summary(ticker, as_of, client=self.client, **kwargs)
 
     def part(self, name: str, as_of: date | None = None, **kwargs):
         """One part, which must not have failed."""
@@ -598,24 +602,25 @@ def test_a_failed_newest_date_lookup_raises(store):
     store.prices("AAA", [FRI])
     store.client.command(f"INSERT INTO {PRICES} (ticker, date) SELECT 'Z' || toString(number), '{FRI}' "
                          "FROM numbers(30000)")
-    # Enough rows for AAA's own reads, too few for the whole table.
-    with pytest.raises(DatabaseError, match="max_rows_to_read|TOO_MANY_ROWS"):
-        stock_summary("AAA", parts=("price",), client_factory=lambda: _connect(DB, max_rows_to_read=10_000))
+    # Enough rows for AAA's own reads, too few for the whole table. The setting makes the newest-date
+    # lookup scan the table instead of answering from stored counts and dates.
+    with (closing(_connect(DB, max_rows_to_read=10_000, optimize_use_implicit_projections=0)) as client,
+          pytest.raises(DatabaseError, match="max_rows_to_read|TOO_MANY_ROWS")):
+        stock_summary("AAA", parts=("price",), client=client)
 
 
 class Recorded:
-    """A real client that notes the tables it read, and whether it was closed."""
+    """A real client that notes the queries it ran, and how often it was closed."""
 
     def __init__(self):
-        self.client, self.tables, self.queries, self.closed = _connect(DB), set(), 0, False
+        self.client, self.queries, self.closed = _connect(DB), [], 0
 
     def query(self, sql, **kwargs):
-        self.queries += 1
-        self.tables |= {table for table in TABLES if f"FROM {table} FINAL" in sql}
+        self.queries.append(sql)
         return self.client.query(sql, **kwargs)
 
     def close(self):
-        self.closed = True
+        self.closed += 1
         self.client.close()
 
 
@@ -629,27 +634,74 @@ class Recorded:
     ("AAA", ("quarters",), {"arq", "sf1"}, 1),
     ("NOPE", PARTS, set(), 0),
 ])
-def test_only_the_parts_asked_for_are_read_and_every_client_is_closed(store, ticker, parts, tables, reads):
+def test_only_the_parts_asked_for_are_read(store, ticker, parts, tables, reads):
     store.prices("AAA", [FRI])
-    clients: list[Recorded] = []
-
-    def factory():
-        clients.append(Recorded())
-        return clients[-1]
-
-    answer = stock_summary(ticker, parts=parts, client_factory=factory)
-    assert set().union(*(c.tables for c in clients)) - {PRICES} == tables
+    with closing(Recorded()) as client:
+        answer = stock_summary(ticker, parts=parts, client=client)
+    assert {t for t in TABLES for sql in client.queries if f"FROM {t} FINAL" in sql} - {PRICES} == tables
     # Besides the two date lookups.
-    assert sum(c.queries for c in clients) - 2 == reads
+    assert len(client.queries) - 2 == reads
     assert {part for part in PARTS if part in answer} == set(parts)
-    assert all(client.closed for client in clients)
 
 
-def test_a_bad_request_is_refused_before_any_read():
-    def factory():
-        raise AssertionError("opened a client")
+def test_a_client_passed_in_is_left_open(store):
+    store.prices("AAA", [FRI])
+    with closing(Recorded()) as client:
+        assert stock_summary("AAA", client=client)["asOfDate"] == FRI
+        assert client.closed == 0
 
+
+@pytest.fixture
+def opened(monkeypatch):
+    """Each client the reader opens for itself, with the options it asked for."""
+    found: list[tuple[dict, Recorded]] = []
+
+    def get_client(**options):
+        found.append((options, Recorded()))
+        return found[-1][1]
+
+    monkeypatch.setattr("sigmarail.database.get_client", get_client)
+    return found
+
+
+def test_without_a_client_one_with_no_session_id_is_opened_and_closed(store, opened):
+    store.prices("AAA", [FRI])
+    answer = stock_summary("AAA")
+    assert (answer["asOfDate"], answer["errors"]) == (FRI, {})
+    (options, client), = opened
+    assert options == {"autogenerate_session_id": False}
+    # Two date lookups and eight reads.
+    assert (len(client.queries), client.closed) == (10, 1)
+
+
+def test_the_readers_own_client_is_closed_when_a_lookup_raises(store, opened):
+    from clickhouse_connect.driver.exceptions import DatabaseError
+
+    store.client.command(f"DROP TABLE {PRICES}")
+    with pytest.raises(DatabaseError):
+        stock_summary("AAA")
+    (_, client), = opened
+    assert client.closed == 1
+
+
+@pytest.mark.parametrize(("options", "kept"), [
+    ({}, True),
+    ({"autogenerate_session_id": False}, False),
+])
+def test_get_client_opens_a_session_unless_told_not_to(store, options, kept):
+    """A setting changed by one query lasts to the next only within a session."""
+    config = DatabaseConfig(host=os.environ.get("SIGMARAIL_TEST_CLICKHOUSE_HOST", "127.0.0.1"),
+                            http_port=int(os.environ["SIGMARAIL_TEST_CLICKHOUSE_HTTP_PORT"]), database=DB)
+    default = store.client.query("SELECT getSetting('max_block_size')").result_rows[0][0]
+    assert default != 1234
+    with closing(get_client(config, **options)) as client:
+        client.command("SET max_block_size = 1234")
+        assert client.query("SELECT getSetting('max_block_size')").result_rows == [(1234 if kept else default,)]
+
+
+def test_a_bad_request_is_refused_before_a_client_is_opened(opened):
     with pytest.raises(ValueError, match="unknown parts: nope"):
-        stock_summary("AAA", parts=("price", "nope"), client_factory=factory)
+        stock_summary("AAA", parts=("price", "nope"))
     with pytest.raises(ValueError, match="sessions must be at least 1"):
-        stock_summary("AAA", sessions=0, client_factory=factory)
+        stock_summary("AAA", sessions=0)
+    assert opened == []
