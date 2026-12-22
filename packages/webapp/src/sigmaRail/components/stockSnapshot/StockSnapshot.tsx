@@ -4,7 +4,7 @@ import { cn } from "@sb/webapp-core/lib/utils";
 import { Maximize2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { formatCompactMoney, formatMoney, formatNumber, formatPercent } from "../../lib/format";
+import { formatCompactMoney, formatMoney, formatNumber, formatPercent, formatVolume } from "../../lib/format";
 import type { ChartRangePreset } from "../../lib/chartSettings";
 import type { ChartCandlePoint } from "../../types";
 import { PanelState } from "../PanelState";
@@ -27,7 +27,6 @@ const twoPlaces = (value: number) => formatNumber(value, { digits: 2 });
 const whole = (value: number) => formatNumber(value);
 const percent = (fraction: number) => formatPercent(fraction);
 const change = (fraction: number) => formatPercent(fraction, { sign: "always" });
-const millions = (count: number) => `${formatNumber(count / 1e6, { digits: 1 })}M`;
 
 /** Why there is no page to show for the chosen ticker and date. */
 export type PageProblem = { kind: "failed"; error: unknown } | { kind: "no_such_ticker" } | { kind: "no_prices" };
@@ -113,7 +112,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
           name={words.TITLES.keyFacts}
           rows={[
             { label: words.KEY_FACTS.marketCapUsd, cells: [show(facts.marketCapUsd)], format: formatCompactMoney },
-            { label: words.KEY_FACTS.averageVolume50d, cells: [show(facts.averageVolume50d)], format: millions },
+            { label: words.KEY_FACTS.averageVolume50d, cells: [show(facts.averageVolume50d)], format: formatVolume },
             {
               label: words.KEY_FACTS.averageTrueRange14d,
               explain: words.EXPLAIN.average_true_range,

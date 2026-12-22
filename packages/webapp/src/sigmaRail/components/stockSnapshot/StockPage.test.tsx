@@ -177,7 +177,7 @@ test("an unknown figure is a dash, never a zero", async () => {
   server({
     first: [() => summary({
       price: nulls(SUMMARY.price), strength: nulls(SUMMARY.strength), ratings: nulls(SUMMARY.ratings), valuation: nulls(SUMMARY.valuation),
-      restated: nulls(SUMMARY.restated), growth: nulls(SUMMARY.growth), quarters: [], years: [],
+      restated: nulls(SUMMARY.restated), growth: nulls(SUMMARY.growth), ownership: nulls(SUMMARY.ownership), quarters: [], years: [],
     })],
   });
   open();
@@ -186,7 +186,17 @@ test("an unknown figure is a dash, never a zero", async () => {
   expect(table(RATINGS).map(([, value]) => value)).toEqual(Array(6).fill("—"));
   expect(table("Profitability").map(([, value]) => value)).toEqual(Array(4).fill("—"));
   expect(table("Growth").map(([, quarter, year]) => [quarter, year])).toEqual([["—", "—"], ["—", "—"]]);
+  expect(table("Valuation").slice(0, 2).map(([label, stock]) => [label, stock])).toEqual([["P/E", "—"], ["P/S", "—"]]);
+  const ownership = within(screen.getByRole("table", { name: "Ownership" }));
+  expect(ownership.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["—", "—"]);
   expect(screen.getByText("SigmaRail has no quarterly figures for ABCD on this date.")).toBeInTheDocument();
+});
+
+test("a thinly traded stock's average volume never reads as zero", async () => {
+  server({ first: [() => summary({ price: { ...SUMMARY.price!, avgVol50d: 30_000 } })] });
+  open();
+  await loaded();
+  expect(table("Key facts")[1]).toEqual(["Average volume, 50 days", "30k"]);
 });
 
 test("a part that fails says so in its panels, the others stay, and Retry asks again", async () => {
