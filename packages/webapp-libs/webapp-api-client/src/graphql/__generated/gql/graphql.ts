@@ -3151,6 +3151,8 @@ export type Query = {
   sigmarailScreenToV3Query?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read the latest or point-in-time price, trend, and relative-strength snapshot for one stock from SigmaRail's read-only daily dataset. The result reports its actual asOfDate, requestedAsOfDate, availabilityStatus, and latestAvailableDate; historical requests may resolve to the latest prior available session. */
   sigmarailStockSnapshot?: Maybe<SigmaRailStockSnapshot>;
+  /** One stock's facts, filed periods and price bars for one session. A null value is unknown, not zero. A part that couldn't be loaded is null and has its own error. */
+  sigmarailStockSummary?: Maybe<SigmaRailStockSummary>;
   /** Start here to write a version 3 strategy. Everything a version 3 document can contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions. Each slot also gives the question it answers, its profile (what it does, what its rules can use, its capabilities and outputs with their records, and how its rules run), which also says what SigmaRail does in it on its own. decision_timeline gives, for each schedule.decide value, one decision session step by step: the data read and when it is cut, the decision, when orders are sent, when each order type fills and where stops are checked, for backtest, paper and live, with every way paper differs from the backtest and the record that allows it. Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs. */
   sigmarailStrategyAuthoring?: Maybe<Scalars['GenericScalar']['output']>;
   /** Compile a validated SigmaRail PipelineDocument into the LEAN-compatible runtime spec. */
@@ -3766,6 +3768,13 @@ export type QuerySigmarailStockSnapshotArgs = {
 };
 
 
+export type QuerySigmarailStockSummaryArgs = {
+  asOfDate?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+  ticker: Scalars['String']['input'];
+};
+
+
 export type QuerySigmarailStrategyAuthoringArgs = {
   tenantId: Scalars['ID']['input'];
 };
@@ -4327,6 +4336,213 @@ export type SigmaRailStockSnapshot = {
   sma200d?: Maybe<Scalars['Float']['output']>;
   stageCode?: Maybe<Scalars['String']['output']>;
   ticker: Scalars['String']['output'];
+};
+
+export type SigmaRailStockSummary = {
+  __typename?: 'SigmaRailStockSummary';
+  /** The session the figures are for. Null when the stock has no session on or before the date asked for. */
+  asOfDate?: Maybe<Scalars['String']['output']>;
+  /** How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part is null. */
+  availabilityStatus: Scalars['String']['output'];
+  /** Daily price bars, oldest first, ending at asOfDate. Prices and volumes are adjusted for splits up to the last data load, and not for dividends. A session without a complete price has no bar, but still counts toward the sessions asked for and the averages. So fewer bars than you asked for doesn't mean the history is complete: read hasEarlierBars. Null when there is no session. */
+  bars?: Maybe<Array<SigmaRailStockSummaryBar>>;
+  /** Sales and earnings growth, as filed by this session, as fractions: 0.05 means 5%. A filing counts from the session after its filing date. */
+  growth?: Maybe<SigmaRailStockSummaryGrowth>;
+  /** True when the stock has sessions earlier than the ones asked for in bars. False when it has none, or when the whole history was asked for. Null when there is no session or bars wasn't requested. Use this, not the number of bars, to tell whether the history is complete. */
+  hasEarlierBars?: Maybe<Scalars['Boolean']['output']>;
+  /** This stock's own latest session, even when it is after the date asked for. Null when no prices are stored for the ticker. */
+  latestAvailableDate?: Maybe<Scalars['String']['output']>;
+  /** The latest session stored for any stock. When asOfDate is earlier than this, the figures are not current. Null only when no prices are stored at all. */
+  latestLoadedDate?: Maybe<Scalars['String']['output']>;
+  /** The company's name, exchange, sector and industry. On a past session, these may not be the ones it had on that date. */
+  names?: Maybe<SigmaRailStockSummaryNames>;
+  /** How many institutions held the stock, from the latest quarter that counts by this session. A quarter counts from 45 days after it ends. One with fewer than 50 institutions, or fewer than half as many as the quarter before, counts only from 180 days after it ends, so a small company's figures can be about six months old. */
+  ownership?: Maybe<SigmaRailStockSummaryOwnership>;
+  /** The closing price and what it is measured against. Prices and volumes are adjusted for splits up to the last data load, so on a past session they can differ from the prices traded that day. They are not adjusted for dividends. */
+  price?: Maybe<SigmaRailStockSummaryPrice>;
+  /** The latest 8 fiscal quarters filed before this session, oldest first, as filed by then. Empty when none had been filed. Null when there is no session. */
+  quarters?: Maybe<Array<SigmaRailStockSummaryQuarter>>;
+  /** SigmaRail's scores for the stock, from 0 to 100. Higher is better. They are scores, not ranks: 80 does not mean better than 80% of stocks. */
+  ratings?: Maybe<SigmaRailStockSummaryRatings>;
+  /** The date asked for. Null when no date was given. */
+  requestedAsOfDate?: Maybe<Scalars['String']['output']>;
+  /** Profitability and liabilities from the company's latest filings, including any later changes to what it first reported. Known only when asOfDate is the same as latestLoadedDate. On any earlier session every figure here is null. */
+  restated?: Maybe<SigmaRailStockSummaryRestated>;
+  /** The stock's returns and how they rank. Returns are fractions: 0.05 means 5%. They are price change only. Dividends and spin-offs are not included. */
+  strength?: Maybe<SigmaRailStockSummaryStrength>;
+  /** The ticker this answer is for. */
+  ticker: Scalars['String']['output'];
+  /** The company's market value and what the price pays for. On a filing date, the ratios can already use that day's filing. The filed quarters and years show it from the next session. */
+  valuation?: Maybe<SigmaRailStockSummaryValuation>;
+  /** The latest 6 fiscal years filed before this session, oldest first, as filed by then. Empty when none had been filed. Null when there is no session. */
+  years?: Maybe<Array<SigmaRailStockSummaryYear>>;
+};
+
+
+export type SigmaRailStockSummaryBarsArgs = {
+  sessions?: InputMaybe<Scalars['Int']['input']>;
+};
+
+export type SigmaRailStockSummaryBar = {
+  __typename?: 'SigmaRailStockSummaryBar';
+  /** The closing price, in US dollars, adjusted for splits. */
+  close?: Maybe<Scalars['Float']['output']>;
+  /** The session's date. */
+  date?: Maybe<Scalars['String']['output']>;
+  /** The 21-session exponential average of the close, in US dollars. It gives recent sessions more weight. Null before the stock's 21st session. */
+  ema21d?: Maybe<Scalars['Float']['output']>;
+  /** The highest price of the session, in US dollars, adjusted for splits. */
+  high?: Maybe<Scalars['Float']['output']>;
+  /** The lowest price of the session, in US dollars, adjusted for splits. */
+  low?: Maybe<Scalars['Float']['output']>;
+  /** The opening price, in US dollars, adjusted for splits. */
+  open?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the 50 sessions ending here, in US dollars. Null before the stock's 50th session. */
+  sma50d?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the 200 sessions ending here, in US dollars. Null before the stock's 200th session. */
+  sma200d?: Maybe<Scalars['Float']['output']>;
+  /** The closing price of SPY, the S&P 500 ETF, that session, in US dollars, adjusted for splits. Null when SPY has no price that session. */
+  spyClose?: Maybe<Scalars['Float']['output']>;
+  /** The number of shares traded, adjusted for splits. */
+  volume?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryGrowth = {
+  __typename?: 'SigmaRailStockSummaryGrowth';
+  /** Diluted EPS in the latest filed quarter against the same quarter a year earlier, as a fraction: 0.05 means 5%. When the earlier quarter was a loss, the change is measured against the size of that loss, so a positive figure can still be a loss. Null when the earlier quarter is unknown or was zero. */
+  arqEpsGrowthYoy?: Maybe<Scalars['Float']['output']>;
+  /** Sales in the latest filed quarter against the same quarter a year earlier, as a fraction: 0.05 means 5%. Null when the earlier quarter is unknown or had no sales. */
+  arqRevenueGrowthYoy?: Maybe<Scalars['Float']['output']>;
+  /** Diluted EPS in the latest filed fiscal year against the year before, as a fraction: 0.05 means 5%. Null when the year before is unknown, zero or a loss. */
+  aryEpsGrowthYoy?: Maybe<Scalars['Float']['output']>;
+  /** Sales in the latest filed fiscal year against the year before, as a fraction: 0.05 means 5%. Null when the year before is unknown or had no sales. */
+  aryRevenueYoyGrowth?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryNames = {
+  __typename?: 'SigmaRailStockSummaryNames';
+  /** False means the sector, industry and exchange were not recorded at the time of this session, so they may differ from the ones it had then. True does not prove that they were: many older sessions are marked true by mistake. Don't rely on true for a past session. It says nothing about companyName. */
+  classificationPit?: Maybe<Scalars['Boolean']['output']>;
+  /** The company's name today, whichever session you ask for. Null when none is stored. */
+  companyName?: Maybe<Scalars['String']['output']>;
+  /** The exchange the stock is listed on. On a past session it may not be the one it had then. Null when none is stored. */
+  exchange?: Maybe<Scalars['String']['output']>;
+  /** The company's industry. On a past session it may not be the one it had then. Null when none is stored. */
+  industry?: Maybe<Scalars['String']['output']>;
+  /** The company's sector. On a past session it may not be the one it had then. Null when none is stored. */
+  sector?: Maybe<Scalars['String']['output']>;
+};
+
+export type SigmaRailStockSummaryOwnership = {
+  __typename?: 'SigmaRailStockSummaryOwnership';
+  /** The last day of the quarter these holdings are for. It is not the date they were filed, which is later. Null when no holders are on file. */
+  instCalendardate?: Maybe<Scalars['String']['output']>;
+  /** The number of institutions holding the stock at the end of the quarter in instCalendardate. Null when no holders are on file. */
+  instShrholders?: Maybe<Scalars['Float']['output']>;
+  /** The change in the number of institutions from the last earlier quarter that counts, in percent: 5 means 5% more holders. That is usually the quarter before, but can be older. It counts holders, not shares. Null when either quarter is missing. */
+  instShrholdersQoqPct?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryPrice = {
+  __typename?: 'SigmaRailStockSummaryPrice';
+  /** The average of the last 14 sessions' true range, as a percent of the closing price: 2.5 means 2.5%. A session's true range runs from its high to its low and includes any gap from the previous close. Null when the stock has fewer than 15 sessions. */
+  atr14Pct?: Maybe<Scalars['Float']['output']>;
+  /** The average number of shares traded a day over the last 50 sessions, adjusted for splits. Null when the stock has fewer than 50 sessions. */
+  avgVol50d?: Maybe<Scalars['Float']['output']>;
+  /** The closing price, in US dollars, adjusted for splits. */
+  close?: Maybe<Scalars['Float']['output']>;
+  /** The highest price of the last 252 sessions, about 52 weeks, in US dollars. Null when the stock has fewer than 252 sessions. */
+  high52w?: Maybe<Scalars['Float']['output']>;
+  /** The lowest price of the last 252 sessions, about 52 weeks, in US dollars. Null when the stock has fewer than 252 sessions. */
+  low52w?: Maybe<Scalars['Float']['output']>;
+  /** The close as a percent of the 52-week high: 100 means at the high, and 90 means 10% below it. Null when the stock has fewer than 252 sessions. */
+  priceVs52wHigh?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the last 50 sessions, in US dollars. Null when the stock has fewer than 50 sessions. */
+  sma50d?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the last 200 sessions, in US dollars. Null when the stock has fewer than 200 sessions. */
+  sma200d?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryQuarter = {
+  __typename?: 'SigmaRailStockSummaryQuarter';
+  /** The date this filing was made. Its figures count from the next session. */
+  datekey?: Maybe<Scalars['String']['output']>;
+  /** Diluted earnings per share for the period, in US dollars. It is the filed figure divided by the filing's exchange rate to the dollar, adjusted for later splits. Null when the diluted figure or the exchange rate is missing. */
+  epsdilUsd?: Maybe<Scalars['Float']['output']>;
+  /** Gross profit divided by sales for the quarter, as a fraction: 0.4 means 40%. Null when the quarter has no sales. */
+  grossmargin?: Maybe<Scalars['Float']['output']>;
+  /** Net income divided by sales for the quarter, as a fraction: 0.1 means 10%. Null when the quarter has no sales. */
+  netmargin?: Maybe<Scalars['Float']['output']>;
+  /** The last day of the fiscal period. */
+  reportperiod?: Maybe<Scalars['String']['output']>;
+  /** Sales for the period, in US dollars. Null when unknown. A 0 can mean the company didn't report sales. */
+  revenueusd?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryRatings = {
+  __typename?: 'SigmaRailStockSummaryRatings';
+  /** A 0 to 100 score: the average of yearly sales growth and yearly EPS growth over three years, in percent. An average below 0 scores 0, and one above 100 scores 100. Null when either growth rate is unknown, which includes a loss now or three years ago. */
+  growthRating?: Maybe<Scalars['Float']['output']>;
+  /** A 0 to 100 score that is 60% technical and 40% fundamental. Its technical part is the average of technicalRating and setupQualityRating. Its fundamental part always counts dividends as 0, so the highest score possible is 92. Null when either part is unknown. */
+  overallScore?: Maybe<Scalars['Float']['output']>;
+  /** A 0 to 100 score for how tight the price is: narrow daily ranges over the last 30 sessions, a 5-session range that is small next to the 90-session range, and volume that is drying up. Being near the 90-day high adds nothing. Up to 10 of the points go only to a stock at least 85% below that high, so any other stock scores 90 at most. A missing input scores no points. With less than 90 sessions of history, the score uses the sessions the stock has. Null when no score is stored for this session. */
+  setupQualityRating?: Maybe<Scalars['Float']['output']>;
+  /** A 0 to 100 score for the strength of the price trend: relative strength, price against its 50-day and 200-day averages, place in the 52-week range, and volume. With less than a year of history, the averages and the range cover only the sessions the stock has, and a missing relative strength scores no points, so the score can be too high or too low. Null when no score is stored for this session. */
+  technicalRating?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryRestated = {
+  __typename?: 'SigmaRailStockSummaryRestated';
+  /** Liabilities to equity: total liabilities divided by shareholders' equity at the latest quarter end. It is a ratio: 1.5 means $1.50 of liabilities for each $1 of equity. It counts all liabilities, not only borrowings. A negative figure means the company owes more than it owns. Null on any session before latestLoadedDate, or when it is unknown. */
+  mrqDe?: Maybe<Scalars['Float']['output']>;
+  /** Gross profit divided by sales over the last twelve months, as a fraction: 0.4 means 40%. Null on any session before latestLoadedDate, or when there are no twelve-month sales. */
+  mrtGrossmargin?: Maybe<Scalars['Float']['output']>;
+  /** Net income divided by sales over the last twelve months, as a fraction: 0.1 means 10%. Null on any session before latestLoadedDate, or when there are no twelve-month sales. */
+  mrtNetmargin?: Maybe<Scalars['Float']['output']>;
+  /** Return on equity: net income over the last twelve months divided by average shareholders' equity, as a fraction: 0.15 means 15%. Null on any session before latestLoadedDate, or when twelve-month figures or average equity are missing. */
+  mrtRoe?: Maybe<Scalars['Float']['output']>;
+  /** Return on invested capital: earnings before interest and tax over the last twelve months divided by average invested capital, as a fraction: 0.15 means 15%. Null on any session before latestLoadedDate, or when twelve-month figures or average invested capital are missing. */
+  mrtRoic?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryStrength = {
+  __typename?: 'SigmaRailStockSummaryStrength';
+  /** How the stock's industry group ranks against other groups that session, from 0 to 100, by the average relative strength of its stocks. Higher is stronger, so 1 is weak, not first. The group comes from the stock's SIC code, a US government industry code, so it can differ from the industry field under names. On a past session, this rank may use industries that some stocks didn't have on that date. Null when it can't be ranked. */
+  industryGroupRank?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 21 sessions, about one month, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf1m?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 252 sessions, about one year, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf1y?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 63 sessions, about three months, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf3m?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 5 sessions, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf5d?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 126 sessions, about six months, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf6m?: Maybe<Scalars['Float']['output']>;
+  /** Relative strength, from 0 to 100: how the stock's returns over 1, 3, 6 and 12 months rank against all stocks and ETFs that session. Higher is stronger. A stock listed for less than a year is ranked on the periods it has. Null when it can't be ranked. */
+  rsRating?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryValuation = {
+  __typename?: 'SigmaRailStockSummaryValuation';
+  /** Market value, in millions of US dollars: 2500 means $2.5 billion. Null when unknown. */
+  marketcap?: Maybe<Scalars['Float']['output']>;
+  /** Price to earnings: market value divided by net income. A negative figure means the company made a loss, not that the stock is cheap. Null when unknown. */
+  pe?: Maybe<Scalars['Float']['output']>;
+  /** Price to sales: market value divided by sales, rounded to one decimal. 0 is a real ratio below 0.05, not a missing one. Null when unknown. */
+  ps?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryYear = {
+  __typename?: 'SigmaRailStockSummaryYear';
+  /** The date this filing was made. Its figures count from the next session. */
+  datekey?: Maybe<Scalars['String']['output']>;
+  /** Diluted earnings per share for the period, in US dollars. It is the filed figure divided by the filing's exchange rate to the dollar, adjusted for later splits. Null when the diluted figure or the exchange rate is missing. */
+  epsdilUsd?: Maybe<Scalars['Float']['output']>;
+  /** The last day of the fiscal period. */
+  reportperiod?: Maybe<Scalars['String']['output']>;
+  /** Sales for the period, in US dollars. Null when unknown. A 0 can mean the company didn't report sales. */
+  revenueusd?: Maybe<Scalars['Float']['output']>;
 };
 
 export type SingUpMutationInput = {
