@@ -9,10 +9,11 @@ one client.
   returned, zero included.
 * **Unknown is not failed.** A part whose read fails is ``None`` and has its exception in
   ``errors``; the caller raises it on that part. A failed date lookup raises.
-* Every read uses ``FINAL``, because a reloaded row can be stored twice until the table merges. The
-  one exception is the newest loaded date: a second copy has the same date, so it can't change the
-  answer, and without ``FINAL`` ClickHouse answers from stored counts and dates instead of reading
-  the table.
+* A reloaded row can be stored twice until the table merges, so every read uses ``FINAL``, with two
+  exceptions. The bars pick each date's newest copy themselves, because ``FINAL`` over a whole
+  history needs more memory than the backend allows. The newest loaded date needs neither: a second
+  copy has the same date, so it can't change the answer, and without ``FINAL`` ClickHouse answers
+  from stored counts and dates instead of reading the table.
 
 Read-only; nothing is stored.
 """
@@ -155,19 +156,30 @@ SETTINGS join_use_nulls = 1, do_not_merge_across_partitions_select_final = 1
 """
 
 
-# ``nth`` is the bar's place in the ticker's whole history, not in the bars asked for.
+def _newest_prices_sql(fields: str, ticker: str) -> str:
+    """One price row for each date, the one ``FINAL`` would return, in far less memory.
+
+    ``FINAL`` keeps the highest ``lastupdated``, the table's version column, and of equal ones the
+    last inserted: the later part, then the later row in it. ``LIMIT 1 BY`` keeps that whole row, so
+    a value the newest copy has as NULL stays NULL.
+    """
+    return f"""
+    SELECT {fields} FROM {PRICES}
+    WHERE ticker = {ticker} AND date BETWEEN {{first:Date}} AND {{session:Date}}
+    ORDER BY date, lastupdated DESC, _part_index DESC, _part_offset DESC
+    LIMIT 1 BY date
+"""
+
+
+# ``nth`` is the bar's place in the ticker's whole history, not in the bars asked for. It is counted
+# outside the newest copies, or a second copy of a date would count as a session.
 _BARS_SQL = f"""
 SELECT {', '.join(_BAR.values())}
 FROM (
-    SELECT date, open, high, low, close, volume, sma50d, sma200d, ema21d,
-           row_number() OVER (ORDER BY date) + {{before:UInt32}} AS nth
-    FROM {PRICES} FINAL
-    WHERE ticker = {{ticker:String}} AND date BETWEEN {{first:Date}} AND {{session:Date}}
+    SELECT *, row_number() OVER (ORDER BY date) + {{before:UInt32}} AS nth
+    FROM ({_newest_prices_sql('date, open, high, low, close, volume, sma50d, sma200d, ema21d', '{ticker:String}')})
 ) AS b
-LEFT JOIN (
-    SELECT date, close FROM {PRICES} FINAL
-    WHERE ticker = 'SPY' AND date BETWEEN {{first:Date}} AND {{session:Date}}
-) AS spy ON spy.date = b.date
+LEFT JOIN ({_newest_prices_sql('date, close', "'SPY'")}) AS spy ON spy.date = b.date
 WHERE b.open != 0 AND b.high != 0 AND b.low != 0 AND b.close != 0
 ORDER BY b.date
 SETTINGS join_use_nulls = 1

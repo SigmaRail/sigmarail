@@ -525,6 +525,34 @@ def test_a_bar_has_its_fields(store):
     ]
 
 
+def test_a_bar_is_unknown_where_its_newest_copy_is(store):
+    store.client.command(f"SYSTEM STOP MERGES {DB}.{PRICES}")
+    for volume, ema21d, stamp in ((1000.0, 9.5, OLD), (None, None, NEW), (1000.0, 9.5, OLD)):
+        store.prices("AAA", [FRI], volume=volume, ema21d=ema21d, lastupdated=stamp)
+    assert [(bar["close"], bar["volume"], bar["ema21d"]) for bar in store.part("bars")] == [(10.0, None, None)]
+
+
+def test_a_reloaded_spy_row_gives_one_bar_with_its_newer_close(store):
+    store.client.command(f"SYSTEM STOP MERGES {DB}.{PRICES}")
+    store.prices("AAA", [THU, FRI])
+    for close, stamp in ((500.0, OLD), (501.0, NEW), (500.0, OLD)):
+        store.prices("SPY", [THU, FRI], close=close, lastupdated=stamp)
+    assert [(bar["date"], bar["spy_close"]) for bar in store.part("bars")] == [(THU, 501.0), (FRI, 501.0)]
+
+
+def test_of_copies_loaded_in_the_same_second_the_last_inserted_wins(store):
+    """As with ``FINAL``. Twelve copies, because with a few ClickHouse can return the last by luck."""
+    store.client.command(f"SYSTEM STOP MERGES {DB}.{PRICES}")
+    dated = days(5)
+    for close in range(1, 13):
+        store.prices("AAA", dated, close=float(close), lastupdated=NEW)
+        store.prices("SPY", dated, close=close * 10.0, lastupdated=NEW)
+    kept = store.client.query(f"SELECT DISTINCT close FROM {PRICES} FINAL WHERE ticker = 'AAA'").result_rows
+    assert kept == [(12.0,)]
+    assert [(bar["date"], bar["close"], bar["spy_close"]) for bar in store.part("bars")] == [
+        (d, 12.0, 120.0) for d in dated]
+
+
 @pytest.mark.parametrize(("sessions", "returned", "earlier"), [
     (1, 1, True), (4, 4, True), (5, 5, False), (6, 5, False), (None, 5, False)])
 def test_bars_cover_the_sessions_asked_for(store, sessions, returned, earlier):
