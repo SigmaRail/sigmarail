@@ -512,6 +512,55 @@ def test_no_filing_yet_is_an_empty_list(store):
     assert (store.part("quarters"), store.part("years")) == ([], [])
 
 
+# --- one ticker only --------------------------------------------------------------------------------
+
+def three_tickers(store) -> None:
+    """MMM (5s) between AAA (6s) and ZZZ (7s) in every table read, each with its row on FRI.
+
+    A daily read with no ticker filter returns AAA's row: one insert is stored in ticker order. A
+    filings read returns the neighbours' too: they were loaded later and filed a period MMM hasn't."""
+    prior = date(2023, 12, 31)
+    tickers = [("AAA", 6, NEW, [prior, Q1]), ("MMM", 5, OLD, [Q1]), ("ZZZ", 7, NEW, [prior, Q1])]
+    daily = [({"ticker": ticker, "date": FRI, "lastupdated": loaded}, n) for ticker, n, loaded, _ in tickers]
+    store.add(PRICES, *({**row, "company_name": row["ticker"], "rs_rating": float(n),
+                         "open": float(n), "high": float(n), "low": float(n), "close": float(n)} for row, n in daily))
+    store.add(RATINGS, *({**row, "technical_rating": float(n)} for row, n in daily))
+    store.add("daily_valuation", *({**row, "marketcap": float(n)} for row, n in daily))
+    store.add(FUNDAMENTALS, *({**row, "arq_revenue_growth_yoy": float(n), "mrq_de": float(n)} for row, n in daily))
+    store.add(OWNERSHIP, *({**row, "inst_shrholders": n, "inst_calendardate": Q1} for row, n in daily))
+    filings = [({"ticker": ticker, "date": date(2024, 5, 1), "reportperiod": period, "calendardate": period}, n, loaded)
+               for ticker, n, loaded, periods in tickers for period in periods]
+    for table in ("arq", "ary"):
+        store.add(table, *({**row, "revenue": 1.0, "grossmargin": float(n)} for row, n, _ in filings))
+        store.add("sf1", *({**row, "dimension": table.upper(), "revenueusd": float(n), "lastupdated": loaded}
+                           for row, n, loaded in filings))
+
+
+@pytest.mark.parametrize(("part", "expected"), [
+    ("names", {"company_name": "MMM"}),
+    ("price", {"close": 5.0}),
+    ("strength", {"rs_rating": 5.0}),
+    ("ratings", {"technical_rating": 5.0}),
+    ("valuation", {"marketcap": 5.0}),
+    ("growth", {"arq_revenue_growth_yoy": 5.0}),
+    ("restated", {"mrq_de": 5.0}),
+    ("ownership", {"inst_shrholders": 5}),
+    ("quarters", [{"reportperiod": Q1, "grossmargin": 5.0, "revenueusd": 5.0}]),
+    ("years", [{"reportperiod": Q1, "revenueusd": 5.0}]),
+    ("bars", [{"date": FRI, "close": 5.0, "spy_close": 500.0}]),
+])
+def test_each_part_has_only_its_own_tickers_rows(store, part, expected):
+    three_tickers(store)
+    store.prices("SPY", [FRI], close=500.0, lastupdated=OLD)
+    answer = store.read("MMM", parts=(part,))
+    assert answer["errors"] == {}
+    found = answer[part]
+    if isinstance(expected, list):
+        assert [{name: row[name] for name in expected[0]} for row in found] == expected
+    else:
+        assert {name: found[name] for name in expected} == expected
+
+
 # --- bars -------------------------------------------------------------------------------------------
 
 def test_a_bar_has_its_fields(store):
