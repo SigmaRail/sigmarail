@@ -25,9 +25,26 @@
       }
     },
     "where": {
-      "type": "ref",
-      "ns": "def",
-      "field": "liquid"
+      "type": "all",
+      "items": [
+        {
+          "type": "ref",
+          "ns": "def",
+          "field": "liquid"
+        },
+        {
+          "type": "gte",
+          "left": {
+            "type": "ref",
+            "ns": "row",
+            "field": "rs_rating"
+          },
+          "right": {
+            "type": "lit",
+            "value": 50
+          }
+        }
+      ]
     },
     "order_by": [
       {
@@ -68,7 +85,7 @@
   },
   "params.min_dollar_volume": {
     "type": "number",
-    "value": 20000000,
+    "value": 50000000,
     "min": 5000000,
     "max": 100000000
   },

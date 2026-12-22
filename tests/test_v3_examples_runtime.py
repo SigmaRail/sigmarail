@@ -193,7 +193,7 @@ def test_liquid_rs_leaders_replaces_a_name_that_left():
     assert log[2]["orders"] == {}
 
 
-LEADER = {"security_type": "common_stock", "closeunadj": 20.0, "adv20_dollar": 30_000_000,
+LEADER = {"security_type": "common_stock", "closeunadj": 20.0, "adv20_dollar": 60_000_000,
           "price_above_sma200d": True}
 
 
@@ -241,7 +241,7 @@ def test_liquid_rs_leaders_sells_a_holding_that_left_the_universe():
     """A rating of 85 doesn't keep a stock that is no longer heavily traded."""
     rt, orders = run_leaders(example("liquid-rs-leaders"), [
         {"AAA": {"rs_rating": 85}},
-        {"AAA": {"rs_rating": 85, "adv20_dollar": 19_999_999}},
+        {"AAA": {"rs_rating": 85, "adv20_dollar": 49_999_999}},
     ])
     assert orders == [{"AAA": 475}, {"AAA": -475}]
     assert matched(rt.records[1], "portfolio", "AAA") == ["p1"]
@@ -266,6 +266,22 @@ def test_liquid_rs_leaders_sell_number_decides_when_a_holding_is_sold(exit_rs, s
     doc["params"]["exit_rs"]["value"] = exit_rs
     _, orders = run_leaders(doc, [{"AAA": {"rs_rating": 85}}, {"AAA": {"rs_rating": 72}}])
     assert orders == [{"AAA": 475}, second_day]
+
+
+@pytest.mark.parametrize(("exit_rs", "rating", "second_day"), [
+    pytest.param(70, 60, {"AAA": -475}, id="60-is-below-70"),
+    pytest.param(50, 60, {}, id="60-is-kept-at-50"),
+    pytest.param(50, 50, {}, id="50-is-kept-at-50"),
+    pytest.param(50, 49, {"AAA": -475}, id="49-is-below-50"),
+    pytest.param(50, None, {}, id="no-rating"),
+])
+def test_liquid_rs_leaders_universe_floor_never_sells_for_the_sell_number(exit_rs, rating, second_day):
+    """Between the floor of 50 and the buy number, only ``exit_rs`` decides a sale."""
+    doc = example("liquid-rs-leaders")
+    doc["params"]["exit_rs"]["value"] = exit_rs
+    rt, orders = run_leaders(doc, [{"AAA": {"rs_rating": 85}}, {"AAA": {"rs_rating": rating}}])
+    assert orders == [{"AAA": 475}, second_day]
+    assert matched(rt.records[1], "portfolio", "AAA") == (["p1"] if second_day else [])
 
 
 # ----- etf-momentum-rotation: Universe rule exclusions and going to cash -------------------

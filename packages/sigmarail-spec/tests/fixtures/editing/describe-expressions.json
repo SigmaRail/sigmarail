@@ -23,7 +23,7 @@
     "portfolio.allocation.cash_buffer": "0"
   },
   "liquid-rs-leaders": {
-    "universe.query.where": "liquid",
+    "universe.query.where": "liquid and Relative strength rating (percentile 0-100) is at least 50",
     "universe.query.fields.ticker": "Ticker (text)",
     "universe.query.fields.rs_rating": "Relative strength rating (percentile 0-100)",
     "universe.query.fields.price_above_sma200d": "Close above the 200-day moving average (yes/no)",

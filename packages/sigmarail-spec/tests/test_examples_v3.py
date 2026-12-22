@@ -98,11 +98,22 @@ def test_liquid_rs_leaders_never_sells_at_a_rating_it_buys():
     assert params["exit_rs"] == {"type": "number", "value": 70, "min": 50, "max": 75}
 
 
-def test_liquid_rs_leaders_universe_keeps_every_liquid_stock():
-    """The rating is a buy rule, so the query neither filters on it nor cuts the list by it (#1356)."""
-    query = load("liquid-rs-leaders")["universe"]["query"]
-    assert query["where"] == {"type": "ref", "ns": "def", "field": "liquid"}
+def test_liquid_rs_leaders_universe_floor_is_not_above_the_lowest_sell_number():
+    """The floor keeps the run's record small; it must never sell what ``exit_rs`` would keep (#1356)."""
+    doc = load("liquid-rs-leaders")
+    query = doc["universe"]["query"]
+    liquid, floor = query["where"]["items"]
+    assert query["where"]["type"] == "all"
+    assert liquid == {"type": "ref", "ns": "def", "field": "liquid"}
+    assert floor == {"type": "gte", "left": {"type": "ref", "ns": "row", "field": "rs_rating"},
+                     "right": {"type": "lit", "value": 50}}
+    assert floor["right"]["value"] <= doc["params"]["exit_rs"]["min"]
     assert "limit" not in query
+
+
+def test_liquid_rs_leaders_minimum_dollar_volume():
+    assert load("liquid-rs-leaders")["params"]["min_dollar_volume"] == {
+        "type": "number", "value": 50_000_000, "min": 5_000_000, "max": 100_000_000}
 
 
 def test_trend_template_breakout_capabilities():
