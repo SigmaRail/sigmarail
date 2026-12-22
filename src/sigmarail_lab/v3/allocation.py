@@ -433,13 +433,6 @@ def _group_check(groups: list[_Group], rows: dict[str, dict[tuple[str, str], Any
     return weight, decision
 
 
-def target_shares(weight: float, *, equity: float, price: float) -> int:
-    """Whole shares for a target weight: floor(weight × equity ÷ raw price)."""
-    if not (price > 0 and math.isfinite(price)):
-        raise AllocationError(f"price must be positive, got {price}")
-    return int(math.floor(weight * equity / price + 1e-9))
-
-
 def reduced_shares(authored: int, *, wanted: float, allowed: float, equity: float, price: float, held: int) -> int:
     """A share target after the allocation: ``authored``, or fewer when ``allowed`` is below ``wanted``.
 
