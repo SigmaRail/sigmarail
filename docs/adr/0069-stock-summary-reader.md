@@ -1,37 +1,38 @@
-# 0069. One reader returns a stock's stored summary as of a date, for one ticker or a list
+# 0069. One reader returns a stock's summary, filed periods and price bars for one session
 
 - **Status:** Proposed
-- **Date:** 2026-12-07
-- **Context doc:** [system-architecture.md](../architecture/system-architecture.md), sections 2 and 4; [0029](0029-application-boundaries.md), [0003](0003-three-valued-logic.md), [0021](0021-source-field-names.md)
-- **Need:** product-spec answer 9 (#33 M3): the MVP strategy is "monitored in Studio", which means reading each holding's and candidate's current facts. Today that read is `/api/screens/stock-overview` in retiring `studio/` code: about 14 queries and 1000 days of history per symbol, which shows 0 for unloaded values and holds the backend's workers (#457, #420). [#507](https://github.com/SigmaRail/sigmarail/issues/507)
-- **Cost:** no tables or populate time. One service function, one GraphQL field, one Apollo operation; one indexed read per source table per request
+- **Date:** 2026-12-07, amended 2026-12-22 for [#1344](https://github.com/SigmaRail/sigmarail/issues/1344)
+- **Context doc:** [system-architecture.md](../architecture/system-architecture.md), sections 2 and 4; [0003](0003-three-valued-logic.md), [0021](0021-source-field-names.md), [0029](0029-application-boundaries.md), [0105](0105-fundamentals-on-their-filing-date.md), [0135](0135-warrants-and-rights-held-out.md)
+- **Need:** product-spec answer 9 (#33 M3): the MVP strategy is "monitored in Studio", which means reading each holding's facts. The owner asked on 2026-12-22 for the stock page and the fields it needs (#1344, Need). [#507](https://github.com/SigmaRail/sigmarail/issues/507)
+- **Cost:** no table, schema change or populate. One query module, one GraphQL field with its types, one Apollo operation; about eight indexed reads per page
 
 ## Decision
 
-1. **One operation.** `sigmarailStockSummaries(tenantId, tickers: [String!]!, asOfDate)` returns one entry per requested ticker, in request order, for 1 to 100 tickers. A single ticker is a list of one. It is one function in `apps/sigmarail_bridge` calling a query in `src/sigmarail`, exposed as the Apollo operation `GetSigmaRailStockSummaries`. Studio's summary panel and Watchlists call it; nothing new goes in `studio/`.
-2. **Stored facts only, by source name** (0021; GraphQL camel-cases them, as `sigmarailStockSnapshot` does). Each group reads its table's latest row with `date <= asOfDate` and no older than 31 days, and returns that row's `date`:
+1. **One operation, one ticker.** `sigmarailStockSummary(tenantId, ticker, asOfDate)`: SQL in `src/sigmarail`, one function in `apps/sigmarail_bridge`, one Apollo operation, `GetSigmaRailStockSummary` (principle 8). Each part in the table below, `quarters`, `years` and `bars` is its own nullable field. A part whose query fails is a GraphQL error on that part, never NULLs that read as unknown.
+2. **One session.** It is the ticker's latest `screener_price_tech_daily` row on or before `asOfDate` (default: the newest loaded). Every daily part reads that exact `date`; a table with no row for it gives NULLs, never an earlier row. The answer returns `asOfDate` (the session), `requestedAsOfDate`, `latestAvailableDate` (the ticker's), `latestLoadedDate` (any ticker's) and `availabilityStatus` with `sigmarailStockSnapshot`'s values. With no such row, every part, series and bars included, is NULL and the status says why. If the session is over 31 days before the earlier of the requested and newest loaded dates, the status is the new value `no_recent_prices`, ahead of any other, and only the dates and the `names` part are returned.
+3. **Stored values, by source name and in the stored unit** (0021). The page converts units; the reader never guesses one. A value is NULL when stored NULL, or when the last column proves the stored value isn't that fact. **Any other stored value is returned, zero included.** "Sessions" counts the ticker's `screener_price_tech_daily` rows up to the session.
 
-| Group | Table | Fields (unit) |
-|---|---|---|
-| Identity, price | `screener_price_tech_daily` | `company_name`, `sector`, `industry`; `close` (price) |
-| Relative strength | same | `rs_rating`, `rs_rating_1m/3m/6m/12m` (percentile 0–100) |
-| Returns | same | `perf_5d/1m/3m/6m/1y` (fraction, split-adjusted `close`); `perf_ytd` (fraction, below) |
-| Technicals | same | `sma50d`, `sma200d` (price); `atr_14_pct` (percent, 1.5 = 1.5%); `price_vs_52w_high` (percent of the high); `volume`, `avg_vol_50d` (shares); `minervini_tt_score_full` (count of criteria); `stage_code` (token) |
-| Ratings | `screener_ratings_daily` | `technical_rating`, `setup_quality_rating`, `growth_rating`, `overall_score` (score 0–100) |
-| Fundamentals | `screener_fundamentals_daily`, `daily_valuation` | `mrt_epsdil` (USD per share); `arq_eps_growth_yoy`, `arq_revenue_growth_yoy`, `mrt_grossmargin`, `mrt_netmargin`, `mrt_roe` (fraction); `marketcap` (USD millions); `pe`, `ps` (ratio) |
-| Last earnings | `ext_analyst_estimates_screener_estimates_daily` | `eps_last_surprise_pct` (fraction of the estimate) |
+| Part | Table | Fields (unit) | Also NULL when |
+|---|---|---|---|
+| `names` | `screener_price_tech_daily` | `company_name`, `exchange`, `sector`, `industry` | empty text |
+| `price` | same | `close`, `sma50d`, `sma200d`, `high_52w`, `low_52w` (USD); `avg_vol_50d` (shares); `atr_14_pct` (percent); `price_vs_52w_high` (percent of the high) | fewer sessions than the window: 50, 200, 252; 15 for `atr_14_pct`, whose first true range has no previous close |
+| `strength` | same | `perf_5d`, `perf_1m`, `perf_3m`, `perf_6m`, `perf_1y` (fraction, no dividends); `rs_rating`, `industry_group_rank` (0–100) | — |
+| `ratings` | `screener_ratings_daily` | `technical_rating`, `setup_quality_rating`, `growth_rating`, `overall_score` (0–100) | — |
+| `valuation` | `daily_valuation` | `marketcap` (USD millions), `pe`, `ps` (ratio) | `marketcap`, `pe`: itself 0. `ps`: 0, and either `marketcap` is 0 or `mrt_revenue` is 0 or NULL (checked on every session, though `mrt_revenue` is not returned) |
+| `growth` | `screener_fundamentals_daily` | `arq_revenue_growth_yoy`, `arq_eps_growth_yoy`, `ary_revenue_yoy_growth`, `ary_eps_growth_yoy` (fraction) | — |
+| `restated` | same | `mrt_grossmargin`, `mrt_netmargin`, `mrt_roe`, `mrt_roic` (fraction); `mrq_de` (ratio) | the session isn't `latestLoadedDate`. For `mrt_`: `mrt_revenue` is 0 while `arq_revenue` is above 0 (no trailing year); the ratio's own denominator (`mrt_revenue`, `mrt_equityavg`, `mrt_invcapavg`) is 0 |
+| `ownership` | `screener_ownership_daily` | `inst_shrholders` (count), `inst_shrholders_qoq_pct` (percent), `inst_calendardate` | no holdings row (`inst_calendardate` 1970-01-01) or 0 holders; the change also when `inst_shrholders_qoq_delta` equals `inst_shrholders` (no earlier quarter) |
 
-3. **One new computation.** `perf_ytd = close / close at the last session before 1 January of the as-of year − 1`, on the same split-adjusted `close` as the other `perf_` fields so the row compares; computed in the reader's SQL, not stored.
-4. **No data is NULL** (0003). A group with no row in its window is NULL with its `date` NULL; a NULL column stays NULL. The reader never turns a stored value into NULL or a NULL into 0. Each entry carries `availabilityStatus` with `sigmarailStockSnapshot`'s values for the price group, and an unknown or malformed ticker is an entry with status `no_data`, not an error for the whole list.
-5. **Left out:** next earnings date (not stored), price history and sparklines (the chart readers serve them), the volume-to-average ratio (both facts are returned; the panel divides), and any rating or field not listed above.
+4. **Filed periods.** `quarters` and `years` are the 12 and 10 latest `reportperiod`s in `arq` and `ary` (`FINAL`), oldest first, by 0105 rule 2: only filings dated before the session, and each period's latest such filing. So the ticker gate (0135) applies. Each has `reportperiod`, `datekey` (the filing date, `arq.date`), `revenueusd`, `epsdil_usd`, `grossmargin` and `netmargin`. The dollar figures come from the same filing's `sf1` row (also `FINAL`; same ticker, dimension, `date` and `reportperiod`). `epsdil_usd` is new: `epsdil / fxusd`. It is the one EPS basis: diluted, as filed, in dollars, on today's split basis like the prices. NULL: `revenueusd` when stored NULL; `epsdil_usd` when `fxusd` is 0, or `epsdil` and `shareswadil` are both 0; the margins when `revenue` is 0. No filing yet is an empty list.
+5. **Price bars.** `bars(sessions)`, required, 1 to 1,500, reads that many price rows ending at the session: `date`, `open`, `high`, `low`, `close`, `volume`, `sma50d`, `sma200d`, `ema21d`, `avg_vol_50d`, `rs_rating` from `screener_price_tech_daily`, and `spy_close` (SPY's `close` that session). A row with a NULL or 0 open, high, low or close gives no bar. Each bar's averages follow rule 3, counting sessions up to that bar; a NULL `ema21d` stays NULL. No forecast bars.
+6. **Not in this schema yet.** Not stored: industry figures (#1342, #1345), five-year growth (#1339), interest cover, cash and debt (#1338). Stored, but their use is not settled: `pb`, `evebit`, `evebitda`, `ev` (#1341). Stored and not drawn in the first build: `art_roic`, `art_fcf_margin`, `arq_currentratio` and the three-year growth fields. The page shows "not available" because the field doesn't exist, never because a value is NULL. Each is added later by its own issue; the last group stays with #507. **Dropped from this record:** the ticker list for watchlists, `perf_ytd`, and fields the page doesn't draw; a watchlist reader is its own record.
 
 ## Why
 
-The data exists with good coverage, but `sigmarailStockSnapshot` returns 11 fields and scans the ticker's whole history (320 ms, 2.7M rows), and stock-overview reads years of history to fill one row. Every table above is ordered by `(ticker, date)`, so a bounded as-of read is one indexed lookup per table (72 ms for one ticker in the #507 consult). One list operation serves the panel's one ticker and a watchlist's many without a request per symbol. Per-group dates show a lagging source: on 2026-12-07 the estimates table ended 2026-11-30 while the others ended 2026-12-04.
+Today's readers take the latest row however old, fill gaps with other figures and guess units (#1347). The earlier rule, never turn a stored value into NULL, would serve known falsehoods: on 2026-12-18, `mrt_roe` was 0 on all 137 stocks whose trailing sales were 0 beside a quarter with sales. Turning every 0 into unknown would hide facts: 153 stocks had `ps` 0 with real sales, because the source rounds to one decimal. So the reader drops only what a second stored fact disproves. A rounded `pe` of 0 has lost its sign, so it can't say profit or loss. The `sf1` join is needed because `arq` and `ary` hold revenue and EPS in the reporting currency with no rate (TSM's are in Taiwan dollars).
 
 ## Consequences
 
-- Target on production: one ticker well under 300 ms, 100 tickers under a second, with no read before `asOfDate − 31 days` except `perf_ytd`'s one prior-year close.
-- `sigmarailStockSnapshot` stays as it is; retiring it is a removal for the owner (0066).
-- Ratings, fundamentals, `minervini_tt_score_full` and `eps_last_surprise_pct` still store 0 where data is missing (#508). The reader returns them as stored; #508 fixes the source, and until it lands a 0 in those fields can mean missing.
-- Units follow the table above until the field catalog records them (#393); the build checks each against its transform's SQL.
+- Stored data still needs its fixes, because screens read it: partial windows (#725) and trailing zeros (#1346). Each removes its condition here. Zeros no second fact disproves are returned until then.
+- Each condition in rule 3 has a test on synthetic rows, with a genuine zero beside it that is returned.
+- `sigmarailStockSnapshot` is unchanged; retiring it is a removal for the owner (0066). Nothing new goes in `studio/`.
