@@ -731,6 +731,8 @@ def test_examples_use_only_what_the_runtime_runs():
     for path in sorted((Path(__file__).parents[2] / "examples/v3").glob("*.json")):
         import json
 
+        if path.stem == "manifest":
+            continue
         load_document(json.loads(path.read_text()))
 
 

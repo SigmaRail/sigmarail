@@ -22,7 +22,7 @@ const exprDescriptions = read<Record<string, Record<string, string>>>(
   join(SPEC, "tests/fixtures/editing/describe-expressions.json"),
 );
 const exampleNames = readdirSync(EXAMPLES)
-  .filter((f) => f.endsWith(".json"))
+  .filter((f) => f.endsWith(".json") && f !== "manifest.json")
   .map((f) => f.replace(/\.json$/, ""));
 const example = (name: string) => read<V3Document>(join(EXAMPLES, `${name}.json`));
 /** Universe's condition charts read through React Query (#1143): each render gets its own client. */

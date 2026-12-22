@@ -287,6 +287,8 @@ def _walk(value: Any, path: str = ""):
 def _shipped_sites():
     files = sorted((SPEC / "examples" / "v3").glob("*.json")) + sorted((SPEC / "methods").glob("*.json"))
     for file in files:
+        if file.name == "manifest.json":
+            continue
         for path, node in _walk(json.loads(file.read_text())):
             if node.get("type") == "query":
                 for name, expr in node["fields"].items():

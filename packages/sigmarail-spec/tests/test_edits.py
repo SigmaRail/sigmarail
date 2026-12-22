@@ -12,7 +12,7 @@ from sigmarail_spec import edits
 from sigmarail_spec.edits import EditError, apply, blank_document, canonical, check_outline, diagnose
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json"))
+EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json") if p.stem != "manifest")
 FIXTURES = ROOT / "tests" / "fixtures" / "editing"
 
 

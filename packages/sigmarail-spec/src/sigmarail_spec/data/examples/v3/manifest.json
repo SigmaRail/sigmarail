@@ -1,0 +1,24 @@
+{
+  "examples": [
+    {
+      "id": "spy-buy-and-hold",
+      "description": "Buys the SPY ETF with 95% of equity and has no rule that sells it."
+    },
+    {
+      "id": "etf-momentum-rotation",
+      "description": "From the 20 heavily traded ETFs with the highest 3-month return, holds up to 3, buying the strongest that are above their 200-day average and selling one when it leaves those 20 or is no longer above that average."
+    },
+    {
+      "id": "liquid-rs-leaders",
+      "description": "Holds up to 10 common stocks, bought above their 200-day average, from the 100 with the highest relative strength (RS) rating among those priced at $10 or more, heavily traded and rated 80 or more, and sells a stock when it leaves that group."
+    },
+    {
+      "id": "pullback-in-uptrend",
+      "description": "Buys common stocks above their 200-day average that have fallen 5% or more in 5 sessions, holds up to 8, and sells each one after 5 sessions, on a rebound to its 20-day average, or when it is down 8%."
+    },
+    {
+      "id": "trend-template-breakout",
+      "description": "Holds up to 6 heavily traded stocks, ETFs and ETNs in a strong uptrend, bought after reaching a 90-day high, sizes each position so that a fall to its first stop loses about 1% of equity or less, sells about a third at a gain of 3 times that risk, and sells everything still held after a close below its stop or its 50-day average."
+    }
+  ]
+}

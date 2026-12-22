@@ -64,7 +64,7 @@ def codes(data: dict[str, Any]) -> list[str]:
 
 
 def test_the_example_set_is_the_documented_set():
-    assert {p.stem for p in EXAMPLES_DIR.glob("*.json")} == EXPECTED
+    assert {p.stem for p in EXAMPLES_DIR.glob("*.json")} - {"manifest"} == EXPECTED
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))

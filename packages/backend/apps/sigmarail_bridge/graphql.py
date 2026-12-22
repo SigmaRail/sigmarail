@@ -415,6 +415,13 @@ class Query(graphene.ObjectType):
             "with the accepted records that decide it, the fields and actions that express it, and related entry ids."
         ),
     )
+    sigmarail_strategy_examples = GenericScalar(
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "The worked version 3 strategy examples, in display order. "
+            "Each has its id, name, a one-sentence description and its complete document, to copy into a new strategy. Read-only."
+        ),
+    )
     sigmarail_strategy_evidence = GenericScalar(
         ir_id=graphene.String(required=True),
         content_hash=graphene.String(),
@@ -1350,6 +1357,13 @@ class Query(graphene.ObjectType):
         from sigmarail_spec.glossary import entries
 
         return {"entries": entries()}
+
+    @staticmethod
+    def resolve_sigmarail_strategy_examples(root, info, tenant_id):
+        _authorize_tenant(info, tenant_id)
+        from sigmarail_spec.examples import list_v3_examples
+
+        return {"examples": list_v3_examples()}
 
     @staticmethod
     def resolve_sigmarail_strategy_validate(root, info, tenant_id, document):
