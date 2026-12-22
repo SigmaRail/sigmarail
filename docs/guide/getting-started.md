@@ -38,11 +38,30 @@ to consider), **Alpha** (which of them show your setup today), **Portfolio** (ho
 to hold), **Risk** (what to cut or protect) and **Execution** (how orders reach the market).
 Each trading day, every step reads what the one before it handed on.
 
-On **Strategies**, the quickest start is **Start from the worked example**. It buys stocks that
-pass the trend template as they break out, sizes each position from the risk you allow on the
-account, and protects it with a ladder of five risk rules. You can also start blank or open a
-strategy you saved. A strategy can be backtested only once it is saved.
-[Writing a strategy](writing-a-strategy/README.md) explains each step.
+The surest way to learn the steps is to start from a strategy that already works as a document,
+change one thing, and predict what the change does:
+
+1. Open **Strategies** and press **Start from the worked example**. An unsaved copy opens, named
+   "Copy of Trend template breakout with a risk ladder". The example itself never changes.
+2. Open the **Risk** tab and read one rule as a sentence: "When the last close is below the stop,
+   sell all of the position and start a 10-session cooldown." If you can say each rule this way,
+   you understand the strategy. If you can't, press **Learn**.
+3. Open **Settings** and change the name to one you will recognize in a list of runs.
+4. Under **Parameters**, change `stop_atr` from 2 to 3. This puts the first stop three average
+   daily ranges below the entry instead of two. Before you go on, decide what that does to the
+   number of shares bought.
+5. Read the line beside the name. **Runnable once saved** means that nothing is left to fix.
+   **Not runnable** gives the number of things to do, and each tab shows how many are on it.
+6. Press **Save**. The line now reads **Saved · runnable**.
+
+The answer to step 4: it buys fewer shares. The example risks 1% of the account between the entry
+and the stop, so a stop further away means a smaller position. For a $50 stock that moves 5% a
+day, $100,000 of equity buys 133 shares instead of 200. [Portfolio](writing-a-strategy/portfolio.md)
+shows the arithmetic, and [Risk](writing-a-strategy/risk.md) shows what the stop does afterwards.
+
+**Runnable** means that SigmaRail can carry out the rules. It doesn't mean that the rules say what
+you meant, or that they are any good. [Writing a strategy](writing-a-strategy/README.md) covers
+the editor, the other example strategies, and each step.
 
 ### 3. Backtest it
 
@@ -54,6 +73,26 @@ trading, not a record of it.
 **Runs** lists every backtest with its return, Sharpe ratio and worst drawdown. Open one to
 read its results, or compare it with another run. [Backtests](backtests.md) covers
 reading the results.
+
+The example shows how a strategy is written. It isn't evidence that the strategy makes money, and
+neither is one good backtest. Before you believe a result, ask:
+
+- **How many trades made it?** Open **Trades**. If two or three trades made most of the profit,
+  you have learned about those trades, not about the rules.
+- **How many versions did you try?** Try 20 versions and the best will look good partly by luck.
+  Keep count, and set aside a period you don't look at until you have finished choosing.
+- **What did the benchmark do?** A gain of 12% in a year when the benchmark gained 20% is a poor
+  result with more work.
+- **Would another start date change the answer?** Run the same version over a period with a bad
+  market in it.
+- **Did you enter real costs?** Commission and slippage are the numbers you typed. At 0, every
+  trade is free, which flatters a strategy that trades often.
+- **Does a rule read a stock's sector, industry, exchange or type?** SigmaRail lets a rule read
+  only what was known by that day's close, with this exception: those labels were recorded daily
+  only from December 2026. Before that, a backtest may use a label the stock didn't have yet.
+
+[What a backtest can and can't tell you](backtests.md#what-a-backtest-can-and-cant-tell-you)
+covers how the fills are modelled.
 
 ### 4. Run it on paper
 

@@ -14,16 +14,37 @@ what every step shares: starting a strategy, how rules work, Settings, and savin
 
 ## Start a strategy
 
-Open **Strategies**. Above the editor are three ways in:
+Open **Strategies**. It reopens the last strategy you had open in this browser. Above the editor
+are three ways to begin:
 
 - **New blank strategy** starts empty.
-- **Start from the worked example** gives you an editable copy of the example strategy "Trend
-  template breakout with a risk ladder". The pages in this section walk through it, step by
-  step.
+- **Start from the worked example** opens an unsaved copy of the example strategy "Trend template
+  breakout with a risk ladder". The pages in this section walk through it, step by step.
 - **Strategy library** opens a strategy that already exists.
+
+Start from the example if this is your first strategy: every step is filled in, so you can change
+one thing and see what it does. The cost is that you inherit choices you didn't make. Read each
+rule, and delete what you can't explain. A blank strategy has only your own choices in it, but it
+can't run until you have made them all.
 
 The editor has one tab per step (**Universe**, **Alpha**, **Portfolio**, **Risk** and
 **Execution**), then **Settings**.
+
+### More examples, through an assistant
+
+SigmaRail has five example strategies. Studio opens only the worked example. An [AI assistant
+connected to SigmaRail](../agents-and-mcp.md) can list all five, copy one, make the change you
+describe, check it, and save it as a new strategy with a name you choose. Three of them
+show the most when read side by side:
+
+| Example | What it does | Read it to learn |
+|---|---|---|
+| SPY buy and hold | Buys the SPY ETF with 95% of equity and has no rule that sells it. | the least a complete strategy needs |
+| Pullback in an uptrend | Buys stocks above their 200-day average that have fallen 5% or more in 5 sessions. Sells after 5 sessions, on a rebound to the 20-day average, or when down 8%. | buying weakness, with positions sized as a weight: 12% of equity, or 6% for a volatile stock |
+| Trend template breakout with a risk ladder | Buys stocks in a strong uptrend after a 90-day high, and sizes each from the risk to its stop. | buying strength, with positions sized from risk |
+
+The other two are Liquid relative-strength leaders and ETF momentum rotation. No example can be
+edited or overwritten, and none is evidence that its rules make money.
 
 ## Rules
 
@@ -42,6 +63,11 @@ is true for a stock, the actions apply to that stock. Every rule has the same co
 Some actions are terminal: they end the step for that stock, so the rules below are skipped.
 Giving an insight, exiting a position and selling all of it are terminal. Each step's page says
 which of its actions are.
+
+To check that you understand a rule, read it as one sentence. The worked example's "Breakeven at
+2R" reads: "Once per position, when the gain reaches twice the first risk, move the stop to the
+average entry price." Then ask what happens the day after, and when the opposite is true. If the
+sentence is hard to say, split the rule in two.
 
 When no rule matches a stock, the step does nothing for it: Universe leaves it out, Alpha gives no
 insight, and Portfolio and Risk change nothing. Execution is the exception, as its page explains.
@@ -70,10 +96,27 @@ See [When it trades](../glossary.md#when_it_trades), [Parameter](../glossary.md#
 
 ## Save
 
-Your edits are a draft until you **Save**, and the header says **Draft**. Save keeps the strategy
-as a new version; Revert throws the draft away. **Run backtest** waits until the strategy is
-saved and has no problems. Each run records the version it ran, so compare two versions over the
-same period to see what an edit did.
+Nothing you change affects the saved strategy until you press **Save**. The badge beside the name
+says where you are:
+
+- **Draft**: a new strategy that has never been saved.
+- **Unsaved changes**: a saved strategy with edits you haven't saved. **Revert** discards them
+  all, and **Undo revert** brings them back until your next edit or save.
+- **Saved**: what you see is what a backtest will run.
+
+Studio checks the strategy as you edit, so there is no button to press. The line beside the badge
+gives the result: **Runnable once saved**, **Saved · runnable**, or the number of things to do.
+You can save a strategy that still has things to do, but **Run backtest** waits until there are
+none. A runnable strategy is one SigmaRail can carry out, with only orders it can place.
+
+The check can't tell what you meant. In the worked example, change "below" to "above" in the
+rule that sells a stopped-out stock, and the strategy is still runnable. A stock that closes
+above its new stop is then sold at the next open, right after it was bought. So read the rules aloud after every edit, and open a few trades in
+the first backtest to see that they did what you said.
+
+Each save makes a new version, and each run records the version it ran. **Change one thing, save,
+and run the same period again**, then [compare the two runs](../backtests.md#compare-runs). If you
+change three things at once, the result can't tell you which one mattered.
 
 See [Saving a strategy](../glossary.md#save_strategy) and [Revision](../glossary.md#revision)
 in the glossary. Next: [Backtests](../backtests.md).
