@@ -9,7 +9,7 @@ import re
 import zipfile
 from datetime import datetime, timedelta, date
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Sequence, Tuple
+from typing import Optional, Dict, Any, List, Sequence, Set, Tuple
 import pandas as pd
 
 from sigmarail.database import load_single_csv
@@ -41,6 +41,10 @@ logger = logging.getLogger(__name__)
 # refused rename is reported again until it ages out.
 RENAME_LOOKBACK_DAYS = 30
 RENAME_TABLES = {"actions", "sep", "sfp"}
+# ADR 0132: the same step for the stored fundamentals. The vendor serves about
+# the last five years, so an older rename's new symbol has nothing to fetch.
+FUNDAMENTALS_RENAME_TABLES = {"actions", "sf1", "daily", "metrics", "sf2", "sf3", "sf3a", "events"}
+FUNDAMENTALS_SERVED_DAYS = 5 * 365
 
 
 def _redact_sensitive_text(value: object) -> str:
@@ -828,6 +832,88 @@ def apply_new_renames(
     return results
 
 
+def fundamentals_symbols_to_fetch(
+    candidates: Sequence[Any],
+    first_daily: Dict[str, date],
+    today: date,
+    lookback_days: int = RENAME_LOOKBACK_DAYS,
+) -> List[str]:
+    """Current symbols of renamed companies whose served fundamentals are not stored yet.
+
+    ``candidates`` are the unlogged renames whose old symbol still holds rows.
+    The vendor files a company under its current symbol only. One with a
+    ``daily`` row dated before the rename has been fetched. One with no
+    ``daily`` row at all is tried while its rename is recent, and then left:
+    the vendor serves nothing for it.
+    """
+    served_from = today - timedelta(days=FUNDAMENTALS_SERVED_DAYS)
+    recent_from = today - timedelta(days=lookback_days)
+    found = set()
+    for c in candidates:
+        symbol, day = c.symbols[-1], c.rename.date
+        first = first_daily.get(symbol)
+        if served_from <= day <= today and (day >= recent_from if first is None else first >= day):
+            found.add(symbol)
+    return sorted(found)
+
+
+def apply_fundamentals_renames(
+    loader: "DataLoader",
+    *,
+    apply: bool = False,
+    today: Optional[date] = None,
+) -> List[Any]:
+    """Fetch renamed companies' served fundamentals, then check or apply the unlogged renames (ADR 0132).
+
+    With ``apply`` rows move only once ``sigmarail-fundamentals-renames --apply``
+    has been run by hand: until then the step only reads and reports, so the
+    first move of the stored history is never made by a nightly load. A failure
+    raises RenameStepError, saying whether rows had started loading or moving.
+    """
+    from sigmarail.fundamentals_renames import COVERED_TABLES, FundamentalsRenamer, report
+
+    inserted = False
+    try:
+        today = today or date.today()
+        waiting = apply and not FundamentalsRenamer(loader.client).backfilled()
+        apply = apply and not waiting
+        renamer = FundamentalsRenamer(loader.client, apply=apply, today=today)
+        candidates = renamer.unlogged()
+        symbols = sorted({c.symbols[-1] for c in candidates})
+        first_daily = {
+            str(ticker): _as_date(day) for ticker, day in loader.client.query(
+                "SELECT ticker, min(date) FROM daily WHERE ticker IN {t:Array(String)} GROUP BY ticker",
+                parameters={"t": symbols},
+            ).result_rows
+        } if symbols else {}
+        to_fetch = fundamentals_symbols_to_fetch(candidates, first_daily, today)
+        if to_fetch:
+            logger.info("Fetching the served fundamentals of %d renamed symbol(s): %s",
+                        len(to_fetch), ", ".join(to_fetch))
+            fetched = 0
+            for table in COVERED_TABLES:
+                path, count, _ = loader.download_data(table.name.upper(), incremental=False, tickers=to_fetch)
+                if not count or path is None:
+                    continue
+                fetched += count
+                inserted = True
+                if not load_single_csv(str(path.relative_to(loader.data_dir)), table.name):
+                    raise RuntimeError(f"loading {path.name} into {table.name} failed")
+            if not fetched:
+                logger.warning("The vendor served no fundamentals for renamed symbol(s) %s; their renames are "
+                               "checked against stored rows only", ", ".join(to_fetch))
+        if apply:
+            inserted = True  # the renamer writes from here on
+        results = renamer.run()
+    except Exception as e:
+        raise RenameStepError(_redact_sensitive_text(e), inserted=inserted) from e
+    if waiting:
+        print("Stored fundamentals were not moved: the first move is made by hand with "
+              "sigmarail-fundamentals-renames --apply.", flush=True)
+    print(report(results, applied=apply, limit=5), flush=True)
+    return results
+
+
 def rename_step_failure_exits(error: RenameStepError, applied: bool) -> bool:
     """Whether a failed rename step stops the daily update before populate.
 
@@ -862,18 +948,20 @@ def rename_step_summary(results: Sequence[Any], *, applied: bool, window: int = 
     )
 
 
-def should_check_renames(args: argparse.Namespace, successful_downloads: bool) -> bool:
+def should_check_renames(
+    args: argparse.Namespace, successful_downloads: bool, step_tables: Set[str] = RENAME_TABLES,
+) -> bool:
     """Only a full, successful daily download checks renames.
 
     A scoped (``--tickers``) or bulk (``--years``) load, a load without
-    ACTIONS, SEP or SFP, or one whose downloads failed leaves renames for the
+    any of the step's tables, or one whose downloads failed leaves renames for the
     next full load.
     """
     if args.no_renames or not args.download or not successful_downloads:
         return False
     if args.tickers or args.years:
         return False
-    return not args.tables or bool(RENAME_TABLES & {t.lower() for t in args.tables})
+    return not args.tables or bool(step_tables & {t.lower() for t in args.tables})
 
 
 # Actions that imply historical price restatement / metrics recalculation.
@@ -984,9 +1072,9 @@ def main() -> int:
         '--no-renames',
         action='store_true',
         help=(
-            'Skip the ACTIONS rename step after the load (ADR 0024). By default a full --download load '
-            f'fetches the symbols renamed in the last {RENAME_LOOKBACK_DAYS} days and reports what '
-            'their renames would move.'
+            'Skip the ACTIONS rename steps after the load (ADR 0024, ADR 0132). By default a full '
+            f'--download load fetches the symbols renamed in the last {RENAME_LOOKBACK_DAYS} days and '
+            'reports what their renames would move, then does the same for stored fundamentals.'
         ),
     )
     parser.add_argument(
@@ -994,7 +1082,8 @@ def main() -> int:
         action='store_true',
         help=(
             'Apply those renames to stored SEP/SFP history: back up, move, log and remove rows. '
-            'Without it the rename step only reads and reports.'
+            'Stored fundamentals move too, once sigmarail-fundamentals-renames --apply has been run. '
+            'Without it the rename steps only read and report.'
         ),
     )
     parser.add_argument('--start-date', help='Start date for data download/population (YYYY-MM-DD)')
@@ -1138,6 +1227,20 @@ def main() -> int:
                 if rename_step_failure_exits(e, args.apply_renames):
                     return 1
                 logger.warning("The read-only rename step changed nothing; continuing so populate runs.")
+
+        # ADR 0132: the same for stored fundamentals. A failure before any row was
+        # written changed nothing, so it does not stop populate.
+        if should_check_renames(args, successful_downloads, FUNDAMENTALS_RENAME_TABLES):
+            logger.info("Checking ACTIONS renames against stored fundamentals...")
+            try:
+                apply_fundamentals_renames(loader, apply=args.apply_renames)
+                logger.info("Fundamentals rename step completed.")
+            except RenameStepError as e:
+                print(f"FUNDAMENTALS RENAME STEP FAILED: {e}", flush=True)
+                logger.error("FUNDAMENTALS RENAME STEP FAILED: %s", e)
+                if e.inserted:
+                    return 1
+                logger.warning("The fundamentals rename step changed nothing; continuing so populate runs.")
 
         # The one rescale of stored bars, after every sep/sfp download (the renamed
         # symbols' too) is loaded and before populate: at each ticker's oldest row in
