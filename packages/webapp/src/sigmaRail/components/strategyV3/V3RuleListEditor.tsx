@@ -5,7 +5,7 @@ import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { DescribedText, definitionsRead, useExprView } from "./V3ExprView";
-import { isStartingSellRule, STARTING_RULE_WORDS } from "./startingRule";
+import { saysStartingSentence, STARTING_RULE_WORDS } from "./startingRule";
 import { actionName, servedLabel } from "../../lib/servedTitle";
 import { ServedNameText } from "../ServedNameText";
 import { actionValue, exprValue } from "./v3LearnValues";
@@ -66,7 +66,7 @@ function startingRuleNoteShownBefore(): boolean {
 
 /**
  * The starting sell rule in the words agreed for it (#431), while it still does what it was
- * written to do. That it is a starting rule is said beside it the first time, on every visit to
+ * written to do and the Universe column it reads is still RS rating. That it is a starting rule is said beside it the first time, on every visit to
  * the rule until the page is reloaded; after that it waits behind the question mark.
  */
 function StartingRuleSentence() {
@@ -218,7 +218,7 @@ export function V3RuleListEditor({
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}>Delete</Button>
             </div>
 
-            {isStartingSellRule(rule) ? (
+            {saysStartingSentence(rule, doc.universe.query?.fields ?? {}) ? (
               <StartingRuleSentence />
             ) : description ? (
               <p className="text-[11px] text-ink-muted" data-testid="rule-description">

@@ -1,5 +1,5 @@
 import { blankV3Document, type V3Expr, type V3Query } from "./v3Document";
-import { draftFromScreen, isStartingSellRule, startingSellRule, STARTING_RULE_WORDS, startsWithDollarVolume } from "./startingRule";
+import { draftFromScreen, isStartingSellRule, saysStartingSentence, startingSellRule, STARTING_RULE_WORDS, startsWithDollarVolume } from "./startingRule";
 
 const row = (field: string): V3Expr => ({ type: "ref", ns: "row", field });
 
@@ -45,6 +45,15 @@ describe("the starting sell rule (#431)", () => {
     const edited = structuredClone(rule) as typeof rule & { when: { items: { items: { right: { value: number } }[] }[] } };
     edited.when.items[2]!.items[1]!.right.value = 60;
     expect(isStartingSellRule(edited)).toBe(false);
+  });
+
+  it("says its fixed sentence only while the Universe column named rs_rating reads RS rating", () => {
+    const rule = startingSellRule("p1");
+    const ref = (field: string) => ({ type: "ref", ns: "row", field }) as const;
+    expect(saysStartingSentence(rule, { ticker: ref("ticker"), rs_rating: ref("rs_rating") })).toBe(true);
+    expect(saysStartingSentence(rule, { ticker: ref("ticker"), rs_rating: ref("rsi_14") })).toBe(false);
+    expect(saysStartingSentence(rule, { ticker: ref("ticker") })).toBe(false);
+    expect(saysStartingSentence({ ...rule, then: [] }, { rs_rating: ref("rs_rating") })).toBe(false);
   });
 
   it("has the agreed words", () => {

@@ -63,6 +63,15 @@ export function isStartingSellRule(rule: Pick<V3Rule, "when" | "then">): boolean
   return JSON.stringify([rule.when, rule.then]) === SHAPE;
 }
 
+/**
+ * Whether the rule is shown in the starting rule's fixed sentence: it still does what the starting
+ * rule does, and the Universe column it reads by name is still RS rating. Once that column reads
+ * anything else, the fixed sentence would name the wrong thing, so the served sentence shows.
+ */
+export function saysStartingSentence(rule: Pick<V3Rule, "when" | "then">, universeFields: Record<string, V3Expr>): boolean {
+  return isStartingSellRule(rule) && reads(universeFields[RS], RS);
+}
+
 /** Whether a draft begun from this screen is given dollar volume as its buying order's second key. */
 export function startsWithDollarVolume(query: V3Query): boolean {
   const named = query.fields[RS];

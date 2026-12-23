@@ -2,6 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { render, screen } from "@testing-library/react";
 import { V3RuleListEditor } from "./V3RuleListEditor";
+import { startingSellRule, STARTING_RULE_WORDS } from "./startingRule";
 import { blankV3Document, type V3Action, type V3Authoring, type V3Diagnostic, type V3Expr } from "./v3Document";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
@@ -86,5 +87,44 @@ describe("a Check problem on one field of an action (#1371)", () => {
     const cards = [...document.querySelectorAll("[data-action-card]")];
     expect(cards).toHaveLength(2);
     expect(shown(message).place.closest("[data-action-card]")).toBe(cards[1]);
+  });
+});
+
+describe("the starting sell rule's fixed sentence (#431)", () => {
+  const SERVED = "Sells when the position is open and the served sentence says so.";
+  /** Portfolio's one rule is the starting rule; the Universe column named rs_rating reads `column`. */
+  function renderStartingRule(column: V3Expr | undefined) {
+    const doc = blankV3Document("Leaders");
+    const rules = [startingSellRule("p1")];
+    const fields = { ticker: { type: "ref", ns: "row", field: "ticker" } as V3Expr, ...(column ? { rs_rating: column } : {}) };
+    render(
+      <V3RuleListEditor
+        slot="portfolio"
+        rules={rules}
+        onChange={() => undefined}
+        authoring={authoring}
+        doc={{ ...doc, universe: { ...doc.universe, query: { ...doc.universe.query, fields } }, portfolio: { ...doc.portfolio, rules } }}
+        diagnostics={[]}
+        path="portfolio.rules"
+        descriptions={{ "portfolio.rule.p1": SERVED }}
+      />,
+    );
+    return screen.getByTestId("rule-description").textContent;
+  }
+
+  it("shows while the Universe column it reads is still RS rating", () => {
+    expect(renderStartingRule({ type: "ref", ns: "row", field: "rs_rating" })).toBe(
+      "Sell when the stock has left the Universe, or its RS rating is below 70. A day with no RS rating never sells it.",
+    );
+    expect(STARTING_RULE_WORDS.sentence).toBe(screen.getByTestId("rule-description").textContent);
+  });
+
+  it.each([
+    ["reads another field", { type: "ref", ns: "row", field: "rsi_14" } as V3Expr],
+    ["is a calculation", { type: "mul", left: { type: "ref", ns: "row", field: "rs_rating" }, right: lit(2) } as unknown as V3Expr],
+    ["is gone", undefined],
+  ])("gives way to the served sentence once that column %s", (_what, column) => {
+    expect(renderStartingRule(column)).toBe(SERVED);
+    expect(screen.queryByTestId("starting-rule-note")).toBeNull();
   });
 });
