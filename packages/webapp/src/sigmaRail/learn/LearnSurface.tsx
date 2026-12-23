@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { LearnBar } from "./LearnBar";
 import { LearnModal } from "./LearnModal";
@@ -20,6 +20,21 @@ tr[data-learn-spot]>td:last-child{box-shadow:inset -3px 3px 0 rgb(47 91 211),ins
 
 /** Where the hover label sits: above the hovered target, or below it near the top edge. */
 type HoverLabel = { top: number; left: number; title: string };
+
+/** How far the paused hint stays from its control, and from the window's edges and the Learn panel. */
+const HELD_GAP = 6;
+const HELD_MARGIN = 8;
+
+/** Below the control where the whole hint fits, else above it, else inside the window (#1402). */
+function placeHeld(control: DOMRect, hint: DOMRect, right: number): { top: number; left: number } {
+  const lowest = window.innerHeight - HELD_MARGIN - hint.height;
+  const below = Math.max(HELD_MARGIN, control.bottom + HELD_GAP);
+  const above = control.top - HELD_GAP - hint.height;
+  return {
+    top: below <= lowest ? below : above >= HELD_MARGIN ? above : Math.max(HELD_MARGIN, Math.min(below, lowest)),
+    left: Math.max(HELD_MARGIN, Math.min(control.left, right - HELD_MARGIN - hint.width)),
+  };
+}
 
 const NATIVE = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA", "SUMMARY"]);
 
@@ -60,7 +75,9 @@ export function LearnSurface({
   const narrow = Boolean(learn?.narrow);
   const explain = learn?.explain;
   // A control Learn mode held back, so the page says why instead of silently doing nothing.
-  const [held, setHeld] = useState<{ label: string; top: number; left: number } | null>(null);
+  const [held, setHeld] = useState<{ label: string; control: DOMRect } | null>(null);
+  const heldRef = useRef<HTMLDivElement>(null);
+  const [heldAt, setHeldAt] = useState({ top: HELD_MARGIN, left: HELD_MARGIN });
   useEffect(() => {
     if (!held) return;
     const timer = window.setTimeout(() => setHeld(null), 4000);
@@ -69,6 +86,12 @@ export function LearnSurface({
   useEffect(() => {
     if (!enabled) setHeld(null);
   }, [enabled]);
+  // Placed by its real size, before it is painted. The page's right edge is where the Learn panel starts.
+  useLayoutEffect(() => {
+    if (!held || !heldRef.current || !mainRef.current) return;
+    const right = Math.min(window.innerWidth, mainRef.current.getBoundingClientRect().right);
+    setHeldAt(placeHeld(held.control, heldRef.current.getBoundingClientRect(), right));
+  }, [held, narrow]);
   const open = learn?.open;
   const setValue = learn?.setValue;
   const step = learn?.activeStep ?? null;
@@ -126,8 +149,7 @@ export function LearnSurface({
     const hold = (control: Element | null) => {
       if (!control) return;
       const label = (control.getAttribute("aria-label") || control.textContent || "This control").trim().slice(0, 40);
-      const rect = control.getBoundingClientRect();
-      setHeld({ label, top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - 320)) });
+      setHeld({ label, control: control.getBoundingClientRect() });
     };
     // In Learn mode a click on a target explains it and does nothing else, so reading never
     // edits or deletes. Navigation still works: tabs (which switch on mouse down) and controls
@@ -272,10 +294,12 @@ export function LearnSurface({
       ) : null}
       {held && !narrow ? (
         <div
+          ref={heldRef}
           role="status"
           data-testid="learn-held"
-          className="fixed z-50 max-w-xs rounded border border-line bg-surface-raised px-2 py-1 text-[12px] text-ink shadow-lg"
-          style={{ top: held.top, left: held.left }}
+          // As wide as its text up to 20rem wherever it sits, so its measured size holds where it is put.
+          className="fixed z-50 w-max max-w-xs [overflow-wrap:anywhere] rounded border border-line bg-surface-raised px-2 py-1 text-[12px] text-ink shadow-lg"
+          style={heldAt}
         >
           Learn is on, so “{held.label}” is paused. Close Learn (✕ or Esc) to use it.
         </div>

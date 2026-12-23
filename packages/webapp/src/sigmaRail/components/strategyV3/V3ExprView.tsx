@@ -143,6 +143,11 @@ export function definitionsRead(value: unknown, descriptions: V3ExprDescriptions
   return out;
 }
 
+// A link inside a line of text can't be made 44 px tall without moving the lines, so its press area is
+// laid over the line, out of the flow, and the words lie above every such area (#1402).
+const PRESS_AREA =
+  "relative after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
+
 /** A definition's name in a sentence, labelled as one; pressing it shows its formula beside it. */
 function DefinitionInline({ name, formula, params }: { name: string; formula: string; params?: Record<string, V3Param> }) {
   const [open, setOpen] = useState(false);
@@ -152,10 +157,10 @@ function DefinitionInline({ name, formula, params }: { name: string; formula: st
       <button
         type="button"
         aria-expanded={open}
-        className="underline decoration-dotted underline-offset-2 hover:text-accent"
+        className={`${PRESS_AREA} underline decoration-dotted underline-offset-2 hover:text-accent`}
         onClick={() => setOpen((was) => !was)}
       >
-        definition {name}
+        <span className="relative z-[1]">definition {name}</span>
       </button>
       {open ? (
         <>
@@ -197,7 +202,7 @@ export function DescribedText({
         const param = match ? values[match[1]!] : undefined;
         if (!match || !param) return part;
         return (
-          <span key={i} data-testid="param-inline" className="underline decoration-dotted underline-offset-2" title={`${part} = ${String(param.value)}`}>
+          <span key={i} data-testid="param-inline" className="relative z-[1] underline decoration-dotted underline-offset-2" title={`${part} = ${String(param.value)}`}>
             {part} ({paramValueWords(param.value)})
           </span>
         );

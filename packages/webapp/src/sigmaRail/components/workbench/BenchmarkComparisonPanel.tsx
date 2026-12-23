@@ -16,6 +16,7 @@ import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, Res
 import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
 import type { ActiveRiskMetrics } from "../../types";
 import { axisSpanDays, formatAxisDate, formatDate, formatNumber, formatPercent } from "../../lib/format";
+import { TryAgainButton } from "../TryAgainButton";
 
 /** Returns and alpha: signed, one decimal; ratios: two decimals; captures are served as percents (#1003). */
 const signedReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
@@ -343,11 +344,9 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
                   The comparison isn't ready yet: the run's daily values are still being saved.
                 </p>
                 <p className="mt-1 max-w-md text-xs">
-                  {query.isFetching ? "Checking again…" : "Retry in a moment."} ({query.data?.error})
+                  {query.isFetching ? "Checking again…" : "Try again in a moment."} ({query.data?.error})
                 </p>
-                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void query.refetch()}>
-                  Retry
-                </Button>
+                <TryAgainButton className="mt-2" onClick={() => void query.refetch()} retrying={query.isFetching} />
               </>
             ) : (
               <>

@@ -285,22 +285,22 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  test("a check the server didn't answer says so with Retry, never an empty result", async () => {
+  test("a check the server didn't answer says so with Try again, never an empty result", async () => {
     parse.mockRejectedValueOnce(new ExpressionCallError("network", "The server didn't answer"));
     open(STORED);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't check this condition because the server didn't answer. Retry");
+    expect(alert).toHaveTextContent("Couldn't check this condition because the server didn't answer. Try again");
     expect(saveButton().disabled).toBe(true);
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTestId("condition-result-type")).toHaveTextContent("Result: true or false"));
   });
 
-  test("a condition the server couldn't print says so with Retry", async () => {
+  test("a condition the server couldn't print says so with Try again", async () => {
     print.mockRejectedValueOnce(new Error("502"));
     open(STORED);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't open this condition as text because the server didn't answer. Retry");
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(alert).toHaveTextContent("Couldn't open this condition as text because the server didn't answer. Try again");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(textBox().value).toBe("px.rs_rating >= 80"));
   });
 
@@ -373,7 +373,7 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     await act(async () => late({ word: [0, 5], suggestions: [ADV20] }));
     expect(screen.queryByRole("listbox")).toBeNull();
   });
-  test("if the opened text's check fails, the failure and Retry stay up after editing, and Retry turns Save on", async () => {
+  test("if the opened text's check fails, the failure and Try again stay up after editing, and Try again turns Save on", async () => {
     parse.mockRejectedValueOnce(new Error("502"));
     const { onSave } = open(STORED);
     await screen.findByRole("alert");
@@ -381,12 +381,12 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     await waitFor(() => expect(parse).toHaveBeenCalledWith("px.rs_rating >= 85", "universe.query.where", doc, expect.anything()));
     // The edited text checks clean, but without the opened tree Save can't compare, so the failure stays.
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't check this condition because the server didn't answer. Retry");
+    expect(alert).toHaveTextContent("Couldn't check this condition because the server didn't answer. Try again");
     expect(saveButton().disabled).toBe(true);
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     expect(textBox().value).toBe("px.rs_rating >= 85");
-    // Retry asks for the opened text's check only; the edited text is not asked again.
+    // Try again asks for the opened text's check only; the edited text is not asked again.
     expect(parse.mock.calls.map(([text]) => text)).toEqual(["px.rs_rating >= 80", "px.rs_rating >= 85", "px.rs_rating >= 80"]);
     fireEvent.click(saveButton());
     expect(onSave).toHaveBeenCalledWith(CHANGED);
@@ -397,29 +397,29 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     open(null);
     type("px.rs_rating >= 85");
     const alert = await screen.findByTestId("condition-check-failed");
-    expect(alert.textContent).toBe("Couldn't check this condition because the check came back empty. Retry");
+    expect(alert.textContent).toBe("Couldn't check this condition because the check came back empty. Try again");
     expect(screen.queryByTestId("condition-result-type")).toBeNull();
     expect(saveButton().disabled).toBe(true);
   });
 
-  test("a malformed answer says the check came back empty with Retry, never a stuck Checking…", async () => {
+  test("a malformed answer says the check came back empty with Try again, never a stuck Checking…", async () => {
     // expressionText turns an answer like {} into this failure.
     parse.mockRejectedValueOnce(new ExpressionCallError("empty", "The server returned no answer"));
     open(null);
     type("px.rs_rating >= 85");
     const alert = await screen.findByTestId("condition-check-failed");
-    expect(alert.textContent).toBe("Couldn't check this condition because the check came back empty. Retry");
+    expect(alert.textContent).toBe("Couldn't check this condition because the check came back empty. Try again");
     expect(screen.queryByTestId("condition-checking")).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(saveButton().disabled).toBe(false));
   });
 
-  test("a GraphQL error says the server returned an error, with Retry", async () => {
+  test("a GraphQL error says the server returned an error, with Try again", async () => {
     parse.mockRejectedValueOnce(new ExpressionCallError("server_error", "Not allowed"));
     open(STORED);
     const alert = await screen.findByTestId("condition-check-failed");
-    expect(alert.textContent).toBe("Couldn't check this condition because the server returned an error. Retry");
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(alert.textContent).toBe("Couldn't check this condition because the server returned an error. Try again");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTestId("condition-result-type")).toHaveTextContent("Result: true or false"));
   });
 
@@ -436,12 +436,12 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     for (const name of ["Cancel", "Save condition"]) {
       expect(screen.getByRole("button", { name }).className.split(" ")).toContain("min-h-11");
     }
-    // The corner close is the dialog's last child; the dialog makes it 44px square.
+    // The corner close is the dialog's last child; every dialog's is 44px square.
     const corner = screen.getAllByRole("button", { name: "Close" }).at(-1)!;
     expect(corner.parentElement!.lastElementChild).toBe(corner);
-    expect(corner.parentElement!.className.split(" ")).toEqual(
-      expect.arrayContaining(["[&>button:last-child]:h-11", "[&>button:last-child]:w-11"]),
-    );
+    // The shared button in the shared place: this dialog moves nothing (#1402).
+    expect(corner).toHaveClass("right-0.5", "top-0.5", "h-11", "w-11");
+    expect(corner.parentElement!.className).not.toContain("last-child");
   });
 
   test("a new object for the same stored condition keeps what was typed", async () => {
@@ -462,22 +462,22 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     expect(print).toHaveBeenCalledTimes(1);
   });
 
-  test("a suggestion the server didn't spell says so with Retry and leaves the text", async () => {
+  test("a suggestion the server didn't spell says so with Try again and leaves the text", async () => {
     complete.mockResolvedValueOnce({ word: [0, 5], suggestions: [{ ...ADV20, text: null as unknown as string }] });
     open(null);
     type("adv20");
     await screen.findByRole("listbox", { name: "Suggestions" });
     fireEvent.keyDown(textBox(), { key: "Enter" });
     const alert = screen.getByTestId("condition-insert-failed");
-    expect(alert.textContent).toBe("Couldn't add that field because the server didn't say how to write it. Retry");
+    expect(alert.textContent).toBe("Couldn't add that field because the server didn't say how to write it. Try again");
     expect(textBox().value).toBe("adv20");
-    // Retry asks again; this time the name comes spelled and goes in.
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    // Try again asks again; this time the name comes spelled and goes in.
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(textBox().value).toBe("px.adv20_dollar"));
     expect(screen.queryByTestId("condition-insert-failed")).toBeNull();
   });
 
-  test("a Retry answering after the caret moved adds nothing, and a second Retry stops the first", async () => {
+  test("Try again answering after the caret moved adds nothing, and a second Try again stops the first", async () => {
     const unspelled = { word: [0, 5] as [number, number], suggestions: [{ ...ADV20, text: null as unknown as string }] };
     complete.mockResolvedValueOnce(unspelled);
     open(null);
@@ -490,7 +490,7 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
       signals.push(signal!);
       return new Promise((resolve) => late.push(resolve));
     });
-    const retry = () => within(screen.getByTestId("condition-insert-failed")).getByRole("button", { name: "Retry" });
+    const retry = () => within(screen.getByTestId("condition-insert-failed")).getByRole("button", { name: "Try again" });
     fireEvent.click(retry());
     fireEvent.click(retry());
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);

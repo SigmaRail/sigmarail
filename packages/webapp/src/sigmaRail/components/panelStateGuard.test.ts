@@ -1,5 +1,7 @@
-import { readdirSync, readFileSync, statSync } from "fs";
+import { readFileSync } from "fs";
 import { join, relative } from "path";
+
+import { NOT_ON_SCREEN, sourceFiles } from "./sourceFiles";
 
 /**
  * #1000: a loading state says what is loading. A bare "Loading…" and a grey `animate-pulse` block
@@ -27,16 +29,8 @@ function unmigratedLines(text: string): number[] {
   return [...new Set([...loading, ...pulses])].sort((a, b) => a - b);
 }
 
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === "stories" ? [] : sources(path);
-    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
-  });
-}
-
 it("keeps bare Loading… and grey pulse blocks to the files not yet migrated (#1000)", () => {
-  const found = sources(ROOT)
+  const found = sourceFiles(ROOT, NOT_ON_SCREEN)
     .filter((path) => !path.endsWith("PanelState.tsx") && unmigratedLines(readFileSync(path, "utf8")).length > 0)
     .map((path) => relative(ROOT, path))
     .sort();

@@ -165,7 +165,9 @@ describe("V3StrategyPanel drafts (issue #419)", () => {
     });
     renderPanel();
     const offer = await screen.findByTestId("draft-offer");
-    expect(offer.textContent).toMatch(/Before the reload/);
+    expect(offer.querySelector("span")!.textContent).toBe(
+      `You have unsaved changes to “Before the reload” from ${formatTime("2026-12-07T10:00:00Z")}. Restore or discard them to go on editing.`,
+    );
     // The offered draft is not overwritten while the author decides.
     expect(readDraft(null)?.doc.name).toBe("Before the reload");
     fireEvent.click(within(offer).getByRole("button", { name: "Restore" }));
@@ -746,35 +748,44 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     expect(await screen.findByTestId("strategy-opening")).toHaveTextContent(/^Loading this strategy…$/);
   });
 
-  it("shows a failed authoring request with Retry", async () => {
+  it("shows a failed authoring request with Try again", async () => {
     loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
     renderPanel();
     const alert = await screen.findByTestId("authoring-error");
-    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Retry$/);
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Try again$/);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByTestId("authoring-error")).toBeNull());
     expect(screen.getByRole("tab", { name: /Universe/ })).toBeTruthy();
   });
 
-  it("shows a failed strategy load with Retry instead of an empty page", async () => {
+  it("shows a failed strategy load with Try again instead of an empty page", async () => {
     detail.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(SAVED);
     renderPanel("strat-1");
     const alert = await screen.findByTestId("strategy-load-error");
-    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Retry$/);
+    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Try again$/);
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect((await nameInput()).value).toBe(example.name);
     expect(screen.queryByTestId("strategy-load-error")).toBeNull();
   });
 
-  it("shows a failed check with Retry", async () => {
+  it("says beside Run backtest, and on it, why a saved strategy whose check failed can't run", async () => {
+    validate.mockRejectedValue(new Error("Request failed 502: bad gateway"));
+    renderPanel("strat-1");
+    await screen.findByTestId("strategy-check-error");
+    const reason = "The strategy couldn't be checked, so it can't run yet. Press Try again.";
+    expect(screen.getByTestId("run-blocked-reason").textContent).toBe(reason);
+    expect(screen.getByRole("button", { name: "Run backtest" })).toHaveAttribute("title", reason);
+  });
+
+  it("shows a failed check with Try again", async () => {
     validate.mockRejectedValueOnce(new Error("Request failed 502: bad gateway")).mockResolvedValue({ valid: true, diagnostics: [] });
     renderPanel();
     const alert = await screen.findByTestId("strategy-check-error");
     expect(alert).toHaveTextContent(/^Couldn't check the strategy\. /);
     expect(alert).toHaveAttribute("data-state", "failed");
     expect(screen.getByTestId("strategy-status").textContent).toBe("Check failed");
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable once saved"));
     expect(screen.queryByTestId("strategy-check-error")).toBeNull();
   });
@@ -853,7 +864,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
     const asked = await question();
-    expect(asked.textContent).toContain('"My draft" isn\'t saved. You can put the screen "High Relative Strength" in its Universe');
+    expect(asked.textContent).toContain('“My draft” isn\'t saved. You can put the screen “High Relative Strength” in its Universe');
     expect(screen.queryByTestId("screen-handoff-choice")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
     fireEvent.click(within(asked).getByRole("button", { name: "Use the screen in this draft" }));
@@ -896,6 +907,50 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
   });
 
+  describe("closing the notice (#1402)", () => {
+    const CLOSE = "Close this message";
+    const tabTexts = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
+
+    it("hides that message only, leaves the tabs as they were, and focuses the tab on show", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      expect(screen.getByTestId("remote-notice").textContent).toMatch(/^New draft from the screen “High Relative Strength”/);
+      const before = tabTexts();
+      await userEvent.click(screen.getByRole("tab", { name: /Alpha/ }));
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      expect(screen.queryByRole("button", { name: CLOSE })).toBeNull();
+      expect(screen.getByRole("tab", { name: /Alpha/ })).toHaveFocus();
+      expect(tabTexts()).toEqual(before);
+      await userEvent.click(screen.getByRole("tab", { name: /Portfolio/ }));
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+    });
+
+    it("doesn't come back on a reload, and a later message shows as usual", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      await waitFor(() => expect(readDraft(null)?.doc.name).toBe("High Relative Strength"), { timeout: DRAFT_WRITE_MS + 1_000 });
+      cleanup();
+      renderPanel();
+      const offer = await screen.findByTestId("draft-offer");
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      await userEvent.click(within(offer).getByRole("button", { name: "Restore" }));
+      expect(screen.getByTestId("remote-notice").textContent).toMatch(/^Restored your unsaved changes from \d/);
+      expect(screen.getByRole("button", { name: CLOSE })).toBeTruthy();
+    });
+
+    it("another draft from a screen shows its own notice", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      cleanup();
+      window.localStorage.clear();
+      renderWithScreen({ ...HIGH_RS, id: 2, name: "Second screen" });
+      await waitFor(() => expect(screen.getByTestId("remote-notice").textContent).toMatch(/^New draft from the screen “Second screen”/));
+    });
+  });
+
   it("can start a new draft from the screen instead", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
@@ -926,7 +981,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       draft: "discard",
     };
     const NOTICE =
-      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. New stocks are bought in order of RS rating, then \"Average daily dollar volume, 20 sessions (USD)\", highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).";
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. New stocks are bought in order of RS rating, then “Average daily dollar volume, 20 sessions (USD)”, highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).";
     const storeMyDraft = () =>
       writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -946,17 +1001,17 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
     });
 
-    it("a failed load shows the editor's error and makes no draft; Retry then makes it", async () => {
+    it("a failed load shows the editor's error and makes no draft; Try again then makes it", async () => {
       loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
       storeMyDraft();
       const { onScreenHandoffDone } = renderWithScreen(LIQUID);
       const alert = await screen.findByTestId("authoring-error");
-      expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Retry$/);
+      expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Try again$/);
       await settle();
       expect(readDraft(null)?.doc.name).toBe("My draft");
       expect(screen.queryByTestId("remote-notice")).toBeNull();
       expect(onScreenHandoffDone).not.toHaveBeenCalled();
-      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
       expect(screen.getByTestId("remote-notice").textContent).toBe(NOTICE);
       expect(screen.queryByTestId("authoring-error")).toBeNull();
@@ -1056,7 +1111,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       const choice = await screen.findByTestId("screen-handoff-choice");
       expect(screen.queryByRole("alertdialog")).toBeNull();
       fireEvent.click(within(choice).getByRole("button", { name: "Start a new draft" }));
-      expect((await question()).textContent).toContain('"My draft" isn\'t saved.');
+      expect((await question()).textContent).toContain('“My draft” isn\'t saved.');
       return onDone;
     }
 

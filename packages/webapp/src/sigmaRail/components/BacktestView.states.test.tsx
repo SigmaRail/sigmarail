@@ -55,16 +55,16 @@ describe("Backtests list in the shared states (#1000 step 4)", () => {
     expect(screen.queryByText(/0 \/ 0 runs/)).toBeNull();
   });
 
-  it("a failed list says Couldn't load with Retry, and the run pane adds nothing", async () => {
+  it("a failed list says Couldn't load with Try again, and the run pane adds nothing", async () => {
     (fetchBacktestRuns as jest.Mock)
       .mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null))
       .mockResolvedValueOnce(RUNS);
     renderList();
     await screen.findByText(/^Couldn't load your backtest runs\./);
     const failed = screen.getByTestId("runs-list-state");
-    expect(failed).toHaveTextContent(/^Couldn't load your backtest runs\. The server took too long to answer\.Retry$/);
+    expect(failed).toHaveTextContent(/^Couldn't load your backtest runs\. The server took too long to answer\.Try again$/);
     expect(screen.queryByText(/Run details are unavailable/)).toBeNull();
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Other")).toBeInTheDocument();
   });
 

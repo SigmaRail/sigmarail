@@ -83,10 +83,10 @@ describe("ChartPeriodLine", () => {
       "Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · These conditions need more memory than one count may use. Choose a shorter period",
     );
   });
-  test("a failure: Retry", () => {
+  test("a failure: Try again", () => {
     const { text, onRetry } = renderLine({ kind: "failed" });
-    expect(text()).toBe("Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · Couldn't load the charts. Retry");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(text()).toBe("Charts: 11 Dec 2025 – 10 Dec 2026 ▾ · Couldn't load the charts. Try again");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

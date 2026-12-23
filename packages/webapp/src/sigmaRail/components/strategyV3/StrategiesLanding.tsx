@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchSavedScreens } from "../../api/screens";
 import { fetchStrategyExamples, type StrategyExample } from "../../api/strategyExamples";
@@ -9,6 +9,7 @@ import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { ChooseScreenDialog, type ScreenChoices } from "./ChooseScreenDialog";
 import { ExampleReadView, type ExampleSentences } from "./ExampleReadView";
 import { HowToBegin, type ExamplesState } from "./HowToBegin";
+import { focusIsLost, focusPage } from "./focusReturn";
 import { NameCopyDialog } from "./NameCopyDialog";
 import { isScreenQuery } from "./screenDocument";
 import type { V3Document, V3Query } from "./v3Document";
@@ -25,6 +26,8 @@ export type StrategiesLandingProps = {
   onRead: (exampleId: string | null) => void;
   /** The never-saved draft waiting, read as the page is drawn. */
   draft: KeptDraft | null;
+  /** Whether `draft` is settled: false until the editor this page replaces has kept its last edits. */
+  draftKnown: boolean;
   /** Open the waiting draft in the editor. */
   onContinue: () => void;
   /** Runs `then` once nothing stands in its way: at once, or when the person agrees to discard the waiting draft. */
@@ -40,8 +43,9 @@ export type StrategiesLandingProps = {
 
 /**
  * Strategies with no strategy in the address (#715 C1) reopens the strategy last opened in this
- * browser. With none, or when "New strategy" asked, it is "How do you want to begin?" (#431):
- * the served examples (#671), a saved screen, or blank. Nothing is created until one is chosen.
+ * browser. With none, when a never-saved draft waits (#1402), or when "New strategy" asked, it is
+ * "How do you want to begin?" (#431): the draft, the served examples (#671), a saved screen, or
+ * blank. Nothing is created until one is chosen.
  */
 export function StrategiesLanding({
   onOpen,
@@ -49,6 +53,7 @@ export function StrategiesLanding({
   readingId = null,
   onRead,
   draft,
+  draftKnown,
   onContinue,
   beforeReplacingDraft,
   onOpenCopy,
@@ -56,15 +61,31 @@ export function StrategiesLanding({
   onOpenScreener,
   onStartBlank,
 }: StrategiesLandingProps) {
-  const [last] = useState(readLastStrategy);
-  const reopening = Boolean(last) && !choosing;
+  // Decided once each time the address is reached: a draft answered for while the page is open
+  // doesn't send the person to the last strategy.
+  const decided = useRef<{ choosing: boolean; last: string | null } | null>(null);
+  if ((choosing || draftKnown) && decided.current?.choosing !== choosing) {
+    decided.current = { choosing, last: choosing || draft ? null : readLastStrategy() };
+  }
+  const last = decided.current?.last ?? null;
+  const reopening = !choosing && (!draftKnown || last !== null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [copying, setCopying] = useState<StrategyExample | null>(null);
   const [screensOpen, setScreensOpen] = useState(false);
 
   useEffect(() => {
-    if (reopening && last) onOpen(last, { replace: true });
-  }, [reopening, last, onOpen]);
+    if (last) onOpen(last, { replace: true });
+  }, [last, onOpen]);
+
+  // Back from an example, by its button or the browser's Back: its "Read it" has focus (#1402).
+  const lastRead = useRef(readingId);
+  useEffect(() => {
+    if (readingId) lastRead.current = readingId;
+    else if (lastRead.current) {
+      if (focusIsLost()) focusPage(`read:${lastRead.current}`);
+      lastRead.current = null;
+    }
+  }, [readingId]);
 
   const examplesQuery = useQuery({ queryKey: ["strategy-examples"], queryFn: fetchStrategyExamples, enabled: !reopening, retry: false });
   const examples: ExamplesState = examplesQuery.data
@@ -119,7 +140,8 @@ export function StrategiesLanding({
         />
       )}
       <NameCopyDialog
-        exampleName={copying?.name ?? null}
+        sourceName={copying?.name ?? null}
+        openedBy={copying ? `copy:${copying.id}` : undefined}
         onCancel={() => setCopying(null)}
         onCreate={(name) => {
           const example = copying!;

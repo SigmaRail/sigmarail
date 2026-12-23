@@ -667,3 +667,47 @@ describe("Tours", () => {
   });
 });
 
+
+describe("where the hint for a paused control sits (#1402)", () => {
+  const box = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top }) as DOMRect;
+  const [innerWidth, innerHeight] = [window.innerWidth, window.innerHeight];
+
+  /** A 1000 × 700 window; the page ends at 648, where the Learn panel starts; the hint is 320 × 50. */
+  function holdAt(control: DOMRect, main = box(0, 0, 648, 700)) {
+    Object.assign(window, { innerWidth: 1000, innerHeight: 700 });
+    jest.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.getAttribute("data-testid") === "learn-held") return box(0, 0, 320, 50);
+      if (this.getAttribute("data-testid") === "learn-main") return main;
+      return this.textContent === "Save" ? control : box(0, 0, 0, 0);
+    });
+    render(
+      <LearnProvider content={CONTENT} storage={new MemoryStore()} initialEnabled>
+        <LearnSurface>
+          <button type="button">Save</button>
+        </LearnSurface>
+      </LearnProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const { top, left } = screen.getByTestId("learn-held").style;
+    return { top, left };
+  }
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Object.assign(window, { innerWidth, innerHeight });
+  });
+
+  it.each([
+    ["6 px below the control", box(100, 200, 80, 30), { top: "236px", left: "100px" }],
+    // 606 + 30 + 6 + 50 = 692, 8 px from the bottom edge: the last place that fits below.
+    ["still below when it just fits", box(100, 606, 80, 30), { top: "642px", left: "100px" }],
+    ["6 px above when it doesn't fit below", box(100, 607, 80, 30), { top: "551px", left: "100px" }],
+    // Neither side has room round a control 660 px high: held 8 px inside the bottom edge.
+    ["inside the window when neither side has room", box(100, 20, 80, 660), { top: "642px", left: "100px" }],
+    // 648 - 8 - 320 = 320.
+    ["8 px from the Learn panel", box(560, 200, 80, 30), { top: "236px", left: "320px" }],
+    ["8 px from the left edge", box(0, 200, 80, 30), { top: "236px", left: "8px" }],
+  ])("%s", (_where, control, place) => {
+    expect(holdAt(control)).toEqual(place);
+  });
+});

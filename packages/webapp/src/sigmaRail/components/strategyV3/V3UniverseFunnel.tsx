@@ -35,7 +35,7 @@ function useFunnelQuery(target: FunnelTarget) {
       counted: { ...counted(target.doc), asOf: target.asOf },
     }),
     // The editor's counts and the table's line share the request: a second reader arriving must
-    // not rerun a scan that failed (it may have hit the time limit); Retry does.
+    // not rerun a scan that failed (it may have hit the time limit); Try again does.
     enabled: (query) => Boolean(target.doc.universe.query && target.asOf) && query.state.status !== "error",
     staleTime: 60_000,
     placeholderData: keepPreviousData,
