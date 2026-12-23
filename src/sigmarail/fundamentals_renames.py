@@ -28,7 +28,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from sigmarail.ch_deletes import delete_and_wait
 from sigmarail.price_renames import (
@@ -87,6 +87,12 @@ NEVER, ALWAYS = "toDate('2149-06-06')", "toDate('1970-01-01')"
 RENAMES_PER_BATCH = 200
 # One insert may open at most 100 monthly partitions.
 YEARS_PER_INSERT = 8
+# A statement that reads values opens every column it names in every partition it reads, so the
+# wide tables fit the memory limit of one query only in pieces: this many renames at a time, and
+# this many value columns to compare or years of whole rows to back up.
+RENAMES_PER_READ = 20
+COLUMNS_PER_READ = 20
+YEARS_PER_READ = 4
 
 
 @dataclass(frozen=True)
@@ -149,6 +155,8 @@ class FundamentalsResult:
     arrived: Dict[str, int] = field(default_factory=dict)
     # table -> keys the new symbol holds with other values, or that may be another holder's there
     differing: Dict[str, int] = field(default_factory=dict)
+    # table -> each value column that differs, with its number of keys
+    differing_columns: Dict[str, Dict[str, int]] = field(default_factory=dict)
     shared: Dict[str, int] = field(default_factory=dict)
     # keys under the old symbol that no company the records name explains
     unexplained: int = 0
@@ -180,6 +188,7 @@ class FundamentalsResult:
             "superseded": self.superseded,
             "arrived": self.arrived,
             "differing": self.differing,
+            "differing_columns": self.differing_columns,
             "shared": self.shared,
             "unexplained": self.unexplained,
             "in_start_margin": self.in_start_margin,
@@ -311,7 +320,7 @@ def hold_steps(found: Sequence[Candidate], results: Mapping[Key, FundamentalsRes
         result.status, result.check = REFUSED, LATER_STEP_REFUSED
 
 
-def _batches(items: Sequence[Candidate], size: int = RENAMES_PER_BATCH) -> Iterable[Sequence[Candidate]]:
+def _batches(items: Sequence[Any], size: int = RENAMES_PER_BATCH) -> Iterable[Sequence[Any]]:
     for i in range(0, len(items), size):
         yield items[i:i + size]
 
@@ -329,6 +338,21 @@ def rename_params(batch: Sequence[Candidate]) -> Dict[str, Any]:
         "n": [c.rename.new for c in batch],
         "d": [c.rename.date.isoformat() for c in batch],
         "f": [c.since.isoformat() for c in batch],
+    }
+
+
+def _reads(first: Any, last: Any, partitions: Iterable[Any]) -> Dict[str, Any]:
+    """The parameters of ``IN_READS``."""
+    return {
+        "first": _as_date(first).isoformat(), "last": _as_date(last).isoformat(),
+        "partitions": sorted(map(str, partitions)),
+    }
+
+
+def _dates(batch: Sequence[Candidate]) -> Dict[str, str]:
+    """The first and last day any of the batch's old-symbol rows can be dated."""
+    return {
+        "first": min(c.since for c in batch).isoformat(), "last": max(c.rename.date for c in batch).isoformat(),
     }
 
 
@@ -557,15 +581,9 @@ GROUP BY a.o, a.n, a.d
 SETTINGS join_use_nulls = 0"""
 
 
-def _values(columns: Sequence[str]) -> str:
-    """A row's values as one hash, without the symbol and the day the vendor last sent it."""
-    values = ", ".join(c for c in columns if c not in ("ticker", "lastupdated"))
-    return f"sipHash128(toString(tuple({values})))"
-
-
-def conflicts_sql(table: CoveredTable, columns: Sequence[str], backed_up: bool = False) -> str:
-    """Per rename in the batch, the old symbol's keys that a later symbol of the company holds, but
-    with other values, or on a date another holder of that symbol may own.
+def shared_sql(table: CoveredTable, backed_up: bool = False) -> str:
+    """Per rename in the batch, the old symbol's keys that a later symbol of the company holds on a
+    date another holder of that symbol may own.
 
     Equal values do not show whose row it is: two companies can file the same event
     on one day. A row a stopped run copied there itself (``backed_up``: the backup
@@ -584,22 +602,90 @@ INNER JOIN holders AS others ON others.s = w.s"""
         f"(SELECT toString(ticker), new_ticker, rename_date, {key} FROM {table.backup} WHERE reason = 'moved')"
     ) if backed_up else ""
     return f"""
-SELECT a.o, a.n, a.d, uniqExactIf(a.k, a.v != b.v) AS differing,
-       uniqExactIf(a.k, arrayExists(x -> a.day >= x.1 AND a.day <= x.2, b.spans){copied}) AS shared
+SELECT a.o, a.n, a.d, uniqExactIf(a.k, arrayExists(x -> a.day >= x.1 AND a.day <= x.2, b.spans){copied}) AS shared
 FROM (
-    SELECT r.o AS o, r.n AS n, r.d AS d, t.day AS day, t.k AS k, t.v AS v
-    FROM (SELECT toString(ticker) AS s, date AS day, ({key},) AS k, {_values(columns)} AS v
-          FROM {table.name} FINAL WHERE ticker IN {{o:Array(String)}}) AS t
+    SELECT r.o AS o, r.n AS n, r.d AS d, t.day AS day, t.k AS k
+    FROM (SELECT toString(ticker) AS s, date AS day, ({key},) AS k
+          FROM {table.name} WHERE ticker IN {{o:Array(String)}}) AS t
     INNER JOIN ({RENAMES_SQL}) AS r ON t.s = r.o
     WHERE t.day >= r.f AND t.day <= r.d
 ) AS a
 INNER JOIN (
-    SELECT l.o AS o, l.n AS n, l.d AS d, l.spans AS spans, t.k AS k, t.v AS v
-    FROM (SELECT toString(ticker) AS s, ({key},) AS k, {_values(columns)} AS v
-          FROM {table.name} FINAL WHERE ticker IN {{s:Array(String)}}) AS t
+    SELECT l.o AS o, l.n AS n, l.d AS d, l.spans AS spans, t.k AS k
+    FROM (SELECT toString(ticker) AS s, ({key},) AS k
+          FROM {table.name} WHERE ticker IN {{s:Array(String)}}) AS t
     INNER JOIN ({rivals}) AS l ON t.s = l.s
 ) AS b ON a.o = b.o AND a.n = b.n AND a.d = b.d AND a.k = b.k
 GROUP BY a.o, a.n, a.d"""
+
+
+# The renames to compare as rows, one for each symbol (s) whose rows are compared with the old
+# symbol's. rename_params gives the other columns.
+PAIRS_SQL = (
+    "SELECT r.1 AS o, r.2 AS n, toDate(r.3) AS d, toDate(r.4) AS f, r.5 AS s FROM (SELECT arrayJoin(arrayZip("
+    "{o:Array(String)}, {n:Array(String)}, {d:Array(String)}, {f:Array(String)}, {s:Array(String)})) AS r)"
+)
+
+
+# The dates and partitions reads_sql or years_sql found, so that nothing else is opened. The stored
+# partition is named itself: under FINAL, ClickHouse does not prune by a filter on a filing's quarter.
+IN_READS = "date >= {first:Date} AND date <= {last:Date} AND _partition_id IN {partitions:Array(String)}"
+
+
+def reads_sql(table: CoveredTable, backup: bool = False) -> str:
+    """The rows, dates and partitions a comparison has to read, from keys alone.
+
+    ``FINAL`` keeps the newest stored version of a key among the partitions read,
+    and a filing's quarter, which is its partition, can change between versions. So
+    this counts every version of each key both sides hold.
+    """
+    key = ", ".join(table.key)
+    old, symbols = (
+        (f"SELECT {key} FROM {table.backup} WHERE {IN_BATCH}", "{s:Array(String)}") if backup else
+        (f"SELECT {key} FROM {table.name} WHERE ticker IN {{o:Array(String)}} "
+         "AND date >= {first:Date} AND date <= {last:Date}", "arrayConcat({o:Array(String)}, {s:Array(String)})")
+    )
+    return f"""
+SELECT count(), min(date), max(date), groupUniqArray(_partition_id)
+FROM {table.name}
+WHERE ticker IN {symbols} AND date >= {{first:Date}} AND date <= {{last:Date}}
+  AND ({key}) IN ({old})
+  AND ({key}) IN (SELECT {key} FROM {table.name} WHERE ticker IN {{s:Array(String)}}
+                  AND date >= {{first:Date}} AND date <= {{last:Date}})"""
+
+
+def differing_sql(table: CoveredTable, columns: Sequence[str], backup: bool = False) -> str:
+    """Per rename and value column of ``columns``, the keys whose two rows hold another value there.
+
+    One row is the old symbol's, stored or (``backup``) as backed up; the other is
+    the row stored for the same key under the pair's symbol. ``columns`` can be any
+    part of the table's: the parts' answers together are the whole table's.
+    """
+    key = ", ".join(table.key)
+    values = ", ".join(f"sipHash128(toString(tuple({c})))" for c in columns)
+    old = (
+        f"""SELECT toString(ticker) AS o, new_ticker AS n, rename_date AS d, date AS day, ({key},) AS k, [{values}] AS v
+          FROM {table.backup} WHERE {IN_BATCH} AND date >= {{first:Date}} AND date <= {{last:Date}}""" if backup else
+        f"""SELECT toString(ticker) AS o, date AS day, ({key},) AS k, [{values}] AS v
+          FROM {table.name} FINAL WHERE ticker IN {{o:Array(String)}} AND {IN_READS}"""
+    )
+    return f"""
+SELECT o, n, d, name, groupUniqArray(k)
+FROM (
+    SELECT a.o AS o, a.n AS n, a.d AS d, toString(a.k) AS k,
+           arrayJoin(arrayFilter((c, x, y) -> x != y, {{columns:Array(String)}}, a.v, b.v)) AS name
+    FROM (
+        SELECT r.o AS o, r.n AS n, r.d AS d, r.s AS s, t.k AS k, t.v AS v
+        FROM ({old}) AS t
+        INNER JOIN ({PAIRS_SQL}) AS r ON t.o = r.o{" AND t.n = r.n AND t.d = r.d" if backup else ""}
+        WHERE t.day >= r.f AND t.day <= r.d
+    ) AS a
+    INNER JOIN (
+        SELECT toString(ticker) AS s, ({key},) AS k, [{values}] AS v
+        FROM {table.name} FINAL WHERE ticker IN {{s:Array(String)}} AND {IN_READS}
+    ) AS b ON a.s = b.s AND a.k = b.k
+)
+GROUP BY o, n, d, name"""
 
 
 def backup_ddl(table: CoveredTable) -> str:
@@ -621,8 +707,16 @@ IN_BATCH = (
 )
 
 
+def years_sql(table: CoveredTable) -> str:
+    """Each year the batch's old rows are dated in, with the partitions that hold any version of them."""
+    return (
+        f"SELECT toYear(date) AS year, groupUniqArray(_partition_id) FROM {table.name} "
+        "WHERE ticker IN {o:Array(String)} AND date >= {first:Date} AND date <= {last:Date} GROUP BY year ORDER BY year"
+    )
+
+
 def backup_sql(table: CoveredTable, columns: Sequence[str]) -> str:
-    """Copy the batch's old rows, unchanged, once each. ``reason`` is what happens to the row next."""
+    """Copy the batch's old rows between two dates, unchanged, once each. ``reason`` is what happens to the row next."""
     key = ", ".join(table.key)
     cols = ", ".join(columns)
     return f"""
@@ -631,7 +725,7 @@ SELECT {", ".join(f"t.{c}" for c in columns)}, r.d, r.n,
        if((r.n, {", ".join(f"t.{c}" for c in table.key)}) IN (
            SELECT toString(ticker), {key} FROM {table.name} WHERE ticker IN {{n:Array(String)}}
        ), 'superseded', 'moved'), now()
-FROM (SELECT {cols} FROM {table.name} FINAL WHERE ticker IN {{o:Array(String)}}) AS t
+FROM (SELECT {cols} FROM {table.name} FINAL WHERE ticker IN {{o:Array(String)}} AND {IN_READS}) AS t
 INNER JOIN ({RENAMES_SQL}) AS r ON toString(t.ticker) = r.o
 WHERE t.date >= r.f AND t.date <= r.d
   AND (toString(t.ticker), r.d, {", ".join(f"t.{c}" for c in table.key)}) NOT IN (
@@ -661,29 +755,6 @@ def missing_sql(table: CoveredTable) -> str:
         f"(SELECT toString(ticker), {key} FROM {table.name} WHERE ticker IN {{n:Array(String)}}) "
         "GROUP BY ticker, new_ticker, rename_date"
     )
-
-
-def changed_sql(table: CoveredTable, columns: Sequence[str], symbol: str = "ticker") -> str:
-    """Per rename, stored rows whose values are not the backup's: the old symbol's, or
-    with ``symbol`` "new_ticker" the new symbol's rows with the same keys.
-
-    The symbol's next holder can store rows on the same dates, so a key in the
-    backup does not prove that the stored row is the one that was copied.
-    """
-    key = ", ".join(table.key)
-    names = {"ticker": "o", "new_ticker": "n"}[symbol]
-    return f"""
-SELECT b.o, b.n, b.d, count()
-FROM (
-    SELECT toString(ticker) AS o, new_ticker AS n, rename_date AS d, ({key},) AS k, {_values(columns)} AS v
-    FROM {table.backup} WHERE {IN_BATCH}
-) AS b
-INNER JOIN (
-    SELECT toString(ticker) AS s, ({key},) AS k, {_values(columns)} AS v
-    FROM {table.name} FINAL WHERE ticker IN {{{names}:Array(String)}}
-) AS s ON b.{names} = s.s AND b.k = s.k
-WHERE b.v != s.v
-GROUP BY b.o, b.n, b.d"""
 
 
 def filled_sql(table: CoveredTable) -> str:
@@ -1028,7 +1099,7 @@ class FundamentalsRenamer:
         self, passed: Sequence[Candidate], results: Mapping[Key, FundamentalsResult],
         logged: Mapping[Key, Mapping[str, int]],
     ) -> None:
-        """Refuse a rename where a new symbol's row for the same key differs, or may be another company's.
+        """Refuse a rename where a later symbol's row for the same key differs, or may be another company's.
 
         The old symbol's row would be removed as a copy, and the other one kept as the company's history.
         """
@@ -1044,20 +1115,48 @@ class FundamentalsRenamer:
                     **rename_params(batch), "today": self.today.isoformat(),
                     "s": sorted({symbol for c in batch for symbol in c.symbols}),
                 }
-                for o, n, d, differing, shared in self._query(
-                    conflicts_sql(table, self._stored_columns(table.name), backed_up), params,
-                ):
-                    result = results[(_as_date(d), str(o), str(n))]
-                    if differing:
-                        result.differing[table.name] = int(differing)
+                for key, shared in self._keys_per_rename(shared_sql(table, backed_up), params).items():
                     if shared:
-                        result.shared[table.name] = int(shared)
+                        results[key].shared[table.name] = shared
+            # Renames of about the same time read the same partitions.
+            todo.sort(key=lambda c: (results[_key(c.rename)].first_date or EPOCH, _key(c.rename)))
+            for key, columns in self._differences(table, todo, lambda c: c.symbols).items():
+                results[key].differing[table.name] = len(set().union(*columns.values()))
+                results[key].differing_columns[table.name] = {name: len(columns[name]) for name in sorted(columns)}
         for c in passed:
             result = results[_key(c.rename)]
             if result.shared:
                 result.status, result.check = REFUSED, NEW_SYMBOL_SHARED
             elif result.differing:
                 result.status, result.check = REFUSED, ROWS_DIFFER
+
+    def _differences(
+        self, table: CoveredTable, renames: Sequence[Candidate], symbols: Callable[[Candidate], Sequence[str]],
+        backup: bool = False,
+    ) -> Dict[Key, Dict[str, Set[str]]]:
+        """Per rename with a difference, each value column that differs and the keys it differs on.
+
+        The old symbol's stored or backed-up rows are compared with those of ``symbols``,
+        in pieces that each fit the memory limit of one query. Nothing here catches an
+        error: a piece that could not be read stops the run, and never counts as equal.
+        """
+        found: Dict[Key, Dict[str, Set[str]]] = defaultdict(lambda: defaultdict(set))
+        columns = [c for c in self._stored_columns(table.name) if c not in ("ticker", "lastupdated", *table.key)]
+        for batch in _batches(renames, RENAMES_PER_READ):
+            pairs = [(c, symbol) for c in batch for symbol in symbols(c)]
+            params = {
+                **rename_params([c for c, _ in pairs]), "s": [symbol for _, symbol in pairs], **_dates(batch),
+            }
+            count, first, last, partitions = self._query(reads_sql(table, backup), params)[0]
+            if not count:
+                continue
+            params.update(_reads(first, last, partitions))
+            for part in _batches(columns, COLUMNS_PER_READ):
+                for o, n, d, name, keys in self._query(
+                    differing_sql(table, part, backup), {**params, "columns": list(part)},
+                ):
+                    found[(_as_date(d), str(o), str(n))][str(name)].update(map(str, keys))
+        return found
 
     # writes
 
@@ -1104,13 +1203,13 @@ class FundamentalsRenamer:
                 continue
             params = rename_params(todo)
             columns = self._table_columns(table)
-            self._command(backup_sql(table, columns), params)
+            self._back_up(table, columns, todo)
             for years in self._year_spans(table, params):
                 self._command(fill_sql(table, columns, years), params)
             for keys, problem in (
                 (self._missing(table, params), "backed-up rows are not under the new symbol"),
-                (self._changed(table, params), "stored rows no longer equal their backup"),
-                (self._changed(table, params, "new_ticker"), "the new symbol's rows differ from the backed-up ones"),
+                (self._changed(table, todo), "stored rows no longer equal their backup"),
+                (self._changed(table, todo, new=True), "the new symbol's rows differ from the backed-up ones"),
             ):
                 if keys:
                     raise RuntimeError(f"{table.name}: {problem}, so nothing was removed: " + ", ".join(
@@ -1142,6 +1241,15 @@ class FundamentalsRenamer:
                 sum(m for m, _ in counts.values()), sum(s for _, s in counts.values()),
             )
 
+    def _back_up(self, table: CoveredTable, columns: Sequence[str], renames: Sequence[Candidate]) -> None:
+        """Copy the renames' old rows to the backup, a few renames and years at a time."""
+        for batch in _batches(renames, RENAMES_PER_READ):
+            params = {**rename_params(batch), **_dates(batch)}
+            for years in _batches(self._query(years_sql(table), params), YEARS_PER_READ):
+                partitions = {p for _, found in years for p in found}
+                first, last = date(int(years[0][0]), 1, 1), date(int(years[-1][0]), 12, 31)
+                self._command(backup_sql(table, columns), {**params, **_reads(first, last, partitions)})
+
     def _year_spans(self, table: CoveredTable, params: Mapping[str, Any]) -> List[Optional[Tuple[int, int]]]:
         if table.partition_date is None:
             return [None]
@@ -1160,9 +1268,19 @@ class FundamentalsRenamer:
         return self._keys_per_rename(missing_sql(table), params)
 
     def _changed(
-        self, table: CoveredTable, params: Mapping[str, Any], symbol: str = "ticker",
+        self, table: CoveredTable, renames: Sequence[Candidate], new: bool = False,
     ) -> Dict[Tuple[date, str, str], int]:
-        return self._keys_per_rename(changed_sql(table, self._table_columns(table), symbol), params)
+        """Per rename, how many stored rows do not hold the backup's values.
+
+        The rows are the old symbol's or, with ``new``, the new symbol's.
+
+        The symbol's next holder can store rows on the same dates, so a key in the
+        backup does not prove that the stored row is the one that was copied.
+        """
+        found = self._differences(
+            table, renames, lambda c: (c.rename.new if new else c.rename.old,), backup=True,
+        )
+        return {key: len(set().union(*columns.values())) for key, columns in found.items()}
 
     def _delete(self, table: CoveredTable, params: Mapping[str, Any]) -> None:
         delete_and_wait(
@@ -1196,8 +1314,8 @@ class FundamentalsRenamer:
                     _key(r.rename) for c, r in zip(batch, self.check(batch)) if c.problem or r.unexplained
                 }
                 params = rename_params(batch)
-                changed, missing = self._changed(table, params), self._missing(table, params)
-                differ = self._changed(table, params, "new_ticker")
+                changed, missing = self._changed(table, batch), self._missing(table, params)
+                differ = self._changed(table, batch, new=True)
                 clear = []
                 for c in batch:
                     key = _key(c.rename)

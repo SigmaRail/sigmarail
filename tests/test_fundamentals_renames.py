@@ -11,11 +11,12 @@ import time
 import uuid
 from collections import Counter
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from clickhouse_connect.driver.exceptions import DatabaseError
 
 import sigmarail.ch_deletes as ch_deletes
 import sigmarail.fundamentals_renames as fr
@@ -857,6 +858,74 @@ def test_a_row_the_new_symbol_holds_with_another_value_is_never_removed(world, s
         assert (result.status, result.check, result.differing) == (REFUSED, ROWS_DIFFER, {"daily": 1})
         assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0), ("OLD", "2020-06-01", 1.0)]
         assert "1 in daily differ" in report([result], applied=True)
+
+
+def _rows_that_differ(world):
+    """Renames whose ``sf1`` rows differ in the first, the last or several value columns, and one that is the same."""
+    names = ("AAA", "BBB", "CCC", "DDD", "ZZZ")
+    _agreeing(world, *(("2023-05-01", name, f"{name}2") for name in names))
+    first, *_, last = _value_columns(world)
+    for name, day, more in (("AAA", "2015-02-02", {first: "2015-03-31"}), ("CCC", "2015-02-02", {last: 7.0}),
+                            ("CCC", "2015-05-04", {last: 7.0, "sharesbas": 9.0}), ("ZZZ", "2020-02-03", {last: 7.0})):
+        world.filing(name, day, day)
+        world.filing(f"{name}2", day, day, **more)
+    return {"AAA": {first: 1}, "CCC": {last: 2, "sharesbas": 1}, "ZZZ": {last: 1}}
+
+
+def _value_columns(world):
+    stored = [c for c, in world.rows("SELECT name FROM system.columns WHERE database = currentDatabase() "
+                                     "AND table = 'sf1' ORDER BY position")]
+    return [c for c in stored if c not in ("ticker", "lastupdated", *COVERED_TABLES[0].key)]
+
+
+@needs_local
+def test_comparing_in_pieces_finds_what_one_whole_comparison_finds(world, monkeypatch):
+    expected = _rows_that_differ(world)
+
+    def found(renames, columns):
+        monkeypatch.setattr(fr, "RENAMES_PER_READ", renames)
+        monkeypatch.setattr(fr, "COLUMNS_PER_READ", columns)
+        return world.run(tables=COVERED_TABLES[:1])
+
+    whole = found(1000, 1000)
+    assert {k: r.differing_columns["sf1"] for k, r in whole.items() if r.differing} == expected
+    assert {k: r.differing["sf1"] for k, r in whole.items() if r.differing} == {"AAA": 1, "CCC": 2, "ZZZ": 1}, (
+        "a key that differs in two columns counts once")
+    assert found(2, 25) == whole
+    assert {k: r.check for k, r in whole.items()} == {
+        "AAA": ROWS_DIFFER, "BBB": "", "CCC": ROWS_DIFFER, "DDD": "", "ZZZ": ROWS_DIFFER}
+
+
+@needs_local
+@pytest.mark.parametrize("apply", [False, True])
+def test_a_piece_that_cannot_be_read_fails_the_run(world, monkeypatch, apply):
+    """The check compares stored rows; an apply compares them with the backup too, before it deletes any."""
+    _agreeing(world, *(("2023-05-01", name, f"{name}2") for name in ("AAA", "BBB", "CCC")))
+    monkeypatch.setattr(fr, "RENAMES_PER_READ", 2)
+    query, last = FundamentalsRenamer._query, _value_columns(world)[-1]
+
+    def out_of_memory(self, sql, parameters=None, *more, **named):
+        # Only the last piece: the last renames' last columns.
+        if (last in (parameters or {}).get("columns", ()) and "CCC" in parameters["o"]
+                and ("sf1_rename_backup" in sql) == apply):
+            raise DatabaseError("Code: 241. MEMORY_LIMIT_EXCEEDED")
+        return query(self, sql, parameters, *more, **named)
+
+    monkeypatch.setattr(FundamentalsRenamer, "_query", out_of_memory)
+    with pytest.raises(DatabaseError, match="MEMORY_LIMIT_EXCEEDED"):
+        world.run(apply=apply)
+    assert world.rows("SELECT countIf(ticker LIKE '%2'), count() FROM sf1 FINAL") == [("3", "6")], "no row is removed"
+
+
+@needs_local
+def test_the_newest_version_of_a_row_is_compared_when_its_quarter_changed(world):
+    # The quarter is sf1's partition and not in its key, so one row's versions can be in two partitions.
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    for symbol in ("OLD", "NEW"):
+        world.filing(symbol, "2022-03-31", "2022-05-02")
+    world.filing("NEW", "2022-03-31", "2022-05-02", calendardate="2022-06-30", lastupdated=datetime(2100, 1, 1))
+    result = world.run()["OLD"]
+    assert (result.check, result.differing_columns) == (ROWS_DIFFER, {"sf1": {"calendardate": 1}})
 
 
 @needs_local
