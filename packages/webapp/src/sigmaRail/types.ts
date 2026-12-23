@@ -1590,18 +1590,29 @@ export interface BenchmarkDataPoint {
   benchmark_normalized: number;
 }
 
+/**
+ * The benchmark panel's figures. A figure that can't be calculated is null and `unknown` holds
+ * the sentence that says why; it is never a stand-in number.
+ */
 export interface ActiveRiskMetrics {
   strategy_total_return: number;
   benchmark_total_return: number;
-  beta: number;
-  alpha_annualized: number;
-  correlation: number;
-  up_market_capture: number;
-  down_market_capture: number;
-  tracking_error: number;
-  information_ratio: number;
-  var_95: number;
-  cvar_95: number;
+  /** Yearly return left after beta and the risk-free rate are taken out. */
+  alpha: number | null;
+  beta: number | null;
+  /** Average daily return above the benchmark's, times 252. Not alpha. */
+  annualized_excess_return: number | null;
+  correlation: number | null;
+  up_market_capture: number | null;
+  down_market_capture: number | null;
+  tracking_error: number | null;
+  information_ratio: number | null;
+  var_95: number | null;
+  cvar_95: number | null;
+  /** Why a null figure is unknown, by figure name. */
+  unknown?: Record<string, string>;
+  /** Served definitions, by figure name. */
+  definitions?: Record<string, string>;
 }
 
 export interface BenchmarkComparisonResponse {

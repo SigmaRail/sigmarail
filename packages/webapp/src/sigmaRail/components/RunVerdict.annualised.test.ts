@@ -1,6 +1,6 @@
 import type { BacktestReport } from "../types";
 import { annualReturnLabel, metricDefinition, runSessions, sessionAnnualisedLabel } from "./RunVerdict";
-import { annualisedAlphaDefinition, annualisedAlphaLabel } from "./workbench/BenchmarkComparisonPanel";
+import { returnAboveDefinition, returnAboveLabel } from "./workbench/BenchmarkComparisonPanel";
 
 // The live run of the finding: 95 calendar days, 67 sessions.
 const shortRun = {
@@ -26,14 +26,25 @@ describe("annualised metrics on a short run (#550)", () => {
     expect(sessionAnnualisedLabel(noSessions, "sharpe_ratio")).toBe("Sharpe (annualised from under a year)");
     expect(sessionAnnualisedLabel(yearRun, "sharpe_ratio")).toBe("Sharpe");
     expect(sessionAnnualisedLabel(shortRun, "total_return")).toBeNull();
-    for (const key of ["sharpe_ratio", "sortino_ratio", "alpha"]) {
+    for (const key of ["sharpe_ratio", "sortino_ratio"]) {
       expect(metricDefinition(shortRun, key)).toMatch(/252 sessions|yearly rate/);
     }
+    // #1379: alpha is no longer described as LEAN's figure; the report serves the full definition.
+    expect(metricDefinition(shortRun, "alpha")).toBe(
+      "The yearly return left after the benchmark's effect and the risk-free rate are taken out.",
+    );
+    const served = { ...shortRun, rate_definitions: { "metrics.alpha": "Served alpha definition." } } as BacktestReport;
+    expect(metricDefinition(served, "alpha")).toBe("Served alpha definition.");
   });
 
-  it("marks the benchmark panel's alpha as annualised, with its basis", () => {
-    expect(annualisedAlphaLabel(67)).toBe("Alpha (annualised from 67 sessions)");
-    expect(annualisedAlphaLabel(300)).toBe("Alpha (annualised)");
-    expect(annualisedAlphaDefinition("SPY", 67)).toMatch(/above SPY, multiplied by 252 sessions.*from 67 sessions/);
+  it("names the benchmark panel's yearly return above the benchmark for what it is, not alpha (#1379)", () => {
+    expect(returnAboveLabel("SPY", 67)).toBe("Return above SPY (annualised from 67 sessions)");
+    expect(returnAboveLabel("QQQ", 300)).toBe("Return above QQQ (annualised)");
+    expect(returnAboveDefinition("SPY", 300)).toBe(
+      "Average daily return above SPY, multiplied by 252 sessions to a yearly rate. It is not adjusted for beta or the risk-free rate, so it is not alpha.",
+    );
+    expect(returnAboveDefinition("SPY", 67)).toBe(
+      "Average daily return above SPY, multiplied by 252 sessions to a yearly rate. It is not adjusted for beta or the risk-free rate, so it is not alpha. It is scaled up from 67 sessions, so it can be large and unstable.",
+    );
   });
 });

@@ -77,11 +77,18 @@ capture, it shows three measures worked out from daily returns:
 
 - **Beta**: how much the strategy tended to move when the benchmark moved 1%. A beta of 0.5 means
   about half as much.
-- **Alpha (annualised)**: the average daily return above the benchmark's, multiplied by 252 trading
-  days. It isn't adjusted for beta, and on a short run it can be large and unstable. It has nothing to
-  do with the Alpha step, which picks stocks.
-- **Information ratio**: that alpha divided by how far the strategy's daily returns typically differ
-  from the benchmark's, scaled to a year. Higher means the lead over the benchmark was steadier.
+- **Return above SPY (annualised)**, with your benchmark's name in place of SPY: the average daily
+  return above the benchmark's, multiplied by 252 sessions, about a year of trading. On a run of
+  fewer than 252 sessions the label says how many it was scaled up from, such as "annualised from 67
+  sessions", and the figure can be large and unstable. It isn't alpha. Alpha also takes out the part
+  of the return that came from moving with the benchmark (beta), and the risk-free rate, which is
+  what cash earns without risk. SigmaRail holds no risk-free rate, so the panel shows no alpha. That
+  alpha has nothing to do with the Alpha step, which picks stocks.
+- **Information ratio**: the return above the benchmark divided by how far the strategy's daily
+  returns typically differ from the benchmark's, scaled to a year. Higher means the lead over the
+  benchmark was steadier.
+
+A measure that can't be calculated shows a dash, and a line under the figures says why.
 
 **Drawdowns and recoveries** lists the worst falls, when each started, bottomed and recovered, and
 whether it is still going. **Where the result comes from** shows, per session on average, how many

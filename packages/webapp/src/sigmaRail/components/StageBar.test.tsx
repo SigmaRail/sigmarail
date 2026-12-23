@@ -77,6 +77,33 @@ describe("a strategy's stages (#929)", () => {
     expect(screen.getByRole("navigation", { name: "Strategy stages" })).toBeTruthy();
   });
 
+  // jsdom lays nothing out, so this holds the rule the layout follows: from 768 px up the chips
+  // wrap inside whatever width the page gives the bar (1024 px with Learn open gives less than
+  // they need on one line); below 768 px the row scrolls inside itself. Neither widens the page.
+  it.each(["strategy", "backtests"] as const)("keeps its chips inside the page on the %s page (#1360 fault B)", async (current) => {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });
+    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([]);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StageBar irId="s1" current={current} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("stage-live")).toHaveTextContent("4 Live · Not built"));
+    const row = screen.getByTestId("stage-live").closest("ol")!;
+    const classes = row.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["overflow-x-auto", "md:flex-wrap", "md:overflow-visible"]));
+    // The row can be narrower than its chips.
+    expect(classes).toContain("min-w-0");
+    // Each "›" is inside the item of the chip after it, so it never ends a line alone.
+    expect([...row.children].map((item) => item.textContent!.replace(/\s+/g, " ").match(/^(›?).*?(\d \w+)/)!.slice(1).join(""))).toEqual([
+      "1 Strategy",
+      "›2 Backtests",
+      "›3 Paper",
+      "›4 Live",
+    ]);
+  });
+
   it("says the run's failing checks' next steps even once Paper was reached (#963 review)", async () => {
     jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
     jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });
