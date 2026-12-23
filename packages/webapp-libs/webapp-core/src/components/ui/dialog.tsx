@@ -75,9 +75,11 @@ const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.C
         style={{ WebkitOverflowScrolling: 'touch', ...props.style }}
       >
         {children}
+        {/* 44 px to press, 2 px from the corner; the icon's centre stays 24 px in. The focus ring is inset
+            because the dialog clips what is drawn past its edge. */}
         <DialogPrimitive.Close
           data-testid={testId}
-          className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:pointer-events-none"
+          className="focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute right-0.5 top-0.5 flex h-11 w-11 items-center justify-center rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-inset disabled:pointer-events-none"
         >
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
@@ -88,8 +90,9 @@ const DialogContent = React.forwardRef<React.ElementRef<typeof DialogPrimitive.C
 );
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
+/** Keeps its text clear of the close button. A header that sets its own padding must keep 48 px free on the right. */
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-col space-y-1 sm:space-y-1.5 text-left', className)} {...props} />
+  <div className={cn('flex flex-col space-y-1 sm:space-y-1.5 pr-8 text-left', className)} {...props} />
 );
 DialogHeader.displayName = 'DialogHeader';
 

@@ -140,7 +140,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
           data-learn-pass
           data-path={`${path}:close`}
           aria-label={`Done editing ${name}`}
-          className="mt-1 text-[10px] text-accent hover:underline"
+          className="mt-1 text-[10px] text-accent hover:underline max-lg:min-h-11 max-lg:min-w-11"
           onClick={() => view.setOpen(path, false)}
         >
           Done

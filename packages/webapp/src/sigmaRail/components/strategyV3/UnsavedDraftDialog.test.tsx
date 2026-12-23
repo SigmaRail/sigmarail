@@ -45,19 +45,25 @@ describe("the question before an unsaved draft is replaced (#1359)", () => {
     [
       "the worked example",
       { from: "example", draftName: "Breakout 50" },
-      '"Breakout 50" isn\'t saved. Opening the worked example discards it, and it can\'t be brought back.',
+      '“Breakout 50” isn\'t saved. Opening the worked example discards it, and it can\'t be brought back.',
       ["Keep my draft", "Discard it and open the example"],
     ],
     [
       "a blank strategy",
       { from: "blank", draftName: "Breakout 50" },
-      '"Breakout 50" isn\'t saved. Starting a blank strategy discards it, and it can\'t be brought back.',
+      '“Breakout 50” isn\'t saved. Starting a blank strategy discards it, and it can\'t be brought back.',
       ["Keep my draft", "Discard it and start blank"],
+    ],
+    [
+      "Copy and edit",
+      { from: "copy", draftName: "Breakout 50" },
+      '“Breakout 50” isn\'t saved. Copying this example discards it, and it can\'t be brought back.',
+      ["Keep my draft", "Discard it and copy the example"],
     ],
     [
       "a screen",
       { from: "screen", draftName: "Breakout 50", screenName: "New highs" },
-      '"Breakout 50" isn\'t saved. You can put the screen "New highs" in its Universe, or discard the draft and start a new one.',
+      '“Breakout 50” isn\'t saved. You can put the screen “New highs” in its Universe, or discard the draft and start a new one.',
       ["Keep my draft", "Use the screen in this draft", "Discard it and start a new one"],
     ],
   ])("asked from %s, it names the draft and what each choice does", async (_, question, body, labels) => {
@@ -69,7 +75,7 @@ describe("the question before an unsaved draft is replaced (#1359)", () => {
   it.each([null, undefined, "", "  "])("calls a draft named %p Untitled strategy", async (draftName) => {
     const dialog = await ask({ from: "blank", draftName });
     expect(dialog).toHaveAccessibleDescription(
-      '"Untitled strategy" isn\'t saved. Starting a blank strategy discards it, and it can\'t be brought back.',
+      '“Untitled strategy” isn\'t saved. Starting a blank strategy discards it, and it can\'t be brought back.',
     );
   });
 

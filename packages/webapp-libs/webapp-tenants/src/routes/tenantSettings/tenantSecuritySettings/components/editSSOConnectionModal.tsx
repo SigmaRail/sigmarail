@@ -188,7 +188,7 @@ export const EditSSOConnectionModal = ({
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <Shield className="h-5 w-5 text-primary" />
         </div>
-        <div>
+        <div className="mr-8">
           <h2 className="text-lg font-semibold">
             <FormattedMessage defaultMessage="Edit SSO Connection" id="Edit SSO Modal / Title" />
           </h2>

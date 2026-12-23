@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import io
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -14,12 +18,14 @@ import pytest
 from sigmarail.heal_price_breaks import (
     Seam,
     downloads,
+    edge_rows,
     edges_in_downloads,
     heal,
     heal_load_edges,
     load_edges,
     measure,
 )
+from tests.support.ticker_gate import raw_table_ddl
 
 
 def _edge(ticker="ABC", *, close, closeadj, closeunadj, pclose, padj, pcu, div=0.0, structural=False, lu="2026-11-09", plu="2024-08-05"):
@@ -210,3 +216,40 @@ def test_the_price_watermark_reads_only_the_vendors_midnight_stamps(monkeypatch)
     sep_sql, sf1_sql = (c.args[0] for c in client.query.call_args_list)
     assert sep_sql.endswith(".sep FINAL WHERE lastupdated = toStartOfDay(lastupdated)")
     assert "WHERE" not in sf1_sql
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+def test_a_revised_dividend_or_split_is_read_once_at_its_latest_value():
+    """#1421: ``actions`` keeps a revised row beside the first copy until ClickHouse merges them."""
+    setup = (
+        raw_table_ddl("sep") + raw_table_ddl("actions")
+        + "INSERT INTO sep (ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated) VALUES "
+        + ", ".join(
+            f"('{t}', '{d}', 100, 100, 100, 100, 1000, {adj}, 100, '2026-12-19 00:00:00')"
+            for t in ("DIV", "SPL", "TWO") for d, adj in (("2026-06-17", 98), ("2026-06-18", 100)))
+        + ";\nSYSTEM STOP MERGES actions;\n"
+        # Two loads: DIV's payment and SPL's ratio are revised, TWO's payment is only repeated
+        # under the other spelling of no contra ticker.
+        + "INSERT INTO actions (date, action, ticker, name, value, contraticker, contraname, lastupdated) VALUES "
+        "('2026-06-18', 'dividend', 'DIV', 'Div', 1.96, 'N/A', 'N/A', '2026-10-05 00:00:00'), "
+        "('2026-06-18', 'split', 'SPL', 'Spl', 1.98, 'N/A', 'N/A', '2026-10-05 00:00:00'), "
+        "('2026-06-18', 'dividend', 'TWO', 'Two', 2, '', '', '2026-10-05 00:00:00');\n"
+        "INSERT INTO actions (date, action, ticker, name, value, contraticker, contraname, lastupdated) VALUES "
+        "('2026-06-18', 'dividend', 'DIV', 'Div', 2, 'N/A', 'N/A', '2026-12-19 00:00:00'), "
+        "('2026-06-18', 'split', 'SPL', 'Spl', 2, 'N/A', 'N/A', '2026-12-19 00:00:00'), "
+        "('2026-06-18', 'dividend', 'TWO', 'Two', 2, 'N/A', 'N/A', '2026-12-19 00:00:00');\n"
+    )
+
+    def query_df(sql):
+        out = subprocess.run(
+            ["clickhouse", "local", "--multiquery"], input=setup + sql + "\nFORMAT CSVWithNames",
+            capture_output=True, text=True, check=True).stdout
+        return pd.read_csv(io.StringIO(out), na_values=["\\N"])  # ClickHouse writes NULL as \N
+
+    rows = edge_rows(SimpleNamespace(query_df=query_df), "sep",
+                     [(t, "2026-06-18") for t in ("DIV", "SPL", "TWO")])
+
+    assert dict(zip(rows["ticker"], rows["div"])) == {"DIV": 2.0, "SPL": 0.0, "TWO": 2.0}
+    # 98 to 100 is the $2 payment on $100, once: no seam. Twice, it would scale DIV's history.
+    seams, skipped = measure(rows)
+    assert (seams, skipped) == ([], [("SPL", "2026-06-18")])

@@ -449,7 +449,7 @@ export function EnsembleAssemblerCanvas({
 
   const handleDeleteTemplate = () => {
     if (!activeTemplate || activeTemplate.is_system) return;
-    if (window.confirm(`Delete template "${activeTemplate.name}"?`)) {
+    if (window.confirm(`Delete template “${activeTemplate.name}”?`)) {
       deleteMutation.mutate(activeTemplate.id);
     }
   };

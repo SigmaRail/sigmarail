@@ -532,7 +532,7 @@ export function FieldBrowserModal({
         className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[1240px] flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[86dvh] sm:max-h-[86dvh] sm:w-[96vw]"
       >
         {/* Header */}
-        <DialogHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 pr-12 sm:px-4 sm:py-2.5">
+        <DialogHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 pr-12 sm:pl-4 sm:py-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="flex h-6 w-6 items-center justify-center rounded bg-accent/15 text-accent text-xs font-bold">
               {purpose === "filter" ? "ƒ" : purpose === "sort" ? "⇅" : purpose === "number" ? "Σ" : "ℹ"}
@@ -875,7 +875,7 @@ export function FieldBrowserModal({
                         onClick={() => insertTerm(fieldToken(selectedField))}
                         className="mt-2 h-auto w-full whitespace-normal border-accent/40 bg-accent/10 px-3 py-2 text-[11px] font-bold text-accent hover:bg-accent/20"
                       >
-                        + Insert "{fieldToken(selectedField)}" into expression
+                        + Insert “{fieldToken(selectedField)}” into expression
                       </Button>
                     )}
                   </div>
@@ -1094,7 +1094,7 @@ export function FieldBrowserModal({
                         size="icon"
                         className="h-8 w-8 text-destructive"
                         onClick={async () => {
-                          if (!confirm(`Delete "${r.label}"?`)) return;
+                          if (!confirm(`Delete “${r.label}”?`)) return;
                           try {
                             const res = await authenticatedFetch(`/api/screens/formula-presets/${r.id}`, { method: "DELETE" });
                             if (res.ok) {

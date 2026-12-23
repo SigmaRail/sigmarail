@@ -134,6 +134,21 @@ def test_a_requirement_that_is_not_met_does_not_block(user, tenant, tenant_membe
     assert validated["diagnostics"] == [] and validated["runnable"] is True
 
 
+def _empty_sort_key(d):
+    d["universe"]["query"]["order_by"] = [{"expr": None, "direction": "desc"}]
+
+
+def test_the_mcp_and_studio_say_an_empty_sort_key_in_the_same_words(user, tenant, tenant_membership_factory):
+    """#1402 decision 5: the Spec serves the sentence, so both clients return it, with the code `schema`."""
+    document = _document(_empty_sort_key)
+    expected = [{"code": "schema", "path": "universe.query.order_by[0].expr",
+                 "message": "This sort key is empty. Choose a field or a formula, or remove it."}]
+    validated = _validate(user, tenant, tenant_membership_factory, copy.deepcopy(document))
+    checked = _check_in_studio(user, tenant, document)
+    assert validated["diagnostics"] == checked["diagnostics"] == expected
+    assert validated["runnable"] is False
+
+
 def test_an_incomplete_document_still_has_its_requirements():
     from apps.sigmarail_bridge import strategy_store
 

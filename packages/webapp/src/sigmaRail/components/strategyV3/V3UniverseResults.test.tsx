@@ -544,16 +544,16 @@ describe("members after the rules for the document as edited (ADR 0097, #812)", 
 
 
 describe("the query's rows and dates in the shared states (#1000)", () => {
-  test("a failed load of the rows says so with Retry, never as an empty table", async () => {
+  test("a failed load of the rows says so with Try again, never as an empty table", async () => {
     jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null)).mockResolvedValueOnce(MEMBERS);
     renderResults();
     await screen.findByText(/^Couldn't load the query's rows\./);
     const failed = screen.getByTestId("v3-universe-rows-state");
-    expect(failed).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Retry$/);
+    expect(failed).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Try again$/);
     expect(screen.queryByText("No members for this date.")).toBeNull();
     // The rows table draws no loading text of its own under a failure (Architect on b0906863).
     expect(screen.getByTestId("v3-universe-rows")).not.toHaveTextContent(/Loading/);
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("AAA")).toBeTruthy();
   });
 
@@ -575,12 +575,12 @@ describe("the query's rows and dates in the shared states (#1000)", () => {
     expect(await screen.findByTestId("v3-universe-rows-state")).toHaveTextContent(/^Loading the query's rows…$/);
   });
 
-  test("says it is loading the market dates, and a failed load has Retry", async () => {
+  test("says it is loading the market dates, and a failed load has Try again", async () => {
     jest.mocked(fetchAsOfRange).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
     renderResults();
     await screen.findByText(/^Couldn't load the market dates\./);
     const failed = screen.getByTestId("v3-universe-dates-state");
-    expect(failed).toHaveTextContent(/^Couldn't load the market dates\. The server took too long to answer\.Retry$/);
+    expect(failed).toHaveTextContent(/^Couldn't load the market dates\. The server took too long to answer\.Try again$/);
   });
 
   test("while the rows refetch, Updating… sits beside the count, not at the line's end (designer on ade12acd)", async () => {
@@ -696,7 +696,7 @@ describe("the chart grid in Universe results (#1197)", () => {
     jest.mocked(fetchV3UniverseMembers).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
     renderView("grid");
     await screen.findByText(/^Couldn't load the query's rows\./);
-    expect(screen.getByTestId("v3-universe-rows-state")).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Retry$/);
+    expect(screen.getByTestId("v3-universe-rows-state")).toHaveTextContent(/^Couldn't load the query's rows\. The server took too long to answer\.Try again$/);
     expect(screen.queryByTestId("screen-cards")).toBeNull();
   });
 });

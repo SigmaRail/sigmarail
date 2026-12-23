@@ -19,6 +19,7 @@ import { describeAction } from "../runSlots/RunRiskTab";
 import { useRuleName, useRuleNamesStatus } from "../runSlots/ruleNames";
 import type { SlotRow } from "../runSlots/runSlotModel";
 import type { V3Authoring } from "../strategyV3/v3Document";
+import { TryAgainButton } from "../TryAgainButton";
 import {
   DECISION_SLOTS,
   decisionEntries,
@@ -250,14 +251,14 @@ export function TradeDecisionsPanel({
       ) : view.kind === "failed" ? (
         <div className={box} role="alert">
           <p>Couldn't read this run's decisions for {ticker}: {reasonOf(view.error)}. Try again; the trade's prices and fills above are not affected.</p>
-          <Button type="button" variant="outline" size="sm" className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={onRetry} disabled={retrying}>Retry</Button>
+          <TryAgainButton className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={onRetry} retrying={retrying} />
         </div>
       ) : (
         <>
           {view.partial ? (
             <div className={note} role="alert">
               <p>Showing decisions up to {formatDate(view.partial.lastRead)}. The rest couldn't be read: {reasonOf(view.partial.error)}.</p>
-              <Button type="button" variant="outline" size="sm" className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={onRetry} disabled={retrying}>Retry</Button>
+              <TryAgainButton className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={onRetry} retrying={retrying} />
             </div>
           ) : null}
           {view.failure?.session && view.lastSession && (end == null || view.lastSession < end) ? (

@@ -6,7 +6,8 @@ import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
 import { UndoLine } from "../ruleFieldPicker/FieldNotice";
-import { columnNameToShow, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
+import { TryAgainButton } from "../TryAgainButton";
+import { columnNameToShow, isEmptySortKey, isLookBack, LookBackProblems, placeQueryProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
@@ -35,8 +36,11 @@ export type QueryCounts = {
   picker: FunnelDatePicker | null;
   /** The last counts that arrived, or null before any. */
   funnel: Pick<UniverseFunnel, "rows_scanned" | "lines" | "matched"> | null;
+  /** The count failed, and asking again may help. */
   failed: boolean;
-  /** A count is running. */
+  /** The sentence of a count that can't run until a problem with the query is fixed (#1385, #1409); no asking again. */
+  waits?: string | null;
+  /** A count is running, or about to. */
   fetching: boolean;
   /**
    * The counts shown were counted for another filter or session than the one on screen: an edit
@@ -143,7 +147,7 @@ export function V3QueryEditor({
   const paths = queryPaths(path);
   const setQuery = (next: Partial<V3Query>) => onChange({ ...query, ...next });
   const shown = { counts, topic: countsTopic, period: chartPeriod };
-  const problems = placeLookBackProblems(diagnostics, { query, path, doc, authoring });
+  const problems = placeQueryProblems(diagnostics, { query, path, doc, authoring });
   return (
     <>
       <ScreenForEditor
@@ -177,7 +181,9 @@ export function V3QueryEditor({
       {problems.columns.map(({ name, problems: ofColumn }) => (
         <LookBackProblems key={name} problems={ofColumn} column={columnNameToShow(query, name)} />
       ))}
-      <V3DiagnosticList diagnostics={problems.rest} />
+      {/* A look-back problem looks the same wherever it shows, also where its place can't be told. */}
+      <LookBackProblems problems={problems.rest.filter(isLookBack)} />
+      <V3DiagnosticList diagnostics={problems.rest.filter((problem) => !isLookBack(problem))} />
     </>
   );
 }
@@ -235,18 +241,33 @@ function longDay(iso: string): string {
 
 /**
  * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
- * recount runs, or "Couldn't count; retry" on an error. The date is the date picker (#1091).
+ * recount runs, or "Couldn't count. Try again" on an error; a count that waits for a problem with
+ * the query says so, with the charts' period (#1385, #1409). The date is the date picker (#1091).
  */
 function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (!counts) return null;
   const { funnel, fetching, whereChanged } = counts;
+  if (counts.waits) {
+    return (
+      <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
+        <span className="text-warn">{counts.waits}</span>
+        {period ? <> · {period}</> : null}
+      </div>
+    );
+  }
   if (counts.failed) {
     return (
-      <p data-testid="query-funnel-scanned" className="text-[11px] text-warn">
-        <button type="button" data-learn-pass="" className="hover:underline" onClick={counts.retry}>
-          Couldn&rsquo;t count; retry
-        </button>
-      </p>
+      <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
+        <span className="text-warn">Couldn&rsquo;t count.</span>{" "}
+        {/* At least 44 px to press below 1024 px wide, as the charts' own Try again on this line. */}
+        <TryAgainButton
+          inText
+          data-learn-pass=""
+          className="text-warn underline hover:no-underline max-lg:inline-flex max-lg:min-h-11 max-lg:min-w-11 max-lg:items-center"
+          onClick={counts.retry}
+        />
+        {period ? <> · {period}</> : null}
+      </div>
     );
   }
   return (
@@ -318,9 +339,12 @@ function CountsDate({ asOf, picker }: { asOf: string; picker: FunnelDatePicker |
   );
 }
 
+/** The count failed or waits: the scanned line says so, and no row shows a count. */
+const stopped = (counts: QueryCounts) => counts.failed || Boolean(counts.waits);
+
 /** One condition's counts (#833): "645 left · −13 alone · 111 unknown"; muted when it removes none. */
 function ConditionCounts({ path, shown: { counts, topic } }: { path: string; shown: Shown }) {
-  if (!counts || counts.failed) return null;
+  if (!counts || stopped(counts)) return null;
   // After an edit, counts matched by path may belong to another condition: none show until the
   // edited filter is counted (#834 review).
   if (counts.whereChanged) return counting("query-condition-counting");
@@ -342,8 +366,9 @@ function ConditionCounts({ path, shown: { counts, topic } }: { path: string; sho
 /** A filter that isn't one top-level `all`: its total, "442 matched". */
 function MatchedCounts({ shown: { counts, topic } }: { shown: Shown }) {
   if (!counts) return null;
-  if (counts.whereChanged && !counts.failed) return counting("query-condition-counting");
-  if (!counts.funnel || counts.failed) return null;
+  if (stopped(counts)) return null;
+  if (counts.whereChanged) return counting("query-condition-counting");
+  if (!counts.funnel) return null;
   return (
     <CountsButton
       topic={topic}
@@ -358,8 +383,9 @@ function MatchedCounts({ shown: { counts, topic } }: { shown: Shown }) {
 /** The end of the Keep row (#833, #1091): "Keep top 50 of 442" ends "of 442", the rows matched. */
 function LimitCounts({ shown: { counts, topic } }: { shown: Shown }) {
   if (!counts) return null;
-  if (counts.limitChanged && !counts.failed) return counting("query-limit-counting");
-  if (!counts.funnel || counts.failed) return null;
+  if (stopped(counts)) return null;
+  if (counts.limitChanged) return counting("query-limit-counting");
+  if (!counts.funnel) return null;
   return (
     <CountsButton topic={topic} testId="query-limit-counts" className={cn("text-ink-muted", counts.fetching && "opacity-50")}>
       of {count(counts.funnel.matched)}
@@ -524,14 +550,9 @@ function ScreenForEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addAsked]);
   const [dragged, setDragged] = useState<number | null>(null);
-  // A removed condition can be put back for about 8 seconds (#833 review).
-  // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
+  // A removed condition can be put back until the filter is next edited: any other edit disarms it,
+  // so it never reverts one (#834 review). There is no timer.
   const [undo, setUndo] = useState<{ before: V3Expr; after: V3Expr | null; n: number } | null>(null);
-  useEffect(() => {
-    if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [undo]);
   useEffect(() => {
     if (undo && where !== undo.after) setUndo(null);
   }, [where, undo]);
@@ -659,7 +680,7 @@ function ScreenForEditor({
                         }
                       />
                     </div>
-                    <LookBackProblems problems={problems.get(i)} className="mb-1 ml-5" />
+                    <LookBackProblems problems={problems.get(i)} className="mb-1 ml-5 mt-2" />
                   </li>
                 );
               })}
@@ -699,7 +720,7 @@ function ScreenForEditor({
                   }
                 />
               </div>
-              <LookBackProblems problems={problems.get(0)} className="mb-1" />
+              <LookBackProblems problems={problems.get(0)} className="mb-1 mt-2" />
             </div>
             {undoLine}
           </>
@@ -813,21 +834,20 @@ function SortRow({
   const view = useExprView();
   const sentence = useSentences();
   const open = view ? view.isOpen(path) : true;
-  const set = keys.filter((key) => key.expr);
+  // The line names the keys that read something; an empty key says nothing here, as it sorts nothing.
+  const set = keys.map((key, i) => ({ key, i })).filter(({ key }) => !isEmptySortKey(key));
   return (
     <div className="space-y-1">
       <div data-testid="query-sort-row" className="flex min-w-0 items-start gap-x-2">
         <span className={rowLabel} title="order_by">Sort by</span>{" "}
         <span data-testid="query-sort-text" className="min-w-0 flex-1 py-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
           {set.length
-            ? keys.map((key, i) =>
-                key.expr ? (
-                  <span key={i}>
-                    {i > 0 ? " · " : null}
-                    {sentence(key.expr, `${path}[${i}].expr`)}, {key.direction === "asc" ? "ascending" : "descending"}
-                  </span>
-                ) : null,
-              )
+            ? set.map(({ key, i }, n) => (
+                <span key={i}>
+                  {n > 0 ? " · " : null}
+                  {sentence(key.expr, `${path}[${i}].expr`)}, {key.direction === "asc" ? "ascending" : "descending"}
+                </span>
+              ))
             : <span className="text-ink-faint">none</span>}
         </span>
         <EditButton path={path} label="Edit sort order" />

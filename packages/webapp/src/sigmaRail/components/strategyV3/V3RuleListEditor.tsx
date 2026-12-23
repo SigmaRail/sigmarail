@@ -1,10 +1,11 @@
 import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
-import { DescribedText, useExprView } from "./V3ExprView";
+import { DescribedText, definitionsRead, useExprView } from "./V3ExprView";
+import { saysStartingSentence, STARTING_RULE_WORDS } from "./startingRule";
 import { actionName, servedLabel } from "../../lib/servedTitle";
 import { ServedNameText } from "../ServedNameText";
 import { actionValue, exprValue } from "./v3LearnValues";
@@ -44,6 +45,58 @@ export type V3RuleListEditorProps = {
   highlighted?: ReadonlySet<string>;
 };
 
+const NOTE_SHOWN = "sigmarail.starting-rule-note-shown";
+/** Whether the note had been shown in this browser before this page was opened; read once. */
+let noteShownBefore: boolean | null = null;
+/** For tests: read the browser's record again. */
+export function forgetStartingRuleNote(): void {
+  noteShownBefore = null;
+}
+function startingRuleNoteShownBefore(): boolean {
+  if (noteShownBefore === null) {
+    try {
+      noteShownBefore = window.localStorage.getItem(NOTE_SHOWN) !== null;
+      window.localStorage.setItem(NOTE_SHOWN, "1");
+    } catch {
+      noteShownBefore = false;
+    }
+  }
+  return noteShownBefore;
+}
+
+/**
+ * The starting sell rule in the words agreed for it (#431), while it still does what it was
+ * written to do and the Universe column it reads is still RS rating. That it is a starting rule is said beside it the first time, on every visit to
+ * the rule until the page is reloaded; after that it waits behind the question mark.
+ */
+function StartingRuleSentence() {
+  const [open, setOpen] = useState(() => !startingRuleNoteShownBefore());
+  const [asked] = useState(open);
+  return (
+    <div className="space-y-1 text-[12px]">
+      <p className="text-ink">
+        <span data-testid="rule-description">{STARTING_RULE_WORDS.sentence}</span>
+        {asked ? null : (
+          <button
+            type="button"
+            aria-label="About this starting rule"
+            aria-expanded={open}
+            className="ml-1.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full border border-line px-1 text-[11px] font-semibold text-ink-muted hover:border-accent hover:text-accent"
+            onClick={() => setOpen((was) => !was)}
+          >
+            ?
+          </button>
+        )}
+      </p>
+      {open ? (
+        <p className="text-ink-muted" data-testid="starting-rule-note">
+          {STARTING_RULE_WORDS.note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** Ordered `when → then` rules for one slot (ADR 0005); actions limited to the slot's own. */
 export function V3RuleListEditor({
   slot,
@@ -80,6 +133,13 @@ export function V3RuleListEditor({
         const changedElsewhere = highlighted.has(itemKey);
         const description = descriptions[itemKey];
         const priority = rule.priority ?? (priorityMeta?.default as number | undefined) ?? 0;
+        const drawnFields = new Set(
+          rule.then.flatMap((action, ai) =>
+            drawnFieldNames(actionMetas.find((m) => m.type === action.type)).map(
+              (name) => `${path}[id=${rule.id}].then[${ai}].${name}`,
+            ),
+          ),
+        );
         return (
           <Learnable key={`${rule.id}-${index}`} topic="glossary:rule" id={`rule:${rule.id}`} value={description ?? rule.label}>
           <article
@@ -90,7 +150,8 @@ export function V3RuleListEditor({
               changedElsewhere && "border-accent ring-1 ring-accent/50",
             )}
           >
-            <div className="flex flex-wrap items-center gap-2">
+            {/* The controls round the sentence stay above the press areas of its links (#1402). */}
+            <div className="relative z-[1] flex flex-wrap items-center gap-2">
               <Input
                 aria-label="Rule id"
                 className="h-7 w-16 font-mono text-[11px]"
@@ -158,15 +219,17 @@ export function V3RuleListEditor({
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}>Delete</Button>
             </div>
 
-            {description ? (
-              <p className="text-[11px] text-ink-muted" data-testid="rule-description">
-                <DescribedText text={description} />
+            {saysStartingSentence(rule, doc.universe.query?.fields ?? {}) ? (
+              <StartingRuleSentence />
+            ) : description ? (
+              <p className="isolate text-[11px] text-ink-muted" data-testid="rule-description">
+                <DescribedText text={description} defs={definitionsRead(rule, exprDescriptions)} />
               </p>
             ) : null}
             {changedElsewhere ? <p className="text-[10px] font-semibold text-accent">Changed by another author</p> : null}
 
             <Learnable topic="glossary:condition" id={`rule:${rule.id}.when`} value={exprDescriptions[`${path}[id=${rule.id}].when`]}>
-            <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+            <div className="relative flex flex-wrap items-start gap-x-2 gap-y-1">
               <span className="mt-1.5 w-10 shrink-0 text-[11px] font-semibold text-ink-muted">when</span>
               <V3ExprEditor
                 label="Condition"
@@ -222,9 +285,9 @@ export function V3RuleListEditor({
               </div>
             </div>
             </Learnable>
-            {/* A diagnostic on one action field shows beside that field, not again here. */}
+            {/* A diagnostic on an action field the card draws shows beside that field, not again here (#1371). */}
             <V3DiagnosticList
-              diagnostics={diagnosticsForRule(diagnostics, slot, rule.id).filter((d) => !onActionField(d.path))}
+              diagnostics={diagnosticsForRule(diagnostics, slot, rule.id).filter((d) => !drawnFields.has(d.path))}
             />
           </article>
           </Learnable>
@@ -276,7 +339,7 @@ function ActionCard({
   const describe = (field: string) => descriptions[`${path}.${field}`];
   return (
     <Learnable topic={`action:${action.type}`} id={learnId} value={actionValue(action, doc, describe)}>
-    <div className="flex flex-wrap items-center gap-2 rounded border border-line/70 bg-surface-raised/40 px-2 py-1.5">
+    <div data-action-card="" className="flex flex-wrap items-center gap-2 rounded border border-line/70 bg-surface-raised/40 px-2 py-1.5">
       {/* The action's served title; its exact name is in the hover (#1004). */}
       <ServedNameText name={actionName(authoring, action.type)} className="text-[11px] font-semibold text-ink" />
       {!meta ? <span className="text-[11px] text-danger">not allowed in this slot</span> : null}
@@ -288,6 +351,8 @@ function ActionCard({
           else next[field.name] = value;
           onChange(next);
         };
+        // The served Check message for this field, with no path in front (#839 review, #1371).
+        const problems = <FieldDiagnostics diagnostics={diagnostics.filter((d) => d.path === `${path}.${field.name}`)} />;
         if (field.kind === "enum") {
           return (
             <Fragment key={field.name}>
@@ -315,15 +380,15 @@ function ActionCard({
               </select>
             </label>
             </Learnable>
-            {/* The served Check message for this field, with no path in front (#839 review). */}
-            <FieldDiagnostics diagnostics={diagnostics.filter((d) => d.path === `${path}.${field.name}`)} />
+            {problems}
             </Fragment>
           );
         }
         if (field.kind === "string") {
           // An insight's setup defaults to the rule id (ADR 0040), so the id is the placeholder.
           return (
-            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
+            <Fragment key={field.name}>
+            <Learnable topic={`action:${action.type}.${field.name}`} value={current == null ? undefined : String(current)}>
             <label className="inline-flex items-center gap-1 text-[10px] text-ink-muted" title={field.meaning}>
               {fieldTitle(field)}
               <Input
@@ -336,12 +401,15 @@ function ActionCard({
               />
             </label>
             </Learnable>
+            {problems}
+            </Fragment>
           );
         }
         if (field.kind === "expr") {
           const present = field.required || current != null;
           return (
-            <Learnable key={field.name} topic={`action:${action.type}.${field.name}`} value={exprValue(current, doc, describe(field.name))}>
+            <Fragment key={field.name}>
+            <Learnable topic={`action:${action.type}.${field.name}`} value={exprValue(current, doc, describe(field.name))}>
             <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-ink-muted" title={field.meaning}>
               {fieldTitle(field)}
               {present ? (
@@ -369,6 +437,8 @@ function ActionCard({
               )}
             </span>
             </Learnable>
+            {problems}
+            </Fragment>
           );
         }
         return null;
@@ -381,9 +451,12 @@ function ActionCard({
   );
 }
 
-/** True for a path that names one field of an action, e.g. `execution.rules[id=e1].then[0].session`. */
-function onActionField(path: string): boolean {
-  return /\.then\[\d+\]\.[a-z_]+$/.test(path);
+/** The kinds of action field the card draws a control for. */
+const DRAWN_KINDS = new Set(["enum", "string", "expr"]);
+
+/** The fields of an action the card draws; none for an action the slot doesn't allow. */
+function drawnFieldNames(meta: V3Authoring["actions"][number] | undefined): string[] {
+  return (meta?.fields ?? []).filter((field) => DRAWN_KINDS.has(field.kind)).map((field) => field.name);
 }
 
 /** The served order pairs for the document's decide value, or null when the server serves none. */

@@ -5,8 +5,13 @@ import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { ConditionCountsRefused, fetchConditionCounts, type ConditionCounts, type ConditionCountsLine } from "../../api/conditionCounts";
 import { formatDate, formatNumber } from "../../lib/format";
 import { RANGE_PRESETS, clampWindow, presetWindow } from "../../lib/rangePresets";
+import { TryAgainButton } from "../TryAgainButton";
+import { hasEmptySortKey, isLookBack, placeShows } from "./LookBackProblems";
 import { V3ConditionChart, type ConditionChartState, type ConditionSeries } from "./V3ConditionChart";
-import type { V3Expr, V3Query } from "./v3Document";
+import { useQueryCheck } from "./V3UniverseFunnel";
+import type { V3Diagnostic, V3Expr, V3Query } from "./v3Document";
+
+const NO_PROBLEMS: V3Diagnostic[] = [];
 
 /*
  * The condition charts' page side (#1143, ADR 0114): the period, the request, the shared hover
@@ -27,6 +32,8 @@ export type ChartsStatus =
   | { kind: "counting"; sessions: number | null }
   | { kind: "refused"; code: string }
   | { kind: "failed" }
+  /** The charts can't load until a problem with the query is fixed; `message` says which (#1385, #1409). */
+  | { kind: "waits"; message: string }
   /** The query doesn't check: no request; the diagnostics already say why. */
   | { kind: "unchecked" };
 
@@ -64,6 +71,7 @@ export function chartsMessage(status: ChartsStatus): string | null {
     return status.sessions != null ? `Counting ${formatNumber(status.sessions)} sessions…` : "Counting…";
   }
   if (status.kind === "failed") return "Couldn't load the charts.";
+  if (status.kind === "waits") return status.message;
   if (status.kind === "refused" && status.code === "query_time_limit") {
     // The period is already on the line; "Choose a shorter period" is the button (#1143 story review).
     return "Too long to count within the time limit.";
@@ -138,9 +146,7 @@ export function ChartPeriodLine({
               Choose a shorter period
             </button>
           ) : status.kind === "failed" ? (
-            <button type="button" data-learn-pass="" className={linkButton} onClick={onRetry}>
-              Retry
-            </button>
+            <TryAgainButton inText data-learn-pass="" className={linkButton} onClick={onRetry} />
           ) : null}
         </span>
       ) : null}
@@ -254,7 +260,7 @@ export function useConditionChartSlot({
   return (path, condition) => {
     const line = answer ? lineFor(answer, queryPath, path, condition) : null;
     let state: ConditionChartState;
-    if (status.kind === "refused" || status.kind === "failed" || status.kind === "unchecked") state = "empty";
+    if (status.kind !== "ready" && status.kind !== "counting") state = "empty";
     else if (!line) state = status.kind === "counting" ? "counting" : "empty";
     else state = stale ? "stale" : "ready";
     const series: ConditionSeries | null = line ? { left: line.left, alone: line.alone, unknown: line.unknown } : null;
@@ -324,7 +330,9 @@ export function useConditionCounts({
   } else if (result.error) status = { kind: "failed" };
   else status = { kind: "ready" };
   const answer = result.error ? null : (result.data ?? null);
-  return { answer, stale: result.isPlaceholderData, status, retry: () => void result.refetch() };
+  // This request's own failure: none while it is off or running.
+  const error = enabled && !result.isFetching ? (result.error ?? null) : null;
+  return { answer, stale: result.isPlaceholderData, status, error, retry: () => void result.refetch() };
 }
 
 /** The page's one charts period, shared by the condition charts and Membership history (#1143). */
@@ -402,18 +410,25 @@ export function useConditionCharts({
   date,
   onPickDate,
   queryPath,
+  problems = NO_PROBLEMS,
 }: {
   query: V3Query | null;
   params?: Record<string, unknown> | null;
   /** The document's `defs`, unchanged. */
   defs?: Record<string, unknown> | null;
-  /** The query checks: false sends no request. */
+  /** The page has a query to chart: false sends no request. */
   enabled: boolean;
   /** The page's date. */
   date: string;
   onPickDate: (date: string) => void;
   queryPath: string;
+  /**
+   * The problems Check reports under the query on screen. One that isn't a look-back problem sends
+   * no request: the problems already say why (#1409).
+   */
+  problems?: V3Diagnostic[];
 }) {
+  const check = useQueryCheck();
   const shared = useConditionPeriod();
   const period = shared?.period ?? null;
   const datesDesc = shared?.datesDesc;
@@ -425,12 +440,20 @@ export function useConditionCharts({
     () => JSON.parse(settledKey) as { query: V3Query | null; params: Record<string, unknown> | null; defs: Record<string, unknown> | null },
     [settledKey],
   );
-  const counts = useConditionCounts({ ...settled, period, enabled: enabled && settledKey === liveKey });
-  const waiting = settledKey !== liveKey && enabled;
-  const status: ChartsStatus =
-    (counts.status.kind === "counting" || waiting) && period
-      ? { kind: "counting", sessions: sessionsIn(datesDesc, period) }
-      : counts.status;
+  const asks = enabled && problems.every(isLookBack) && !hasEmptySortKey(query);
+  const counts = useConditionCounts({ ...settled, period, enabled: asks && settledKey === liveKey });
+  const waiting = settledKey !== liveKey && asks;
+  // Not asked because of another problem: a look-back problem in the filter would refuse the charts all the same.
+  const unaskedLookBack = !asks && problems.some((p) => isLookBack(p) && p.path.startsWith(`${queryPath}.where`));
+  const shows = placeShows("charts", { query, asked: !waiting, error: counts.error, check, unaskedLookBack });
+  const counting = (): ChartsStatus => ({ kind: "counting", sessions: period ? sessionsIn(datesDesc, period) : null });
+  let status: ChartsStatus;
+  if (!enabled) status = counts.status;
+  else if (shows.kind === "waits") status = shows;
+  else if (!asks) status = counts.status;
+  else if ((counts.status.kind === "counting" || waiting) && period) status = counting();
+  else if (shows.kind === "loading") status = counting();
+  else status = counts.status;
   const conditionChart = useConditionChartSlot({
     queryPath,
     answer: counts.answer,

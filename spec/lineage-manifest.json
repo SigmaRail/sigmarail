@@ -1408,7 +1408,7 @@
         {
           "name": "fxusd",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Foreign currency to USD exchange rate from SF1 ART.",
+          "comment": "kind=vendor_copy. Units of the reporting currency per US dollar (ART); 1 for a company that reports in US dollars.",
           "id": "sigmarail.field.art.fxusd.fxusd",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -13068,7 +13068,7 @@
         {
           "name": "fxusd",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Foreign currency to USD exchange rate from SF1 MRT (1.0 for USD reporters).",
+          "comment": "kind=vendor_copy. Units of the reporting currency per US dollar (MRT); 1 for a company that reports in US dollars.",
           "id": "sigmarail.field.mrt.fxusd.fxusd",
           "classification": "sharadar_derived",
           "lineage_roots": [

@@ -26,13 +26,13 @@ describe("PanelState: loading", () => {
     expect(screen.getByTestId("state")).toHaveTextContent(/^Loading backtests…$/);
   });
 
-  it("leaves out the seconds when asked, and still offers Retry from 30 s", () => {
+  it("leaves out the seconds when asked, and still offers Try again from 30 s", () => {
     jest.useFakeTimers();
     show({ kind: "loading", what: "AAPL", elapsed: false, onRetry: jest.fn() });
     act(() => jest.advanceTimersByTime(29_000));
     expect(screen.getByTestId("state")).toHaveTextContent(/^Loading AAPL…$/);
     act(() => jest.advanceTimersByTime(1_000));
-    expect(screen.getByTestId("state")).toHaveTextContent(/^Loading AAPL…\s*This is taking longer than usual\.\s*Retry$/);
+    expect(screen.getByTestId("state")).toHaveTextContent(/^Loading AAPL…\s*This is taking longer than usual\.\s*Try again$/);
   });
 
   it("adds the elapsed time and what it waits on from 3 s", () => {
@@ -44,15 +44,15 @@ describe("PanelState: loading", () => {
     );
   });
 
-  it("offers Retry from 30 s, saying it is taking longer than usual", () => {
+  it("offers Try again from 30 s, saying it is taking longer than usual", () => {
     jest.useFakeTimers();
     const onRetry = jest.fn();
     show({ kind: "loading", what: "screens", onRetry });
     act(() => jest.advanceTimersByTime(29_000));
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     act(() => jest.advanceTimersByTime(1_000));
-    expect(screen.getByTestId("state")).toHaveTextContent(/^Loading screens…30 s This is taking longer than usual\.Retry$/);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByTestId("state")).toHaveTextContent(/^Loading screens…30 s This is taking longer than usual\.Try again$/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
@@ -66,23 +66,23 @@ describe("PanelState: loading", () => {
 });
 
 describe("PanelState: failed", () => {
-  it("names what couldn't load, why, and always has Retry", () => {
+  it("names what couldn't load, why, and always has Try again", () => {
     const onRetry = jest.fn();
     show({ kind: "failed", what: "paper deployments", error: new ApiError("The server took too long to answer.", 504, null), onRetry });
-    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load paper deployments\. The server took too long to answer\.Retry$/);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load paper deployments\. The server took too long to answer\.Try again$/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("filters text written for developers out of the reason", () => {
     show({ kind: "failed", what: "screens", error: new Error("<html><body>Bad Gateway</body></html>"), onRetry: () => {} });
-    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load screens\. The server sent an answer Studio couldn't read\.Retry$/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load screens\. The server sent an answer Studio couldn't read\.Try again$/);
   });
 
-  it("shows Retrying… and disables the button while a retry runs", () => {
+  it("shows Trying again… and disables the button while a retry runs", () => {
     show({ kind: "failed", what: "screens", error: null, onRetry: () => {}, retrying: true }, "inline");
-    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load screens\.Retrying…$/);
-    expect(screen.getByRole("button", { name: "Retrying…" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load screens\.Trying again…$/);
+    expect(screen.getByRole("button", { name: "Trying again…" })).toBeDisabled();
   });
 });
 
@@ -160,7 +160,7 @@ describe("panelStatus: a query's state as a panel state", () => {
   const base = { isPending: false, isFetching: false, error: null as unknown, data: undefined as string[] | undefined, refetch };
   beforeEach(() => refetch.mockClear());
 
-  it("maps a first load to loading, with Retry wired to refetch", () => {
+  it("maps a first load to loading, with Try again wired to refetch", () => {
     const s = panelStatus({ ...base, isPending: true, isFetching: true }, { what: "screens", waitingOn: "the screen catalog" });
     expect(s).toEqual({ kind: "loading", what: "screens", waitingOn: "the screen catalog", onRetry: expect.any(Function) });
     if (s.kind === "loading") s.onRetry?.();

@@ -546,6 +546,103 @@
       "term": "Order"
     },
     {
+      "definition": "The three ways to begin a strategy differ in how much is already written:\n- **A working example** has every rule and limit written. The choices are someone else's, so check that you can explain each one.\n- **One of your screens** becomes the Universe query. The draft usually also gets a rule that sells and an order to buy in. You still write which of the screen's stocks to keep, when to buy, how much, the limits, and how to place the orders.\n- **Blank** has a Universe query with no filter, and no rules. You write the rest, including a rule that sells.\n\nWhichever you choose, you can change all of it later.",
+      "example": "“Liquid relative-strength leaders” buys only stocks with an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own.",
+      "fields": [],
+      "id": "beginning",
+      "records": [
+        "0009",
+        "0074",
+        "0113"
+      ],
+      "see_also": [
+        "working_example",
+        "beginning_from_screen",
+        "ready_to_run",
+        "strategy"
+      ],
+      "term": "Ways to begin"
+    },
+    {
+      "definition": "The strategy takes a copy of your screen. Its filters, sort order and limit become the Universe query, unchanged. From then on the two are separate: changing one doesn't change the other.\n\nStudio adds two things, and you can change or delete both: a rule that sells a stock when it leaves the Universe or its RS rating falls below 70, and an order to buy in, highest RS rating first. The rule needs the RS rating, so Studio adds that column if your screen doesn't have it. If it can't, the draft gets neither, and Studio tells you to write a rule that sells.\n\nWhile you keep that rule, your screen decides sales as well as purchases.",
+      "example": "Your screen keeps 50 stocks. One you hold slips from 48th to 51st. It has left the Universe, so the rule sells it, even with an RS rating of 92.",
+      "fields": [],
+      "id": "beginning_from_screen",
+      "records": [
+        "0113"
+      ],
+      "see_also": [
+        "beginning",
+        "ready_to_run",
+        "universe_member",
+        "candidate"
+      ],
+      "term": "Beginning from a screen"
+    },
+    {
+      "definition": "A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty.\n\nNo problems means the strategy can start, not that it does what you want. Check doesn't tell you that no rule sells, or that no rule buys. A run can also stop partway, when no Execution rule matches an order the strategy wants to place.",
+      "example": "A draft begun from a screen already has one Portfolio rule, the one that sells. Write everything else but forget the rule that says how much to buy, and Check finds no problems. The backtest then buys nothing.",
+      "fields": [],
+      "id": "ready_to_run",
+      "records": [
+        "0006",
+        "0027",
+        "0080"
+      ],
+      "see_also": [
+        "save_strategy",
+        "run_backtest",
+        "no_match",
+        "allocation"
+      ],
+      "term": "Ready to run"
+    },
+    {
+      "definition": "Studio keeps one strategy that has never been saved, in this browser only. **Continue** opens it again.\n\nIf beginning another strategy would replace it, Studio asks first. **Keep my draft** leaves it as it is. Discarding it can't be undone. When you begin from a screen there is a third choice: put the screen in the draft, which replaces its Universe query and nothing else.\n\nTo be sure of keeping a strategy, save it. It doesn't have to be finished.",
+      "fields": [],
+      "id": "unsaved_draft",
+      "records": [
+        "0027"
+      ],
+      "see_also": [
+        "save_strategy",
+        "beginning"
+      ],
+      "term": "Unsaved draft"
+    },
+    {
+      "definition": "A complete strategy to read, copy and backtest. **Copy and edit** asks for a name, then opens an unsaved copy with the same rules and settings. The example itself never changes, so you can copy it again.\n\nAn example shows how a strategy is written. It is not evidence that its rules make money. Judge your copy by its own backtest, with realistic costs and over years that include a falling market.",
+      "example": "“SPY buy and hold” is complete and passes Check, yet no rule in it sells. If SPY halves, the strategy still holds it.",
+      "fields": [],
+      "id": "working_example",
+      "records": [
+        "0074"
+      ],
+      "see_also": [
+        "reading_a_strategy",
+        "beginning",
+        "backtest"
+      ],
+      "term": "Working example"
+    },
+    {
+      "definition": "Each card is one slot, in the order a stock goes through them. Universe starts with its query, which finds the stocks. Every other line is one rule. The part from “when” to the colon is the condition, and the part after the colon is what the rule does if the condition is true. “when true” means always.\n- **parameter** marks a setting: a named value, shown in brackets after its name.\n- **definition** marks a formula with a name. Press it to read the formula.\n\nAn example's page shows its query and rules, not its limits. Its card says what it buys first and when it trades. Open a copy to see every setting.",
+      "example": "“when not (Position open) and not (Order working): target a weight of 0.95 / parameter max_names (10)” is a buying rule. For a stock that reaches Portfolio, if you don't hold it and no order for it is waiting, aim to put 9.5% of equity in it.",
+      "fields": [],
+      "id": "reading_a_strategy",
+      "records": [
+        "0009",
+        "0026"
+      ],
+      "see_also": [
+        "slot",
+        "rule",
+        "param",
+        "def"
+      ],
+      "term": "Reading a strategy"
+    },
+    {
       "definition": "Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. Risk's sign-off and the Validator's decision each name one saved version, so a change you save is a new version they haven't seen yet.",
       "fields": [],
       "id": "save_strategy",

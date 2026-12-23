@@ -14,7 +14,9 @@ import {
 } from "@sb/webapp-core/components/ui/select";
 import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
+import type { ActiveRiskMetrics } from "../../types";
 import { axisSpanDays, formatAxisDate, formatDate, formatNumber, formatPercent } from "../../lib/format";
+import { TryAgainButton } from "../TryAgainButton";
 
 /** Returns and alpha: signed, one decimal; ratios: two decimals; captures are served as percents (#1003). */
 const signedReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
@@ -24,23 +26,30 @@ const capture = (percent: number) => formatPercent(percent / 100);
 const BENCHMARK_NOT_READY_RETRY_MS = 3_000;
 const BENCHMARK_NOT_READY_TRIES = 20;
 
-const METRIC_KEYS = [
-  "strategy_total_return",
-  "benchmark_total_return",
-  "beta",
-  "correlation",
-  "up_market_capture",
-  "down_market_capture",
-  "alpha_annualized",
-  "information_ratio",
-] as const;
-type CompleteMetrics = Record<(typeof METRIC_KEYS)[number], number>;
+const DASH = "—";
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const orDash = (value: number | null | undefined, format: (known: number) => string) =>
+  isNumber(value) ? format(value) : DASH;
 
-/** The comparison's figures when every one is a number, else null (#860). */
-export function completeMetrics(metrics: unknown): CompleteMetrics | null {
+/**
+ * The comparison's figures when it has both total returns, else null (#860). The other figures
+ * may be null: one that can't be calculated is shown as a dash, with its reason under the tiles.
+ */
+export function comparisonMetrics(metrics: unknown): ActiveRiskMetrics | null {
   if (!metrics || typeof metrics !== "object") return null;
   const m = metrics as Record<string, unknown>;
-  return METRIC_KEYS.every((k) => typeof m[k] === "number" && Number.isFinite(m[k])) ? (m as CompleteMetrics) : null;
+  return isNumber(m.strategy_total_return) && isNumber(m.benchmark_total_return) ? (m as unknown as ActiveRiskMetrics) : null;
+}
+
+/**
+ * Why the tiles that show a dash have no number: each different reason once, in tile order, for
+ * the line under the tiles (#1379). Alpha's reason is left out because its tile is drawn only
+ * when alpha is a number.
+ */
+export function unknownReasons(metrics: ActiveRiskMetrics): string[] {
+  const tiles = ["beta", "correlation", "up_market_capture", "down_market_capture", "annualized_excess_return", "information_ratio"] as const;
+  const reasons = tiles.filter((name) => !isNumber(metrics[name])).map((name) => metrics.unknown?.[name]);
+  return [...new Set(reasons.filter((reason): reason is string => Boolean(reason)))];
 }
 
 export interface BenchmarkOption {
@@ -198,8 +207,9 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   const series = query.data?.series ?? [];
   const growthSpanDays = axisSpanDays(series[0]?.date, series[series.length - 1]?.date);
   // Figures show only when the server sent every one (#860): a partial answer has no numbers.
-  const metrics = completeMetrics(query.data?.metrics);
+  const metrics = comparisonMetrics(query.data?.metrics);
   const notReady = Boolean(query.data?.error) && series.length === 0;
+  const reasons = metrics ? unknownReasons(metrics) : [];
 
   return (
     <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
@@ -285,23 +295,39 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
       </header>
 
       {metrics ? (
-        <div data-testid="benchmark-figures" className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2 border-b border-border bg-muted/20 p-3">
+        <div className="border-b border-border bg-muted/20 p-3">
+        <div data-testid="benchmark-figures" className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
           <Metric label="Strategy return" value={signedReturn(metrics.strategy_total_return)} positive={metrics.strategy_total_return >= 0} />
           <Metric label={`${currentOption.symbol} return`} value={signedReturn(metrics.benchmark_total_return)} positive={metrics.benchmark_total_return >= 0} />
-          <Metric label="Beta / correlation" value={`${ratio(metrics.beta)} / ${ratio(metrics.correlation)}`} />
-          <Metric label="Up-market capture" value={capture(metrics.up_market_capture)} />
-          <Metric label="Down-market capture" value={capture(metrics.down_market_capture)} positive={metrics.down_market_capture < 100} />
           <Metric
-            label={annualisedAlphaLabel(series.length)}
-            value={signedReturn(metrics.alpha_annualized)}
-            positive={metrics.alpha_annualized >= 0}
-            definition={annualisedAlphaDefinition(currentOption.symbol, series.length)}
+            label={`Beta / correlation against ${currentOption.symbol}`}
+            value={`${orDash(metrics.beta, ratio)} / ${orDash(metrics.correlation, ratio)}`}
+            definition={metrics.definitions?.beta}
+          />
+          <Metric label="Up-market capture" value={orDash(metrics.up_market_capture, capture)} />
+          <Metric
+            label="Down-market capture"
+            value={orDash(metrics.down_market_capture, capture)}
+            positive={isNumber(metrics.down_market_capture) ? metrics.down_market_capture < 100 : undefined}
+          />
+          {isNumber(metrics.alpha) ? (
+            <Metric label="Alpha" value={signedReturn(metrics.alpha)} positive={metrics.alpha >= 0} definition={metrics.definitions?.alpha} />
+          ) : null}
+          <Metric
+            label={returnAboveLabel(currentOption.symbol, series.length)}
+            value={orDash(metrics.annualized_excess_return, signedReturn)}
+            positive={isNumber(metrics.annualized_excess_return) ? metrics.annualized_excess_return >= 0 : undefined}
+            definition={returnAboveDefinition(currentOption.symbol, series.length)}
           />
           <Metric
             label="Information ratio"
-            value={ratio(metrics.information_ratio)}
-            definition={`Alpha divided by tracking error against ${currentOption.symbol}; both scaled to a year of 252 sessions from daily returns.`}
+            value={orDash(metrics.information_ratio, ratio)}
+            definition={`Return above ${currentOption.symbol} divided by tracking error against ${currentOption.symbol}; both scaled to a year of 252 sessions from daily returns.`}
           />
+        </div>
+        {reasons.length > 0 ? (
+          <p data-testid="benchmark-unknown" className="mt-2 text-xs text-muted-foreground">{reasons.join(" ")}</p>
+        ) : null}
         </div>
       ) : null}
 
@@ -318,11 +344,9 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
                   The comparison isn't ready yet: the run's daily values are still being saved.
                 </p>
                 <p className="mt-1 max-w-md text-xs">
-                  {query.isFetching ? "Checking again…" : "Retry in a moment."} ({query.data?.error})
+                  {query.isFetching ? "Checking again…" : "Try again in a moment."} ({query.data?.error})
                 </p>
-                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void query.refetch()}>
-                  Retry
-                </Button>
+                <TryAgainButton className="mt-2" onClick={() => void query.refetch()} retrying={query.isFetching} />
               </>
             ) : (
               <>
@@ -379,17 +403,20 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
 }
 
 /**
- * Alpha here is the average daily return above the benchmark times 252 sessions (#550): marked as
- * annualised, and with the sessions it was scaled from when the run is shorter than a year of them.
+ * The average daily return above the benchmark times 252 sessions (#550): marked as annualised,
+ * and with the sessions it was scaled from when the run is shorter than a year of them. It is
+ * not alpha, which also takes out beta and the risk-free rate (#1379).
  */
-export function annualisedAlphaLabel(sessions: number): string {
-  return sessions > 0 && sessions < 252 ? `Alpha (annualised from ${sessions} sessions)` : "Alpha (annualised)";
+export function returnAboveLabel(benchmark: string, sessions: number): string {
+  return sessions > 0 && sessions < 252
+    ? `Return above ${benchmark} (annualised from ${sessions} sessions)`
+    : `Return above ${benchmark} (annualised)`;
 }
 
-export function annualisedAlphaDefinition(benchmark: string, sessions: number): string {
-  const base = `Average daily return above ${benchmark}, multiplied by 252 sessions to a yearly rate.`;
+export function returnAboveDefinition(benchmark: string, sessions: number): string {
+  const base = `Average daily return above ${benchmark}, multiplied by 252 sessions to a yearly rate. It is not adjusted for beta or the risk-free rate, so it is not alpha.`;
   return sessions > 0 && sessions < 252
-    ? `${base} Scaled up from ${sessions} sessions, so on a short run it is large and unstable.`
+    ? `${base} It is scaled up from ${sessions} sessions, so it can be large and unstable.`
     : base;
 }
 
@@ -404,8 +431,9 @@ function Metric({
   positive?: boolean;
   definition?: string;
 }) {
+  const hover = definition ? `${label}. ${definition}` : label;
   return (
-    <div className="min-w-0 rounded-md border border-border/70 bg-card px-2.5 py-2" title={definition ? `${label}. ${definition}` : label}>
+    <div className="min-w-0 rounded-md border border-border/70 bg-card px-2.5 py-2" title={hover}>
       <div className="text-[10px] leading-tight text-muted-foreground">{label}</div>
       <div className={`mt-1 font-mono text-xs font-semibold tabular-nums ${positive === undefined ? "text-foreground" : positive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
         {value}

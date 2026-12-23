@@ -287,7 +287,7 @@ export const ConditionChartRefusedTimeLimit = () => (
 export const ConditionChartRefusedMemoryLimit = () => (
   <Editor rows={ROWS} charts={{ sessions: 252, status: { kind: "refused", code: "query_memory_limit" } }} />
 );
-/** The charts couldn't load: Retry. */
+/** The charts couldn't load: Try again. */
 export const ConditionChartFailed = () => <Editor rows={ROWS} charts={{ sessions: 252, status: { kind: "failed" } }} />;
 /** The page's date outside the period. */
 export const ConditionChartDateOutsidePeriod = () => (

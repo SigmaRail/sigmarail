@@ -6,7 +6,7 @@
 The words SigmaRail uses for strategies, backtests and paper trading. Studio's Learn panel
 and SigmaRail MCP serve the same definitions.
 
-[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsized](#unsized) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate)
+[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Beginning from a screen](#beginning_from_screen) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Reading a strategy](#reading_a_strategy) · [Ready to run](#ready_to_run) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsaved draft](#unsaved_draft) · [Unsized](#unsized) · [Ways to begin](#beginning) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate) · [Working example](#working_example)
 
 <a id="drawdown"></a>
 
@@ -129,6 +129,20 @@ A candidate not added: max_positions reached, a group full, or an earlier candid
 In a rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups or exits would have applied.
 
 **See also:** [Stopped by](#stopped_by), [Priority](#priority)
+
+<a id="beginning_from_screen"></a>
+
+## Beginning from a screen
+
+The strategy takes a copy of your screen. Its filters, sort order and limit become the Universe query, unchanged. From then on the two are separate: changing one doesn't change the other.
+
+Studio adds two things, and you can change or delete both: a rule that sells a stock when it leaves the Universe or its RS rating falls below 70, and an order to buy in, highest RS rating first. The rule needs the RS rating, so Studio adds that column if your screen doesn't have it. If it can't, the draft gets neither, and Studio tells you to write a rule that sells.
+
+While you keep that rule, your screen decides sales as well as purchases.
+
+**Example:** Your screen keeps 50 stocks. One you hold slips from 48th to 51st. It has left the Universe, so the rule sells it, even with an RS rating of 92.
+
+**See also:** [Ways to begin](#beginning), [Ready to run](#ready_to_run), [Universe member](#universe_member), [Candidate](#candidate)
 
 <a id="candidate"></a>
 
@@ -425,6 +439,32 @@ The price as traded that day, before any later split or dividend adjustment, suc
 
 **See also:** [Adjusted price](#adjusted_price), [Stop](#stop)
 
+<a id="reading_a_strategy"></a>
+
+## Reading a strategy
+
+Each card is one slot, in the order a stock goes through them. Universe starts with its query, which finds the stocks. Every other line is one rule. The part from “when” to the colon is the condition, and the part after the colon is what the rule does if the condition is true. “when true” means always.
+- **parameter** marks a setting: a named value, shown in brackets after its name.
+- **definition** marks a formula with a name. Press it to read the formula.
+
+An example's page shows its query and rules, not its limits. Its card says what it buys first and when it trades. Open a copy to see every setting.
+
+**Example:** “when not (Position open) and not (Order working): target a weight of 0.95 / parameter max_names (10)” is a buying rule. For a stock that reaches Portfolio, if you don't hold it and no order for it is waiting, aim to put 9.5% of equity in it.
+
+**See also:** [Slot](#slot), [Rule](#rule), [Parameter](#param), [Definition](#def)
+
+<a id="ready_to_run"></a>
+
+## Ready to run
+
+A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty.
+
+No problems means the strategy can start, not that it does what you want. Check doesn't tell you that no rule sells, or that no rule buys. A run can also stop partway, when no Execution rule matches an order the strategy wants to place.
+
+**Example:** A draft begun from a screen already has one Portfolio rule, the one that sells. Write everything else but forget the rule that says how much to buy, and Check finds no problems. The backtest then buys nothing.
+
+**See also:** [Saving a strategy](#save_strategy), [Running a backtest](#run_backtest), [When no rule matches](#no_match), [Allocation](#allocation)
+
 <a id="revision"></a>
 
 ## Revision
@@ -663,6 +703,18 @@ A value that isn't there: missing data, a stop not yet set, a division by zero. 
 
 **See also:** [Condition](#condition), [Test](#test)
 
+<a id="unsaved_draft"></a>
+
+## Unsaved draft
+
+Studio keeps one strategy that has never been saved, in this browser only. **Continue** opens it again.
+
+If beginning another strategy would replace it, Studio asks first. **Keep my draft** leaves it as it is. Discarding it can't be undone. When you begin from a screen there is a third choice: put the screen in the draft, which replaces its Universe query and nothing else.
+
+To be sure of keeping a strategy, save it. It doesn't have to be finished.
+
+**See also:** [Saving a strategy](#save_strategy), [Ways to begin](#beginning)
+
 <a id="unsized"></a>
 
 ## Unsized
@@ -670,6 +722,21 @@ A value that isn't there: missing data, a stop not yet set, a division by zero. 
 A weight target the runtime couldn't turn into shares because the stock had no price on the data date, so no order was placed. Exits and share targets are still placed; the report counts unsized orders as data gaps.
 
 **See also:** [Target](#target), [Raw price](#raw_price)
+
+<a id="beginning"></a>
+
+## Ways to begin
+
+The three ways to begin a strategy differ in how much is already written:
+- **A working example** has every rule and limit written. The choices are someone else's, so check that you can explain each one.
+- **One of your screens** becomes the Universe query. The draft usually also gets a rule that sells and an order to buy in. You still write which of the screen's stocks to keep, when to buy, how much, the limits, and how to place the orders.
+- **Blank** has a Universe query with no filter, and no rules. You write the rest, including a rule that sells.
+
+Whichever you choose, you can change all of it later.
+
+**Example:** “Liquid relative-strength leaders” buys only stocks with an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own.
+
+**See also:** [Working example](#working_example), [Beginning from a screen](#beginning_from_screen), [Ready to run](#ready_to_run), [Strategy](#strategy)
 
 <a id="backtest"></a>
 
@@ -724,3 +791,15 @@ The share of closing sales that made money after fees, as LEAN counts them: each
 **Example:** In the example's run, 3 of 5 closing sales made money after fees (RGC's first sale, RBLX and AEVA): a win rate of 60%.
 
 **See also:** [Trade](#trade), [Setup trade](#setup_trade), [Total return](#total_return)
+
+<a id="working_example"></a>
+
+## Working example
+
+A complete strategy to read, copy and backtest. **Copy and edit** asks for a name, then opens an unsaved copy with the same rules and settings. The example itself never changes, so you can copy it again.
+
+An example shows how a strategy is written. It is not evidence that its rules make money. Judge your copy by its own backtest, with realistic costs and over years that include a falling market.
+
+**Example:** “SPY buy and hold” is complete and passes Check, yet no rule in it sells. If SPY halves, the strategy still holds it.
+
+**See also:** [Reading a strategy](#reading_a_strategy), [Ways to begin](#beginning), [What a backtest is](#backtest)

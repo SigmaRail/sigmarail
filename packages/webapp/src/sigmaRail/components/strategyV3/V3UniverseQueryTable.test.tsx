@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchBacktestRuns } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { parseExpression, printExpression } from "../../api/expressionText";
@@ -169,7 +169,7 @@ describe("funnel counts on each query condition (#833)", () => {
   test("a failed count says so with retry and hides the numbers", async () => {
     jest.mocked(fetchUniverseFunnel).mockRejectedValueOnce(new Error("The funnel scan ran past its 30-second limit."));
     renderPage();
-    const retry = await screen.findByRole("button", { name: "Couldn’t count; retry" });
+    const retry = await screen.findByRole("button", { name: "Try again" });
     expect(screen.queryByTestId("query-condition-counts")).toBeNull();
     fireEvent.click(retry);
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left"));
@@ -222,6 +222,22 @@ describe("funnel counts on each query condition (#833)", () => {
   test("there is no Combine control on the page (#1091)", () => {
     renderPage();
     expect(screen.queryByLabelText("How the conditions combine")).toBeNull();
+  });
+
+  test("a removed condition's Undo stays until another edit: there is no timer", () => {
+    jest.useFakeTimers();
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Remove condition 5" }));
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 5.");
+      fireEvent.click(within(screen.getByTestId("condition-undo")).getByRole("button", { name: "Undo" }));
+      expect(whereItems()).toEqual(docItems);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("another edit disarms a condition's undo (#834 review)", async () => {
@@ -407,6 +423,20 @@ describe("one readable row per condition (#1091)", () => {
     await waitFor(() => expect(screen.getByTestId("query-keep-row")).toHaveTextContent(/^Keep top 50 of 412$/));
     fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
     expect(document.querySelector('[data-path="universe.query.limit"]')).not.toBeNull();
+  });
+
+  test("the Sort by line names only the keys that read something; a key with nothing chosen says nothing", () => {
+    const [rs, ticker] = doc.universe.query!.order_by;
+    const sortedBy = (...keys: unknown[]): V3Document => ({
+      ...doc,
+      universe: { ...doc.universe, query: { ...doc.universe.query!, order_by: keys as never } },
+    });
+    const unpicked = { expr: { type: "ref", ns: null, field: null }, direction: "desc" };
+    const { unmount } = renderPage(sortedBy(unpicked, rs, { expr: null, direction: "asc" }, ticker));
+    expect(screen.getByTestId("query-sort-text").textContent).toBe("Relative strength rating (percentile 0-100), descending · Ticker (text), ascending");
+    unmount();
+    renderPage(sortedBy(unpicked, { expr: { type: "add", left: null, right: null }, direction: "asc" }));
+    expect(screen.getByTestId("query-sort-text").textContent).toBe("none");
   });
 
   test("a filter that is not one all reads as one row with its matched total, and no handle", async () => {

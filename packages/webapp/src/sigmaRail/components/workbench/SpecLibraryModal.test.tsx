@@ -2,14 +2,18 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { fetchBacktestSpecs } from "../../api/backtests";
 import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
+import { HowToBegin } from "../strategyV3/HowToBegin";
+import { V3NameInput } from "../strategyV3/V3NameInput";
 import { SpecLibraryModal } from "./SpecLibraryModal";
 
 import { ApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
-jest.mock("../../api/backtests", () => ({ fetchBacktestSpecs: jest.fn(), fetchBacktestSpecDetail: jest.fn() }));
+jest.mock("../../api/backtests", () => ({ fetchBacktestSpecs: jest.fn(), fetchBacktestSpecDetail: jest.fn(), saveBacktestSpec: jest.fn() }));
 jest.mock("../../api/strategy", () => ({ fetchCatalogTemplates: jest.fn() }));
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
 
@@ -31,16 +35,16 @@ const LEGACY: BacktestSpecSummary = {
 
 function renderLibrary() {
   const onSelectSpec = jest.fn();
-  const onDuplicateSpec = jest.fn();
+  const onCopied = jest.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <SpecLibraryModal isOpen onClose={() => undefined} onSelectSpec={onSelectSpec} onDuplicateSpec={onDuplicateSpec} />
+        <SpecLibraryModal isOpen onClose={() => undefined} onSelectSpec={onSelectSpec} onCopied={onCopied} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onSelectSpec, onDuplicateSpec };
+  return { onSelectSpec, onCopied };
 }
 
 function openFilters() {
@@ -65,6 +69,14 @@ describe("SpecLibraryModal (issue #419)", () => {
     expect(await screen.findByText("Breakout leaders")).toBeTruthy();
   });
 
+  it("has one close button, the dialog's own (#1402)", async () => {
+    specs.mockResolvedValue([V3]);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    const closers = screen.getAllByRole("button", { name: /close/i });
+    expect(closers.map((button) => button.textContent)).toEqual(["Close"]);
+  });
+
   it("opens on version 3 only", async () => {
     specs.mockResolvedValue([V3, LEGACY]);
     renderLibrary();
@@ -74,7 +86,7 @@ describe("SpecLibraryModal (issue #419)", () => {
 
   it("blocks opening and copying a legacy row and says why", async () => {
     specs.mockResolvedValue([V3, LEGACY]);
-    const { onSelectSpec, onDuplicateSpec } = renderLibrary();
+    const { onSelectSpec, onCopied } = renderLibrary();
     await screen.findByText("Breakout leaders");
     const menu = openFilters();
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
@@ -89,7 +101,8 @@ describe("SpecLibraryModal (issue #419)", () => {
     fireEvent.click(open);
     fireEvent.click(copy);
     expect(onSelectSpec).not.toHaveBeenCalled();
-    expect(onDuplicateSpec).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Name your copy" })).toBeNull();
+    expect(onCopied).not.toHaveBeenCalled();
 
     const v3Row = screen.getByRole("generic", { name: "Breakout leaders" });
     expect(within(v3Row).queryByTestId("legacy-reason")).toBeNull();
@@ -97,13 +110,13 @@ describe("SpecLibraryModal (issue #419)", () => {
     expect(onSelectSpec).toHaveBeenCalledWith(V3);
   });
 
-  it("shows a failed list as an error with Retry, never as an empty library", async () => {
+  it("shows a failed list as an error with Try again, never as an empty library", async () => {
     specs.mockRejectedValueOnce(new ApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce([V3]);
     renderLibrary();
     const alert = await screen.findByTestId("library-error");
-    expect(alert).toHaveTextContent(/^Couldn't load your saved strategies\. The server took too long to answer\.Retry$/);
+    expect(alert).toHaveTextContent(/^Couldn't load your saved strategies\. The server took too long to answer\.Try again$/);
     expect(screen.queryByText(/No strategies/)).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Breakout leaders")).toBeTruthy();
     expect(screen.queryByTestId("library-error")).toBeNull();
   });
@@ -195,6 +208,13 @@ describe("SpecLibraryModal cards (issue #471)", () => {
     // The one id badge (#1004): the full id in its hover and on copy.
     expect(within(dialog).getByTestId("id-badge-strategy")).toHaveAttribute("title", `Strategy id: ${LONG_V3.ir_id}`);
     expect(within(dialog).queryByRole("button", { name: /SQL/ })).toBeNull();
+    // The saved document beside its copy button is one cut-off line, and the badge shrinks to the
+    // dialog's width instead of running past its side (#1402).
+    const shown = within(dialog).getByText(JSON.stringify(EXAMPLE));
+    expect(shown).toHaveClass("min-w-0", "truncate");
+    expect(shown.parentElement).toHaveClass("min-w-0", "max-w-full");
+    expect(within(dialog).getByRole("button", { name: "Copy ID to clipboard" })).toHaveClass("shrink-0");
+    expect(within(dialog).getByRole("button", { name: "Open this strategy" })).toHaveClass("shrink-0");
   });
 
   it("describes a legacy card in plain words and offers no runtime-class filter", async () => {
@@ -261,5 +281,95 @@ describe("SpecLibraryModal cards (issue #471)", () => {
     renderLibrary();
     await screen.findByTestId("library-error");
     expect(screen.queryByTestId("library-count")).toBeNull();
+  });
+});
+
+describe("where focus goes when the library closes (#1402)", () => {
+  const nothing = () => undefined;
+
+  function Host({ editor = false, losesOpener = false }: { editor?: boolean; losesOpener?: boolean }) {
+    const [open, setOpen] = useState(false);
+    const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    const opener = (
+      <button type="button" onClick={() => setOpen(true)}>
+        Strategy library
+      </button>
+    );
+    return (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          {losesOpener && open ? null : opener}
+          {editor ? (
+            <V3NameInput data-focus-home="page" aria-label="Name of this strategy" value="Mine" onCommit={nothing} />
+          ) : (
+            <HowToBegin
+              examples={{ state: "ready", examples: [] }}
+              draft={null}
+              onContinue={nothing}
+              onOpenSaved={() => setOpen(true)}
+              onRead={nothing}
+              onCopy={nothing}
+              onChooseScreen={nothing}
+              onStartBlank={nothing}
+            />
+          )}
+          <SpecLibraryModal isOpen={open} onClose={() => setOpen(false)} onSelectSpec={nothing} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+
+  beforeEach(() => {
+    specs.mockReset().mockResolvedValue([V3]);
+    catalog.mockReset().mockResolvedValue([]);
+  });
+
+  const close = async (how: string) => {
+    if (how === "Escape") await userEvent.keyboard("{Escape}");
+    else await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+
+  it.each([
+    ["Escape", "Open a saved strategy", false],
+    ["×", "Open a saved strategy", false],
+    ["Escape", "Strategy library", true],
+    ["×", "Strategy library", true],
+  ])("%s returns it to %s, which opened it", async (how, name, editor) => {
+    render(<Host editor={editor} />);
+    const opener = screen.getByRole("button", { name });
+    opener.focus();
+    await userEvent.keyboard("{Enter}");
+    await screen.findByText("Breakout leaders");
+    await close(how);
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it.each([
+    ["the page's heading", false],
+    ["the strategy's name in the editor", true],
+  ])("with the button that opened it gone, %s has it", async (_place, editor) => {
+    // The button leaves while the library is open, and a new one takes its place when it closes.
+    render(<Host editor={editor} losesOpener />);
+    await userEvent.click(screen.getByRole("button", { name: "Strategy library" }));
+    await screen.findByText("Breakout leaders");
+    await close("Escape");
+    const place = editor
+      ? screen.getByRole("textbox", { name: "Name of this strategy" })
+      : screen.getByRole("heading", { name: "How do you want to begin?" });
+    await waitFor(() => expect(place).toHaveFocus());
+  });
+
+  it("closing a strategy's Details returns it to that card's Details", async () => {
+    specs.mockResolvedValue([{ ...V3, algorithm_json: "{}" }]);
+    render(<Host />);
+    await userEvent.click(screen.getByRole("button", { name: "Open a saved strategy" }));
+    const details = await screen.findByRole("button", { name: "Details" });
+    await userEvent.click(details);
+    await screen.findByRole("button", { name: "Open this strategy" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Open this strategy" })).toBeNull());
+    expect(screen.getByText("Breakout leaders")).toBeVisible();
+    await waitFor(() => expect(details).toHaveFocus());
   });
 });

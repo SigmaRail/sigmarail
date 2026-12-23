@@ -4,7 +4,7 @@ This directory contains the configuration for the Apollo MCP Server, which expos
 
 ## Overview
 
-The MCP Server acts as a bridge between AI models (OpenAI, Claude, etc.) and your GraphQL API, allowing AI assistants to query your business data in a secure, tenant-scoped manner.
+This server is SigmaRail MCP. It connects AI agents (OpenAI, Claude, etc.) to SigmaRail's GraphQL API, so they can research stocks and write, backtest, and review strategies in the user's own workspace. Access is authenticated and scoped to the user's tenant.
 
 ## Directory Structure
 

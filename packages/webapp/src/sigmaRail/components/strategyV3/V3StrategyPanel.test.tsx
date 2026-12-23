@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import {
@@ -57,18 +57,18 @@ const validate = validateV3Document as jest.Mock;
 
 const SAVED = { ir_id: "strat-1", title: example.name, schema_status: "v3", spec: example, ir_content_hash: "h1" };
 
-function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null, entry = "/") {
+function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null, entry = "/", host = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onNavigateStrategy = jest.fn();
-  const onStartFromExample = jest.fn();
+  const onNewStrategy = jest.fn();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} onStartFromExample={onStartFromExample} />
+        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} onNewStrategy={host ? onNewStrategy : undefined} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onNavigateStrategy, onStartFromExample };
+  return { onNavigateStrategy, onNewStrategy };
 }
 
 const nameInput = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
@@ -104,7 +104,7 @@ describe("V3StrategyPanel: opening Strategies (#715 C1)", () => {
     expect(screen.getByText("Draft")).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
     expect(readLastStrategy()).toBeNull();
-    // Untouched, it keeps no draft, so a later New blank strategy offers nothing to restore.
+    // Untouched, it keeps no draft, so a later blank strategy offers nothing to restore.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 50));
     });
@@ -165,7 +165,9 @@ describe("V3StrategyPanel drafts (issue #419)", () => {
     });
     renderPanel();
     const offer = await screen.findByTestId("draft-offer");
-    expect(offer.textContent).toMatch(/Before the reload/);
+    expect(offer.querySelector("span")!.textContent).toBe(
+      `You have unsaved changes to “Before the reload” from ${formatTime("2026-12-07T10:00:00Z")}. Restore or discard them to go on editing.`,
+    );
     // The offered draft is not overwritten while the author decides.
     expect(readDraft(null)?.doc.name).toBe("Before the reload");
     fireEvent.click(within(offer).getByRole("button", { name: "Restore" }));
@@ -431,18 +433,34 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeTruthy();
     expect(within(header()).getByRole("button", { name: "Save" })).toBeTruthy();
     const start = screen.getByTestId("strategy-start-actions");
-    expect(within(start).getByRole("button", { name: "New blank strategy" })).toBeTruthy();
+    expect(within(start).getByRole("button", { name: "New strategy" })).toBeTruthy();
+    expect(within(start).getAllByRole("button").map((button) => button.textContent)).toEqual(["New strategy", "Strategy library"]);
     expect(within(start).getByRole("button", { name: "Strategy library" })).toBeTruthy();
     noRerun();
   });
 
-  it("starts a blank strategy or the worked example from the visible buttons (#867)", async () => {
-    const { onNavigateStrategy, onStartFromExample } = renderPanel("strat-1");
+  it("New strategy hands the choice to the host, with nothing unsaved to carry from a saved strategy (#431)", async () => {
+    const { onNavigateStrategy, onNewStrategy } = renderPanel("strat-1");
     await nameInput();
-    const start = screen.getByTestId("strategy-start-actions");
-    fireEvent.click(within(start).getByRole("button", { name: "Start from the worked example" }));
-    expect(onStartFromExample).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(start).getByRole("button", { name: "New blank strategy" }));
+    fireEvent.click(within(screen.getByTestId("strategy-start-actions")).getByRole("button", { name: "New strategy" }));
+    expect(onNewStrategy).toHaveBeenCalledTimes(1);
+    expect(onNewStrategy).toHaveBeenCalledWith(null);
+    expect(onNavigateStrategy).not.toHaveBeenCalled();
+  });
+
+  it("New strategy stores a never-saved draft's edits at once, letters just typed included (#431)", async () => {
+    const { onNewStrategy } = renderPanel(null);
+    fireEvent.change(await nameInput(), { target: { value: "Typed just now" } });
+    fireEvent.click(within(screen.getByTestId("strategy-start-actions")).getByRole("button", { name: "New strategy" }));
+    // Stored, the draft is read from the browser by the host: nothing more is handed over.
+    expect(onNewStrategy).toHaveBeenCalledWith(null);
+    expect(readDraft(null)?.doc.name).toBe("Typed just now");
+  });
+
+  it("without a host to ask, New strategy starts a blank strategy", async () => {
+    const { onNavigateStrategy } = renderPanel("strat-1", null, "/", false);
+    await nameInput();
+    fireEvent.click(within(screen.getByTestId("strategy-start-actions")).getByRole("button", { name: "New strategy" }));
     expect(onNavigateStrategy).toHaveBeenCalledWith(null);
   });
 
@@ -730,35 +748,44 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     expect(await screen.findByTestId("strategy-opening")).toHaveTextContent(/^Loading this strategy…$/);
   });
 
-  it("shows a failed authoring request with Retry", async () => {
+  it("shows a failed authoring request with Try again", async () => {
     loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
     renderPanel();
     const alert = await screen.findByTestId("authoring-error");
-    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Retry$/);
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Try again$/);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByTestId("authoring-error")).toBeNull());
     expect(screen.getByRole("tab", { name: /Universe/ })).toBeTruthy();
   });
 
-  it("shows a failed strategy load with Retry instead of an empty page", async () => {
+  it("shows a failed strategy load with Try again instead of an empty page", async () => {
     detail.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(SAVED);
     renderPanel("strat-1");
     const alert = await screen.findByTestId("strategy-load-error");
-    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Retry$/);
+    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Try again$/);
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect((await nameInput()).value).toBe(example.name);
     expect(screen.queryByTestId("strategy-load-error")).toBeNull();
   });
 
-  it("shows a failed check with Retry", async () => {
+  it("says beside Run backtest, and on it, why a saved strategy whose check failed can't run", async () => {
+    validate.mockRejectedValue(new Error("Request failed 502: bad gateway"));
+    renderPanel("strat-1");
+    await screen.findByTestId("strategy-check-error");
+    const reason = "The strategy couldn't be checked, so it can't run yet. Press Try again.";
+    expect(screen.getByTestId("run-blocked-reason").textContent).toBe(reason);
+    expect(screen.getByRole("button", { name: "Run backtest" })).toHaveAttribute("title", reason);
+  });
+
+  it("shows a failed check with Try again", async () => {
     validate.mockRejectedValueOnce(new Error("Request failed 502: bad gateway")).mockResolvedValue({ valid: true, diagnostics: [] });
     renderPanel();
     const alert = await screen.findByTestId("strategy-check-error");
     expect(alert).toHaveTextContent(/^Couldn't check the strategy\. /);
     expect(alert).toHaveAttribute("data-state", "failed");
     expect(screen.getByTestId("strategy-status").textContent).toBe("Check failed");
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable once saved"));
     expect(screen.queryByTestId("strategy-check-error")).toBeNull();
   });
@@ -837,7 +864,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
     const asked = await question();
-    expect(asked.textContent).toContain('"My draft" isn\'t saved. You can put the screen "High Relative Strength" in its Universe');
+    expect(asked.textContent).toContain('“My draft” isn\'t saved. You can put the screen “High Relative Strength” in its Universe');
     expect(screen.queryByTestId("screen-handoff-choice")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
     fireEvent.click(within(asked).getByRole("button", { name: "Use the screen in this draft" }));
@@ -880,6 +907,50 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
   });
 
+  describe("closing the notice (#1402)", () => {
+    const CLOSE = "Close this message";
+    const tabTexts = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
+
+    it("hides that message only, leaves the tabs as they were, and focuses the tab on show", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      expect(screen.getByTestId("remote-notice").textContent).toMatch(/^New draft from the screen “High Relative Strength”/);
+      const before = tabTexts();
+      await userEvent.click(screen.getByRole("tab", { name: /Alpha/ }));
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      expect(screen.queryByRole("button", { name: CLOSE })).toBeNull();
+      expect(screen.getByRole("tab", { name: /Alpha/ })).toHaveFocus();
+      expect(tabTexts()).toEqual(before);
+      await userEvent.click(screen.getByRole("tab", { name: /Portfolio/ }));
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+    });
+
+    it("doesn't come back on a reload, and a later message shows as usual", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      await waitFor(() => expect(readDraft(null)?.doc.name).toBe("High Relative Strength"), { timeout: DRAFT_WRITE_MS + 1_000 });
+      cleanup();
+      renderPanel();
+      const offer = await screen.findByTestId("draft-offer");
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      await userEvent.click(within(offer).getByRole("button", { name: "Restore" }));
+      expect(screen.getByTestId("remote-notice").textContent).toMatch(/^Restored your unsaved changes from \d/);
+      expect(screen.getByRole("button", { name: CLOSE })).toBeTruthy();
+    });
+
+    it("another draft from a screen shows its own notice", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      cleanup();
+      window.localStorage.clear();
+      renderWithScreen({ ...HIGH_RS, id: 2, name: "Second screen" });
+      await waitFor(() => expect(screen.getByTestId("remote-notice").textContent).toMatch(/^New draft from the screen “Second screen”/));
+    });
+  });
+
   it("can start a new draft from the screen instead", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
@@ -900,6 +971,106 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     const body = await savedQuery();
     expect(body.title).toBe(name);
     expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
+  });
+
+  describe("a new draft whose order to buy in names dollar volume waits for its served title (#431)", () => {
+    const LIQUID: ScreenHandoff = {
+      id: 2,
+      name: "High Relative Strength",
+      query: { ...HIGH_RS_QUERY, fields: { ...HIGH_RS_QUERY.fields, adv20_dollar: row("adv20_dollar") } } as never,
+      draft: "discard",
+    };
+    const NOTICE =
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. New stocks are bought in order of RS rating, then “Average daily dollar volume, 20 sessions (USD)”, highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).";
+    const storeMyDraft = () =>
+      writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    it("makes nothing and discards nothing until the titles load, then says the whole order", async () => {
+      let served: (value: unknown) => void = () => undefined;
+      loadAuthoring.mockReturnValue(new Promise((resolve) => (served = resolve)));
+      storeMyDraft();
+      const { onScreenHandoffDone } = renderWithScreen(LIQUID);
+      await settle();
+      expect(readDraft(null)?.doc.name).toBe("My draft");
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      expect(onScreenHandoffDone).not.toHaveBeenCalled();
+      await act(async () => served(authoring));
+      await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
+      expect(screen.getByTestId("remote-notice").textContent).toBe(NOTICE);
+      expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
+    });
+
+    it("a failed load shows the editor's error and makes no draft; Try again then makes it", async () => {
+      loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
+      storeMyDraft();
+      const { onScreenHandoffDone } = renderWithScreen(LIQUID);
+      const alert = await screen.findByTestId("authoring-error");
+      expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Try again$/);
+      await settle();
+      expect(readDraft(null)?.doc.name).toBe("My draft");
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      expect(onScreenHandoffDone).not.toHaveBeenCalled();
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+      await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
+      expect(screen.getByTestId("remote-notice").textContent).toBe(NOTICE);
+      expect(screen.queryByTestId("authoring-error")).toBeNull();
+    });
+
+    function Host({ onDone }: { onDone: () => void }) {
+      const [route, setRoute] = useState<string | null>(null);
+      const [handoff, setHandoff] = useState<ScreenHandoff | null>(LIQUID);
+      return (
+        <>
+          <button type="button" onClick={() => setRoute("strat-1")}>
+            Open a strategy
+          </button>
+          <V3StrategyPanel
+            routeStrategyIrId={route}
+            onNavigateStrategy={setRoute}
+            screenHandoff={handoff}
+            onScreenHandoffDone={() => {
+              setHandoff(null);
+              onDone();
+            }}
+          />
+        </>
+      );
+    }
+
+    it("opening a strategy during the wait drops the screen and the answer to discard", async () => {
+      let served: (value: unknown) => void = () => undefined;
+      loadAuthoring.mockReturnValue(new Promise((resolve) => (served = resolve)));
+      storeMyDraft();
+      const onDone = jest.fn();
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <Host onDone={onDone} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      await settle();
+      expect(onDone).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Open a strategy"));
+      await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+      await act(async () => served(authoring));
+      await waitFor(async () => expect((await nameInput()).value).toBe(example.name));
+      await settle();
+      expect(readDraft(null)?.doc.name).toBe("My draft");
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+    });
+
+    it("leaving Strategies during the wait drops the screen, so coming back can't discard unasked", async () => {
+      loadAuthoring.mockReturnValue(new Promise(() => undefined));
+      storeMyDraft();
+      const { onScreenHandoffDone } = renderWithScreen(LIQUID);
+      await settle();
+      expect(onScreenHandoffDone).not.toHaveBeenCalled();
+      cleanup();
+      expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
+      expect(readDraft(null)?.doc.name).toBe("My draft");
+    });
   });
 
   describe("sent while a saved strategy with unsaved edits is open (#1359)", () => {
@@ -940,7 +1111,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       const choice = await screen.findByTestId("screen-handoff-choice");
       expect(screen.queryByRole("alertdialog")).toBeNull();
       fireEvent.click(within(choice).getByRole("button", { name: "Start a new draft" }));
-      expect((await question()).textContent).toContain('"My draft" isn\'t saved.');
+      expect((await question()).textContent).toContain('“My draft” isn\'t saved.');
       return onDone;
     }
 
