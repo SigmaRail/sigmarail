@@ -1,10 +1,11 @@
 import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
-import { DescribedText, useExprView } from "./V3ExprView";
+import { DescribedText, definitionsRead, useExprView } from "./V3ExprView";
+import { isStartingSellRule, STARTING_RULE_WORDS } from "./startingRule";
 import { actionName, servedLabel } from "../../lib/servedTitle";
 import { ServedNameText } from "../ServedNameText";
 import { actionValue, exprValue } from "./v3LearnValues";
@@ -43,6 +44,58 @@ export type V3RuleListEditorProps = {
   /** Item keys another author changed; their rule cards are highlighted. */
   highlighted?: ReadonlySet<string>;
 };
+
+const NOTE_SHOWN = "sigmarail.starting-rule-note-shown";
+/** Whether the note had been shown in this browser before this page was opened; read once. */
+let noteShownBefore: boolean | null = null;
+/** For tests: read the browser's record again. */
+export function forgetStartingRuleNote(): void {
+  noteShownBefore = null;
+}
+function startingRuleNoteShownBefore(): boolean {
+  if (noteShownBefore === null) {
+    try {
+      noteShownBefore = window.localStorage.getItem(NOTE_SHOWN) !== null;
+      window.localStorage.setItem(NOTE_SHOWN, "1");
+    } catch {
+      noteShownBefore = false;
+    }
+  }
+  return noteShownBefore;
+}
+
+/**
+ * The starting sell rule in the words agreed for it (#431), while it still does what it was
+ * written to do. That it is a starting rule is said beside it the first time, on every visit to
+ * the rule until the page is reloaded; after that it waits behind the question mark.
+ */
+function StartingRuleSentence() {
+  const [open, setOpen] = useState(() => !startingRuleNoteShownBefore());
+  const [asked] = useState(open);
+  return (
+    <div className="space-y-1 text-[12px]">
+      <p className="text-ink">
+        <span data-testid="rule-description">{STARTING_RULE_WORDS.sentence}</span>
+        {asked ? null : (
+          <button
+            type="button"
+            aria-label="About this starting rule"
+            aria-expanded={open}
+            className="ml-1.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full border border-line px-1 text-[11px] font-semibold text-ink-muted hover:border-accent hover:text-accent"
+            onClick={() => setOpen((was) => !was)}
+          >
+            ?
+          </button>
+        )}
+      </p>
+      {open ? (
+        <p className="text-ink-muted" data-testid="starting-rule-note">
+          {STARTING_RULE_WORDS.note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 /** Ordered `when → then` rules for one slot (ADR 0005); actions limited to the slot's own. */
 export function V3RuleListEditor({
@@ -158,9 +211,11 @@ export function V3RuleListEditor({
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}>Delete</Button>
             </div>
 
-            {description ? (
+            {isStartingSellRule(rule) ? (
+              <StartingRuleSentence />
+            ) : description ? (
               <p className="text-[11px] text-ink-muted" data-testid="rule-description">
-                <DescribedText text={description} />
+                <DescribedText text={description} defs={definitionsRead(rule, exprDescriptions)} />
               </p>
             ) : null}
             {changedElsewhere ? <p className="text-[10px] font-semibold text-accent">Changed by another author</p> : null}
