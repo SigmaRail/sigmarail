@@ -81,6 +81,8 @@ LOADED.membership = LOADED.charts = {
 };
 
 /** Rows with what is drawn around them: two sectors, more rows than one page, and members after the rules. */
+const OTHER_SESSION = "2026-12-09";
+const OTHER_SESSION_COUNT = { as_of: OTHER_SESSION, rows_scanned: 5190, lines: [], matched: 398, limit: null, members: 398 };
 const MANY = Array.from({ length: 30 }, (_, i) => (i ? `T${String(i).padStart(2, "0")}` : "AAA"));
 const metric = (median: number) => ({ count: 2, mean: median, q1: median - 1, median, q3: median + 1 });
 const manyRows = (asOf: string) => ({
@@ -178,8 +180,14 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
       return json({ ir_id: "strat-1", title: leaders.name, schema_status: "v3", spec: leaders, ir_content_hash: "h1" });
     }
     if (url.includes("/graphql")) {
-      const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { groupBy?: string | null } };
-      if (query.includes("PreviewSigmaRailScreen")) return graphqlAnswer("sigmarailScreenPreview", "count");
+      const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { groupBy?: string | null; asOf?: string } };
+      if (query.includes("PreviewSigmaRailScreen")) {
+        // Another session has its own count.
+        if (variables.asOf === OTHER_SESSION && (answers.count ?? "refused") === "loaded") {
+          return answer("count", json({ data: { sigmarailScreenPreview: OTHER_SESSION_COUNT } }));
+        }
+        return graphqlAnswer("sigmarailScreenPreview", "count");
+      }
       if (query.includes("GetSigmaRailQueryConditionCounts")) {
         return graphqlAnswer("sigmarailQueryConditionCounts", variables.groupBy ? "membership" : "charts");
       }
@@ -455,6 +463,12 @@ async function pass(ms: number) {
     });
   }
 }
+const pickSession = (date: string) => fireEvent.change(screen.getByLabelText("Results date"), { target: { value: date } });
+/** The Screener's date is behind its as-of button. */
+function pickScreenerSession(date: string) {
+  fireEvent.click(screen.getByRole("button", { name: /^Choose as-of date/ }));
+  fireEvent.change(screen.getByLabelText("Enter a date"), { target: { value: date } });
+}
 /** Sets Keep to the top `n`: an edit to what the count depends on. */
 function keep(n: number) {
   fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
@@ -525,7 +539,41 @@ function removeLastKey() {
 }
 
 /** The flows of an empty sort key, the same on Universe and on the Screener (#1402 decisions 2 and 5). */
-function emptySortKeyTests(openPage: () => void, afterRules: Asked[]) {
+function emptySortKeyTests(openPage: () => void, afterRules: Asked[], pick: (date: string) => void) {
+  test("an empty sort key and another session picked: the count of the first session is not shown under the new one", async () => {
+    openPage();
+    await loaded();
+    const counts = () =>
+      jest
+        .mocked(authenticatedFetch)
+        .mock.calls.filter(([, init]) => String(init?.body).includes("PreviewSigmaRailScreen"))
+        .map(([, init]) => (JSON.parse(String(init!.body)) as { variables: { asOf: string } }).variables.asOf);
+    const before = counts().length;
+    expect(tableLine()).toBe("412 matched");
+    fireEvent.click(screen.getByText("+ add sort key"));
+
+    pick(OTHER_SESSION);
+    await pass(1_000);
+    expect(tableLine()).toBe(COUNT_WAITS);
+    expect(placeOf("count").textContent!.startsWith(COUNT_WAITS)).toBe(true);
+    expect(counts().slice(before)).toEqual([]);
+
+    pick(SESSION);
+    await pass(1_000);
+    expect(tableLine()).toBe("412 matched");
+    expect(placeOf("count").textContent).toContain("5,210 scanned");
+    expect(counts().slice(before)).toEqual([]);
+
+    pick(OTHER_SESSION);
+    await pass(1_000);
+    expect(tableLine()).toBe(COUNT_WAITS);
+    removeLastKey();
+    await pass(1_000);
+    expect(tableLine()).toBe("398 matched");
+    expect(placeOf("count").textContent).toContain("5,190 scanned");
+    expect(counts().slice(before)).toEqual([OTHER_SESSION]);
+  });
+
   test("an empty sort key: its message under Sort by, each place's sentence, no request, and all back once it is removed", async () => {
     openPage();
     await loaded();
@@ -621,7 +669,6 @@ const around = () => ({
   more: screen.queryByRole("button", { name: /^Show more/ })?.textContent ?? null,
   tickers: MANY.filter((ticker) => screen.queryAllByText(ticker).length).length,
 });
-const pickSession = (date: string) => fireEvent.change(screen.getByLabelText("Results date"), { target: { value: date } });
 const removeCondition = () => fireEvent.click(screen.getByRole("button", { name: "Remove condition 2" }));
 
 describe("while the rows wait, nothing drawn from the last rows shows as current (#1409)", () => {
@@ -691,15 +738,14 @@ describe("while the rows wait, nothing drawn from the last rows shows as current
 
     fireEvent.click(screen.getByText("+ add sort key"));
     expect(around()).toEqual({ ...GONE, heading: "Query rows on 10 Dec 2026" });
-    fireEvent.click(screen.getByRole("button", { name: /^Choose as-of date/ }));
-    fireEvent.change(screen.getByLabelText("Enter a date"), { target: { value: "2026-12-09" } });
+    pickScreenerSession("2026-12-09");
     await pass(1_000);
     expect(around()).toEqual({ ...GONE, heading: "Query rows on 9 Dec 2026 (picked)" });
   });
 });
 
 describe("an empty sort key on Universe (#1402 decision 5)", () => {
-  emptySortKeyTests(() => open(ALL_LOADED, "empty sort key"), ["after-rules preview"]);
+  emptySortKeyTests(() => open(ALL_LOADED, "empty sort key"), ["after-rules preview"], pickSession);
 });
 
 describe("the Screener follows the same rule (#1402 decision 2)", () => {
@@ -751,5 +797,5 @@ describe("the Screener follows the same rule (#1402 decision 2)", () => {
     expect(screen.queryByTestId("condition-charts-message")).toBeNull();
   });
 
-  emptySortKeyTests(() => openScreener(ALL_LOADED, "empty sort key"), []);
+  emptySortKeyTests(() => openScreener(ALL_LOADED, "empty sort key"), [], pickScreenerSession);
 });

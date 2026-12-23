@@ -26,6 +26,15 @@ export type FunnelTarget = { doc: V3Document; docKey: string; asOf: string };
 type CountedFunnel = UniverseFunnel & { counted: CountedQuery & { asOf: string; key: string } };
 
 /**
+ * Whether a count still holds for what is on screen: made for everything the count depends on
+ * (`liveKey`) and on the session asked for. The one comparison, for the editor's counts and the
+ * table's line alike (#1409).
+ */
+function countHolds(funnel: CountedFunnel | null | undefined, liveKey: string, asOf: string): boolean {
+  return Boolean(funnel) && funnel?.counted.key === liveKey && funnel?.counted.asOf === asOf;
+}
+
+/**
  * `paused`: nothing is asked, whatever the target. A sort key of the query on screen is empty, or
  * the query on screen has moved on from the target, whose count would be thrown away once the target follows.
  */
@@ -218,7 +227,7 @@ export function useUniverseQueryCounts(): QueryCounts | null {
     check: context.check,
     // Everything the count depends on, not only the filter and the limit: a parameter, a definition,
     // the source or another key's field may have changed while a key is empty.
-    holds: Boolean(data) && !otherSession && stamp.key === context.liveKey,
+    holds: countHolds(data, context.liveKey, target.asOf),
   });
   return {
     asOf: target.asOf,
@@ -246,7 +255,7 @@ function useFunnelLine(target: FunnelTarget): { funnel: CountedFunnel | undefine
     asked: !context || countKey(target.doc) === context.liveKey,
     error: query.isError ? query.error : null,
     check: context?.check ?? "none",
-    holds: Boolean(funnel) && funnel?.counted.key === (context ? context.liveKey : countKey(target.doc)),
+    holds: countHolds(funnel, context ? context.liveKey : countKey(target.doc), target.asOf),
   });
   return { funnel, shows };
 }
