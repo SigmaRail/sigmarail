@@ -309,6 +309,18 @@ def test_a_rename_announced_for_a_later_day_is_not_a_rename_yet(world):
     assert set(world.candidates()) == {("A", "B"), ("C", "D")}
 
 
+@needs_local
+def test_an_investor_with_the_same_code_is_not_another_company(world):
+    world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")
+    world.cap("OLD", "2020-06-01")
+    alone = world.candidates()
+    world.listed("NEW", "INVESTOR", table="holdings_investor")
+    assert alone and world.candidates() == alone
+    world.listed("NEW", "Y", table="insiders")
+    assert world.candidates() != alone
+
+
 def _renamed_company(world):
     """OLD became NEW on 2023-05-01; NEW holds the served window; another company took OLD in 2024."""
     world.renames(("2023-05-01", "OLD", "NEW"), ("2023-05-01", "OLD", "NEW"))  # ACTIONS repeats rows

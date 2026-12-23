@@ -63,6 +63,9 @@ EPOCH = date(1970, 1, 1)
 LATE_DAYS = 92
 # TICKERS' first quarter and first price can be later than a company's first stored filing.
 START_MARGIN_YEARS = 2
+# TICKERS' lists of companies and funds, under both of their names. The one left out,
+# holdings_investor, lists investors, whose codes aren't symbols.
+COMPANY_LISTS = "'SEP', 'stocks', 'SFP', 'funds', 'SF1', 'fundamentals', 'insiders'"
 # Renames per statement that names them: they are parameters, of at most 128 KiB each. The
 # plan names none; ClickHouse selects them from ACTIONS.
 RENAMES_PER_BATCH = 200
@@ -277,13 +280,14 @@ ends AS (
 ),
 listed AS (
     SELECT toString(ticker) AS s, toString(permaticker) AS p, min(if(
-        table = 'funds', toDateOrNull(toString(firstpricedate)),
+        `table` IN ('SFP', 'funds'), toDateOrNull(toString(firstpricedate)),
         subtractYears(
             arrayJoin([toDateOrNull(toString(firstpricedate)), toDateOrNull(toString(firstquarter))]),
             {START_MARGIN_YEARS}
         )
     )) AS first
-    FROM (SELECT * FROM tickers FINAL) AS t WHERE ticker != '' AND permaticker != '' GROUP BY s, p
+    FROM (SELECT * FROM tickers FINAL WHERE `table` IN ({COMPANY_LISTS})) AS t
+    WHERE ticker != '' AND permaticker != '' GROUP BY s, p
 ),
 companies AS (
     SELECT s, if(count() = 1, any(l.p), '') AS p, min(coalesce(l.first, {always})) AS start
