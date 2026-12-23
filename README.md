@@ -7,20 +7,20 @@ SigmaRail makes is in open-source code. People and AI agents are equal users. Bo
 on the same screens, strategies, and results, and both can inspect the calculations
 behind them.
 
+The aim is one platform that runs on your own workstation, in the cloud, or scaled up
+to a large cluster, and that takes a strategy from a first idea to live trading.
+
 SigmaRail is built on ClickHouse, a database designed for analyzing large amounts of
 data. ClickHouse is where technical and fundamental data from different sources is
 standardized, and where the mathematics is expressed: the SQL that combines the sources,
 aggregates them, and calculates each indicator.
-
-The aim is one platform that runs on your own workstation, in the cloud, or scaled up
-to a large cluster, and that takes a strategy from a first idea to live trading.
 
 - **Working today:** research, screening, backtesting, and automated trading on a paper
   account, which uses pretend cash. The whole platform runs on a single workstation,
   though setting up Studio on a new machine still takes
   [manual work](#run-the-studio-application).
 - **Still to come:** live trading with real money, and running in the cloud or on a
-  cluster. None of these is built yet.
+  cluster.
 
 ## Study stocks and market conditions over time
 
