@@ -76,14 +76,14 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
     "vcp_triad_coiling": _meta(
         "Volatility Contraction (VCP) Coiling",
         tags=["vcp", "minervini", "coiling"],
-        description="Stocks in Stage 2 whose 5-day range has shrunk to 40% or less of its 90-day range, whose 5-day average volume is 70% or less of its 90-day average, and whose price is within 10% of the 90-day high; relative strength rating at least 70; priced at least $5 (adjusted).",
+        description="Stocks in weekly market stage 2 whose 5-day range has shrunk to 40% or less of its 90-day range, whose 5-day average volume is 70% or less of its 90-day average, and whose price is within 10% of the 90-day high; relative strength rating at least 70; priced at least $5 (adjusted).",
         why="Continuous VCP suite is more selective than consolidation-day counts (~98% pass).",
         how="Sorted by setup quality rating, highest first, then relative strength rating; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "setup_quality_leaders": _meta(
         "Setup Quality Leaders",
         tags=["setup-quality", "leaders", "vcp"],
-        description="Stocks in Stage 2 with a setup quality rating of at least 70 and a relative strength rating of at least 80, priced at least $5 (adjusted).",
+        description="Stocks in weekly market stage 2 with a setup quality rating of at least 70 and a relative strength rating of at least 80, priced at least $5 (adjusted).",
         why="setup_quality already bakes VCP triad + tightness on L2; use it when you want the scored composite.",
         how="Sorted by setup quality rating, highest first, then relative strength rating; ties by ticker, A to Z. At most 50 stocks.",
     ),
