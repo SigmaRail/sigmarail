@@ -206,7 +206,7 @@
           }
         ],
         "rules_run": "A stock is on the watchlist if a rule keeps it and no rule drops it. Drop wins. A stock no rule keeps is left off. Every rule runs; keep and drop don't stop the rules below.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -405,7 +405,7 @@
           }
         ],
         "rules_run": "The first rule that flags a stock wins; the rules below it don't run for that stock. If the flag's own fields (such as `period_days`) are unknown, the rule gives no flag and the rules below it still run. A stock no rule flags gets no new flag today, but an earlier flag still lasts its days. A test that reads an unknown value is neither true nor false, so that rule doesn't match.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -532,11 +532,12 @@
             "id": "weight_or_shares",
             "title": "A weight or a share count",
             "summary": "`target_weight` fixes the dollars (0.10 = 10% of equity); `target_quantity` fixes the shares, and with a stop, the risk.",
-            "text": "The allocation measures both as weights at the last close. If two rules set a target for the same stock, the later one replaces the earlier, whether it is a weight, a share count or an exit.\n\n**Largest position cuts a share target too**, to whole shares, rounded down. A stock with no close on the data date isn't cut. Write other caps into the share count: `min(risk size, 0.01 × average volume)`.",
+            "text": "The allocation measures both as weights at the last close. A stock gets one target per decision, from the first rule that sets one, whether it is a weight, a share count or an exit.\n\n**Largest position cuts a share target too**, to whole shares, rounded down. A stock with no close on the data date isn't cut. Write other caps into the share count: `min(risk size, 0.01 × average volume)`.",
             "rules": [],
             "records": [
               "0013",
-              "0081"
+              "0081",
+              "0094"
             ],
             "run": null
           },
@@ -544,13 +545,14 @@
             "id": "buy_once",
             "title": "Buy once, then let it run",
             "summary": "A target applies again at every decision its rule matches.",
-            "text": "A winner is trimmed back to the target, a loser is bought back up to it, and a partial sale is undone. A target rule that keeps matching a holding sells it down to that size. To buy once, make the rule match only when nothing is held. **Every buy-and-hold recipe needs a `not pos.is_open` guard, as the example has.**\n\nExample: on 12 June the example's sizing rule read \"position open\" true for RBLX and didn't match, so the allocation recorded RBLX \"held; no rule changed it\". That is also why Risk's sale of a third of a position sticks.\n\n**Adds that wait for a gain.** An add rule reads that the position is open and the gain over the first buy, for example +2.5% to +5%. Make each add smaller than the last, and stop adding past +5%. \"Last price at least entry price\" (never average down) is redundant for an add that triggers only on a gain; it matters only for adds on weakness.\n\n**When a stop-out comes back.** When a cooldown ends, the rule buys again if the setup is still live. Nothing requires a fresh setup, so a stock stopped out twice can be bought a third time. To limit that, read how many times it has been sold or how long ago.",
+            "text": "A winner is trimmed back to the target, a loser is bought back up to it, and a partial sale is undone. A target rule that keeps matching a holding sells it down to that size. To buy once, make the rule match only when nothing is held. **Every buy-and-hold recipe needs a `not pos.is_open` guard, as the example has.** The guard decides which rule wins, not which rule runs last: without it, the entry rule matches every holding, and no Portfolio rule below it runs for one.\n\nExample: on 12 June the example's sizing rule read \"position open\" true for RBLX and didn't match, so the allocation recorded RBLX \"held; no rule changed it\". That is also why Risk's sale of a third of a position sticks.\n\n**Adds that wait for a gain.** An add rule reads that the position is open and the gain over the first buy, for example +2.5% to +5%. Make each add smaller than the last, and stop adding past +5%. \"Last price at least entry price\" (never average down) is redundant for an add that triggers only on a gain; it matters only for adds on weakness.\n\n**When a stop-out comes back.** When a cooldown ends, the rule buys again if the setup is still live. Nothing requires a fresh setup, so a stock stopped out twice can be bought a third time. To limit that, read how many times it has been sold or how long ago.",
             "rules": [
               "p1"
             ],
             "records": [
               "0013",
-              "0005"
+              "0005",
+              "0094"
             ],
             "run": "7bbffb95"
           },
@@ -558,11 +560,12 @@
             "id": "exit",
             "title": "Exit",
             "summary": "`exit` sells the whole position and stops the Portfolio rules below it.",
-            "text": "Use it when the setup is over; Risk sells for protection. A `target_weight` of 0 also sells everything, but it isn't terminal: lower rules still run, and a later target replaces it. It still counts as a position for this decision's Most positions, so it can keep a new entry out; `exit` doesn't. Use `exit` for \"sell, and let no lower rule change that\". The example has no Portfolio exit; Risk's rules do its selling.",
+            "text": "Use it when the setup is over; Risk sells for protection. Put exit rules above target rules: an exit below a target rule that also matches never runs. A `target_weight` of 0 also sells everything and stops the rules below it, but it still counts as a position for this decision's Most positions, so it can keep a new entry out; `exit` doesn't. The example has no Portfolio exit; Risk's rules do its selling.",
             "rules": [],
             "records": [
               "0013",
-              "0081"
+              "0081",
+              "0094"
             ],
             "run": null
           },
@@ -685,8 +688,8 @@
             "run": null
           }
         ],
-        "rules_run": "Every rule runs, highest priority first. If several rules set a target, the lowest-priority rule that matched wins; `exit` stops the rules below it. So write the general rule higher and the exception lower: the exception wins. This is the opposite of Alpha and Execution, where the first one wins. If no rule sets a target, the holding and its working orders stay as they are: only a rule sells.\n\nPaused buying (Risk's pause) drops targets that open or add before the allocation; sales still run.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run": "The first rule that sets a target or exits wins; the rules below it don't run for that stock. So write the exception higher and the general rule lower. If one rule has two target actions, the first that gives a target is used. A target whose own inputs are unknown sets nothing, and the rules below it still run. The trace lists the lower rules that were also true. If no rule sets a target, the holding and its working orders stay as they are: only a rule sells.\n\nPaused buying (Risk's pause) drops targets that open or add before the allocation; sales still run.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -957,7 +960,7 @@
           }
         ],
         "rules_run": "Rules run highest priority first, and a sale of the whole position stops the rest. Other effects don't stop anything: a stop move, a part sale, a cooldown and a pause all take effect, and several can fire at one decision. Rules in one pass all read the stop as it was when the pass started, and the last stop set wins; when a rule sets a new stop, the rules that haven't matched yet run again on it. If no rule matches, nothing changes: the stop stays where it was.\n\nExample: on 30 June the stop-out rule (priority 40) sold RGC, and the trace lists the rules below it as \"stopped by terminal effect of rule r0\".",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -1175,7 +1178,7 @@
           }
         ],
         "rules_run": "The first rule that places an order wins; the rules below it don't place one for that stock. **Every change must match a rule, or the run stops.** Keep one rule that always matches, like the example's Market on open. A matched rule whose price is unknown places nothing, and the next rule is tried.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     }
@@ -1461,9 +1464,9 @@
           "kind": "expr"
         }
       ],
-      "terminal": false,
+      "terminal": true,
       "title": "Target a share count",
-      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits, and may leave the symbol out or cut it to fewer whole shares. The cut is sized at the data date's close, even for a stop or limit order. A stock with no close on the data date isn't cut. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule matches only when no position is open, as the example's p1 does.",
+      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits, and may leave the symbol out or cut it to fewer whole shares. The cut is sized at the data date's close, even for a stop or limit order. A stock with no close on the data date isn't cut. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule matches only when no position is open, as the example's p1 does. Later Portfolio rules don't run for the symbol.",
       "doc": null
     },
     {
@@ -1478,9 +1481,9 @@
           "kind": "expr"
         }
       ],
-      "terminal": false,
+      "terminal": true,
       "title": "Target a weight",
-      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at the limit price for a limit order, and at the stop price for a stop or stop_limit order. The target applies again at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or was partly sold is bought back up to it. To buy once and let the position run, make the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at its stop; to fix the risk, use target_quantity.",
+      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at the limit price for a limit order, and at the stop price for a stop or stop_limit order. The target applies again at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or was partly sold is bought back up to it. To buy once and let the position run, make the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at its stop; to fix the risk, use target_quantity. Later Portfolio rules don't run for the symbol.",
       "doc": null
     }
   ],

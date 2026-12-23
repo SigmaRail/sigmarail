@@ -9,7 +9,9 @@ data through D itself under Trade at the close (``at_close``, ADR 0096):
    the first matching rule in priority order sets the symbol's insight and names its
    setup (ADR 0040). The record lists later rules whose condition was also true.
 3. **Portfolio** rules on each symbol with a live insight or a holding, then the
-   allocation step (ADR 0013). ``cand.setup`` is the live insight's setup; an order that
+   allocation step (ADR 0013). Every target and exit is terminal: the first matching rule
+   sets the symbol's one target, and the record lists later rules whose condition was also
+   true (ADR 0094). ``cand.setup`` is the live insight's setup; an order that
    opens a position gives it that setup, read later as ``pos.entry_setup``.
 4. **Risk** rules on each open position: ``exit_fraction``, ``set_stop``, ``cooldown``,
    ``pause_entries``. An ``exit_fraction`` scales the Portfolio target (ADR 0081). Stops a decision sets are
@@ -492,14 +494,11 @@ class StrategyRuntime:
                       **self._cand_ns(live.get(symbol)), **group_facts(symbol), **common}
             trace = self._run("portfolio", symbol, values)
             for e in trace.effects:
-                # The last target applied wins (#770): a weight or exit replaces an earlier
-                # share target, so the allocation and the order follow one target.
+                # The first target ends the slot for the symbol (ADR 0094), so there is at most one.
                 if isinstance(e, fx.Exit):
                     desired[symbol] = Desired(exit=True)
-                    quantity_targets.pop(symbol, None)
                 elif isinstance(e, fx.TargetWeight):
                     desired[symbol] = Desired(weight=float(e.weight))
-                    quantity_targets.pop(symbol, None)
                 elif isinstance(e, fx.TargetQuantity):
                     # Sized in shares and placed (ADR 0042 §3). Its allocation weight uses the
                     # last known close; with none in the run it takes a slot and adds no weight.
@@ -511,7 +510,9 @@ class StrategyRuntime:
                         desired[symbol] = Desired(weight=0.0, unweighed=True)
                     else:
                         desired[symbol] = Desired(weight=(e.quantity * price / equity) if equity > 0 else 0.0)
-            record["portfolio"].append(self._trace_json("portfolio", trace, values))
+            shadowed = self._shadowed("portfolio", trace, values)
+            portfolio_extra = {"also_true": shadowed} if shadowed else {}
+            record["portfolio"].append(self._trace_json("portfolio", trace, values, **portfolio_extra))
         holdings = {s: self.book.namespaces(s, max_positions=None)[("pos", "weight")] or 0.0 for s in held}
         if self.book.paused:
             self._drop_entries_desired(desired, quantity_targets, holdings)
@@ -792,11 +793,11 @@ class StrategyRuntime:
         return paths
 
     def _shadowed(self, slot: str, trace: RuleTrace, values: dict[tuple[str, str], Any]) -> list[str]:
-        """Rules a terminal effect stopped whose condition was also true (ADR 0040).
+        """Rules a terminal effect stopped whose condition was also true (ADR 0040, 0094).
 
         Only the condition is evaluated, for the record; the rules produce no effects. When
-        this list is not empty, the last-match behaviour before ADR 0040 could have kept a
-        different insight, so a re-run can differ here.
+        this list is not empty, the last-match behaviour before ADR 0040 (Alpha) or 0094
+        (Portfolio) could have kept a different insight or target, so a re-run can differ here.
         """
         if trace.stopped_by is None:
             return []
@@ -1136,7 +1137,10 @@ def _trace_json(trace, **extra: Any) -> dict[str, Any]:
         "rules": [
             {"id": r.rule_id, "status": r.status,
              "unknown": [u.path for u in r.unknown], "skipped": r.skipped_reason,
-             "effects": [e.__dict__ | {"kind": e.kind} for a in r.actions for e in a.effects]}
+             "effects": [e.__dict__ | {"kind": e.kind} for a in r.actions for e in a.effects],
+             # Only when an action was dropped (ADR 0094), so other traces keep their shape.
+             **({"dropped": dropped} if (dropped := [{"type": a.type, "reason": a.dropped_reason}
+                                                     for a in r.actions if a.dropped_reason]) else {})}
             for r in trace.rules
         ],
         "stopped_by": trace.stopped_by,

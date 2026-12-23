@@ -128,17 +128,20 @@
       "term": "Action"
     },
     {
-      "definition": "An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha), exit (Portfolio), selling a fraction of 1 (Risk). Not terminal: target_weight, target_quantity, set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.",
+      "definition": "An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha); target_weight, target_quantity and exit (Portfolio); selling a fraction of 1 (Risk). Not terminal: set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.",
       "example": "An Alpha rule that gives a breakout insight is terminal, so a lower pullback rule that also matches gives no insight for that stock; the trace lists it under also_true.",
       "fields": [
         "insight",
+        "target_weight",
+        "target_quantity",
         "exit",
         "exit_fraction"
       ],
       "id": "terminal",
       "records": [
         "0040",
-        "0005"
+        "0005",
+        "0094"
       ],
       "see_also": [
         "priority",
@@ -148,7 +151,7 @@
     },
     {
       "definition": "A number on each rule. Within a slot, rules run from the highest number down (40 before 30); rules with equal priority run in the order they are written. A terminal action stops the rules below it for that stock at this decision.",
-      "example": "Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped; the trace lists r4 under also_true.",
+      "example": "Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped.",
       "fields": [],
       "id": "priority",
       "records": [
@@ -958,12 +961,13 @@
       "term": "Stopped by"
     },
     {
-      "definition": "In a rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups or exits would have applied.",
+      "definition": "In an Alpha or Portfolio rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups, targets or exits would have applied.",
       "fields": [],
       "id": "also_true",
       "records": [
         "0040",
-        "0061"
+        "0061",
+        "0094"
       ],
       "see_also": [
         "stopped_by",
