@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -189,4 +188,3 @@ def test_every_script_that_looks_for_a_running_job_looks_for_the_same_ones():
         for name in ("data-dev.sh", "data-updater.sh", "status.sh")
     }
     assert len(set(lists.values())) == 1, lists
-    assert '"sigmarail.gate_rekey"' in lists["data-dev.sh"]

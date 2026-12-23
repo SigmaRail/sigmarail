@@ -134,7 +134,7 @@ updates_in_progress() {
     docker exec "$id" python -c '
 import os
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.gate_rekey", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue
