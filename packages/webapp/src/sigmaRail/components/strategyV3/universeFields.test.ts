@@ -1,3 +1,4 @@
+import { listFields } from "../ruleFieldPicker/fieldSearch";
 import {
   MAX_UNIVERSE_FIELDS,
   canUndoAdd,
@@ -82,6 +83,74 @@ const withFields = (doc: V3Document, fields: Record<string, V3Expr>): V3Document
 });
 const group = (doc: V3Document, id: string) =>
   fieldCatalog(doc, authoring, NS, true).others.find((each) => each.id === id);
+
+describe("a definition's type, from the served types of what it reads", () => {
+  const def = (field: string): V3Expr => ({ type: "ref", ns: "def", field });
+  const defs: Record<string, V3Expr> = {
+    stop_distance: { type: "div", left: row("close"), right: lit(20) },
+    trending: above(row("close"), row("sma50d")),
+    floor_again: { type: "ref", ns: "param", field: "floor" },
+    held_stop: { type: "ref", ns: "pos", field: "stop" },
+    member: row("in_universe"),
+    // `rs` is the author's name for the stored RS rating; `ratio` is a column Universe computes.
+    strength: row("rs"),
+    stretch: row("ratio"),
+    twice_removed: def("stop_distance"),
+    loop_a: def("loop_b"),
+    loop_b: def("loop_a"),
+    gone: def("no_such_definition"),
+    // The served result of `pick` is "any": it holds whatever it is given.
+    either: { type: "pick", items: [row("close")] },
+  };
+  const authoringWithPick = {
+    ...authoring,
+    nodes: [...authoring.nodes, { type: "pick", returns: "any", fields: [], group: "logic" }],
+  } as unknown as V3Authoring;
+  const typed = (doc: V3Document, returned = true) =>
+    Object.fromEntries(
+      fieldCatalog(doc, authoringWithPick, NS, returned)
+        .others.find((each) => each.id === "def")!
+        .fields.map(({ name, type }) => [name, type])
+    );
+
+  it("types each definition a rule can read, and leaves the type out when the served types don't say", () => {
+    expect(typed({ ...strategy(), defs })).toEqual({
+      stop_distance: "number",
+      trending: "bool",
+      floor_again: "number",
+      held_stop: "number",
+      member: "bool",
+      strength: "number",
+      stretch: "number",
+      twice_removed: "number",
+      loop_a: undefined,
+      loop_b: undefined,
+      gone: undefined,
+      either: undefined,
+    });
+  });
+
+  it("reads a row field as the place does: the returned column in a rule, the stored field in the screen", () => {
+    // Universe returns a yes/no column under the stored number's name.
+    const doc = { ...withFields(strategy(), { sma50d: above(row("close"), row("sma50d")) }), defs: { level: row("sma50d") } };
+    expect(typed(doc, true)).toEqual({ level: "bool" });
+    expect(typed(doc, false)).toEqual({ level: "number" });
+  });
+
+  it("keeps a number definition out of a yes/no condition, and a yes/no one out of a number (#1360 fault A)", () => {
+    const doc = { ...strategy(), defs: { stop_distance: defs.stop_distance!, trending: defs.trending!, either: defs.either! } };
+    const offered = (fit: "bool" | "number") => {
+      const listing = listFields(fieldCatalog(doc, authoringWithPick, NS, true), "", fit);
+      return {
+        definitions: listing.groups.find((each) => each.id === "def")!.fields.map((item) => item.field.name),
+        leftOut: listing.leftOut,
+      };
+    };
+    // A definition whose type isn't known stays offered: Check decides.
+    expect(offered("bool")).toEqual({ definitions: ["either", "trending"], leftOut: true });
+    expect(offered("number")).toEqual({ definitions: ["either", "stop_distance"], leftOut: true });
+  });
+});
 
 describe("fieldCatalog", () => {
   it("lists what Universe returns, with a renamed field under the author's name", () => {

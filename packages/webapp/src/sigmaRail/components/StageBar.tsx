@@ -185,9 +185,10 @@ export function StageBar({
 
   return (
     <nav aria-label="Strategy stages" data-testid="stage-bar" className="space-y-1 text-[11px]">
-      {/* One row; below 768px it scrolls, with a fade at the edge (#929 review 2). */}
+      {/* One row; below 768px it scrolls, with a fade at the edge (#929 review 2). From 768px up a chip
+          that doesn't fit goes to a second line, so a narrow column, such as 1024px with Learn open, never widens the page. */}
       {/* relative: the chips' sr-only words stay inside the clip, so a phone page doesn't widen (#929 review). */}
-      <ol className="relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_85%,transparent)] md:overflow-visible md:[mask-image:none]">
+      <ol className="relative flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_85%,transparent)] md:flex-wrap md:overflow-visible md:[mask-image:none]">
         {stages.map((stage, i) => (
           <li key={stage.id} className="flex shrink-0 items-center gap-1">
             {i > 0 ? <span aria-hidden className="text-ink-faint">›</span> : null}
