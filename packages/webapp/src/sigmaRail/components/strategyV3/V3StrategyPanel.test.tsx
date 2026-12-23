@@ -42,7 +42,12 @@ jest.mock("../BacktestRunSetupDialog", () => ({
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const authoring = JSON.parse(readFileSync(join(SPEC, "tests/fixtures/editing/authoring.json"), "utf-8")) as V3Authoring;
-const example = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
+const leaders = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
+/** The example has no limit; the tests of another tab's edit to the query start from one of 100. */
+const example = {
+  ...leaders,
+  universe: { ...leaders.universe, query: { ...leaders.universe.query, limit: { type: "lit", value: 100 } } },
+} as V3Document;
 
 const detail = fetchBacktestSpecDetail as jest.Mock;
 const head = fetchBacktestSpecHead as jest.Mock;

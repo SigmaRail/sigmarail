@@ -317,6 +317,7 @@ export function V3StrategyPanel({
   // Opening another saved strategy starts with every expression collapsed again (issue #152);
   // saving a new strategy, which gives it an id, keeps what the author has open.
   const [editorSession, setEditorSession] = useState(0);
+  const [saves, setSaves] = useState(0);
   const nameInputRef = useRef<HTMLInputElement>(null);
   /** Counts the times the name should take focus, because the button that asked is gone (#1359). */
   const [nameFocus, setNameFocus] = useState(0);
@@ -666,6 +667,7 @@ export function V3StrategyPanel({
       setBase({ doc: savedDoc, hash: saved.ir_content_hash ?? null });
       setChanged(new Set());
       setRemoteNotice(null);
+      setSaves((n) => n + 1);
       if (savedId !== routeStrategyIrId) onNavigateStrategy?.(savedId);
       void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
     } catch (err) {
@@ -1419,6 +1421,7 @@ export function V3StrategyPanel({
           >
           <V3StrategyEditor
             key={editorSession}
+            saves={saves}
             doc={doc}
             onChange={setDoc}
             authoring={authoringQuery.data}

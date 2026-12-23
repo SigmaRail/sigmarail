@@ -21,7 +21,7 @@ import subprocess
 from datetime import date, timedelta
 
 import pytest
-from sigmarail_spec.lang import parse_query
+from sigmarail_spec.lang import parse_query, unsupported_look_back_reads
 
 from sigmarail.condition_counts import (
     Prepared,
@@ -353,6 +353,41 @@ def test_counts_hand_worked_from_three_tickers_on_four_sessions():
     assert out["limit"] == 1
     # The calendar read and two count statements (chunks of two sessions), each with the caller's cap.
     assert [settings for _, settings in client.statements] == [{"max_memory_usage": 3_000_000_000}] * 3
+
+
+RISING = gt(ref("close"), lag(ref("close"), 1))
+RATED = gt(ref("technical_rating"), lit(80))
+
+
+@_needs_local
+def test_a_condition_that_looks_back_is_counted_beside_a_returned_rating():
+    """ADR 0080 rule 5: Check refuses this query, but its conditions compile on their own.
+
+    7 Jan, close above the close one session before: X 15 > 5 and Y 25 > 20 pass, Z 40 > NULL is unknown.
+    """
+    query = _query(fields={"ticker": ref("ticker"), "rating": ref("technical_rating")}, where=RISING)
+    assert unsupported_look_back_reads(parse_query(query)) == [("fields.rating", "technical_rating")]
+    out = condition_counts(query, start="2031-01-07", end="2031-01-07", client=LocalClient(TINY_FIXTURE),
+                           bucket="session")
+    s = out["series"]
+    assert s["query"]["scanned"]["mean"] == [3] and s["query"]["matched"]["mean"] == [2]
+    assert s["lines"][0]["left"]["mean"] == [2] and s["lines"][0]["unknown"]["mean"] == [1]
+
+
+@pytest.mark.parametrize("read", ["counts", "funnel"])
+def test_a_look_back_and_a_rating_both_in_the_conditions_are_refused_before_any_count(read):
+    query = _query(where={"type": "all", "items": [RISING, RATED]})
+    assert unsupported_look_back_reads(parse_query(query)) == [("where", "technical_rating")]
+    document = {"kind": "sigmarail.strategy", "version": 3, "name": "t", "params": {}, "defs": {},
+                "universe": {"query": query, "rules": []}}
+    with pytest.raises(UniverseQueryError) as raised:
+        if read == "counts":
+            counts_sql(Prepared(query, {}), START, END)
+        else:
+            funnel_sql(document, START)
+    [problem] = raised.value.diagnostics
+    assert problem["code"] == "not_compilable"
+    assert "sibling-table fields" in problem["message"] and "technical_rating" in problem["message"]
 
 
 TINY_FIXTURE = """
