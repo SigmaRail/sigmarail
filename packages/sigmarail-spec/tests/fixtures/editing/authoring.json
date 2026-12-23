@@ -4093,20 +4093,20 @@
       "name": "art_capex",
       "type": "number",
       "basis": "none",
-      "description": "CapEx (ART)",
+      "description": "CapEx (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow."
     },
     {
       "ns": "row",
       "name": "art_capex_abs",
       "type": "number",
       "basis": "none",
-      "description": "abs(capex) ART",
+      "description": "abs(capex) ART. It is unknown when capital spending is unknown.",
       "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. It is unknown when capital spending is unknown."
     },
     {
       "ns": "row",
@@ -4173,20 +4173,20 @@
       "name": "art_depamor",
       "type": "number",
       "basis": "none",
-      "description": "Depreciation/Amortization (ART)",
+      "description": "Depreciation/Amortization (ART). A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding."
     },
     {
       "ns": "row",
       "name": "art_fcf",
       "type": "number",
       "basis": "none",
-      "description": "Free Cash Flow (ART)",
+      "description": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
       "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel."
     },
     {
       "ns": "row",
@@ -4243,10 +4243,10 @@
       "name": "art_ncfo",
       "type": "number",
       "basis": "none",
-      "description": "Net Cash Flow from Operations (ART)",
+      "description": "Net Cash Flow from Operations (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "title": "Operating cash flow, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0."
     },
     {
       "ns": "row",
@@ -4263,20 +4263,20 @@
       "name": "art_revenue",
       "type": "number",
       "basis": "none",
-      "description": "Revenue (ART)",
+      "description": "Revenue (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
       "title": "Revenue, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no sales figure for the trailing year."
     },
     {
       "ns": "row",
       "name": "art_roic",
       "type": "number",
       "basis": "none",
-      "description": "ROIC (ART)",
+      "description": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
       "title": "Return on invested capital, trailing 12 months as reported (fraction)",
       "unit": "fraction",
-      "meaning": "ROIC (ART)"
+      "meaning": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero."
     },
     {
       "ns": "row",

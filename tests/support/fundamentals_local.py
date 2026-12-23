@@ -27,18 +27,23 @@ SF1_VALUES = (
     "revenue", "gp", "ebit", "ebitda", "netinccmn", "epsdil", "fcf", "dps", "grossmargin", "netmargin",
     "ebitdamargin", "currentratio", "de", "roa", "roe", "roic", "assetsavg", "equityavg", "invcapavg",
     "ncfo", "capex", "depamor", "fxusd",
+    # Read only by the tests for a blank in art and mrt (ADR 0139).
+    "cor", "equity", "assets", "ncfi", "ncff", "shareswadil", "shareswa", "sharefactor",
 )
+#: The dollar columns SF1 leaves NULL where it has no figure, as the stored table declares them.
+SF1_NULLABLE = ("revenueusd", "netinccmnusd", "ebitusd", "ebitdausd", "equityusd")
 SF1_DDL = (
     "CREATE TABLE sf1 (ticker LowCardinality(String), dimension LowCardinality(String), calendardate Date, "
     "date Date, reportperiod Date, lastupdated DateTime DEFAULT now(), "
     + ", ".join(f"{c} Float64 DEFAULT 0" for c in SF1_VALUES)
+    + ", " + ", ".join(f"{c} Nullable(Float64)" for c in SF1_NULLABLE)
     + ") ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date, dimension, reportperiod);\n"
 )
 
 
 def sf1_row(ticker: str, dimension: str, filed: str, reportperiod: str, calendardate: str, **values: float) -> str:
     """One SF1 INSERT: ``filed`` is ``sf1.date``, the filing date of an as-reported row."""
-    unknown = set(values) - set(SF1_VALUES)
+    unknown = set(values) - set(SF1_VALUES) - set(SF1_NULLABLE)
     assert not unknown, unknown
     columns = ["ticker", "dimension", "date", "reportperiod", "calendardate", *values]
     literals = [f"'{ticker}'", f"'{dimension}'", f"'{filed}'", f"'{reportperiod}'", f"'{calendardate}'"]

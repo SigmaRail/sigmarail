@@ -1318,7 +1318,7 @@
     },
     {
       "column": "assetsavg",
-      "description": "kind=vendor_copy. Average Total Assets (ART).",
+      "description": "kind=vendor_copy. Average Total Assets (ART). A value of 0 reads unknown.",
       "id": "sigmarail.field.art.assetsavg.assetsavg",
       "lineage_roots": [
         "actions",
@@ -1328,7 +1328,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Average Total Assets (ART).",
+        "definition": "kind=vendor_copy. Average Total Assets (ART). A value of 0 reads unknown.",
         "id": "sigmarail.mart.art.assetsavg",
         "kind": "concept",
         "title": "assetsavg"
@@ -1373,7 +1373,7 @@
     },
     {
       "column": "capex",
-      "description": "kind=vendor_copy. Capital Expenditures (ART) from SF1. Typically negative (cash outflow).",
+      "description": "kind=vendor_copy. Capital Expenditures (ART) from SF1. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "id": "sigmarail.field.art.capex.capex",
       "lineage_roots": [
         "actions",
@@ -1383,7 +1383,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Capital Expenditures (ART) from SF1. Typically negative (cash outflow).",
+        "definition": "kind=vendor_copy. Capital Expenditures (ART) from SF1. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
         "id": "sigmarail.mart.art.capex",
         "kind": "concept",
         "title": "capex"
@@ -1395,7 +1395,7 @@
     },
     {
       "column": "capex_abs",
-      "description": "kind=vendor_copy. Absolute CapEx spend: abs(capex).",
+      "description": "kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.",
       "id": "sigmarail.field.art.capex_abs.capex_abs",
       "lineage_roots": [
         "actions",
@@ -1405,7 +1405,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Absolute CapEx spend: abs(capex).",
+        "definition": "kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.",
         "id": "sigmarail.mart.art.capex_abs",
         "kind": "concept",
         "title": "capex abs"
@@ -1461,7 +1461,7 @@
     },
     {
       "column": "de",
-      "description": "kind=vendor_copy. Debt to Equity Ratio (ART).",
+      "description": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
       "id": "sigmarail.field.art.de.de",
       "lineage_roots": [
         "actions",
@@ -1471,7 +1471,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Debt to Equity Ratio (ART).",
+        "definition": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
         "id": "sigmarail.mart.art.de",
         "kind": "concept",
         "title": "de"
@@ -1483,7 +1483,7 @@
     },
     {
       "column": "depamor",
-      "description": "kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1.",
+      "description": "kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "id": "sigmarail.field.art.depamor.depamor",
       "lineage_roots": [
         "actions",
@@ -1493,7 +1493,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1.",
+        "definition": "kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
         "id": "sigmarail.mart.art.depamor",
         "kind": "concept",
         "title": "depamor"
@@ -1505,7 +1505,7 @@
     },
     {
       "column": "ebit",
-      "description": "kind=vendor_copy. EBIT (ART).",
+      "description": "kind=vendor_copy. EBIT (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
       "id": "sigmarail.field.art.ebit.ebit",
       "lineage_roots": [
         "actions",
@@ -1515,7 +1515,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. EBIT (ART).",
+        "definition": "kind=vendor_copy. EBIT (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
         "id": "sigmarail.mart.art.ebit",
         "kind": "concept",
         "title": "ebit"
@@ -1527,7 +1527,7 @@
     },
     {
       "column": "ebitda",
-      "description": "kind=vendor_copy. EBITDA (ART).",
+      "description": "kind=vendor_copy. EBITDA (ART). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
       "id": "sigmarail.field.art.ebitda.ebitda",
       "lineage_roots": [
         "actions",
@@ -1537,7 +1537,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. EBITDA (ART).",
+        "definition": "kind=vendor_copy. EBITDA (ART). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
         "id": "sigmarail.mart.art.ebitda",
         "kind": "concept",
         "title": "ebitda"
@@ -1549,7 +1549,7 @@
     },
     {
       "column": "epsdil",
-      "description": "kind=vendor_copy. Earnings per Diluted Share (ART).",
+      "description": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
       "id": "sigmarail.field.art.epsdil.epsdil",
       "lineage_roots": [
         "actions",
@@ -1559,7 +1559,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Earnings per Diluted Share (ART).",
+        "definition": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
         "id": "sigmarail.mart.art.epsdil",
         "kind": "concept",
         "title": "epsdil"
@@ -1571,7 +1571,7 @@
     },
     {
       "column": "equityavg",
-      "description": "kind=vendor_copy. Average Shareholders Equity (ART).",
+      "description": "kind=vendor_copy. Average Shareholders Equity (ART). A value of 0 reads unknown.",
       "id": "sigmarail.field.art.equityavg.equityavg",
       "lineage_roots": [
         "actions",
@@ -1581,7 +1581,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Average Shareholders Equity (ART).",
+        "definition": "kind=vendor_copy. Average Shareholders Equity (ART). A value of 0 reads unknown.",
         "id": "sigmarail.mart.art.equityavg",
         "kind": "concept",
         "title": "equityavg"
@@ -1593,7 +1593,7 @@
     },
     {
       "column": "fcf",
-      "description": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative).",
+      "description": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
       "id": "sigmarail.field.art.fcf.fcf",
       "lineage_roots": [
         "actions",
@@ -1603,7 +1603,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative).",
+        "definition": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
         "id": "sigmarail.mart.art.fcf",
         "kind": "concept",
         "title": "fcf"
@@ -1637,7 +1637,7 @@
     },
     {
       "column": "gp",
-      "description": "kind=vendor_copy. Gross Profit (ART).",
+      "description": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
       "id": "sigmarail.field.art.gp.gp",
       "lineage_roots": [
         "actions",
@@ -1647,7 +1647,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Gross Profit (ART).",
+        "definition": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
         "id": "sigmarail.mart.art.gp",
         "kind": "concept",
         "title": "gp"
@@ -1659,7 +1659,7 @@
     },
     {
       "column": "grossmargin",
-      "description": "kind=vendor_copy. Gross Margin (ART).",
+      "description": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
       "id": "sigmarail.field.art.grossmargin.grossmargin",
       "lineage_roots": [
         "actions",
@@ -1669,7 +1669,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Gross Margin (ART).",
+        "definition": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
         "id": "sigmarail.mart.art.grossmargin",
         "kind": "concept",
         "title": "grossmargin"
@@ -1681,7 +1681,7 @@
     },
     {
       "column": "invcapavg",
-      "description": "kind=vendor_copy. Average Invested Capital (ART).",
+      "description": "kind=vendor_copy. Average Invested Capital (ART). A value of 0 reads unknown.",
       "id": "sigmarail.field.art.invcapavg.invcapavg",
       "lineage_roots": [
         "actions",
@@ -1691,7 +1691,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Average Invested Capital (ART).",
+        "definition": "kind=vendor_copy. Average Invested Capital (ART). A value of 0 reads unknown.",
         "id": "sigmarail.mart.art.invcapavg",
         "kind": "concept",
         "title": "invcapavg"
@@ -1720,7 +1720,7 @@
     },
     {
       "column": "ncfo",
-      "description": "kind=vendor_copy. Net Cash Flow from Operations (ART) from SF1.",
+      "description": "kind=vendor_copy. Net Cash Flow from Operations (ART) from SF1. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "id": "sigmarail.field.art.ncfo.ncfo",
       "lineage_roots": [
         "actions",
@@ -1730,7 +1730,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Net Cash Flow from Operations (ART) from SF1.",
+        "definition": "kind=vendor_copy. Net Cash Flow from Operations (ART) from SF1. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
         "id": "sigmarail.mart.art.ncfo",
         "kind": "concept",
         "title": "ncfo"
@@ -1742,7 +1742,7 @@
     },
     {
       "column": "netinccmn",
-      "description": "kind=vendor_copy. Net Income Common Stock (ART).",
+      "description": "kind=vendor_copy. Net Income Common Stock (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
       "id": "sigmarail.field.art.netinccmn.netinccmn",
       "lineage_roots": [
         "actions",
@@ -1752,7 +1752,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Net Income Common Stock (ART).",
+        "definition": "kind=vendor_copy. Net Income Common Stock (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
         "id": "sigmarail.mart.art.netinccmn",
         "kind": "concept",
         "title": "netinccmn"
@@ -1764,7 +1764,7 @@
     },
     {
       "column": "netmargin",
-      "description": "kind=vendor_copy. Net Profit Margin (ART).",
+      "description": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
       "id": "sigmarail.field.art.netmargin.netmargin",
       "lineage_roots": [
         "actions",
@@ -1774,7 +1774,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Net Profit Margin (ART).",
+        "definition": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
         "id": "sigmarail.mart.art.netmargin",
         "kind": "concept",
         "title": "netmargin"
@@ -1808,7 +1808,7 @@
     },
     {
       "column": "revenue",
-      "description": "kind=vendor_copy. Revenues (ART).",
+      "description": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
       "id": "sigmarail.field.art.revenue.revenue",
       "lineage_roots": [
         "actions",
@@ -1818,7 +1818,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Revenues (ART).",
+        "definition": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
         "id": "sigmarail.mart.art.revenue",
         "kind": "concept",
         "title": "revenue"
@@ -1830,7 +1830,7 @@
     },
     {
       "column": "roa",
-      "description": "kind=vendor_copy. Return on Average Assets (ART).",
+      "description": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
       "id": "sigmarail.field.art.roa.roa",
       "lineage_roots": [
         "actions",
@@ -1840,7 +1840,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Return on Average Assets (ART).",
+        "definition": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
         "id": "sigmarail.mart.art.roa",
         "kind": "concept",
         "title": "roa"
@@ -1852,7 +1852,7 @@
     },
     {
       "column": "roe",
-      "description": "kind=vendor_copy. Return on Average Equity (ART).",
+      "description": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
       "id": "sigmarail.field.art.roe.roe",
       "lineage_roots": [
         "actions",
@@ -1862,7 +1862,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Return on Average Equity (ART).",
+        "definition": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
         "id": "sigmarail.mart.art.roe",
         "kind": "concept",
         "title": "roe"
@@ -1874,7 +1874,7 @@
     },
     {
       "column": "roic",
-      "description": "kind=vendor_copy. Return on Invested Capital (ART).",
+      "description": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
       "id": "sigmarail.field.art.roic.roic",
       "lineage_roots": [
         "actions",
@@ -1884,7 +1884,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Return on Invested Capital (ART).",
+        "definition": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
         "id": "sigmarail.mart.art.roic",
         "kind": "concept",
         "title": "roic"
@@ -2287,7 +2287,7 @@
     },
     {
       "column": "capex_to_ocf_industry_rank",
-      "description": "kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today's industry labels.",
+      "description": "kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today's industry labels. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.art_derived_restated.capex_to_ocf_industry_rank.capex_to_ocf_industry_rank",
       "lineage_roots": [
         "actions",
@@ -2297,7 +2297,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today's industry labels.",
+        "definition": "kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today's industry labels. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.art_derived_restated.capex_to_ocf_industry_rank",
         "kind": "concept",
         "title": "capex_to_ocf_industry_rank"
@@ -2309,7 +2309,7 @@
     },
     {
       "column": "capex_to_ocf_sector_rank",
-      "description": "kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today's sector labels.",
+      "description": "kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today's sector labels. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.art_derived_restated.capex_to_ocf_sector_rank.capex_to_ocf_sector_rank",
       "lineage_roots": [
         "actions",
@@ -2319,7 +2319,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today's sector labels.",
+        "definition": "kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today's sector labels. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.art_derived_restated.capex_to_ocf_sector_rank",
         "kind": "concept",
         "title": "capex_to_ocf_sector_rank"
@@ -5423,7 +5423,7 @@
     },
     {
       "column": "art_capex",
-      "description": "kind=delivery_projection. CapEx (ART) from art; typically negative.",
+      "description": "kind=delivery_projection. CapEx (ART) from art; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "id": "sigmarail.field.daily_fundamentals.art_capex.art_capex",
       "lineage_roots": [
         "actions",
@@ -5435,7 +5435,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. CapEx (ART) from art; typically negative.",
+        "definition": "kind=delivery_projection. CapEx (ART) from art; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
         "id": "sigmarail.mart.daily_fundamentals.art_capex",
         "kind": "concept",
         "title": "art capex"
@@ -5447,7 +5447,7 @@
     },
     {
       "column": "art_capex_abs",
-      "description": "kind=delivery_projection. abs(capex) from art.",
+      "description": "kind=delivery_projection. abs(capex) from art. It is unknown when capital spending is unknown.",
       "id": "sigmarail.field.daily_fundamentals.art_capex_abs.art_capex_abs",
       "lineage_roots": [
         "actions",
@@ -5459,7 +5459,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. abs(capex) from art.",
+        "definition": "kind=delivery_projection. abs(capex) from art. It is unknown when capital spending is unknown.",
         "id": "sigmarail.mart.daily_fundamentals.art_capex_abs",
         "kind": "concept",
         "title": "art capex abs"
@@ -5639,7 +5639,7 @@
     },
     {
       "column": "art_depamor",
-      "description": "kind=delivery_projection. Depreciation/Amortization (ART) from art.",
+      "description": "kind=delivery_projection. Depreciation/Amortization (ART) from art. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "id": "sigmarail.field.daily_fundamentals.art_depamor.art_depamor",
       "lineage_roots": [
         "actions",
@@ -5651,7 +5651,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Depreciation/Amortization (ART) from art.",
+        "definition": "kind=delivery_projection. Depreciation/Amortization (ART) from art. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
         "id": "sigmarail.mart.daily_fundamentals.art_depamor",
         "kind": "concept",
         "title": "art depamor"
@@ -5663,7 +5663,7 @@
     },
     {
       "column": "art_fcf",
-      "description": "kind=delivery_projection. Free Cash Flow (ART) from art.",
+      "description": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
       "id": "sigmarail.field.daily_fundamentals.art_fcf.art_fcf",
       "lineage_roots": [
         "actions",
@@ -5675,7 +5675,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Free Cash Flow (ART) from art.",
+        "definition": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
         "id": "sigmarail.mart.daily_fundamentals.art_fcf",
         "kind": "concept",
         "title": "art fcf"
@@ -5807,7 +5807,7 @@
     },
     {
       "column": "art_grossmargin",
-      "description": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1).",
+      "description": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
       "id": "sigmarail.field.daily_fundamentals.art_grossmargin.art_grossmargin",
       "lineage_roots": [
         "actions",
@@ -5819,7 +5819,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1).",
+        "definition": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
         "id": "sigmarail.mart.daily_fundamentals.art_grossmargin",
         "kind": "concept",
         "title": "art_grossmargin"
@@ -5831,7 +5831,7 @@
     },
     {
       "column": "art_ncfo",
-      "description": "kind=delivery_projection. Net Cash Flow from Operations (ART) from art.",
+      "description": "kind=delivery_projection. Net Cash Flow from Operations (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "id": "sigmarail.field.daily_fundamentals.art_ncfo.art_ncfo",
       "lineage_roots": [
         "actions",
@@ -5843,7 +5843,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Net Cash Flow from Operations (ART) from art.",
+        "definition": "kind=delivery_projection. Net Cash Flow from Operations (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
         "id": "sigmarail.mart.daily_fundamentals.art_ncfo",
         "kind": "concept",
         "title": "art ncfo"
@@ -5855,7 +5855,7 @@
     },
     {
       "column": "art_netmargin",
-      "description": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1).",
+      "description": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
       "id": "sigmarail.field.daily_fundamentals.art_netmargin.art_netmargin",
       "lineage_roots": [
         "actions",
@@ -5867,7 +5867,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1).",
+        "definition": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
         "id": "sigmarail.mart.daily_fundamentals.art_netmargin",
         "kind": "concept",
         "title": "art_netmargin"
@@ -5903,7 +5903,7 @@
     },
     {
       "column": "art_revenue",
-      "description": "kind=delivery_projection. Revenue (ART) from art.",
+      "description": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
       "id": "sigmarail.field.daily_fundamentals.art_revenue.art_revenue",
       "lineage_roots": [
         "actions",
@@ -5915,7 +5915,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Revenue (ART) from art.",
+        "definition": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
         "id": "sigmarail.mart.daily_fundamentals.art_revenue",
         "kind": "concept",
         "title": "art revenue"
@@ -5927,7 +5927,7 @@
     },
     {
       "column": "art_roe",
-      "description": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1).",
+      "description": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
       "id": "sigmarail.field.daily_fundamentals.art_roe.art_roe",
       "lineage_roots": [
         "actions",
@@ -5939,7 +5939,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1).",
+        "definition": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
         "id": "sigmarail.mart.daily_fundamentals.art_roe",
         "kind": "concept",
         "title": "art_roe"
@@ -5951,7 +5951,7 @@
     },
     {
       "column": "art_roic",
-      "description": "kind=delivery_projection. ROIC (ART) from art.",
+      "description": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
       "id": "sigmarail.field.daily_fundamentals.art_roic.art_roic",
       "lineage_roots": [
         "actions",
@@ -5963,7 +5963,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. ROIC (ART) from art.",
+        "definition": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
         "id": "sigmarail.mart.daily_fundamentals.art_roic",
         "kind": "concept",
         "title": "art roic"
@@ -6555,7 +6555,7 @@
     },
     {
       "column": "art_capex_to_ocf_industry_rank",
-      "description": "kind=delivery_projection. Industry rank of ART capex_to_ocf.",
+      "description": "kind=delivery_projection. Industry rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.art_capex_to_ocf_industry_rank.art_capex_to_ocf_industry_rank",
       "lineage_roots": [
         "actions",
@@ -6567,7 +6567,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Industry rank of ART capex_to_ocf.",
+        "definition": "kind=delivery_projection. Industry rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.art_capex_to_ocf_industry_rank",
         "kind": "concept",
         "title": "art capex to ocf industry rank"
@@ -6579,7 +6579,7 @@
     },
     {
       "column": "art_capex_to_ocf_sector_rank",
-      "description": "kind=delivery_projection. Sector rank of ART capex_to_ocf.",
+      "description": "kind=delivery_projection. Sector rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.art_capex_to_ocf_sector_rank.art_capex_to_ocf_sector_rank",
       "lineage_roots": [
         "actions",
@@ -6591,7 +6591,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Sector rank of ART capex_to_ocf.",
+        "definition": "kind=delivery_projection. Sector rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.art_capex_to_ocf_sector_rank",
         "kind": "concept",
         "title": "art capex to ocf sector rank"
@@ -7303,7 +7303,7 @@
     },
     {
       "column": "mrt_assetsavg",
-      "description": "Average Assets (TTM context)",
+      "description": "Average Assets (TTM context). A value of 0 reads unknown.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_assetsavg.mrt_assetsavg",
       "lineage_roots": [
         "actions",
@@ -7315,7 +7315,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Assets (TTM context)",
+        "definition": "Average Assets (TTM context). A value of 0 reads unknown.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_assetsavg",
         "kind": "concept",
         "title": "mrt assetsavg"
@@ -7327,7 +7327,7 @@
     },
     {
       "column": "mrt_capex",
-      "description": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative.",
+      "description": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex.mrt_capex",
       "lineage_roots": [
         "actions",
@@ -7339,7 +7339,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative.",
+        "definition": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_capex",
         "kind": "concept",
         "title": "mrt capex"
@@ -7351,7 +7351,7 @@
     },
     {
       "column": "mrt_capex_abs",
-      "description": "kind=delivery_projection. abs(capex) from mrt.",
+      "description": "kind=delivery_projection. abs(capex) from mrt. It is unknown when capital spending is unknown.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_abs.mrt_capex_abs",
       "lineage_roots": [
         "actions",
@@ -7363,7 +7363,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. abs(capex) from mrt.",
+        "definition": "kind=delivery_projection. abs(capex) from mrt. It is unknown when capital spending is unknown.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_capex_abs",
         "kind": "concept",
         "title": "mrt capex abs"
@@ -7423,7 +7423,7 @@
     },
     {
       "column": "mrt_capex_to_ocf_industry_rank",
-      "description": "kind=delivery_projection. Industry rank of capex_to_ocf.",
+      "description": "kind=delivery_projection. Industry rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_ocf_industry_rank.mrt_capex_to_ocf_industry_rank",
       "lineage_roots": [
         "actions",
@@ -7435,7 +7435,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Industry rank of capex_to_ocf.",
+        "definition": "kind=delivery_projection. Industry rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_capex_to_ocf_industry_rank",
         "kind": "concept",
         "title": "mrt capex to ocf industry rank"
@@ -7447,7 +7447,7 @@
     },
     {
       "column": "mrt_capex_to_ocf_sector_rank",
-      "description": "kind=delivery_projection. Sector rank of capex_to_ocf.",
+      "description": "kind=delivery_projection. Sector rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_ocf_sector_rank.mrt_capex_to_ocf_sector_rank",
       "lineage_roots": [
         "actions",
@@ -7459,7 +7459,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Sector rank of capex_to_ocf.",
+        "definition": "kind=delivery_projection. Sector rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_capex_to_ocf_sector_rank",
         "kind": "concept",
         "title": "mrt capex to ocf sector rank"
@@ -7567,7 +7567,7 @@
     },
     {
       "column": "mrt_de",
-      "description": "Debt to Equity Ratio (TTM)",
+      "description": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_de.mrt_de",
       "lineage_roots": [
         "actions",
@@ -7579,7 +7579,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Debt to Equity Ratio (TTM)",
+        "definition": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_de",
         "kind": "concept",
         "title": "mrt de"
@@ -7591,7 +7591,7 @@
     },
     {
       "column": "mrt_depamor",
-      "description": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt.",
+      "description": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_depamor.mrt_depamor",
       "lineage_roots": [
         "actions",
@@ -7603,7 +7603,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt.",
+        "definition": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_depamor",
         "kind": "concept",
         "title": "mrt depamor"
@@ -7615,7 +7615,7 @@
     },
     {
       "column": "mrt_ebit",
-      "description": "EBIT (TTM)",
+      "description": "EBIT (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_ebit.mrt_ebit",
       "lineage_roots": [
         "actions",
@@ -7627,7 +7627,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBIT (TTM)",
+        "definition": "EBIT (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_ebit",
         "kind": "concept",
         "title": "mrt ebit"
@@ -7639,7 +7639,7 @@
     },
     {
       "column": "mrt_ebitda",
-      "description": "EBITDA (TTM)",
+      "description": "EBITDA (TTM). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_ebitda.mrt_ebitda",
       "lineage_roots": [
         "actions",
@@ -7651,7 +7651,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "EBITDA (TTM)",
+        "definition": "EBITDA (TTM). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_ebitda",
         "kind": "concept",
         "title": "mrt ebitda"
@@ -7663,7 +7663,7 @@
     },
     {
       "column": "mrt_epsdil",
-      "description": "Diluted EPS (TTM)",
+      "description": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_epsdil.mrt_epsdil",
       "lineage_roots": [
         "actions",
@@ -7675,7 +7675,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (TTM)",
+        "definition": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_epsdil",
         "kind": "concept",
         "title": "mrt epsdil"
@@ -7687,7 +7687,7 @@
     },
     {
       "column": "mrt_equityavg",
-      "description": "Average Equity (TTM context)",
+      "description": "Average Equity (TTM context). A value of 0 reads unknown.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_equityavg.mrt_equityavg",
       "lineage_roots": [
         "actions",
@@ -7699,7 +7699,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Equity (TTM context)",
+        "definition": "Average Equity (TTM context). A value of 0 reads unknown.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_equityavg",
         "kind": "concept",
         "title": "mrt equityavg"
@@ -7711,7 +7711,7 @@
     },
     {
       "column": "mrt_fcf",
-      "description": "Free Cash Flow (TTM)",
+      "description": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf.mrt_fcf",
       "lineage_roots": [
         "actions",
@@ -7723,7 +7723,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (TTM)",
+        "definition": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_fcf",
         "kind": "concept",
         "title": "mrt fcf"
@@ -7831,7 +7831,7 @@
     },
     {
       "column": "mrt_gp",
-      "description": "Gross Profit (TTM)",
+      "description": "Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_gp.mrt_gp",
       "lineage_roots": [
         "actions",
@@ -7843,7 +7843,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (TTM)",
+        "definition": "Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_gp",
         "kind": "concept",
         "title": "mrt gp"
@@ -7855,7 +7855,7 @@
     },
     {
       "column": "mrt_grossmargin",
-      "description": "Gross Margin (TTM)",
+      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
         "actions",
@@ -7867,7 +7867,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (TTM)",
+        "definition": "Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_grossmargin",
         "kind": "concept",
         "title": "mrt grossmargin"
@@ -7879,7 +7879,7 @@
     },
     {
       "column": "mrt_invcapavg",
-      "description": "Average Invested Capital (TTM context)",
+      "description": "Average Invested Capital (TTM context). A value of 0 reads unknown.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_invcapavg.mrt_invcapavg",
       "lineage_roots": [
         "actions",
@@ -7891,7 +7891,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Invested Capital (TTM context)",
+        "definition": "Average Invested Capital (TTM context). A value of 0 reads unknown.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_invcapavg",
         "kind": "concept",
         "title": "mrt invcapavg"
@@ -7903,7 +7903,7 @@
     },
     {
       "column": "mrt_ncfo",
-      "description": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt.",
+      "description": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_ncfo.mrt_ncfo",
       "lineage_roots": [
         "actions",
@@ -7915,7 +7915,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt.",
+        "definition": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_ncfo",
         "kind": "concept",
         "title": "mrt ncfo"
@@ -7927,7 +7927,7 @@
     },
     {
       "column": "mrt_netinccmn",
-      "description": "Net Income Common (TTM)",
+      "description": "Net Income Common (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_netinccmn.mrt_netinccmn",
       "lineage_roots": [
         "actions",
@@ -7939,7 +7939,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common (TTM)",
+        "definition": "Net Income Common (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_netinccmn",
         "kind": "concept",
         "title": "mrt netinccmn"
@@ -7951,7 +7951,7 @@
     },
     {
       "column": "mrt_netmargin",
-      "description": "Net Margin (TTM)",
+      "description": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_netmargin.mrt_netmargin",
       "lineage_roots": [
         "actions",
@@ -7963,7 +7963,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Margin (TTM)",
+        "definition": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_netmargin",
         "kind": "concept",
         "title": "mrt netmargin"
@@ -7999,7 +7999,7 @@
     },
     {
       "column": "mrt_revenue",
-      "description": "Revenue (TTM)",
+      "description": "Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_revenue.mrt_revenue",
       "lineage_roots": [
         "actions",
@@ -8011,7 +8011,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (TTM)",
+        "definition": "Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_revenue",
         "kind": "concept",
         "title": "mrt revenue"
@@ -8023,7 +8023,7 @@
     },
     {
       "column": "mrt_roa",
-      "description": "Return on Assets (TTM)",
+      "description": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa.mrt_roa",
       "lineage_roots": [
         "actions",
@@ -8035,7 +8035,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Assets (TTM)",
+        "definition": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roa",
         "kind": "concept",
         "title": "mrt roa"
@@ -8047,7 +8047,7 @@
     },
     {
       "column": "mrt_roa_industry_rank",
-      "description": "Industry percentile rank for TTM ROA",
+      "description": "Industry percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa_industry_rank.mrt_roa_industry_rank",
       "lineage_roots": [
         "actions",
@@ -8059,7 +8059,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry percentile rank for TTM ROA",
+        "definition": "Industry percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roa_industry_rank",
         "kind": "concept",
         "title": "mrt roa industry rank"
@@ -8071,7 +8071,7 @@
     },
     {
       "column": "mrt_roa_sector_rank",
-      "description": "Sector percentile rank for TTM ROA",
+      "description": "Sector percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa_sector_rank.mrt_roa_sector_rank",
       "lineage_roots": [
         "actions",
@@ -8083,7 +8083,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector percentile rank for TTM ROA",
+        "definition": "Sector percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roa_sector_rank",
         "kind": "concept",
         "title": "mrt roa sector rank"
@@ -8119,7 +8119,7 @@
     },
     {
       "column": "mrt_roe",
-      "description": "Return on Equity (TTM)",
+      "description": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe.mrt_roe",
       "lineage_roots": [
         "actions",
@@ -8131,7 +8131,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Equity (TTM)",
+        "definition": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roe",
         "kind": "concept",
         "title": "mrt roe"
@@ -8143,7 +8143,7 @@
     },
     {
       "column": "mrt_roe_industry_rank",
-      "description": "Industry percentile rank for TTM ROE",
+      "description": "Industry percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe_industry_rank.mrt_roe_industry_rank",
       "lineage_roots": [
         "actions",
@@ -8155,7 +8155,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry percentile rank for TTM ROE",
+        "definition": "Industry percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roe_industry_rank",
         "kind": "concept",
         "title": "mrt roe industry rank"
@@ -8167,7 +8167,7 @@
     },
     {
       "column": "mrt_roe_sector_rank",
-      "description": "Sector percentile rank for TTM ROE",
+      "description": "Sector percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe_sector_rank.mrt_roe_sector_rank",
       "lineage_roots": [
         "actions",
@@ -8179,7 +8179,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector percentile rank for TTM ROE",
+        "definition": "Sector percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roe_sector_rank",
         "kind": "concept",
         "title": "mrt roe sector rank"
@@ -8215,7 +8215,7 @@
     },
     {
       "column": "mrt_roic",
-      "description": "Return on Invested Capital (TTM)",
+      "description": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic.mrt_roic",
       "lineage_roots": [
         "actions",
@@ -8227,7 +8227,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Invested Capital (TTM)",
+        "definition": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roic",
         "kind": "concept",
         "title": "mrt roic"
@@ -8239,7 +8239,7 @@
     },
     {
       "column": "mrt_roic_industry_rank",
-      "description": "Industry percentile rank for TTM ROIC",
+      "description": "Industry percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic_industry_rank.mrt_roic_industry_rank",
       "lineage_roots": [
         "actions",
@@ -8251,7 +8251,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Industry percentile rank for TTM ROIC",
+        "definition": "Industry percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roic_industry_rank",
         "kind": "concept",
         "title": "mrt roic industry rank"
@@ -8263,7 +8263,7 @@
     },
     {
       "column": "mrt_roic_sector_rank",
-      "description": "Sector percentile rank for TTM ROIC",
+      "description": "Sector percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic_sector_rank.mrt_roic_sector_rank",
       "lineage_roots": [
         "actions",
@@ -8275,7 +8275,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Sector percentile rank for TTM ROIC",
+        "definition": "Sector percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roic_sector_rank",
         "kind": "concept",
         "title": "mrt roic sector rank"
@@ -17432,7 +17432,7 @@
     },
     {
       "column": "assetsavg",
-      "description": "Average Total Assets (TTM). Used in ROA calculation.",
+      "description": "Average Total Assets (TTM). Used in ROA calculation. A value of 0 reads unknown.",
       "id": "sigmarail.field.mrt.assetsavg.assetsavg",
       "lineage_roots": [
         "actions",
@@ -17442,7 +17442,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Total Assets (TTM). Used in ROA calculation.",
+        "definition": "Average Total Assets (TTM). Used in ROA calculation. A value of 0 reads unknown.",
         "id": "sigmarail.mart.mrt.assetsavg",
         "kind": "concept",
         "title": "assetsavg"
@@ -17465,7 +17465,7 @@
     },
     {
       "column": "capex",
-      "description": "kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow).",
+      "description": "kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "id": "sigmarail.field.mrt.capex.capex",
       "lineage_roots": [
         "actions",
@@ -17475,7 +17475,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow).",
+        "definition": "kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
         "id": "sigmarail.mart.mrt.capex",
         "kind": "concept",
         "title": "capex"
@@ -17487,7 +17487,7 @@
     },
     {
       "column": "capex_abs",
-      "description": "kind=vendor_copy. Absolute CapEx spend: abs(capex).",
+      "description": "kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.",
       "id": "sigmarail.field.mrt.capex_abs.capex_abs",
       "lineage_roots": [
         "actions",
@@ -17497,7 +17497,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Absolute CapEx spend: abs(capex).",
+        "definition": "kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.",
         "id": "sigmarail.mart.mrt.capex_abs",
         "kind": "concept",
         "title": "capex abs"
@@ -17553,7 +17553,7 @@
     },
     {
       "column": "de",
-      "description": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity.",
+      "description": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
       "id": "sigmarail.field.mrt.de.de",
       "lineage_roots": [
         "actions",
@@ -17563,7 +17563,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity.",
+        "definition": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
         "id": "sigmarail.mart.mrt.de",
         "kind": "concept",
         "title": "de"
@@ -17575,7 +17575,7 @@
     },
     {
       "column": "depamor",
-      "description": "kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT.",
+      "description": "kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "id": "sigmarail.field.mrt.depamor.depamor",
       "lineage_roots": [
         "actions",
@@ -17585,7 +17585,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT.",
+        "definition": "kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
         "id": "sigmarail.mart.mrt.depamor",
         "kind": "concept",
         "title": "depamor"
@@ -17597,7 +17597,7 @@
     },
     {
       "column": "ebit",
-      "description": "Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses.",
+      "description": "Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses. A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
       "id": "sigmarail.field.mrt.ebit.ebit",
       "lineage_roots": [
         "actions",
@@ -17607,7 +17607,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses.",
+        "definition": "Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses. A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
         "id": "sigmarail.mart.mrt.ebit",
         "kind": "concept",
         "title": "ebit"
@@ -17619,7 +17619,7 @@
     },
     {
       "column": "ebitda",
-      "description": "Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization.",
+      "description": "Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization. A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
       "id": "sigmarail.field.mrt.ebitda.ebitda",
       "lineage_roots": [
         "actions",
@@ -17629,7 +17629,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization.",
+        "definition": "Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization. A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
         "id": "sigmarail.mart.mrt.ebitda",
         "kind": "concept",
         "title": "ebitda"
@@ -17641,7 +17641,7 @@
     },
     {
       "column": "epsdil",
-      "description": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted.",
+      "description": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
       "id": "sigmarail.field.mrt.epsdil.epsdil",
       "lineage_roots": [
         "actions",
@@ -17651,7 +17651,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted.",
+        "definition": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
         "id": "sigmarail.mart.mrt.epsdil",
         "kind": "concept",
         "title": "epsdil"
@@ -17663,7 +17663,7 @@
     },
     {
       "column": "equityavg",
-      "description": "Average Shareholders Equity (TTM). Used in ROE calculation.",
+      "description": "Average Shareholders Equity (TTM). Used in ROE calculation. A value of 0 reads unknown.",
       "id": "sigmarail.field.mrt.equityavg.equityavg",
       "lineage_roots": [
         "actions",
@@ -17673,7 +17673,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Shareholders Equity (TTM). Used in ROE calculation.",
+        "definition": "Average Shareholders Equity (TTM). Used in ROE calculation. A value of 0 reads unknown.",
         "id": "sigmarail.mart.mrt.equityavg",
         "kind": "concept",
         "title": "equityavg"
@@ -17685,7 +17685,7 @@
     },
     {
       "column": "fcf",
-      "description": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures.",
+      "description": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
       "id": "sigmarail.field.mrt.fcf.fcf",
       "lineage_roots": [
         "actions",
@@ -17695,7 +17695,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures.",
+        "definition": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
         "id": "sigmarail.mart.mrt.fcf",
         "kind": "concept",
         "title": "fcf"
@@ -17729,7 +17729,7 @@
     },
     {
       "column": "gp",
-      "description": "Gross Profit (TTM): Revenue - CostOfRevenue.",
+      "description": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
       "id": "sigmarail.field.mrt.gp.gp",
       "lineage_roots": [
         "actions",
@@ -17739,7 +17739,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (TTM): Revenue - CostOfRevenue.",
+        "definition": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
         "id": "sigmarail.mart.mrt.gp",
         "kind": "concept",
         "title": "gp"
@@ -17751,7 +17751,7 @@
     },
     {
       "column": "grossmargin",
-      "description": "Gross Margin (TTM): GrossProfit / Revenue.",
+      "description": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
       "id": "sigmarail.field.mrt.grossmargin.grossmargin",
       "lineage_roots": [
         "actions",
@@ -17761,7 +17761,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (TTM): GrossProfit / Revenue.",
+        "definition": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
         "id": "sigmarail.mart.mrt.grossmargin",
         "kind": "concept",
         "title": "grossmargin"
@@ -17773,7 +17773,7 @@
     },
     {
       "column": "invcapavg",
-      "description": "Average Invested Capital (TTM). Used in ROIC calculation.",
+      "description": "Average Invested Capital (TTM). Used in ROIC calculation. A value of 0 reads unknown.",
       "id": "sigmarail.field.mrt.invcapavg.invcapavg",
       "lineage_roots": [
         "actions",
@@ -17783,7 +17783,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Average Invested Capital (TTM). Used in ROIC calculation.",
+        "definition": "Average Invested Capital (TTM). Used in ROIC calculation. A value of 0 reads unknown.",
         "id": "sigmarail.mart.mrt.invcapavg",
         "kind": "concept",
         "title": "invcapavg"
@@ -17812,7 +17812,7 @@
     },
     {
       "column": "ncfo",
-      "description": "kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT.",
+      "description": "kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "id": "sigmarail.field.mrt.ncfo.ncfo",
       "lineage_roots": [
         "actions",
@@ -17822,7 +17822,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT.",
+        "definition": "kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
         "id": "sigmarail.mart.mrt.ncfo",
         "kind": "concept",
         "title": "ncfo"
@@ -17834,7 +17834,7 @@
     },
     {
       "column": "netinccmn",
-      "description": "Net Income Common Stock (TTM): Net income available to common shareholders.",
+      "description": "Net Income Common Stock (TTM): Net income available to common shareholders. A value of 0 reads unknown when the source has no net income figure for the trailing year.",
       "id": "sigmarail.field.mrt.netinccmn.netinccmn",
       "lineage_roots": [
         "actions",
@@ -17844,7 +17844,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Income Common Stock (TTM): Net income available to common shareholders.",
+        "definition": "Net Income Common Stock (TTM): Net income available to common shareholders. A value of 0 reads unknown when the source has no net income figure for the trailing year.",
         "id": "sigmarail.mart.mrt.netinccmn",
         "kind": "concept",
         "title": "netinccmn"
@@ -17856,7 +17856,7 @@
     },
     {
       "column": "netmargin",
-      "description": "Net Profit Margin (TTM): NetIncomeCommon / Revenue.",
+      "description": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
       "id": "sigmarail.field.mrt.netmargin.netmargin",
       "lineage_roots": [
         "actions",
@@ -17866,7 +17866,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Profit Margin (TTM): NetIncomeCommon / Revenue.",
+        "definition": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
         "id": "sigmarail.mart.mrt.netmargin",
         "kind": "concept",
         "title": "netmargin"
@@ -17878,7 +17878,7 @@
     },
     {
       "column": "revenue",
-      "description": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered.",
+      "description": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
       "id": "sigmarail.field.mrt.revenue.revenue",
       "lineage_roots": [
         "actions",
@@ -17888,7 +17888,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered.",
+        "definition": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
         "id": "sigmarail.mart.mrt.revenue",
         "kind": "concept",
         "title": "revenue"
@@ -17900,7 +17900,7 @@
     },
     {
       "column": "roa",
-      "description": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets.",
+      "description": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
       "id": "sigmarail.field.mrt.roa.roa",
       "lineage_roots": [
         "actions",
@@ -17910,7 +17910,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets.",
+        "definition": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
         "id": "sigmarail.mart.mrt.roa",
         "kind": "concept",
         "title": "roa"
@@ -17988,7 +17988,7 @@
     },
     {
       "column": "roe",
-      "description": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity.",
+      "description": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
       "id": "sigmarail.field.mrt.roe.roe",
       "lineage_roots": [
         "actions",
@@ -17998,7 +17998,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity.",
+        "definition": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
         "id": "sigmarail.mart.mrt.roe",
         "kind": "concept",
         "title": "roe"
@@ -18076,7 +18076,7 @@
     },
     {
       "column": "roic",
-      "description": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital.",
+      "description": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
       "id": "sigmarail.field.mrt.roic.roic",
       "lineage_roots": [
         "actions",
@@ -18086,7 +18086,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital.",
+        "definition": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
         "id": "sigmarail.mart.mrt.roic",
         "kind": "concept",
         "title": "roic"
@@ -18241,7 +18241,7 @@
     },
     {
       "column": "capex_to_ocf_industry_rank",
-      "description": "kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100).",
+      "description": "kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.capex_to_ocf_industry_rank.capex_to_ocf_industry_rank",
       "lineage_roots": [
         "actions",
@@ -18251,7 +18251,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100).",
+        "definition": "kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.capex_to_ocf_industry_rank",
         "kind": "concept",
         "title": "capex to ocf industry rank"
@@ -18263,7 +18263,7 @@
     },
     {
       "column": "capex_to_ocf_sector_rank",
-      "description": "kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).",
+      "description": "kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.capex_to_ocf_sector_rank.capex_to_ocf_sector_rank",
       "lineage_roots": [
         "actions",
@@ -18273,7 +18273,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).",
+        "definition": "kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.capex_to_ocf_sector_rank",
         "kind": "concept",
         "title": "capex to ocf sector rank"
@@ -18478,7 +18478,7 @@
     },
     {
       "column": "roa_industry_rank",
-      "description": "kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100).",
+      "description": "kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.roa_industry_rank.roa_industry_rank",
       "lineage_roots": [
         "actions",
@@ -18488,7 +18488,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100).",
+        "definition": "kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.roa_industry_rank",
         "kind": "concept",
         "title": "roa industry rank"
@@ -18500,7 +18500,7 @@
     },
     {
       "column": "roa_sector_rank",
-      "description": "kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100).",
+      "description": "kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.roa_sector_rank.roa_sector_rank",
       "lineage_roots": [
         "actions",
@@ -18510,7 +18510,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100).",
+        "definition": "kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.roa_sector_rank",
         "kind": "concept",
         "title": "roa sector rank"
@@ -18544,7 +18544,7 @@
     },
     {
       "column": "roe_industry_rank",
-      "description": "kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100).",
+      "description": "kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.roe_industry_rank.roe_industry_rank",
       "lineage_roots": [
         "actions",
@@ -18554,7 +18554,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100).",
+        "definition": "kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.roe_industry_rank",
         "kind": "concept",
         "title": "roe industry rank"
@@ -18566,7 +18566,7 @@
     },
     {
       "column": "roe_sector_rank",
-      "description": "kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100).",
+      "description": "kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.roe_sector_rank.roe_sector_rank",
       "lineage_roots": [
         "actions",
@@ -18576,7 +18576,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100).",
+        "definition": "kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.roe_sector_rank",
         "kind": "concept",
         "title": "roe sector rank"
@@ -18610,7 +18610,7 @@
     },
     {
       "column": "roic_industry_rank",
-      "description": "kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100).",
+      "description": "kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.roic_industry_rank.roic_industry_rank",
       "lineage_roots": [
         "actions",
@@ -18620,7 +18620,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100).",
+        "definition": "kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.roic_industry_rank",
         "kind": "concept",
         "title": "roic industry rank"
@@ -18632,7 +18632,7 @@
     },
     {
       "column": "roic_sector_rank",
-      "description": "kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100).",
+      "description": "kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.mrt_derived.roic_sector_rank.roic_sector_rank",
       "lineage_roots": [
         "actions",
@@ -18642,7 +18642,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100).",
+        "definition": "kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.mrt_derived.roic_sector_rank",
         "kind": "concept",
         "title": "roic sector rank"
