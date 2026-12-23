@@ -17,7 +17,7 @@ export function LearnBar({ held }: { held: string | null }) {
       role="region"
       aria-label="Learn"
       data-testid="learn-bar"
-      className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 border-t border-line bg-surface-raised px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-[12px] text-ink shadow-[0_-4px_12px_rgb(0_0_0/0.15)]"
+      className="fixed bottom-0 left-0 right-0 md:left-[4.5rem] z-40 flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 border-t border-line bg-surface-raised px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-[12px] text-ink shadow-[0_-4px_12px_rgb(0_0_0/0.15)]"
     >
       <p
         className={cn("min-w-0 basis-full sm:basis-0 sm:flex-1", held ? "[overflow-wrap:anywhere]" : "truncate")}

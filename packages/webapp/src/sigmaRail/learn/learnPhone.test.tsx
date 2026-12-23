@@ -134,6 +134,15 @@ describe("Learn below 900px (#849)", () => {
     expect(modal()).toBeNull();
   });
 
+  it("the bar starts where the left menu ends, and at the screen's edge on a phone, which has no menu (#1402)", () => {
+    render(<Harness />);
+    fireEvent.click(learnButton());
+    const bar = screen.getByTestId("learn-bar");
+    // The menu is 4.5rem wide from 768 px up.
+    expect(bar).toHaveClass("fixed", "left-0", "right-0", "md:left-[4.5rem]");
+    expect(bar).not.toHaveClass("inset-x-0");
+  });
+
   it("a tap on a target opens its topic in a dialog labelled by the title, focused", () => {
     render(<Harness />);
     fireEvent.click(learnButton());
