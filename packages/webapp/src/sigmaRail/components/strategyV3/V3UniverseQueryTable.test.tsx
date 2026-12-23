@@ -425,6 +425,20 @@ describe("one readable row per condition (#1091)", () => {
     expect(document.querySelector('[data-path="universe.query.limit"]')).not.toBeNull();
   });
 
+  test("the Sort by line names only the keys that read something; a key with nothing chosen says nothing", () => {
+    const [rs, ticker] = doc.universe.query!.order_by;
+    const sortedBy = (...keys: unknown[]): V3Document => ({
+      ...doc,
+      universe: { ...doc.universe, query: { ...doc.universe.query!, order_by: keys as never } },
+    });
+    const unpicked = { expr: { type: "ref", ns: null, field: null }, direction: "desc" };
+    const { unmount } = renderPage(sortedBy(unpicked, rs, { expr: null, direction: "asc" }, ticker));
+    expect(screen.getByTestId("query-sort-text").textContent).toBe("Relative strength rating (percentile 0-100), descending · Ticker (text), ascending");
+    unmount();
+    renderPage(sortedBy(unpicked, { expr: { type: "add", left: null, right: null }, direction: "asc" }));
+    expect(screen.getByTestId("query-sort-text").textContent).toBe("none");
+  });
+
   test("a filter that is not one all reads as one row with its matched total, and no handle", async () => {
     const anyDoc: V3Document = {
       ...doc,
