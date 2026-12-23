@@ -2,6 +2,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import type { StrategyExample } from "../../api/strategyExamples";
 import type { V3ValidationResult } from "../../api/strategyV3";
+import { Learnable } from "../../learn/Learnable";
 import { TryAgainButton } from "../TryAgainButton";
 import { focusHome } from "./focusReturn";
 import { DescribedText, definitionsRead, type V3ExprDescriptions } from "./V3ExprView";
@@ -62,9 +63,11 @@ export function ExampleReadView({
             <h1 {...focusHome("page")} tabIndex={-1} className="min-w-0 text-[20px] font-semibold text-ink [overflow-wrap:anywhere]">
               {example.name}
             </h1>
-            <Button {...focusHome(`copy:${example.id}`)} type="button" className={ACTION} onClick={onCopy}>
-              Copy and edit
-            </Button>
+            <Learnable topic="glossary:working_example">
+              <Button {...focusHome(`copy:${example.id}`)} type="button" className={ACTION} onClick={onCopy}>
+                Copy and edit
+              </Button>
+            </Learnable>
           </div>
           <p className="text-[14px] text-ink-muted [overflow-wrap:anywhere]">{example.description}</p>
         </header>
@@ -84,32 +87,37 @@ export function ExampleReadView({
               const query = slot === "universe" ? doc.universe.query : null;
               const lines = (section.rules ?? []).map((rule) => ({ rule, text: rules[`${slot}.rule.${rule.id}`] }));
               return (
-                <Card key={slot} className="isolate space-y-2 px-4 py-3 shadow-none" data-testid={`example-slot-${slot}`}>
-                  <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-                  {query && queryServed(query, expressions) ? (
-                    <p className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-query">
-                      <DescribedText text={querySummary(query, expressions)} params={doc.params} defs={definitionsRead(query, expressions)} />
-                    </p>
-                  ) : query ? (
-                    // A part that wasn't served is never filled with a word of ours, which would read as the example's.
-                    <p className="text-[14px] text-ink-muted" data-testid="example-query-unserved">
-                      The Universe query's sentence couldn't be loaded.
-                    </p>
-                  ) : null}
-                  {lines.map(({ rule, text }) =>
-                    text ? (
-                      <p key={rule.id} className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-rule">
-                        <DescribedText text={text} params={doc.params} defs={definitionsRead(rule, expressions)} />
-                      </p>
-                    ) : (
-                      // A sentence that wasn't served is said in the rule's place, never left out as if the rule weren't there.
-                      <p key={rule.id} className="text-[14px] text-ink-muted" data-testid="example-rule-unserved">
-                        This rule's sentence couldn't be loaded.
-                      </p>
-                    ),
-                  )}
-                  {!query && lines.length === 0 ? <p className="text-[14px] text-ink-muted">{`This example has no ${title} rules.`}</p> : null}
-                </Card>
+                <Learnable key={slot} topic={`slot:${slot}`}>
+                  {/* A plain element, so a keyboard reaches the slot while Learn is on. */}
+                  <div className="rounded-lg">
+                    <Card className="isolate space-y-2 px-4 py-3 shadow-none" data-testid={`example-slot-${slot}`}>
+                      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+                      {query && queryServed(query, expressions) ? (
+                        <p className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-query">
+                          <DescribedText text={querySummary(query, expressions)} params={doc.params} defs={definitionsRead(query, expressions)} />
+                        </p>
+                      ) : query ? (
+                        // A part that wasn't served is never filled with a word of ours, which would read as the example's.
+                        <p className="text-[14px] text-ink-muted" data-testid="example-query-unserved">
+                          The Universe query's sentence couldn't be loaded.
+                        </p>
+                      ) : null}
+                      {lines.map(({ rule, text }) =>
+                        text ? (
+                          <p key={rule.id} className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-rule">
+                            <DescribedText text={text} params={doc.params} defs={definitionsRead(rule, expressions)} />
+                          </p>
+                        ) : (
+                          // A sentence that wasn't served is said in the rule's place, never left out as if the rule weren't there.
+                          <p key={rule.id} className="text-[14px] text-ink-muted" data-testid="example-rule-unserved">
+                            This rule's sentence couldn't be loaded.
+                          </p>
+                        ),
+                      )}
+                      {!query && lines.length === 0 ? <p className="text-[14px] text-ink-muted">{`This example has no ${title} rules.`}</p> : null}
+                    </Card>
+                  </div>
+                </Learnable>
               );
             })}
           </div>

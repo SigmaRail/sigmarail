@@ -7,10 +7,14 @@ import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { fetchSavedScreens } from "../../api/screens";
 import { fetchStrategyExamples, type StrategyExample } from "../../api/strategyExamples";
 import { validateV3Document } from "../../api/strategyV3";
+import { LearnProvider } from "../../learn/LearnProvider";
+import { LearnSurface } from "../../learn/LearnSurface";
+import { learnContentFromSpec } from "../../learn/specContent";
 import { writeLastStrategy } from "../../lib/lastStrategy";
 import { StrategiesLanding, type StrategiesLandingProps } from "./StrategiesLanding";
 import { blankV3Document, documentForSave } from "./v3Document";
@@ -40,7 +44,24 @@ const SCREEN_QUERY = { ...read("examples/v3/liquid-rs-leaders.json").universe.qu
 const examples = fetchStrategyExamples as jest.Mock;
 const screens = fetchSavedScreens as jest.Mock;
 
-function renderLanding(props: Partial<StrategiesLandingProps> = {}) {
+/** Learn's terms as the Spec serves them; the slots need only their titles here. */
+const LEARN = learnContentFromSpec({
+  slots: ["Universe", "Alpha", "Portfolio", "Risk", "Execution"].map((title) => ({
+    slot: title.toLowerCase(),
+    title,
+    question: `What ${title} decides`,
+    fixed: [],
+  })),
+  glossary: read("src/sigmarail_spec/data/glossary.json").entries,
+});
+/** The page with Learn on, as the app draws it. */
+const learning = (page: ReactElement) => (
+  <LearnProvider content={LEARN} storage={null} initialEnabled>
+    <LearnSurface>{page}</LearnSurface>
+  </LearnProvider>
+);
+
+function renderLanding(props: Partial<StrategiesLandingProps> = {}, wrap = (page: ReactElement) => page) {
   const handlers = {
     onOpen: jest.fn(),
     onRead: jest.fn(),
@@ -57,7 +78,7 @@ function renderLanding(props: Partial<StrategiesLandingProps> = {}) {
   const tree = (now: StrategiesLandingProps) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <StrategiesLanding {...now} />
+        {wrap(<StrategiesLanding {...now} />)}
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -429,5 +450,59 @@ describe("Choose a screen (#431)", () => {
     await press("Try again", dialog);
     expect(await within(dialog).findByRole("radio", { name: "Leaders above 80" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("with Learn on, each way to begin explains itself and does nothing else (#1405)", () => {
+  const draft = { doc: documentForSave(blankV3Document("Breakout 50")), savedAt: new Date(2026, 11, 7, 9, 5).toISOString() };
+  const explained = async (title: string) =>
+    expect(await screen.findByRole("heading", { level: 2, name: title })).toBeInTheDocument();
+  const nothingDone = (view: ReturnType<typeof renderLanding>) => {
+    for (const handler of [view.onOpen, view.onRead, view.onContinue, view.beforeReplacingDraft, view.onOpenCopy, view.onStartBlank]) {
+      expect(handler).not.toHaveBeenCalled();
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+  };
+
+  it.each([
+    ["Continue", "begin-draft", "Unsaved draft"],
+    ["Read it", "example-spy-buy-and-hold", "Reading a strategy"],
+    ["Copy and edit", "example-spy-buy-and-hold", "Working example"],
+    ["Choose a screen", "begin-screen", "Beginning from a screen"],
+    ["Start blank", "begin-blank", "Ways to begin"],
+  ])("%s", async (button, place, title) => {
+    const view = renderLanding({ draft }, learning);
+    await card("spy-buy-and-hold");
+    await press(button, screen.getByTestId(place));
+    await explained(title);
+    nothingDone(view);
+  });
+
+  it("Copy and edit, on the page that reads an example", async () => {
+    const view = renderLanding({ readingId: "spy-buy-and-hold" }, learning);
+    await press("Copy and edit", await screen.findByTestId("example-read"));
+    await explained("Working example");
+    nothingDone(view);
+  });
+
+  it.each(["Universe", "Alpha", "Portfolio", "Risk", "Execution"])("the example's %s card, by mouse and by keyboard", async (title) => {
+    const view = renderLanding({ readingId: "spy-buy-and-hold" }, learning);
+    const slot = await screen.findByTestId(`example-slot-${title.toLowerCase()}`);
+    await userEvent.click(within(slot).getByRole("heading", { name: title }));
+    expect(await screen.findByText(`What ${title} decides`)).toBeInTheDocument();
+    nothingDone(view);
+    await press("Copy and edit", screen.getByTestId("example-read"));
+    expect(screen.queryByText(`What ${title} decides`)).toBeNull();
+    const target = slot.closest<HTMLElement>("[data-learn]")!;
+    target.focus();
+    expect(target).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText(`What ${title} decides`)).toBeInTheDocument();
+  });
+
+  it("the button back to all the ways to begin explains nothing", async () => {
+    renderLanding({ readingId: "spy-buy-and-hold" }, learning);
+    await screen.findByTestId("example-slot-universe");
+    expect(screen.getByRole("button", { name: "Back to all the ways to begin" }).closest("[data-learn]")).toBeNull();
   });
 });

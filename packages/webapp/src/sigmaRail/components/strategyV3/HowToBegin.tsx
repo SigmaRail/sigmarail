@@ -1,6 +1,7 @@
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import type { StrategyExample } from "../../api/strategyExamples";
+import { Learnable } from "../../learn/Learnable";
 import { TryAgainButton } from "../TryAgainButton";
 import { EXAMPLE_FACTS, inStudioOrder } from "./exampleCards";
 import { focusHome } from "./focusReturn";
@@ -54,9 +55,11 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
               <h2 className={SECTION_TITLE}>Continue your unsaved strategy</h2>
               <p className={BODY}>{`“${draft.name}” was last changed at ${draft.lastChanged} and hasn't been saved.`}</p>
             </div>
-            <Button type="button" className={ACTION} onClick={onContinue}>
-              Continue
-            </Button>
+            <Learnable topic="glossary:unsaved_draft">
+              <Button type="button" className={ACTION} onClick={onContinue}>
+                Continue
+              </Button>
+            </Learnable>
           </Card>
         ) : null}
 
@@ -100,26 +103,30 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
                         </dl>
                       ) : null}
                       <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                        <Button
-                          {...focusHome(`read:${example.id}`)}
-                          type="button"
-                          variant="outline"
-                          className={ACTION}
-                          aria-label={`Read it: ${example.name}`}
-                          onClick={() => onRead(example)}
-                        >
-                          Read it
-                        </Button>
-                        <Button
-                          {...focusHome(`copy:${example.id}`)}
-                          type="button"
-                          variant="outline"
-                          className={ACTION}
-                          aria-label={`Copy and edit: ${example.name}`}
-                          onClick={() => onCopy(example)}
-                        >
-                          Copy and edit
-                        </Button>
+                        <Learnable topic="glossary:reading_a_strategy">
+                          <Button
+                            {...focusHome(`read:${example.id}`)}
+                            type="button"
+                            variant="outline"
+                            className={ACTION}
+                            aria-label={`Read it: ${example.name}`}
+                            onClick={() => onRead(example)}
+                          >
+                            Read it
+                          </Button>
+                        </Learnable>
+                        <Learnable topic="glossary:working_example">
+                          <Button
+                            {...focusHome(`copy:${example.id}`)}
+                            type="button"
+                            variant="outline"
+                            className={ACTION}
+                            aria-label={`Copy and edit: ${example.name}`}
+                            onClick={() => onCopy(example)}
+                          >
+                            Copy and edit
+                          </Button>
+                        </Learnable>
                       </div>
                     </Card>
                   </li>
@@ -136,18 +143,22 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
               The screen becomes the strategy's Universe, with a starting rule that sells and a starting order to buy in. You choose when to buy and how much.
             </p>
             <div className="mt-auto">
-              <Button {...focusHome("choose-screen")} type="button" variant="outline" className={ACTION} onClick={onChooseScreen}>
-                Choose a screen
-              </Button>
+              <Learnable topic="glossary:beginning_from_screen">
+                <Button {...focusHome("choose-screen")} type="button" variant="outline" className={ACTION} onClick={onChooseScreen}>
+                  Choose a screen
+                </Button>
+              </Learnable>
             </div>
           </Card>
           <Card className="flex flex-col gap-3 px-4 py-3 shadow-none" data-testid="begin-blank">
             <h2 className={SECTION_TITLE}>Start blank</h2>
             <p className={BODY}>No slot has a rule yet, so you write every one, including one that sells.</p>
             <div className="mt-auto">
-              <Button type="button" variant="outline" className={ACTION} onClick={onStartBlank}>
-                Start blank
-              </Button>
+              <Learnable topic="glossary:beginning">
+                <Button type="button" variant="outline" className={ACTION} onClick={onStartBlank}>
+                  Start blank
+                </Button>
+              </Learnable>
             </div>
           </Card>
         </div>
