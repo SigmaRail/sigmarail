@@ -161,7 +161,7 @@ export function TopicBody({ entry }: { entry: LearnEntry }) {
 }
 
 export const navButton =
-  "inline-flex h-8 items-center rounded border border-line bg-surface px-2.5 text-[12px] text-ink hover:bg-surface-sunk disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  "inline-flex h-8 shrink-0 items-center rounded border border-line bg-surface px-2.5 text-[12px] text-ink hover:bg-surface-sunk disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 /**
  * The right-hand explanation panel (#684). For the open topic it shows, in order: a plain line,

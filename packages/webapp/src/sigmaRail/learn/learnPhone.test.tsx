@@ -269,6 +269,10 @@ describe("Learn below 900px (#849)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save 0" }));
     expect(screen.getByRole("button", { name: "Save 0" })).toBeInTheDocument();
     expect(screen.getByTestId("learn-bar")).toHaveTextContent("“Save 0” is paused. Tap Done to use it.");
+    // The whole hint reads, on as many lines as it needs, and Done keeps its size beside it (#1402).
+    expect(screen.getByTestId("learn-held")).not.toHaveClass("truncate");
+    expect(screen.getByTestId("learn-held")).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("button", { name: "Done" })).toHaveClass("shrink-0");
   });
 
   it("with Learn off a tap edits, and an explain control opens the modal without turning Learn on", () => {

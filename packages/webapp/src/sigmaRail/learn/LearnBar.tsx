@@ -1,3 +1,4 @@
+import { cn } from "../lib/utils";
 import { useLearn } from "./LearnProvider";
 import { navButton, tourForPage } from "./LearnSidecar";
 
@@ -18,7 +19,11 @@ export function LearnBar({ held }: { held: string | null }) {
       data-testid="learn-bar"
       className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 border-t border-line bg-surface-raised px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-[12px] text-ink shadow-[0_-4px_12px_rgb(0_0_0/0.15)]"
     >
-      <p className="min-w-0 basis-full truncate sm:basis-0 sm:flex-1" role="status" data-testid={held ? "learn-held" : undefined}>
+      <p
+        className={cn("min-w-0 basis-full sm:basis-0 sm:flex-1", held ? "[overflow-wrap:anywhere]" : "truncate")}
+        role="status"
+        data-testid={held ? "learn-held" : undefined}
+      >
         {held
           ? `Learn is on, so “${held}” is paused. Tap Done to use it.`
           : "Learn is on: tap anything to see what it means"}
