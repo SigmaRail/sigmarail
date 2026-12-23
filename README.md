@@ -23,8 +23,8 @@ tools. The lists below start at the data and work up to what you use. Each featu
 one of four labels:
 
 - **Working**: in use on the project's own installation.
-- **Built, not proven**: the code is written and tested in parts, but has no recorded run
-  from start to finish with the rest of SigmaRail.
+- **Integration not tested**: the parts are built and tested separately, but there is no
+  recorded run from start to finish with the rest of SigmaRail.
 - **Not connected**: ClickHouse or LEAN can already do this, but SigmaRail doesn't use it
   yet.
 - **Planned**: not built yet.
@@ -48,7 +48,7 @@ one of four labels:
 | Technical indicators, fundamental growth and ratios, and rankings against other stocks | Working |
 | Market conditions, such as trend and the share of stocks above their moving averages | Working |
 | Screens on any past date in the data, and a daily history of each stored screen: how many stocks it held, their sectors, and their average return | Working |
-| Counts and returns of a screen's stocks grouped by sector, size, or growth and value | Planned |
+| Returns of a screen's stocks group by group, such as by sector, size, or growth and value | Planned |
 
 ### Strategy language
 
@@ -73,8 +73,8 @@ and how much of it SigmaRail uses.
 | Backtests that charge the trading costs set for each run | Working |
 | LEAN reading prices, splits, and dividends directly from ClickHouse | Working |
 | SigmaRail's five parts running inside LEAN, with a record of the rule behind each order | Working |
-| A connection to Alpaca, using [SigmaRail's copy](https://github.com/SigmaRail/Lean.Brokerages.Alpaca) of QuantConnect's Alpaca brokerage. SigmaRail's tests run it against a stand-in for Alpaca. | Built, not proven |
-| Paper trading at the open: SigmaRail starts, watches, and stops LEAN, which decides each trading day and sends orders to an Alpaca paper account | Built, not proven |
+| A connection to Alpaca, using [SigmaRail's copy](https://github.com/SigmaRail/Lean.Brokerages.Alpaca) of QuantConnect's Alpaca brokerage. SigmaRail's tests run it against a stand-in for Alpaca. | Integration not tested |
+| Paper trading at the open: SigmaRail starts, watches, and stops LEAN, which decides each trading day and sends orders to an Alpaca paper account | Integration not tested |
 | Paper trading at the close | Planned |
 | Trading with real money. [LEAN can trade a live Alpaca account](https://www.lean.io/docs/v2/lean-cli/live-trading/brokerages/alpaca); SigmaRail sets every deployment to a paper account. | Not connected |
 | Other brokers. [LEAN connects to many](https://www.lean.io/docs/v2/lean-cli/live-trading/brokerages); SigmaRail is set up for Alpaca only. | Not connected |
@@ -85,7 +85,7 @@ and how much of it SigmaRail uses.
 | --- | --- |
 | Workspaces with their own members and permissions, which keep strategies with every revision, screens, and results | Working |
 | A queue that checks each backtest request, runs it, and stores its results | Working |
-| Approvals: a risk sign-off and an independent validation before a strategy can be deployed | Built, not proven |
+| Approvals: a risk sign-off and an independent validation before a strategy can be deployed | Integration not tested |
 | A daily list of trades for a person to place by hand | Planned |
 
 ### For people and agents
@@ -93,7 +93,7 @@ and how much of it SigmaRail uses.
 | Feature | Progress |
 | --- | --- |
 | SigmaRail Studio: screens, charts, watchlists, market conditions, strategy editing, and backtest review | Working |
-| SigmaRail Studio's pages for starting and watching paper trading | Built, not proven |
+| SigmaRail Studio's pages for starting and watching paper trading | Integration not tested |
 | SigmaRail MCP: agents research stocks, run screens, write strategies, and backtest them | Working |
 
 ### Running it
@@ -132,9 +132,9 @@ prices and volume from ClickHouse. Before a backtest starts, SigmaRail records t
 stocks the screen selected on each date, and the strategy chooses new stocks only from
 that record.
 
-Paper trading, which uses pretend cash, is
-[built but not yet proven](#what-sigmarail-is-built-on-and-how-far-along-it-is) from start
-to finish. Once a strategy's backtest has been reviewed and approved, a person can deploy
+Paper trading, which uses pretend cash, is built, but its
+[integration is not yet tested](#what-sigmarail-is-built-on-and-how-far-along-it-is) from
+start to finish. Once a strategy's backtest has been reviewed and approved, a person can deploy
 the strategy from Studio to a paper account at Alpaca. LEAN is then meant to run it each
 trading day and send its orders to that account, while Studio shows the deployment's
 status, its number of open positions, each day's orders, and any alerts.
