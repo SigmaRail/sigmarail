@@ -17,12 +17,12 @@ import { ownChartHeight } from "../../lib/chartHeight";
 import { RANGE_PRESETS, clampWindow, membershipHistoryStart, presetWindow } from "../../lib/rangePresets";
 import type { UniverseQueryV1, UniverseRangeSummary } from "../../types";
 import { ProbeRangeChart } from "../ProbeRangeChart";
+import type { PlaceShows } from "../strategyV3/LookBackProblems";
 import { MembershipPriceChart, PRICE_CHART_HEIGHT_KEY } from "./MembershipPriceChart";
 import { SectorMembershipAreaChart } from "./SectorMembershipAreaChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { PanelState, UpdatingBadge } from "../PanelState";
-import type { PlaceShows } from "../strategyV3/LookBackProblems";
 import { formatDateRange, formatNumber } from "../../lib/format";
 
 interface MembershipOverTimeProps {

@@ -259,7 +259,13 @@ function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
     return (
       <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
         <span className="text-warn">Couldn&rsquo;t count.</span>{" "}
-        <TryAgainButton inText data-learn-pass="" className="text-warn underline hover:no-underline" onClick={counts.retry} />
+        {/* At least 44 px to press below 1024 px wide, as the charts' own Try again on this line. */}
+        <TryAgainButton
+          inText
+          data-learn-pass=""
+          className="text-warn underline hover:no-underline max-lg:inline-flex max-lg:min-h-11 max-lg:min-w-11 max-lg:items-center"
+          onClick={counts.retry}
+        />
         {period ? <> · {period}</> : null}
       </div>
     );
