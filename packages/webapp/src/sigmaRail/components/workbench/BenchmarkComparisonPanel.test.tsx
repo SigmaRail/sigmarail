@@ -19,7 +19,7 @@ const renderPanel = () =>
   );
 
 describe("benchmark comparison right after a run finishes (#860)", () => {
-  it("says it isn't ready, with Retry, instead of blanking the page", async () => {
+  it("says it isn't ready, with Try again, instead of blanking the page", async () => {
     jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
       series: [],
       metrics: {},
@@ -27,7 +27,7 @@ describe("benchmark comparison right after a run finishes (#860)", () => {
     } as never);
     renderPanel();
     expect(await screen.findByTestId("benchmark-not-ready")).toHaveTextContent("isn't ready yet");
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("shows figures when both total returns were sent, and keeps a figure that is unknown as null", () => {

@@ -164,7 +164,7 @@ describe("a version 3 trade window's decisions (#1212)", () => {
     expect(await screen.findByText("The run's record holds no decisions for MRNA from 28 Aug 2026 to 15 Sep 2026.")).toBeTruthy();
   });
 
-  it("says it couldn't read, with a Retry that reads again", async () => {
+  it("says it couldn't read, with Try again that reads again", async () => {
     facts.mockRejectedValue(new ApiError("fetch failed", 0, null));
     renderTrade();
     expect(
@@ -173,7 +173,7 @@ describe("a version 3 trade window's decisions (#1212)", () => {
       ),
     ).toBeTruthy();
     mrna();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(entries()).toHaveLength(2));
   });
 
@@ -181,7 +181,7 @@ describe("a version 3 trade window's decisions (#1212)", () => {
     facts.mockRejectedValue(new Error("no version 3 session record for run run-1"));
     renderTrade();
     expect(await screen.findByText("This run has no decision record, so its decisions can't be shown here.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("keeps what was read when a later page fails, and says to where", async () => {
@@ -195,7 +195,7 @@ describe("a version 3 trade window's decisions (#1212)", () => {
       await screen.findByText("Showing decisions up to 1 Sep 2026. The rest couldn't be read: the server isn't available right now."),
     ).toBeTruthy();
     expect(entries()).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("says the run stopped early when its last session is before the trade's end", async () => {
@@ -213,7 +213,7 @@ describe("a version 3 trade window's decisions (#1212)", () => {
     expect(screen.queryByText(/The run stopped with an error/)).toBeNull();
   });
 
-  it("fails the read, with Retry, when a later page of the entry's Execution read fails", async () => {
+  it("fails the read, with Try again, when a later page of the entry's Execution read fails", async () => {
     mrna((r) => {
       if (r.view !== "execution" || r.from !== "2026-08-18") return null;
       if (!r.cursor) return { rows: [], next_cursor: "p2" };
@@ -227,18 +227,18 @@ describe("a version 3 trade window's decisions (#1212)", () => {
     ).toBeTruthy();
     expect(entries()).toHaveLength(0);
     mrna();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(entries()).toHaveLength(2));
   });
 
-  it("gives the “?” and Retry a 44 px tap area below 1024 px wide", async () => {
+  it("gives the “?” and Try again a 44 px tap area below 1024 px wide", async () => {
     mrna((r) => {
       if (r.view !== "risk" || r.from !== "2026-08-09") return null;
       if (!r.cursor) return { rows: [], next_cursor: "p2", to: "2026-09-01" };
       throw new ApiError("unavailable", 503, null);
     });
     renderTrade();
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    const retry = await screen.findByRole("button", { name: "Try again" });
     const about = screen.getByRole("button", { name: "About this list" });
     for (const button of [retry, about]) {
       expect(button.className.split(" ")).toEqual(expect.arrayContaining(["max-lg:h-11", "max-lg:min-w-11"]));

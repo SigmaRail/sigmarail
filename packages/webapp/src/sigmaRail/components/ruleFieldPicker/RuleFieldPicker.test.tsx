@@ -164,7 +164,7 @@ describe("searching", () => {
   it("says when nothing matches", async () => {
     const { user } = setup({ defaultOpen: true });
     await user.type(searchBox(), "zebra");
-    expect(screen.getByText('No field matches "zebra".')).toBeVisible();
+    expect(screen.getByText('No field matches “zebra”.')).toBeVisible();
     expect(screen.queryAllByRole("option")).toEqual([]);
   });
 
@@ -177,7 +177,7 @@ describe("searching", () => {
     expect(screen.queryByText(kind)).toBeNull();
     await user.clear(searchBox());
     await user.type(searchBox(), "sector");
-    expect(screen.getByText('No field matches "sector".')).toBeVisible();
+    expect(screen.getByText('No field matches “sector”.')).toBeVisible();
     expect(screen.getByText(kind)).toBeVisible();
   });
 });

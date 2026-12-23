@@ -632,16 +632,16 @@ describe("The engine's report and each session's record (#883)", () => {
 
 describe("Deploy's lists in the shared states (#1000 step 6)", () => {
   const TIMEOUT = new ApiError("Gateway Timeout", 504, null);
-  const FAILED = (what: string) => new RegExp(`^Couldn't load ${what}\\. The server took too long to answer\\.Retry$`);
+  const FAILED = (what: string) => new RegExp(`^Couldn't load ${what}\\. The server took too long to answer\\.Try again$`);
 
-  it("a failed list of finished runs says so with Retry, never No completed runs", async () => {
+  it("a failed list of finished runs says so with Try again, never No completed runs", async () => {
     jest.mocked(backtests.fetchBacktestRuns).mockRejectedValueOnce(TIMEOUT);
     renderPanel();
     await screen.findByText(/^Couldn't load the finished runs\./);
     const failed = screen.getByTestId("deploy-runs-state");
     expect(failed).toHaveTextContent(FAILED("the finished runs"));
     expect(screen.queryByText(/No completed runs/)).toBeNull();
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("deploy-selected-run")).toBeInTheDocument();
   });
 
@@ -658,7 +658,7 @@ describe("Deploy's lists in the shared states (#1000 step 6)", () => {
     expect(screen.getByTestId("deploy-runs-state")).toHaveTextContent(/^No finished runs yet\. Run a backtest from a strategy first\.$/);
   });
 
-  it("a failed list of paper accounts says so with Retry, never that the server has none", async () => {
+  it("a failed list of paper accounts says so with Try again, never that the server has none", async () => {
     jest.mocked(live.fetchLiveAccountProfiles).mockRejectedValueOnce(TIMEOUT);
     renderPanel();
     await screen.findByText(/^Couldn't load the paper accounts\./);
@@ -666,7 +666,7 @@ describe("Deploy's lists in the shared states (#1000 step 6)", () => {
     expect(screen.queryByTestId("no-paper-account")).toBeNull();
   });
 
-  it("a failed list of deployments says so with Retry", async () => {
+  it("a failed list of deployments says so with Try again", async () => {
     renderPanel({ deploymentsAnswer: () => Promise.reject(TIMEOUT) });
     await screen.findByText(/^Couldn't load your paper deployments\./);
     expect(screen.getByTestId("deployments-state")).toHaveTextContent(FAILED("your paper deployments"));

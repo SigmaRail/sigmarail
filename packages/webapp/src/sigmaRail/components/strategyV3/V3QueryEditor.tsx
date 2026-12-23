@@ -6,6 +6,7 @@ import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
 import { UndoLine } from "../ruleFieldPicker/FieldNotice";
+import { TryAgainButton } from "../TryAgainButton";
 import { columnNameToShow, isLookBack, LOOK_BACK_WAITS, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
@@ -239,7 +240,7 @@ function longDay(iso: string): string {
 
 /**
  * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
- * recount runs, or "Couldn't count; retry" on an error; a count that waits for a look-back problem
+ * recount runs, or "Couldn't count. Try again" on an error; a count that waits for a look-back problem
  * says so, with the charts' period (#1385). The date is the date picker (#1091).
  */
 function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
@@ -256,9 +257,8 @@ function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (counts.failed) {
     return (
       <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
-        <button type="button" data-learn-pass="" className="text-warn hover:underline" onClick={counts.retry}>
-          Couldn&rsquo;t count; retry
-        </button>
+        <span className="text-warn">Couldn&rsquo;t count.</span>{" "}
+        <TryAgainButton inText data-learn-pass="" className="text-warn underline hover:no-underline" onClick={counts.retry} />
         {period ? <> · {period}</> : null}
       </div>
     );

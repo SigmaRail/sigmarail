@@ -64,7 +64,7 @@ interface MembershipOverTimeProps {
    */
   window?: { from: string; to: string } | null;
   onWindowChoose?: (window: { from: string; to: string }) => void;
-  /** What to say, with no Retry, for a failure that trying again can't help; null for any other. */
+  /** What to say, with no Try again, for a failure that trying again can't help; null for any other. */
   waitsFor?: (error: unknown) => string | null;
 }
 

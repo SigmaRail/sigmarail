@@ -1,4 +1,4 @@
-import { type ReactNode, createContext, useContext, useRef, useState } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 
 import { useLearn } from "../../learn/LearnProvider";
 import { type FieldChange, FieldNotice } from "../ruleFieldPicker/FieldNotice";
@@ -47,15 +47,21 @@ function focusField(path: string) {
 /**
  * Scrolls to the problem Check reports at `path`. Universe is drawn after the edit that opens it,
  * so this looks again each frame, for about half a second, and then leaves the page where it is.
+ * It stops when the editor leaves the page: another may show a problem at the same path.
  */
-function showProblem(path: string, framesLeft = 30) {
-  window.requestAnimationFrame(() => {
-    const problem = [...document.querySelectorAll<HTMLElement>("[data-diagnostic-path]")].find(
-      (each) => each.dataset.diagnosticPath === path
-    );
-    if (problem) problem.scrollIntoView({ block: "center" });
-    else if (framesLeft > 1) showProblem(path, framesLeft - 1);
-  });
+function useShowProblem() {
+  const frame = useRef(0);
+  useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
+  return function showProblem(path: string, framesLeft = 30) {
+    window.cancelAnimationFrame(frame.current);
+    frame.current = window.requestAnimationFrame(() => {
+      const problem = [...document.querySelectorAll<HTMLElement>("[data-diagnostic-path]")].find(
+        (each) => each.dataset.diagnosticPath === path
+      );
+      if (problem) problem.scrollIntoView({ block: "center" });
+      else if (framesLeft > 1) showProblem(path, framesLeft - 1);
+    });
+  };
 }
 
 /**
@@ -78,6 +84,7 @@ export function useFieldPicksState({
   onGoToUniverse: (problemPath?: string) => void;
 }): { picks: UniverseFieldPicks; onChange: (doc: V3Document) => void } {
   const learn = useLearn();
+  const showProblem = useShowProblem();
   const [last, setLast] = useState<LastPick | null>(null);
   const [savesSeen, setSavesSeen] = useState(saves);
   const adding = useRef<(Omit<AddedField, "readers" | "uses"> & { title: string }) | null>(null);

@@ -76,7 +76,7 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
   // screen in it keeps its rename. Nothing moves until the answer.
   await page.getByRole('button', { name: 'Use in strategy' }).click();
   const draftQuestion = page.getByRole('alertdialog', { name: 'You have an unsaved draft' });
-  await expect(draftQuestion).toContainText(`"${strategyName}" isn't saved.`, { timeout: PAGE_TIMEOUT_MS });
+  await expect(draftQuestion).toContainText(`“${strategyName}” isn't saved.`, { timeout: PAGE_TIMEOUT_MS });
   await expect(page).toHaveURL(/\/screens\b/);
   await draftQuestion.getByRole('button', { name: 'Use the screen in this draft' }).click();
   await expect(page).toHaveURL(/\/strategies\?new=blank&slot=universe$/, { timeout: PAGE_TIMEOUT_MS });

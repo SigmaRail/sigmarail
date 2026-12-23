@@ -46,13 +46,13 @@ describe("Membership history holds its space while it loads (#548)", () => {
 });
 
 describe("Membership history's states in the shared form (#1000)", () => {
-  it("names a failed history, with a Retry that asks again", async () => {
+  it("names a failed history, with Try again that asks again", async () => {
     (fetchUniverseSectorRangeSummary as jest.Mock).mockRejectedValueOnce(new ApiError("Gateway Timeout", 504, null));
     renderIt(null);
     const failed = await screen.findByTestId("membership-error");
-    expect(failed).toHaveTextContent(/^Couldn't load the membership history\. The server took too long to answer\.Retry$/);
+    expect(failed).toHaveTextContent(/^Couldn't load the membership history\. The server took too long to answer\.Try again$/);
     const asked = (fetchUniverseSectorRangeSummary as jest.Mock).mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(fetchUniverseSectorRangeSummary).toHaveBeenCalledTimes(asked + 1);
   });
 });

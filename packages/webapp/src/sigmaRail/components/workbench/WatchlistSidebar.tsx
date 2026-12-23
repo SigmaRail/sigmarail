@@ -409,7 +409,7 @@ export function WatchlistSidebar({
             <Button
               type="button"
               onClick={() => {
-                if (confirm(`Delete watchlist "${activeWatchlist?.name}"?`)) {
+                if (confirm(`Delete watchlist “${activeWatchlist?.name}”?`)) {
                   deleteWatchlist(activeWatchlistId);
                 }
               }}

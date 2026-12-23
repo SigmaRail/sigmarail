@@ -150,7 +150,7 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     fireEvent.click(button);
     const dialog = await screen.findByRole("alertdialog", { name: "You have an unsaved draft" });
     expect(dialog.textContent).toContain(
-      '"My idea" isn\'t saved. You can put the screen "High Relative Strength" in its Universe, or discard the draft and start a new one.',
+      '“My idea” isn\'t saved. You can put the screen “High Relative Strength” in its Universe, or discard the draft and start a new one.',
     );
     expect(address()).toBe(before.address);
     return { before, button, dialog };
@@ -210,7 +210,7 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
       ]),
     );
     expect(screen.getByText(/New draft from the screen/).textContent).toBe(
-      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, then \"Average daily dollar volume, 20 sessions (USD)\", highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, then “Average daily dollar volume, 20 sessions (USD)”, highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     );
   }, 20_000);
 
@@ -225,7 +225,7 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     await goTo(SCREENS);
     await screen.findByTestId("screen-query", {}, { timeout: 5_000 });
     fireEvent.click(screen.getByRole("button", { name: "Use in strategy" }));
-    expect((await screen.findByRole("alertdialog")).textContent).toContain('"Typed just now" isn\'t saved.');
+    expect((await screen.findByRole("alertdialog")).textContent).toContain('“Typed just now” isn\'t saved.');
     expect(readDraft(null)?.doc.name).toBe("Typed just now");
   }, 20_000);
 });
@@ -257,7 +257,7 @@ describe("a screen chosen on How do you want to begin? over a draft the browser 
     press("Use this screen");
     const dialog = await screen.findByRole("alertdialog", { name: "You have an unsaved draft" });
     expect(dialog.textContent).toContain(
-      '"Not stored" isn\'t saved. You can put the screen "Leaders above 90" in its Universe, or discard the draft and start a new one.',
+      '“Not stored” isn\'t saved. You can put the screen “Leaders above 90” in its Universe, or discard the draft and start a new one.',
     );
   }
   let full: jest.SpyInstance;
@@ -291,7 +291,7 @@ describe("a screen chosen on How do you want to begin? over a draft the browser 
     press("Keep my draft");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(`${window.location.pathname}${window.location.search}`).toBe("/en/strategies?new=choose");
-    expect(screen.getByTestId("begin-draft").textContent).toContain('"Not stored" was last changed at');
+    expect(screen.getByTestId("begin-draft").textContent).toContain('“Not stored” was last changed at');
   }, 20_000);
 });
 

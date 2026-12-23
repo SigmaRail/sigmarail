@@ -1,13 +1,16 @@
-import { IdBadge } from "../IdBadge";
-import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { fetchBacktestSpecDetail, fetchBacktestSpecs } from "../../api/backtests";
 import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
+import { IdBadge } from "../IdBadge";
 import { PanelState } from "../PanelState";
+import { NameCopyDialog } from "../strategyV3/NameCopyDialog";
+import { focusPage, useFocusReturn } from "../strategyV3/focusReturn";
+import { startCopy } from "../strategyV3/strategyCopy";
 import { describeSaved, describeTrades, kindLabel } from "./libraryCard";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -53,15 +56,15 @@ interface SpecLibraryModalProps {
   onClose: () => void;
   /** Open: load into compose (navigate to ir_id). */
   onSelectSpec: (spec: BacktestSpecSummary) => void;
-  /** Clone: copy to a new ir_id and open. Without it the library offers no Copy. */
-  onDuplicateSpec?: (spec: BacktestSpecSummary) => void;
+  /** Open the copy just saved, by its new ir_id. Without it the library offers no Copy. */
+  onCopied?: (irId: string) => void;
 }
 
 export function SpecLibraryModal({
   isOpen,
   onClose,
   onSelectSpec,
-  onDuplicateSpec,
+  onCopied,
 }: SpecLibraryModalProps) {
   const navigate = useNavigate();
   const generateLocalePath = useGenerateLocalePath();
@@ -73,6 +76,13 @@ export function SpecLibraryModal({
   ]);
   const [schemaFilters, setSchemaFilters] = useState<Array<"v3" | "legacy">>(DEFAULT_SCHEMA_FILTERS);
   const [inspectingJsonSpec, setInspectingJsonSpec] = useState<BacktestSpecSummary | null>(null);
+  /** The strategy whose copy is being named, and the save each "Create copy" repeats. */
+  const [copying, setCopying] = useState<{ name: string; save: (name: string) => Promise<string> } | null>(null);
+  const queryClient = useQueryClient();
+  const focusReturn = useFocusReturn();
+  const inspectorFocusReturn = useFocusReturn();
+  /** The library closed on a copy, so focus goes to the page that shows it, not to the opener. */
+  const openedCopy = useRef(false);
 
   const toggleCategoryFilter = (filter: "strategies" | "templates" | "catalog", checked: boolean) => {
     setCategoryFilters((current) =>
@@ -211,13 +221,20 @@ export function SpecLibraryModal({
       : legacyShown
       ? "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are read-only."
       : "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are hidden; turn on Legacy under Filters to see them.";
-  if (!isOpen) return null;
-
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         size="full"
-        onOpenAutoFocus={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          openedCopy.current = false;
+          focusReturn.onOpenAutoFocus();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!openedCopy.current) return focusReturn.onCloseAutoFocus(event);
+          event.preventDefault();
+          focusPage();
+        }}
         className="flex h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)] w-[calc(100vw-1rem)] max-w-6xl min-h-0 flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[92dvh] sm:max-h-[92dvh]"
       >
         {/* Modal Header */}
@@ -447,18 +464,18 @@ export function SpecLibraryModal({
                           Details
                         </Button>
 
-                        {onDuplicateSpec ? (
+                        {onCopied ? (
                         <Button
                           type="button"
                           onClick={() => {
                             if (blocked) return;
-                            onDuplicateSpec(spec);
-                            onClose();
+                            // The server gives a strategy with no name its ID as its title.
+                            setCopying({ name: spec.title === spec.ir_id ? "" : spec.title, save: startCopy(spec.ir_id) });
                           }}
                           disabled={Boolean(blocked)}
                           variant="outline"
                           className="rounded border border-line bg-surface-sunk px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface hover:border-accent/40 transition-colors"
-                          title={blocked ?? "Copy it to a new strategy and open the copy"}
+                          title={blocked ?? "Name a copy and open it"}
                         >
                           Copy
                         </Button>
@@ -503,10 +520,30 @@ export function SpecLibraryModal({
         </div>
       </DialogContent>
 
+      <NameCopyDialog
+        sourceName={isOpen && copying ? copying.name : null}
+        note="The copy is saved as a new strategy and opens in the editor. The original doesn't change."
+        onCancel={() => setCopying(null)}
+        onCreate={async (name) => {
+          if (!copying) return;
+          let newId: string;
+          try {
+            newId = await copying.save(name);
+          } finally {
+            // A save that failed for want of an answer may have arrived: Cancel shows it in the list.
+            void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+          }
+          openedCopy.current = true;
+          setCopying(null);
+          onClose();
+          onCopied?.(newId);
+        }}
+      />
+
       {/* JSON Inspector Slide-over / Modal */}
-      {inspectingJsonSpec ? (
+      {isOpen && inspectingJsonSpec ? (
         <Dialog open onOpenChange={(open) => !open && setInspectingJsonSpec(null)}>
-          <DialogContent size="lg" className="flex max-h-[88dvh] flex-col overflow-hidden p-0">
+          <DialogContent size="lg" className="flex max-h-[88dvh] flex-col overflow-hidden p-0" {...inspectorFocusReturn}>
             <DialogHeader className="border-b px-4 py-3 pr-12 sm:pl-5">
               <DialogTitle className="text-sm [overflow-wrap:anywhere]">
                 {inspectingJsonSpec.title}
@@ -547,7 +584,7 @@ export function SpecLibraryModal({
                   onClose();
                 }}
                 variant="default"
-                className="rounded-lg bg-accent text-accent-foreground px-4 py-1.5 text-xs font-semibold hover:opacity-90"
+                className="shrink-0 rounded-lg bg-accent text-accent-foreground px-4 py-1.5 text-xs font-semibold hover:opacity-90"
               >
                 Open this strategy
               </Button>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type Ref } from "react";
 import { paramValues, useConditionCharts } from "./V3ConditionCharts";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -58,6 +58,8 @@ export type V3StrategyEditorProps = {
   diagnostics: V3Diagnostic[];
   activeTab: string;
   onTabChange: (tab: string) => void;
+  /** The row of slot tabs, so the page can put the focus on the one on show. */
+  slotTabsRef?: Ref<HTMLDivElement>;
   /** Rule descriptions from validation, keyed `<slot>.rule.<id>`. */
   ruleDescriptions?: V3RuleDescriptions;
   /** Expression descriptions from validation, keyed by editor path (Spec `describe_expressions`). */
@@ -80,6 +82,7 @@ export function V3StrategyEditor({
   diagnostics,
   activeTab,
   onTabChange,
+  slotTabsRef,
   ruleDescriptions = {},
   expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
@@ -147,7 +150,7 @@ export function V3StrategyEditor({
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
           part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
       <Learnable topic="glossary:slot" id="pipeline" value={slotCounts(doc)}>
-      <TabsList className="grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1">
+      <TabsList ref={slotTabsRef} className="grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1">
         {TABS.map(([key, label]) => {
           const count = countFor(key);
           return (
