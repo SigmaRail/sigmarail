@@ -15,12 +15,95 @@ data. ClickHouse is where technical and fundamental data from different sources 
 standardized, and where the mathematics is expressed: the SQL that combines the sources,
 aggregates them, and calculates each indicator.
 
-- **Working today:** research, screening, backtesting, and automated trading on a paper
-  account, which uses pretend cash. The whole platform runs on a single workstation,
-  though setting up Studio on a new machine still takes
-  [manual work](#run-the-studio-application).
-- **Still to come:** live trading with real money, and running in the cloud or on a
-  cluster.
+## What SigmaRail is built on, and how far along it is
+
+SigmaRail joins two established open-source systems, the ClickHouse database and
+QuantConnect's LEAN trading engine, with its own strategy language, application, and
+tools. The lists below start at the data and work up to what you use. Each feature has
+one of four labels:
+
+- **Working**: in use on the project's own installation.
+- **Built, not proven**: the code is written and tested in parts, but has no recorded run
+  from start to finish with the rest of SigmaRail.
+- **Not connected**: ClickHouse or LEAN can already do this, but SigmaRail doesn't use it
+  yet.
+- **Planned**: not built yet.
+
+### Data, in ClickHouse
+
+| Feature | Progress |
+| --- | --- |
+| Loading daily prices, fundamentals, and company details from Sharadar | Working |
+| A nightly update that loads new data and recalculates the figures that depend on it | Working |
+| History as it was known at the time: prices as traded, fundamentals by filing date, and, from December 2026 only, sector and industry | Working |
+| A record of what each table is calculated from, so a change in the data or the SQL rebuilds only what it affects | Working |
+| Optional five-minute stock bars from Alpaca | Working |
+| ClickHouse on a different machine from the rest of SigmaRail | Working |
+| One database spread over several servers. [ClickHouse can copy tables between servers and split them across servers](https://clickhouse.com/docs/architecture/cluster-deployment); SigmaRail sets up its tables for a single server. | Not connected |
+
+### Calculations, in SQL
+
+| Feature | Progress |
+| --- | --- |
+| Technical indicators, fundamental growth and ratios, and rankings against other stocks | Working |
+| Market conditions, such as trend and the share of stocks above their moving averages | Working |
+| Screens on any past date in the data, and a daily history of each stored screen: how many stocks it held, their sectors, and their average return | Working |
+| Counts and returns of a screen's stocks grouped by sector, size, or growth and value | Planned |
+
+### Strategy language
+
+| Feature | Progress |
+| --- | --- |
+| Strategies as documents with five parts: universe, alpha, portfolio, risk, and execution. A strategy with errors can be saved but not run. | Working |
+| Schemas and reference documents generated from the language's own definitions | Working |
+| Backtests that trade at the open or at the close | Working |
+| Timing an entry or exit within the day on five-minute bars | Planned |
+| Options, futures, and currencies. [LEAN supports them](https://www.quantconnect.com/docs/v2/writing-algorithms/securities/asset-classes); SigmaRail strategies buy U.S. stocks and funds only. | Not connected |
+
+### Backtesting and trading engine, on LEAN
+
+[LEAN](https://github.com/QuantConnect/Lean) itself brings an event-driven engine, which
+steps through history in time order, as well as
+[scheduled runs](https://www.quantconnect.com/docs/v2/writing-algorithms/scheduled-events),
+live trading, and connections to brokers. This list shows what SigmaRail has added to it
+and how much of it SigmaRail uses.
+
+| Feature | Progress |
+| --- | --- |
+| Backtests that charge the trading costs set for each run | Working |
+| LEAN reading prices, splits, and dividends directly from ClickHouse | Working |
+| SigmaRail's five parts running inside LEAN, with a record of the rule behind each order | Working |
+| A connection to Alpaca, using [SigmaRail's copy](https://github.com/SigmaRail/Lean.Brokerages.Alpaca) of QuantConnect's Alpaca brokerage. SigmaRail's tests run it against a stand-in for Alpaca. | Built, not proven |
+| Paper trading at the open: SigmaRail starts, watches, and stops LEAN, which decides each trading day and sends orders to an Alpaca paper account | Built, not proven |
+| Paper trading at the close | Planned |
+| Trading with real money. [LEAN can trade a live Alpaca account](https://www.lean.io/docs/v2/lean-cli/live-trading/brokerages/alpaca); SigmaRail sets every deployment to a paper account. | Not connected |
+| Other brokers. [LEAN connects to many](https://www.lean.io/docs/v2/lean-cli/live-trading/brokerages); SigmaRail is set up for Alpaca only. | Not connected |
+
+### Application service
+
+| Feature | Progress |
+| --- | --- |
+| Workspaces with their own members and permissions, which keep strategies with every revision, screens, and results | Working |
+| A queue that checks each backtest request, runs it, and stores its results | Working |
+| Approvals: a risk sign-off and an independent validation before a strategy can be deployed | Built, not proven |
+| A daily list of trades for a person to place by hand | Planned |
+
+### For people and agents
+
+| Feature | Progress |
+| --- | --- |
+| SigmaRail Studio: screens, charts, watchlists, market conditions, strategy editing, and backtest review | Working |
+| SigmaRail Studio's pages for starting and watching paper trading | Built, not proven |
+| SigmaRail MCP: agents research stocks, run screens, write strategies, and backtest them | Working |
+
+### Running it
+
+| Feature | Progress |
+| --- | --- |
+| The whole application on one workstation, with Docker Compose. The customized LEAN engine is a published image; the other images are built locally. | Working |
+| Automated tests on GitHub, including LEAN backtests on synthetic data | Working |
+| A simple install on a new machine. Today it takes [manual work](#run-the-studio-application). | Planned |
+| Running in the cloud, or spreading the application and its backtests over a cluster | Planned |
 
 ## Study stocks and market conditions over time
 
@@ -47,10 +130,14 @@ the strategy, compare runs, and review simulated orders, fills, returns, and dra
 SigmaRail's customized version of QuantConnect LEAN runs backtests using historical
 prices and volume from ClickHouse. Before a backtest starts, SigmaRail records the
 stocks the screen selected on each date, and the strategy chooses new stocks only from
-that record. Once a strategy's backtest has been reviewed and approved, a person can
-deploy the strategy from Studio to a paper account at Alpaca. LEAN then runs it each
-trading day and sends its orders to that account. Studio shows the deployment's status,
-its number of open positions, each day's orders, and any alerts.
+that record.
+
+Paper trading, which uses pretend cash, is
+[built but not yet proven](#what-sigmarail-is-built-on-and-how-far-along-it-is) from start
+to finish. Once a strategy's backtest has been reviewed and approved, a person can deploy
+the strategy from Studio to a paper account at Alpaca. LEAN is then meant to run it each
+trading day and send its orders to that account, while Studio shows the deployment's
+status, its number of open positions, each day's orders, and any alerts.
 
 ## Work with AI agents
 
@@ -123,12 +210,11 @@ The canonical, versioned data and strategy contract is maintained in
 [`packages/sigmarail-spec`](packages/sigmarail-spec/README.md). Its release and downstream
 dependency process is documented in [Spec releases](docs/SPEC_RELEASES.md).
 
-The research workbench includes screens, charts, watchlists, strategy editing,
-backtest review, and MCP access. The Python package loads data, manages the database
-schema, calculates screening metrics, and provides a read-only query interface. The
-current core schema includes 13 Sharadar source tables and derived data. See the
-[field inventory](spec/lineage-manifest.json), [query API](docs/QUERY_API.md), and
-[lineage scope](docs/LINEAGE_SCOPE.md) for technical details.
+The Python package loads data, manages the database schema, calculates screening
+metrics, and provides a read-only query interface. The current core schema includes 13
+Sharadar source tables and derived data. See the [field
+inventory](spec/lineage-manifest.json), [query API](docs/QUERY_API.md), and [lineage
+scope](docs/LINEAGE_SCOPE.md) for technical details.
 
 ### Data providers and storage
 
@@ -156,10 +242,8 @@ redistribute provider data through SigmaRail unless the applicable provider
 license expressly permits it. See [optional data modules](docs/OPTIONAL_DATA_MODULES.md)
 for the current schema and integration boundaries.
 
-Backtesting and paper trading in SigmaRail are based on the open-source
-[QuantConnect LEAN engine](https://github.com/QuantConnect/Lean). SigmaRail provides
-a [customized version of LEAN](https://github.com/SigmaRail/Lean) that integrates
-ClickHouse, so LEAN can read SigmaRail's price data directly from the database.
+The customized version of LEAN that SigmaRail runs is in its
+[own repository](https://github.com/SigmaRail/Lean).
 
 The scheduled data updater is an optional Docker service. Its setup and credential
 handling are described in [`scripts/README.md`](scripts/README.md). It is separate
