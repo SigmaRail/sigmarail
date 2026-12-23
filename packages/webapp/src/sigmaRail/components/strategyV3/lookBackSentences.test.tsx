@@ -42,7 +42,7 @@ const SESSION = "2026-12-10";
 const json = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body), headers: new Headers() }) as Response;
 /** What the server has answered, so a test can say "nothing appears" once every answer is in, with no wait. */
-type Asked = Place | "check";
+type Asked = Place | "check" | "after-rules preview";
 const answered = new Set<Asked>();
 const answer = (who: Asked, response: Response) => {
   answered.add(who);
@@ -105,9 +105,13 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
     if (url.includes("/validate")) {
       if (check === "empty sort key") {
         const { document } = JSON.parse(String(init?.body)) as { document: V3Document };
-        const at = document.universe.query!.order_by.findIndex((key) => key.expr === null);
-        const empty = { code: "schema", path: `universe.query.order_by[${at}].expr`, message: EMPTY_KEY, rule_id: null };
-        return answer("check", json(at < 0 ? { valid: true, diagnostics: [] } : { valid: false, diagnostics: [empty] }));
+        // As the Spec answers: one message at each key with no expression, or a field reference with no field.
+        const diagnostics = document.universe.query!.order_by.flatMap((key, at) =>
+          key.expr == null || (key.expr.type === "ref" && (key.expr as { field?: unknown }).field == null)
+            ? [{ code: "schema", path: `universe.query.order_by[${at}].expr`, message: EMPTY_KEY, rule_id: null }]
+            : [],
+        );
+        return answer("check", json({ valid: !diagnostics.length, diagnostics }));
       }
       if (check === "failed") return answer("check", json(null, 504));
       if (check === "clean") return answer("check", json({ valid: true, diagnostics: [] }));
@@ -140,7 +144,8 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
         return graphqlAnswer("sigmarailQueryConditionCounts", variables.groupBy ? "membership" : "charts");
       }
       if (query.includes("PreviewSigmaRailUniverseAfterRules")) {
-        return json({ data: { sigmarailUniverseAfterRules: { refused: { code: "once_rule", reason: "Run a backtest.", problems: [] } } } });
+        const refused = { code: "once_rule", reason: "Run a backtest.", problems: [] };
+        return answer("after-rules preview", json({ data: { sigmarailUniverseAfterRules: { refused } } }));
       }
     }
     return never();
@@ -151,7 +156,7 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
 let datesAfter: Promise<unknown> | null = null;
 
 /** The same query as a screen: it names no parameter or definition. */
-const SCREEN = { ...leaders.universe.query!, where: { type: "all", items: [leaders.universe.query!.where!.items[1]!] } } as V3Query;
+const SCREEN = { ...leaders.universe.query!, where: { type: "all", items: [(leaders.universe.query!.where as unknown as { items: unknown[] }).items[1]] } } as V3Query;
 
 function Screener() {
   const [query, setQuery] = useState(SCREEN);
@@ -254,7 +259,10 @@ beforeEach(() => {
   answered.clear();
   datesAfter = null;
 });
-afterEach(() => setActiveTenantId(null));
+afterEach(() => {
+  jest.useRealTimers();
+  setActiveTenantId(null);
+});
 
 test("a look-back problem that every request was refused for: each place says its sentence, with no control", async () => {
   open({});
@@ -277,6 +285,13 @@ describe("the problem without the refusal", () => {
     await offersRetry("count");
     await says("rows");
     expect(tableLine()).toBe("Couldn't count the funnel.");
+  });
+
+  test("the count's Try again is 44 px to press below 1024 px wide", async () => {
+    open({ count: "timeout" });
+    await offersRetry("count");
+    const [button] = within(placeOf("count")).getAllByRole("button", { name: "Try again" });
+    expect(button!.className.split(" ")).toEqual(expect.arrayContaining(["max-lg:min-h-11", "max-lg:min-w-11"]));
   });
 
   test.each(PLACES)("%s: its own request timed out, so it keeps Try again", async (place) => {
@@ -347,15 +362,32 @@ describe("the refusal without the problem", () => {
     PLACES.forEach(noSentence);
   });
 
-  test("an edit Check hasn't seen takes the sentences away until it answers", async () => {
+  test("an edit to the query that Check hasn't seen takes the sentences away until it answers", async () => {
     open({});
     for (const place of PLACES) await says(place);
     serve({}, new Promise(() => undefined), LOOK_BACK_IN_FILTER);
-    fireEvent.change(screen.getByRole("textbox", { name: "Name of this strategy" }), { target: { value: "Renamed" } });
+    keep(5);
     // Check is asked again and hasn't answered: loading, not a sentence it no longer stands behind (#1402 decision 1).
     for (const place of ["count", "membership", "rows"] as const) await loads(place);
     PLACES.forEach(noSentence);
     noRawText();
+  });
+
+  test("an edit to the strategy's name leaves the sentences as they are, while Check runs again", async () => {
+    open({});
+    for (const place of PLACES) await says(place);
+    await settle(...EVERY);
+    serve({}, new Promise(() => undefined), LOOK_BACK_IN_FILTER);
+    const checks = () => jest.mocked(authenticatedFetch).mock.calls.filter(([url]) => String(url).includes("/validate")).length;
+    const before = checks();
+    jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+    fireEvent.change(screen.getByRole("textbox", { name: "Name of this strategy" }), { target: { value: "Renamed" } });
+    await pass(1_000);
+    // Check was asked about the renamed strategy and hasn't answered; its answer for this query still stands.
+    expect(checks() - before).toBe(1);
+    for (const place of PLACES) await says(place);
+    expect(tableLine()).toBe(SENTENCES.count);
+    expect(document.body.textContent).not.toContain("Counting…");
   });
 });
 
@@ -370,48 +402,161 @@ test("a look-back in a returned column: the rows wait for it, and a count that t
 
 const ALL_LOADED = { count: "loaded", membership: "loaded", rows: "loaded", charts: "loaded" } as const;
 
-/** Adds an empty sort key on the open page, reads every place, then removes the key. */
-async function emptySortKey() {
-  const rows = () => within(screen.getByTestId("v3-universe-rows")).getByText("AAA");
+/**
+ * Time passes on jest's clock, so "nothing was sent" is said after every delay has run out, with no
+ * real wait. In steps, since the page draws what a step changed, and asks for it, only once the step ends.
+ */
+async function pass(ms: number) {
+  for (let passed = 0; passed < ms; passed += 50) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(50);
+    });
+  }
+}
+/** Sets Keep to the top `n`: an edit to what the count depends on. */
+function keep(n: number) {
+  fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
+  const input = screen.getByRole("spinbutton", { name: "Query limit: number" });
+  fireEvent.change(input, { target: { value: String(n) } });
+  fireEvent.blur(input);
+}
+const at = (path: string) => [...document.querySelectorAll<HTMLElement>("[data-path]")].find((e) => e.dataset.path === path)!;
+/** Picks the first field the sort key at `i` doesn't already read. */
+function pickField(i: number) {
+  // A key that already reads a field shows it in words until it is opened.
+  const closed = at(`universe.query.order_by[${i}].expr:open`);
+  if (closed) fireEvent.click(closed);
+  fireEvent.click(within(at(`universe.query.order_by[${i}].expr:field`)).getByRole("button"));
+  const options = screen.getAllByRole("option").filter((option) => option.tagName !== "OPTION");
+  fireEvent.click(options.find((option) => option.getAttribute("aria-selected") !== "true" && !option.getAttribute("aria-disabled"))!);
+}
+const rows = () => within(screen.getByTestId("v3-universe-rows")).getByText("AAA");
+const sortBy = () => screen.getByTestId("query-sort-row").parentElement!;
+const COUNT_WAITS = "The count can't run until the empty sort key is filled in or removed.";
+
+/** The open page has loaded everything; from here time is jest's. Returns the place of the key "+ add sort key" adds. */
+async function loaded() {
   await waitFor(() => expect(placeOf("count").textContent).toContain("5,210 scanned"), WAIT);
   await waitFor(() => expect(rows()).toBeTruthy(), WAIT);
   await settle(...EVERY);
-
   answered.clear();
+  jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
   fireEvent.click(screen.getByRole("button", { name: "Edit sort order" }));
-  fireEvent.click(screen.getByText("+ add sort key"));
-  // At once, before Check answers: each place that would ask says why it can't, with no control.
+  return screen.getAllByRole("button", { name: "Remove sort key" }).length;
+}
+
+/** Each place that would ask says why it can't, with no control; `count`: whether the count still stands. */
+function saysEmptyKey(count: "stays" | "waits") {
   for (const place of ["membership", "rows", "charts"] as const) {
     expect(placeOf(place).textContent!.replace(/^ · /, "").trim()).toBe(EMPTY_KEY_SENTENCES[place]);
     expect(within(placeOf(place)).queryByRole("button")).toBeNull();
   }
-  // The count was made for this filter and limit, so it stays.
-  expect(placeOf("count").textContent).toContain("5,210 scanned");
-  expect(document.body.textContent).not.toContain("The count can't run");
-
-  // Check's answer puts the served message under Sort by, and nowhere in the list below Keep.
-  const sortBy = screen.getByTestId("query-sort-row").parentElement!;
-  await waitFor(() => expect(within(sortBy).getByText(EMPTY_KEY)).toBeTruthy(), WAIT);
-  const shown = [...document.querySelectorAll("[data-diagnostic-path^='universe.query.order_by']")];
-  expect(shown.map((problem) => sortBy.contains(problem))).toEqual([true]);
-  expect(within(screen.getByTestId("query-keep-row").parentElement!).queryByText(EMPTY_KEY)).toBeNull();
-  // Nothing but Check was asked about the query with the empty key.
-  expect([...answered]).toEqual(["check"]);
-
-  answered.clear();
-  const removes = screen.getAllByRole("button", { name: "Remove sort key" });
-  fireEvent.click(removes[removes.length - 1]!);
-  // Gone at once, without waiting for Check.
-  expect(within(sortBy).queryByText(EMPTY_KEY)).toBeNull();
-  for (const sentence of Object.values(EMPTY_KEY_SENTENCES)) expect(document.body.textContent).not.toContain(sentence);
-  await waitFor(() => expect(rows()).toBeTruthy(), WAIT);
-  expect(screen.queryByTestId("membership-error")).toBeNull();
-  expect(screen.queryByTestId("condition-charts-message")).toBeNull();
+  if (count === "stays") {
+    // The count was made for everything it depends on, so it stays.
+    expect(placeOf("count").textContent).toContain("5,210 scanned");
+    expect(document.body.textContent).not.toContain(COUNT_WAITS);
+  } else {
+    expect(placeOf("count").textContent!.startsWith(COUNT_WAITS)).toBe(true);
+    expect(tableLine()).toBe(COUNT_WAITS);
+  }
 }
 
-test("an empty sort key: its message under Sort by, each place's sentence, no request, and all back once it is removed", async () => {
-  open(ALL_LOADED, "empty sort key");
-  await emptySortKey();
+/** Once every delay has run out: the served message under Sort by and nowhere below Keep, and nothing but Check asked. */
+async function onlyCheckAsked() {
+  await pass(1_000);
+  expect(within(sortBy()).getByText(EMPTY_KEY)).toBeTruthy();
+  const shown = [...document.querySelectorAll("[data-diagnostic-path^='universe.query.order_by']")];
+  expect(shown.map((problem) => sortBy().contains(problem))).toEqual([true]);
+  expect(within(screen.getByTestId("query-keep-row").parentElement!).queryByText(EMPTY_KEY)).toBeNull();
+  expect([...answered]).toEqual(["check"]);
+}
+
+/** The message and every sentence are gone, at once. */
+function noEmptyKey() {
+  expect(within(sortBy()).queryByText(EMPTY_KEY)).toBeNull();
+  for (const sentence of [COUNT_WAITS, ...Object.values(EMPTY_KEY_SENTENCES)]) expect(document.body.textContent).not.toContain(sentence);
+}
+
+function removeLastKey() {
+  const removes = screen.getAllByRole("button", { name: "Remove sort key" });
+  fireEvent.click(removes[removes.length - 1]!);
+}
+
+/** The flows of an empty sort key, the same on Universe and on the Screener (#1402 decisions 2 and 5). */
+function emptySortKeyTests(openPage: () => void, afterRules: Asked[]) {
+  test("an empty sort key: its message under Sort by, each place's sentence, no request, and all back once it is removed", async () => {
+    openPage();
+    await loaded();
+    fireEvent.click(screen.getByText("+ add sort key"));
+    // At once, before Check answers.
+    saysEmptyKey("stays");
+    await onlyCheckAsked();
+    saysEmptyKey("stays");
+
+    removeLastKey();
+    // Gone at once, without waiting for Check.
+    noEmptyKey();
+    await pass(1_000);
+    expect(rows()).toBeTruthy();
+    expect(screen.queryByTestId("membership-error")).toBeNull();
+    expect(screen.queryByTestId("condition-charts-message")).toBeNull();
+  });
+
+  test("“A field” with no field picked is an empty sort key still; picking one brings the results", async () => {
+    openPage();
+    const added = await loaded();
+    fireEvent.click(screen.getByText("+ add sort key"));
+    await onlyCheckAsked();
+
+    answered.clear();
+    fireEvent.change(screen.getByRole("combobox", { name: `Sort by ${added + 1}` }), { target: { value: "ref" } });
+    saysEmptyKey("stays");
+    await onlyCheckAsked();
+    saysEmptyKey("stays");
+
+    answered.clear();
+    pickField(added);
+    noEmptyKey();
+    await pass(1_000);
+    // The key reads a field now, so everything is asked again, the count too.
+    expect([...answered].sort()).toEqual(["charts", "check", "count", "membership", "rows", ...afterRules].sort());
+    expect(placeOf("count").textContent).toContain("5,210 scanned");
+    expect(rows()).toBeTruthy();
+    expect(screen.queryByTestId("membership-error")).toBeNull();
+    expect(screen.queryByTestId("condition-charts-message")).toBeNull();
+  });
+
+  test("an empty sort key removed after the limit changed: the count is asked for the new limit", async () => {
+    openPage();
+    await loaded();
+    keep(5);
+    fireEvent.click(screen.getByText("+ add sort key"));
+    // The count on screen was made for another limit.
+    saysEmptyKey("waits");
+    await onlyCheckAsked();
+    saysEmptyKey("waits");
+
+    removeLastKey();
+    noEmptyKey();
+    await pass(1_000);
+    expect([...answered].sort()).toEqual(["charts", "check", "count", "membership", "rows", ...afterRules].sort());
+    expect(placeOf("count").textContent).toContain("5,210 scanned");
+  });
+
+  test("while a sort key is empty, a count made before another key's field changed is not shown as current", async () => {
+    openPage();
+    await loaded();
+    fireEvent.click(screen.getByText("+ add sort key"));
+    saysEmptyKey("stays");
+    pickField(0);
+    saysEmptyKey("waits");
+    await onlyCheckAsked();
+    saysEmptyKey("waits");
+  });
+}
+
+describe("an empty sort key on Universe (#1402 decision 5)", () => {
+  emptySortKeyTests(() => open(ALL_LOADED, "empty sort key"), ["after-rules preview"]);
 });
 
 describe("the Screener follows the same rule (#1402 decision 2)", () => {
@@ -463,8 +608,5 @@ describe("the Screener follows the same rule (#1402 decision 2)", () => {
     expect(screen.queryByTestId("condition-charts-message")).toBeNull();
   });
 
-  test("an empty sort key: its message under Sort by, each place's sentence, no request, and all back once it is removed", async () => {
-    openScreener(ALL_LOADED, "empty sort key");
-    await emptySortKey();
-  });
+  emptySortKeyTests(() => openScreener(ALL_LOADED, "empty sort key"), []);
 });
