@@ -21,6 +21,7 @@ from sigmarail import fingerprints as fpm
 from sigmarail import lineage
 from sigmarail import ticker_gate
 from sigmarail.lineage import Node, SourceInput
+from sigmarail.populate_retry import RetryFailed, RetryingClient, is_memory_error
 from sigmarail.refresh_scope import Lookback, SourceRead, TransformLineage
 
 pytestmark = pytest.mark.integration
@@ -598,6 +599,18 @@ def test_the_counts_by_cause_worked_by_hand(client, monkeypatch):
     }
 
 
+#: What ClickHouse 26.5 and 26.6 answer when a query passes its own ``max_memory_usage``, and what
+#: 26.5 answers when the server's limit is reached (read from servers, 2026-12-23).
+OWN_LIMIT = ("Code: 241. DB::Exception: Query memory limit exceeded: would use 6.63 MiB (attempt to allocate "
+             "chunk of 5.00 MiB), maximum: 4.77 MiB: While executing AggregatingTransform. (MEMORY_LIMIT_EXCEEDED)")
+SERVER_LIMIT = ("Code: 241. DB::Exception: (total) memory limit exceeded: would use 988.97 MiB (attempt to "
+                "allocate chunk of 512.00 MiB), current RSS: 495.48 MiB, maximum: 667.57 MiB. OvercommitTracker "
+                "decision: Query was selected to stop by OvercommitTracker: While executing AggregatingTransform. "
+                "(MEMORY_LIMIT_EXCEEDED)")
+#: A query that asks for more than 5 MB at once.
+HEAVY = "SELECT count() FROM (SELECT number FROM numbers(2000000) GROUP BY number)"
+
+
 def test_a_slice_that_fails_on_memory_is_cut_in_two_and_repeated(client):
     node, inputs = CASES["days"]
     asked = []
@@ -605,7 +618,7 @@ def test_a_slice_that_fails_on_memory_is_cut_in_two_and_repeated(client):
     def run(client, part):
         asked.append(part)
         if part[0] < 8 and part != (4, 3):
-            raise RuntimeError("Code: 241. DB::Exception: Memory limit (for query) exceeded")
+            raise RuntimeError(OWN_LIMIT)
         return _rows(client, lineage.staleness_sql(node, inputs, all_rows=True, part=part))
 
     slices = lineage.each_slice(client, node, inputs, run, parts=2)
@@ -627,7 +640,7 @@ def test_another_error_is_not_retried_and_a_slice_is_cut_only_so_often(client):
 
     def never_fits(client, part):
         asked.append(part)
-        raise RuntimeError("Code: 241. DB::Exception: Memory limit (for query) exceeded")
+        raise RuntimeError(OWN_LIMIT)
 
     with pytest.raises(RuntimeError, match="Code: 241"):
         lineage.each_slice(client, node, inputs, never_fits, parts=1)
@@ -733,3 +746,191 @@ def test_the_inputs_are_rewritten_slice_by_slice(scratch, monkeypatch, name):
     kept = ("new", "code", "orphan")
     assert {r[3] for r in after} <= {"", *kept}
     assert [r for r in after if r[3] in kept] == [r for r in before if r[3] in kept]
+
+
+# --- ties, and benchmarks with nothing to add --------------------------------------------------
+
+
+def _hash(client, table, set_key, ticker, start, end):
+    """The hash of one piece, named by its whole key."""
+    value = client.query(
+        "SELECT cityHash64(ticker, period_start, period_end, "
+        f"if(mapContains(fp_cols, {set_key}), fp_cols[{set_key}], fp)) FROM build_state FINAL "
+        f"WHERE `table` = '{table}' AND ticker = '{ticker}' AND period_start = '{start}' AND period_end = '{end}'"
+    ).result_rows
+    assert len(value) == 1, (table, ticker, start, end)
+    return value[0][0]
+
+
+def _inputs_of(client, node, inputs, ticker, start, end):
+    rows = [r for r in _rows(client, lineage.staleness_sql(node, inputs, all_rows=True))
+            if r[:3] == (ticker, start, end)]
+    assert len(rows) == 1
+    return rows[0][4]
+
+
+def test_source_pieces_with_the_same_start_or_the_same_end_all_count(scratch):
+    """BBB gets a piece of sep that starts with its March piece and one that ends with its April piece.
+
+    With a zero window, March's last total by start and May's last total by end are each the
+    total at a day two pieces share.
+    """
+    scratch.insert("build_state", [
+        _row("sep", "ticker_period", "BBB", date(2026, 3, 1), date(2026, 3, 15)),
+        _row("sep", "ticker_period", "BBB", date(2026, 4, 16), date(2026, 4, 30)),
+    ], column_names=COLUMNS)
+    for name in ("zero", "edges", "days", "sessions_ahead", "unbounded", "self"):
+        node, inputs = CASES[name]
+        old, new = _both(scratch, node, inputs, all_rows=True)
+        assert new == old, name
+        halves = [r for part in range(2)
+                  for r in _rows(scratch, lineage.staleness_sql(node, inputs, all_rows=True, part=(2, part)))]
+        assert sorted(halves) == old, name
+    node, inputs = CASES["zero"]
+    sep = lambda start, end: _hash(scratch, "sep", SEP_SET, "BBB", start, end)  # noqa: E731
+    march = _inputs_of(scratch, node, inputs, "BBB", *_month(2026, 3))
+    assert march["sep"] == (sep("2026-03-01", "2026-03-31") + sep("2026-03-01", "2026-03-15")) % 2**64
+    april = _inputs_of(scratch, node, inputs, "BBB", *_month(2026, 4))
+    assert april["sep"] == (sep("2026-04-01", "2026-04-30") + sep("2026-04-16", "2026-04-30")) % 2**64
+    # May starts the day after both April pieces end: neither counts.
+    may = _inputs_of(scratch, node, inputs, "BBB", *_month(2026, 5))
+    assert may["sep"] == sep("2026-05-01", "2026-05-31")
+
+
+def test_a_benchmark_with_no_pieces_and_one_missing_from_a_source_add_nothing(client):
+    """NOPE has no piece anywhere; GAP has pieces of sep and none of sfp or tickers."""
+    node = _node("t_absent", lookback=Lookback("days", 0), benchmarks=("NOPE", "GAP"))
+    old, new = _both(client, node, PER_TICKER, all_rows=True)
+    assert new == old
+    # Nothing is recorded for this target, so its pieces are the sources' alone: AAA 9 (its May
+    # piece of sep was removed), BBB 7, GAP 3, SPY 9 (February from sfp) and QQQ 5.
+    assert len(old) == 33 and {r[3] for r in old} == {"new"}
+    scoped = "SELECT arrayJoin(['AAA', 'GAP', 'NOPE'])"
+    assert _rows(client, lineage.staleness_sql(node, PER_TICKER, all_rows=True, orphans=False, tickers=scoped)) == [
+        r for r in old if r[0] in ("AAA", "GAP")]
+    sliced = []
+    for part in range(3):
+        sliced += _rows(client, lineage.staleness_sql(node, PER_TICKER, all_rows=True, part=(3, part)))
+    assert sorted(sliced) == old
+    # AAA's February: its own piece and GAP's February piece of sep; of tickers, its own alone.
+    february = _inputs_of(client, node, PER_TICKER, "AAA", *_month(2026, 2))
+    assert february["sep"] == sum(_hashes(client, "sep", SEP_SET, [("AAA", "2026-02-01"), ("GAP", "2026-02-01")])) % 2**64
+    assert february["tickers"] == _hashes(client, "tickers", 9, [("AAA", NO)])[0]
+    assert february["sfp"] == _hashes(client, "sfp", 9, [("AAA", "2026-02-01")])[0]
+    # GAP's own February piece does not count its pieces twice, and it has no piece of tickers.
+    own = _inputs_of(client, node, PER_TICKER, "GAP", *_month(2026, 2))
+    assert (own["sep"], own["tickers"], own["sfp"]) == (_hashes(client, "sep", SEP_SET, [("GAP", "2026-02-01")])[0], 0, 0)
+
+
+# --- which memory failure cuts a slice ---------------------------------------------------------
+
+
+def _short_of_memory(client):
+    """A second connection to the same server on which every large allocation fails.
+
+    ClickHouse's own fault injection: a real Code 241 that is not the query's own limit, as a
+    server at its limit sends. The server's limit itself cannot be reached in a test.
+    """
+    import clickhouse_connect
+
+    return clickhouse_connect.get_client(
+        host=os.environ.get("SIGMARAIL_TEST_CLICKHOUSE_HOST", "127.0.0.1"),
+        port=int(os.environ["SIGMARAIL_TEST_CLICKHOUSE_HTTP_PORT"]),
+        username="default", password="", database=client.database,
+        settings={"memory_tracker_fault_probability": 1},
+    )
+
+
+def _retrying(get_client):
+    waits, retries = [], []
+    retrying = RetryingClient(get_client, sleep=waits.append, say=lambda line: None,
+                              on_retry=lambda: retries.append(1))
+    return retrying, waits, retries
+
+
+def test_the_server_says_which_limit_was_passed(client):
+    with pytest.raises(Exception) as own:
+        client.query(HEAVY, settings={"max_memory_usage": 5_000_000})
+    assert "Query memory limit exceeded" in str(own.value)
+    assert is_memory_error(own.value) and lineage.is_query_memory_limit(own.value)
+    with pytest.raises(Exception) as injected:
+        _short_of_memory(client).query(HEAVY)
+    assert "Query memory tracker: fault injected" in str(injected.value)
+    assert is_memory_error(injected.value) and not lineage.is_query_memory_limit(injected.value)
+
+
+def test_a_query_past_its_own_limit_is_cut_at_once_through_the_retrying_client(client):
+    node, inputs = CASES["days"]
+    asked = []
+
+    def run(c, part):
+        asked.append(part)
+        if part[0] < 4:
+            c.query(HEAVY, settings={"max_memory_usage": 5_000_000})
+        return _rows(c, lineage.staleness_sql(node, inputs, all_rows=True, part=part))
+
+    retrying, waits, retries = _retrying(lambda: client)
+    slices = lineage.each_slice(retrying, node, inputs, run, parts=1)
+    assert asked == [(1, 0), (2, 0), (4, 0), (4, 2), (2, 1), (4, 1), (4, 3)]
+    assert waits == []
+    assert len(retries) == 3  # one for each cut: of (1, 0), (2, 0) and (2, 1)
+    assert sorted(row for rows in slices for row in rows) == _stale(client, "days", all_rows=True)
+
+
+def test_a_server_short_of_memory_is_waited_for_and_the_slice_is_not_cut(client):
+    node, inputs = CASES["days"]
+    short = _short_of_memory(client)
+    asked = []
+
+    def run(c, part):
+        asked.append(part)
+        c.query(HEAVY)
+        return _rows(c, lineage.staleness_sql(node, inputs, all_rows=True, part=part))
+
+    # The server is short of memory until the first wait is over.
+    retrying, waits, retries = _retrying(lambda: client if waits else short)
+    slices = lineage.each_slice(retrying, node, inputs, run, parts=1)
+    assert asked == [(1, 0), (1, 0)]  # the try without the waits, then the one with them
+    assert waits == [30]
+    assert len(retries) == 1
+    assert sorted(row for rows in slices for row in rows) == _stale(client, "days", all_rows=True)
+    # A server that stays short: the failure stands after every wait, and nothing was cut.
+    del asked[:]
+    retrying, waits, retries = _retrying(lambda: short)
+    with pytest.raises(RetryFailed, match="still failed on memory after 3 waits"):
+        lineage.each_slice(retrying, node, inputs, run, parts=1)
+    assert asked == [(1, 0), (1, 0)]
+    assert waits == [30, 60, 120]
+
+
+def test_a_slice_past_its_own_limit_after_the_waits_is_then_cut(client):
+    """The server is short on the first try; on every later one the query passes its own limit."""
+    node, inputs = CASES["days"]
+    short = _short_of_memory(client)
+    asked = []
+
+    def run(c, part):
+        asked.append(part)
+        if part == (1, 0):
+            c.query(HEAVY, settings={} if c is short else {"max_memory_usage": 5_000_000})
+        return _rows(c, lineage.staleness_sql(node, inputs, all_rows=True, part=part))
+
+    retrying, waits, retries = _retrying(lambda: client if asked else short)
+    slices = lineage.each_slice(retrying, node, inputs, run, parts=1)
+    assert asked == [(1, 0), (1, 0), (2, 0), (2, 1)]
+    assert waits == [30, 60, 120]
+    assert len(retries) == 4  # three waits and one cut
+    assert sorted(row for rows in slices for row in rows) == _stale(client, "days", all_rows=True)
+
+
+def test_the_servers_limit_on_a_client_without_waits_stands(client):
+    node, inputs = CASES["days"]
+    asked = []
+
+    def run(c, part):
+        asked.append(part)
+        raise RuntimeError(SERVER_LIMIT)
+
+    with pytest.raises(RuntimeError, match="total"):
+        lineage.each_slice(client, node, inputs, run, parts=1)
+    assert asked == [(1, 0)]

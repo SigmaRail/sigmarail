@@ -94,8 +94,13 @@ SELF_REACH_ROUNDS = 400
 QUERY_SETTINGS = {"join_use_nulls": 0}
 #: Pieces in one slice of a per-ticker transform's check (ADR 0141 rule 3).
 SLICE_PIECES = 70_000
-#: Times one slice is cut in two after a memory failure before the failure stands.
+#: Times one slice is cut in two after it passed its own memory limit, before the failure stands:
+#: at most 64 queries where there was one.
 SLICE_SPLITS = 6
+#: ClickHouse's words when a query passed its own ``max_memory_usage``, as 26.5 and 26.6 send
+#: them. The server's limit reads "(total) memory limit exceeded" (26.5): that is other queries'
+#: memory, and does not match.
+QUERY_MEMORY_LIMIT = re.compile(r"\bquery memory limit exceeded", re.IGNORECASE)
 
 
 def sessions_to_days(sessions: int) -> int:
@@ -706,6 +711,16 @@ def slice_parts(client, node: Node, inputs: Sequence[SourceInput], settings=None
     return max(1, int(count))
 
 
+def is_query_memory_limit(error: BaseException) -> bool:
+    """Whether ``error`` is ClickHouse stopping a query at its own ``max_memory_usage``.
+
+    False for the server's limit and for the overcommit tracker's choice, which stop whichever
+    query asks last and say nothing about this query's size. A text this does not know reads as
+    the server's limit, so the slice waits and is not cut.
+    """
+    return bool(QUERY_MEMORY_LIMIT.search(str(error)))
+
+
 def each_slice(client, node: Node, inputs: Sequence[SourceInput], run: Callable[[Any, Optional[Tuple[int, int]]], Any],
                settings=None, *, tickers: Optional[str] = None, parts: Optional[int] = None) -> List[Any]:
     """Call ``run(client, part)`` once for each slice of a node's check; the results, in order.
@@ -713,11 +728,17 @@ def each_slice(client, node: Node, inputs: Sequence[SourceInput], run: Callable[
     ``part`` is what :func:`staleness_sql` takes: ``(parts, part)``, or None for a node that is
     not per ticker, which is checked whole. ``parts`` defaults to :func:`slice_parts`.
 
-    A slice that fails on memory is cut in two and both halves run (rule 3): the tickers of
-    slice ``(n, p)`` are those of ``(2n, p)`` and ``(2n, p + n)``. So ``run`` must be safe to
-    run again for tickers it already saw: a read, or an insert that replaces. The halves run
-    without the client's own waits, since waiting does not make a query smaller; a slice cut
-    SLICE_SPLITS times runs with them, and its failure stands.
+    A slice that passes its own memory limit is cut in two and both halves run (rule 3): the
+    tickers of slice ``(n, p)`` are those of ``(2n, p)`` and ``(2n, p + n)``. So ``run`` must be
+    safe to run again for tickers it already saw: a read, or an insert that replaces. Waiting
+    does not make a query smaller, so such a slice is cut at once, without the client's waits,
+    and each cut is counted as a retry. A slice cut SLICE_SPLITS times is not cut again: its
+    failure stands.
+
+    Any other memory failure is the server's limit, reached because of other queries
+    (:func:`is_query_memory_limit` tells them apart by ClickHouse's words). The slice is not
+    cut: it runs again through the client's own waits, and is cut afterwards only if it then
+    passes its own limit.
     """
     if not node.per_ticker:
         return [run(client, None)]
@@ -727,16 +748,21 @@ def each_slice(client, node: Node, inputs: Sequence[SourceInput], run: Callable[
     results = []
     while todo:
         count, part, splits = todo.pop()
-        if splits >= SLICE_SPLITS:
-            results.append(run(client, (count, part)))
-            continue
         try:
-            results.append(run(getattr(client, "inner", client), (count, part)))
-        except Exception as error:  # noqa: BLE001 - re-raised unless it is a memory error
-            if not is_memory_error(error):
+            try:
+                results.append(run(getattr(client, "inner", client), (count, part)))
+            except Exception as error:  # noqa: BLE001 - re-raised unless the server is short of memory
+                if is_query_memory_limit(error) or not is_memory_error(error) or not hasattr(client, "inner"):
+                    raise
+                logger.warning("%s: slice %s of %s of the stale-piece check failed on the server's memory "
+                               "limit; running it again with the waits", node.target, part, count)
+                results.append(run(client, (count, part)))
+        except Exception as error:  # noqa: BLE001 - re-raised unless the query passed its own limit
+            if splits >= SLICE_SPLITS or not is_query_memory_limit(error):
                 raise
-            logger.warning("%s: slice %s of %s of the stale-piece check failed on memory; cutting it in two",
-                           node.target, part, count)
+            logger.warning("%s: slice %s of %s of the stale-piece check passed its memory limit; "
+                           "cutting it in two", node.target, part, count)
+            getattr(client, "on_retry", lambda: None)()
             todo += [(count * 2, part + count, splits + 1), (count * 2, part, splits + 1)]
     return results
 

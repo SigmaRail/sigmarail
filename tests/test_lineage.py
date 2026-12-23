@@ -10,6 +10,7 @@ import pytest
 
 from sigmarail import fingerprints as fpm
 from sigmarail import lineage
+from sigmarail import populate_retry
 from sigmarail.lineage import Chunk, Node, Work, split_range, staleness_sql, summarise
 from sigmarail.refresh_scope import Lookback, SourceRead, TransformLineage
 
@@ -552,3 +553,22 @@ def test_a_query_carrying_the_work_set_fails_the_size_guard():
     with pytest.raises(AssertionError):
         guard.query("SELECT 1 WHERE has({t:Array(String)}, 'A')", {"t": [f"T{i:04d}" for i in range(7000)]})
     assert len(sent) == 1, "an oversized query never reaches ClickHouse"
+
+
+def test_only_a_querys_own_memory_limit_reads_as_one():
+    """The texts ClickHouse 26.5 and 26.6 sent on 2026-12-23, the first as the client reports it."""
+    own = ("Received ClickHouse exception, code: 241, server response: Code: 241. DB::Exception: Query memory "
+           "limit exceeded: would use 9.64 MiB (attempt to allocate chunk of 5.00 MiB), maximum: 4.77 MiB: "
+           "While executing AggregatingTransform. (MEMORY_LIMIT_EXCEEDED)")
+    server = ("Code: 241. DB::Exception: (total) memory limit exceeded: would use 988.97 MiB (attempt to allocate "
+              "chunk of 512.00 MiB), current RSS: 495.48 MiB, maximum: 667.57 MiB. OvercommitTracker decision: "
+              "Query was selected to stop by OvercommitTracker: While executing AggregatingTransform.")
+    injected = "Code: 241. DB::Exception: Query memory tracker: fault injected. Would use 9.19 MiB, maximum: 0.00 B"
+    assert lineage.is_query_memory_limit(RuntimeError(own)) is True
+    assert [lineage.is_query_memory_limit(RuntimeError(text)) for text in (server, injected)] == [False] * 2
+    assert lineage.is_query_memory_limit(RuntimeError("Code: 62. DB::Exception: Syntax error")) is False
+    # Each of the three is a memory error to the client that waits.
+    assert [populate_retry.is_memory_error(RuntimeError(text)) for text in (own, server, injected)] == [True] * 3
+    # The retrying client's last word keeps ClickHouse's, so a slice it gave up on can still be cut.
+    assert lineage.is_query_memory_limit(populate_retry.RetryFailed(
+        f"SELECT still failed on memory after 3 waits. ClickHouse said: {own}")) is True
