@@ -422,6 +422,42 @@ describe("a screen that looks back over past sessions", () => {
     }
   });
 
+  it("unfolds a folded Query to show the problem, without an edit", async () => {
+    const scrolled: (string | undefined)[] = [];
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.diagnosticPath);
+    };
+    try {
+      const { user, edits, showTab } = open(backwards(), { tab: "universe", diagnostics: check });
+      await user.click(place("universe.query:toggle"));
+      expect(place("universe.query:toggle")).toHaveAttribute("aria-expanded", "false");
+      showTab("alpha");
+      await pick(user, STAGE_2);
+      const picked = [...edits];
+      expect(picked.length).toBe(1);
+      await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+      await waitFor(() => expect(scrolled).toEqual(["universe.query.fields.is_stage_2_advancing"]));
+      expect(place("universe.query:toggle")).toHaveAttribute("aria-expanded", "true");
+      expect(screen.queryByTestId("query-summary")).toBeNull();
+      expect(edits).toEqual(picked);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("leaves a folded Query folded when Go to Universe has no problem to show", async () => {
+    const start = { ...leaders, universe: { ...leaders.universe, query: null } } as unknown as V3Document;
+    const { user, edit, showTab } = open(leaders, { tab: "universe" });
+    await user.click(place("universe.query:toggle"));
+    edit(() => start);
+    showTab("alpha");
+    await openList(user);
+    await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+    edit(() => leaders);
+    expect(place("universe.query:toggle")).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("leaves out of the notice a problem that was there before the pick", async () => {
     const { user } = open(backwards({ arq_de: row("arq_de") }), { diagnostics: check });
     await pick(user, ABOVE_50);

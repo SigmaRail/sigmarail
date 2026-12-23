@@ -74,7 +74,8 @@ export function useFieldPicksState({
   diagnostics: V3Diagnostic[];
   /** How many times the draft was saved; a save takes the notice away. */
   saves: number;
-  onGoToUniverse: () => void;
+  /** Opens Universe; `problemPath` is the problem about to be shown there, when there is one. */
+  onGoToUniverse: (problemPath?: string) => void;
 }): { picks: UniverseFieldPicks; onChange: (doc: V3Document) => void } {
   const learn = useLearn();
   const [last, setLast] = useState<LastPick | null>(null);
@@ -119,8 +120,8 @@ export function useFieldPicksState({
         focusField(last.added.path);
       },
       goToUniverse: () => {
-        onGoToUniverse();
         const problem = shown?.kind === "added" ? problemOfAdded() : undefined;
+        onGoToUniverse(problem?.path);
         if (problem) showProblem(problem.path);
       },
     },
