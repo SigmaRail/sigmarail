@@ -34,7 +34,7 @@ from .lang import (
     history_lookback,
     parse_expr,
 )
-from .lang.query import Query, check_query
+from .lang.query import Query, check_query, unsupported_look_back_reads
 from .lang.schema import Unit
 from .lang.values import Basis
 from .lang.screener import screener_catalog
@@ -1010,12 +1010,14 @@ RUNTIME_DECISION_MINUTES = 30
 
 
 def runtime_diagnostics(doc: StrategyDocument) -> list[Diagnostic]:
-    """What the document asks for that the v3 runtime can't run (#665, #666, ADR 0096).
+    """What the document asks for that the v3 runtime can't run (#665, #666, #1360, ADR 0080, ADR 0096).
 
     ``unsupported_order`` at an Execution ``order`` action whose type and session the runtime
     doesn't place under the document's ``schedule.decide``, and ``unsupported_schedule`` at
     ``schedule.minutes`` when it isn't the runtime's fixed time under before_open or is given
-    under at_close. Each names what is supported.
+    under at_close. Each names what is supported. ``unsupported_look_back`` at each Universe
+    query expression that reads a field the compiler can't read in a query that looks back over
+    past sessions, once per field (ADR 0080 rule 5).
     """
     out: list[Diagnostic] = []
     decide = doc.schedule.decide
@@ -1048,6 +1050,12 @@ def runtime_diagnostics(doc: StrategyDocument) -> list[Diagnostic]:
             "unsupported_schedule", "schedule.minutes",
             "Trade at the close decides on the session's close, so it takes no minutes; remove minutes "
             "(ADR 0096 rule 1)"))
+    fields = screener_catalog()
+    for path, name in unsupported_look_back_reads(doc.universe.query):
+        out.append(Diagnostic(
+            "unsupported_look_back", f"universe.query.{path}",
+            f"Universe can't use {fields.get('row', name).title} while it also looks back over past sessions. "
+            "Remove the field, or remove what looks back: a condition, a computed column or the sort order."))
     return out
 
 

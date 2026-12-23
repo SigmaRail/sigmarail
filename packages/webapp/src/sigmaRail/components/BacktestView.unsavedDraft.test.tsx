@@ -401,6 +401,54 @@ describe("the draft open on the page (#1359)", () => {
   });
 });
 
+describe("a field added to Universe from a rule (#1360)", () => {
+  const TITLE_50 = "50-day simple moving average (price)";
+  const UNDO = `Undo adding ${TITLE_50} to Universe`;
+  const place = (path: string) => [...document.querySelectorAll<HTMLElement>("[data-path]")].find((e) => e.dataset.path === path)!;
+  const CONFIDENCE = "alpha.rules[id=a1].then[0].confidence";
+
+  /** On a fresh copy of the example, the entry rule's confidence reads the 50-day average, which Universe doesn't return. */
+  async function pickField(from = FROM_EXAMPLE) {
+    open(from);
+    await nameField();
+    await userEvent.click(screen.getByRole("tab", { name: /Alpha/ }));
+    await userEvent.click(place(`${CONFIDENCE}:open`));
+    await userEvent.click(within(place(`${CONFIDENCE}.left:field`)).getByRole("button"));
+    await userEvent.type(screen.getByRole("combobox", { name: "Find a field" }), "sma50d");
+    await userEvent.click(screen.getByRole("option", { name: new RegExp(`^${TITLE_50.replace(/[()]/g, "\\$&")}`) }));
+    expect(screen.getByRole("button", { name: UNDO })).toBeInTheDocument();
+  }
+
+  it("is a draft: starting again asks, and Keep has the rule, the field and its Undo", async () => {
+    await pickField();
+    await press(BLANK_BUTTON);
+    expect((await question()).textContent).toContain(`"Copy of ${EXAMPLE.name}" isn't saved.`);
+    const kept = readDraft(null)!.doc;
+    expect(kept.universe.query!.fields.sma50d).toEqual({ type: "ref", ns: "row", field: "sma50d" });
+    expect(kept.alpha.rules![0]!.then[0]!.confidence).toMatchObject({ left: { type: "ref", ns: "row", field: "sma50d" } });
+    await press(KEEP);
+    await waitFor(noQuestion);
+    await press(UNDO);
+    // Back to the example as it opened, so there is nothing left to keep.
+    await waitFor(() => expect(readDraft(null)).toBeNull());
+    expect(screen.queryByRole("button", { name: UNDO })).toBeNull();
+  });
+
+  it("can't be undone from its notice after Save", async () => {
+    (saveBacktestSpec as jest.Mock).mockImplementation(async (body) => {
+      const saved = { ...body, ir_content_hash: "h2", schema_status: "v3" };
+      (fetchBacktestSpecHead as jest.Mock).mockResolvedValue({ ir_id: "strat-1", ir_content_hash: "h2" });
+      detail.mockResolvedValue(saved);
+      return saved;
+    });
+    await pickField(SAVED);
+    await press("Save");
+    await waitFor(() => expect(screen.queryByRole("button", { name: UNDO })).toBeNull());
+    expect(within(place(`${CONFIDENCE}.left:field`)).getByRole("button")).toHaveTextContent(TITLE_50);
+    expect((saveBacktestSpec as jest.Mock).mock.calls[0][0].spec.universe.query.fields.sma50d).toEqual({ type: "ref", ns: "row", field: "sma50d" });
+  });
+});
+
 describe("the example by address (#1359)", () => {
   // A reload is the same: a fresh page at this address.
   it("a direct link asks before loading, and Keep opens the draft", async () => {

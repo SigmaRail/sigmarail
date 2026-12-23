@@ -14,6 +14,9 @@ export type LearnApi = {
   /** Whether this user has seen the sidecar's intro; remembered per user. */
   introSeen: boolean;
   markIntroSeen: () => void;
+  /** Whether this user has added a field to Universe from a rule; remembered per user. */
+  addFieldSeen: boolean;
+  markAddFieldSeen: () => void;
   /** Moves focus to the sidecar's heading. */
   requestFocus: () => void;
   topic: (id: string) => LearnTopic | undefined;
@@ -138,6 +141,7 @@ export function LearnProvider({
   const [, setSavedTick] = useState(0);
   const [focusRequest, setFocusRequest] = useState(0);
   const [introSeen, setIntroSeen] = useState<boolean>(() => read(store, `${prefix}:intro`) === "seen");
+  const [addFieldSeen, setAddFieldSeen] = useState<boolean>(() => read(store, `${prefix}:add-field`) === "seen");
   const origin = useRef<HTMLElement | null>(null);
   const narrow = useNarrow();
   // The help modal was opened (narrow only); it shows while a topic is open.
@@ -151,6 +155,7 @@ export function LearnProvider({
     // Another user's topic and tour don't carry over.
     setEnabledState(read(store, `${prefix}:on`) === "on");
     setIntroSeen(read(store, `${prefix}:intro`) === "seen");
+    setAddFieldSeen(read(store, `${prefix}:add-field`) === "seen");
     setHistory({ entries: [], index: -1 });
     setActive(null);
   }, [prefix, store]);
@@ -189,6 +194,11 @@ export function LearnProvider({
   const markIntroSeen = useCallback(() => {
     setIntroSeen(true);
     write(store, `${prefix}:intro`, "seen");
+  }, [store, prefix]);
+
+  const markAddFieldSeen = useCallback(() => {
+    setAddFieldSeen(true);
+    write(store, `${prefix}:add-field`, "seen");
   }, [store, prefix]);
 
   const requestFocus = useCallback(() => setFocusRequest((n) => n + 1), []);
@@ -379,6 +389,8 @@ export function LearnProvider({
       turnOff,
       introSeen,
       markIntroSeen,
+      addFieldSeen,
+      markAddFieldSeen,
       requestFocus,
       topic: (id) => findTopic(content, id),
       entry,
@@ -405,7 +417,7 @@ export function LearnProvider({
       closeModal,
       takeRestoreFocus,
     }),
-    [takeRestoreFocus, narrow, explain, modal, entry, closeModal, focusRequest, openFromKeyboard, enabled, setEnabled, turnOff, introSeen, markIntroSeen, requestFocus, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
+    [takeRestoreFocus, narrow, explain, modal, entry, closeModal, focusRequest, openFromKeyboard, enabled, setEnabled, turnOff, introSeen, markIntroSeen, addFieldSeen, markAddFieldSeen, requestFocus, content, history, open, setValue, close, back, forward, tours, activeTour, startTour, savedStep, nextStep, prevStep, skipTour],
   );
 
   return <LearnContext.Provider value={api}>{children}</LearnContext.Provider>;
