@@ -51,7 +51,7 @@ ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
 ORDER BY (ticker, date)
 SETTINGS index_granularity = 8192
-COMMENT 'L7 compatibility projection: legacy daily-keyed stage/weekly fields for existing consumers; canonical completed-week stage outputs remain in weekly_metrics_derived.';
+COMMENT 'L7 compatibility projection of stage_analysis, one row per ticker and session. Its stage fields read the weekly market stage from the latest completed week. The weekly rows are in weekly_metrics_derived.';
 
 -- Managed transform view for target: screener_stage_weekly_daily
 -- =============================================================================

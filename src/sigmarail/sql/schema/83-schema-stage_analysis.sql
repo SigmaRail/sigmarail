@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS stage_analysis
     `stage_duration` Nullable(UInt32) COMMENT 'Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.',
     `stage_primary` Nullable(Enum8('1' = 1, '2' = 2, '3' = 3, '4' = 4)) COMMENT 'Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.',
     `allocation_fraction` Nullable(Float32) COMMENT 'Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.',
-    `smoothed_allocation` Nullable(Float32) COMMENT 'Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown.',
+    `smoothed_allocation` Nullable(Float32) COMMENT 'Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.',
     `sma30w` Float32 COMMENT 'SPY-equivalent 30-week simple moving average (primary trend)',
     `sma50w` Float32 COMMENT '50-week simple moving average (long-term trend filter)',
     `sma50d` Float32 COMMENT '50-day simple moving average',
@@ -71,8 +71,9 @@ SETTINGS index_granularity = 8192;
 --     PARTITION BY ticker ORDER BY date ROWS BETWEEN 4 PRECEDING AND CURRENT ROW window.
 --   - To avoid chunk-boundary underfill, the source rows are read with a 14-day lookback
 --     beyond chunk_start, and the outer query then filters rows back to the real chunk range
---     before INSERT. A row with fewer than 5 sessions behind it, or with an unknown
---     allocation among the five, stores an unknown smoothed_allocation (ADR 0138 rule 6).
+--     before INSERT. A row with fewer than 5 sessions in the 14 calendar days up to it, or
+--     with an unknown allocation among the five, stores an unknown smoothed_allocation
+--     (ADR 0138 rule 6), so the value does not depend on where the chunk starts.
 --
 -- The stage, its letter and both week counts come from weekly_metrics_derived, which folds
 -- the full weekly history; they are independent of the current populate chunk.
@@ -266,10 +267,12 @@ SELECT
         multiIf(weekly.sma50w_slope > 0.002, 0.2, weekly.sma50w_slope < -0.002, 0.0, 0.1)
     ) AS allocation_fraction,
 
-    -- The average over the last 5 sessions, unknown when any of the five is. The 14 days the inner
-    -- query reads before the chunk fill the window for every row that is inserted.
+    -- The average over the last 5 sessions, unknown when any of the five is or when they span more
+    -- than 14 calendar days. The inner query reads 14 days before the chunk, so a row sees the same
+    -- five sessions, or the same unknown, wherever its chunk starts.
     if(
-        count(allocation_fraction) OVER last_5_sessions = 5,
+        count(allocation_fraction) OVER last_5_sessions = 5
+            AND min(stock.date) OVER last_5_sessions >= stock.date - 14,
         avg(allocation_fraction) OVER last_5_sessions,
         NULL
     ) AS smoothed_allocation,

@@ -110,23 +110,27 @@ def _sessions(ticker: str) -> list[date]:
     return [d for d in SESSIONS if d >= FIRST_SESSION.get(ticker, FIRST)]
 
 
-def _script(stage_sql=STAGE) -> str:
-    sql = _work(WEEKS) + ";\n".join([_table(n, f) for n, f in TABLES.items()] + list(OTHER_DDL.values())) + ";\n"
+def _script(stage_sql=STAGE, weeks=None, sessions=None, chunks=((START, LAST),)) -> str:
+    """The tables, their rows, and one INSERT of 83 then 100 for each chunk. ``weeks`` and ``sessions``
+    replace the tickers' weekly rows and each ticker's sessions."""
+    weeks = WEEKS if weeks is None else weeks
+    sessions = _sessions if sessions is None else sessions
+    sql = _work(weeks) + ";\n".join([_table(n, f) for n, f in TABLES.items()] + list(OTHER_DDL.values())) + ";\n"
     sql += stage_sql.read_text() + "\n" + REGIME.read_text() + "\n"  # each: its table, then its transform view
     daily = ",".join(f"('{t}','{d}',10,10,10,10,10,{VOLUME.get((t, d), 1000)},1000,10,10,0.1)"
-                     for t in WEEKS for d in _sessions(t))
+                     for t in weeks for d in sessions(t))
     sql += ("INSERT INTO daily_metrics (ticker,date,open,high,low,close,closeadj,volume,avg_vol_20d,sma50d,sma200d,"
             f"atr_14) VALUES {daily};\n")
 
     def value(v):
         return "NULL" if v is None else repr(v)
 
-    weekly = ",".join(f"('{t}','{monday}',{value(code)},{value(weeks)},({int(code[0]) if code else 0},"
-                      f"{' AB'.index(code[1]) if code else 0},{weeks or 0},{in_code},0,0,0,0),{value(slope)})"
-                      for t, rows in WEEKS.items() for monday, code, weeks, in_code, slope in rows)
+    weekly = ",".join(f"('{t}','{monday}',{value(code)},{value(age)},({int(code[0]) if code else 0},"
+                      f"{' AB'.index(code[1]) if code else 0},{age or 0},{in_code},0,0,0,0),{value(slope)})"
+                      for t, rows in weeks.items() for monday, code, age, in_code, slope in rows)
     sql += ("INSERT INTO weekly_metrics_derived (ticker,date,stage_code,stage_duration,stage_transition_state,"
             f"sma50w_slope) VALUES {weekly};\n")
-    return sql + _chunk(stage_sql, START, LAST) + _chunk(REGIME, START, LAST)
+    return sql + "".join(_chunk(stage_sql, a, b) for a, b in chunks) + "".join(_chunk(REGIME, a, b) for a, b in chunks)
 
 
 def _parse(stage_rows, regime_rows):
@@ -316,6 +320,52 @@ def check_the_regime_signal_keeps_an_unknown_allocation_unknown(run):
     assert regime[("C1A", D("2024-03-13"))] == (None, None) and regime[("C1A", D("2024-03-14"))] == ("0", "0")
 
 
+#: Two tickers in Stage 2A, rising, since the week of 2024-01-01 (allocation 1.0 from Friday 01-05).
+#: HALT trades every weekday to Wednesday 02-21, stops, and trades again from Monday 03-11.
+#: MONDAYS trades on Mondays only.
+GAP_WEEKS = {t: [("2024-01-01", "2A", 3, 3, 0.01)] for t in ("HALT", "MONDAYS")}
+GAP_FIRST, GAP_LAST = date(2024, 1, 15), date(2024, 3, 22)
+GAP_DAYS = [GAP_FIRST + timedelta(days=n) for n in range((GAP_LAST - GAP_FIRST).days + 1)]
+GAP_SESSIONS = {
+    "HALT": [d for d in GAP_DAYS if d.weekday() < 5 and not D("2024-02-21") < d < D("2024-03-11")],
+    "MONDAYS": [d for d in GAP_DAYS if d.weekday() == 0],
+}
+
+
+@lru_cache(maxsize=None)
+def _gap_result(run, chunks):
+    return run(_script(weeks=GAP_WEEKS, sessions=GAP_SESSIONS.__getitem__, chunks=chunks))
+
+
+def check_the_average_does_not_depend_on_where_the_chunk_starts(run):
+    # One chunk over everything, against chunks that start inside HALT's gap (03-01), on its first
+    # session back (03-11), and between two of MONDAYS' sessions.
+    whole, whole_regime = _gap_result(run, ((GAP_FIRST, GAP_LAST),))
+    pieces, pieces_regime = _gap_result(run, ((GAP_FIRST, D("2024-02-29")), (D("2024-03-01"), D("2024-03-10")),
+                                              (D("2024-03-11"), D("2024-03-13")), (D("2024-03-14"), GAP_LAST)))
+    assert sorted(whole) == sorted((t, d) for t, days in GAP_SESSIONS.items() for d in days)
+    assert pieces == whole and pieces_regime == whole_regime
+    # A chunk that starts on the first session back, alone: the same rows for its dates.
+    late, late_regime = _gap_result(run, ((D("2024-03-11"), GAP_LAST),))
+    assert late == {k: v for k, v in whole.items() if k[1] >= D("2024-03-11")}
+    assert late_regime == {k: v for k, v in whole_regime.items() if k[1] >= D("2024-03-11")}
+
+    def average(ticker):
+        return [_number(whole[(ticker, d)]["smoothed_allocation"]) for d in GAP_SESSIONS[ticker]]
+
+    # HALT: 28 sessions from 01-15 to 02-21. The first four have fewer than five behind them; the
+    # next 24 have five within 7 days. Back on Monday 03-11, the five sessions ending 03-11 to
+    # 03-14 start on 02-16 to 02-21, 19 days or more earlier: unknown. Friday 03-15 is the fifth
+    # session back, and the five span 4 days.
+    assert len(GAP_SESSIONS["HALT"]) == 38
+    assert average("HALT") == [None] * 4 + [1.0] * 24 + [None] * 4 + [1.0] * 6
+    assert [whole[("HALT", d)]["allocation_fraction"] for d in GAP_SESSIONS["HALT"]] == ["1"] * 38
+    # MONDAYS: five sessions always span 28 days.
+    assert len(GAP_SESSIONS["MONDAYS"]) == 10
+    assert average("MONDAYS") == [None] * 10
+    assert [whole_regime[("MONDAYS", d)] for d in GAP_SESSIONS["MONDAYS"]] == [(None, None)] * 10
+
+
 CHECKS = [
     check_only_the_chunks_sessions_are_written,
     check_monday_to_thursday_read_last_week_and_friday_reads_the_new_one,
@@ -327,6 +377,7 @@ CHECKS = [
     check_a_week_older_than_the_chunks_window_is_still_read,
     check_an_unknown_stage_is_unknown_in_every_column,
     check_the_regime_signal_keeps_an_unknown_allocation_unknown,
+    check_the_average_does_not_depend_on_where_the_chunk_starts,
 ]
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 

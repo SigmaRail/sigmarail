@@ -60,7 +60,7 @@ entities:
 - id: sigmarail.mart.stage_analysis.smoothed_allocation
   kind: concept
   title: smoothed allocation
-  definition: "The average of \"Allocation implied by the stage\" over the last 5 sessions, from 0 to 1. Unknown when any of the five is unknown."
+  definition: "The average of \"Allocation implied by the stage\" over the last 5 sessions, from 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days."
   binds:
     column: smoothed_allocation
     table: stage_analysis

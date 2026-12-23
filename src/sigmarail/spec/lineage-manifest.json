@@ -15025,7 +15025,7 @@
         {
           "name": "s_stage_self_raw",
           "type": "Nullable(Float64)",
-          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown.",
+          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.",
           "id": "sigmarail.field.regime_signals_canonical.s_stage_self_raw.s_stage_self_raw",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -27007,7 +27007,7 @@
         {
           "name": "smoothed_allocation",
           "type": "Nullable(Float32)",
-          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown.",
+          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.",
           "id": "sigmarail.field.stage_analysis.smoothed_allocation.smoothed_allocation",
           "classification": "sharadar_derived",
           "lineage_roots": [

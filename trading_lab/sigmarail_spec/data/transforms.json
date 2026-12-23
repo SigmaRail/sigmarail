@@ -2722,7 +2722,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/83-schema-stage_analysis.sql",
-      "sql_sha256": "c10e12810fc8634efa0c0407118ef9bc3aa338cb5b3d329e7280fc82a405f789",
+      "sql_sha256": "8018e33d86d539003ed4346d705d9a33f9d0e2c9b87cdaa478500b02ed6be7c3",
       "target": "stage_analysis",
       "view": "xform_stage_analysis"
     },
@@ -3390,7 +3390,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/100-schema-regime_signals_canonical.sql",
-      "sql_sha256": "942f777522b58e337b8ca938c90b1faf72a3cbf7812e1de9821e6920d825dcac",
+      "sql_sha256": "9fca9d5ac764c5e650facbfc79b64f2ca8565b9b8ca3fb5007b5d022b61963c0",
       "target": "regime_signals_canonical",
       "view": "xform_regime_signals_canonical"
     },
@@ -4522,7 +4522,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/179-schema-screener_stage_weekly_daily.sql",
-      "sql_sha256": "acaaa73c40b60eee2446d6c10f686fdb5319e7a249cc4c273c47bc8ed36bc29f",
+      "sql_sha256": "09c617f19fb68d5789ca014344d6400c873bbf6e22dd887353d780cdaeb581ba",
       "target": "screener_stage_weekly_daily",
       "view": "xform_screener_stage_weekly_daily"
     },
