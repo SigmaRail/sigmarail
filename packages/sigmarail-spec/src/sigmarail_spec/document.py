@@ -38,7 +38,7 @@ from .lang.query import Query, check_query, unsupported_look_back_reads
 from .lang.schema import Unit
 from .lang.values import Basis
 from .lang.screener import screener_catalog
-from .lang.nodes import In, Lit, Ref
+from .lang.nodes import All, In, Lit, Ref
 from .rules import InsightAction, Rule, validate_rules
 from .rules.actions import text as _text
 from .rules.order_sides import multiple_orders, uncovered_sides
@@ -695,13 +695,45 @@ def inline_defs(data: Any, defs: dict[str, Any]) -> Any:
 
 # ----- parsing and validation -------------------------------------------------------------
 
-def _written_condition(when: Any, rule: Rule) -> Node:
-    """``when`` as the author wrote it, definitions left as references. A definition whose name a
-    reference can't hold runs, because it is inlined first, so such a condition is read inlined."""
+def _is_def(node: Any) -> bool:
+    return isinstance(node, dict) and node.get("type") == "ref" and node.get("ns") == "def"
+
+
+def _written_execution(body: dict[str, Any], defs: dict[str, Any]) -> tuple[Node, ...]:
+    """Each Execution rule's condition as the author wrote it, definitions left as references.
+
+    ``inline_defs`` has accepted ``body``, so every definition exists and none refers to itself.
+    """
+
+    def follow(node: Any) -> Any:  # a definition can also hold a rule, or the whole slot
+        while _is_def(node):
+            node = defs[node["field"]]
+        return node
+
+    return tuple(_written_condition(follow(rule)["when"]) for rule in follow(follow(body["execution"])["rules"]))
+
+
+def _written_condition(when: Any) -> Node:
+    refs: list[Ref] = []
+
+    def keep(node: Any) -> Any:
+        if _is_def(node):
+            # Built unvalidated: a definition's name may hold a space or a capital, a field's can't.
+            refs.append(Ref.model_construct(ns="def", field=node["field"]))
+            return refs[-1]
+        if isinstance(node, dict):
+            return {k: keep(v) for k, v in node.items()}
+        return [keep(v) for v in node] if isinstance(node, list) else node
+
+    kept = keep(when)
     try:
-        return parse_expr(when)
+        return parse_expr(kept)
     except ValueError:
-        return rule.when
+        if not refs:
+            raise
+        # A definition stands where only a constant can, such as a list of values, so the condition
+        # has no form that keeps it. It is undecided, and waits on its definitions.
+        return All.model_construct(items=refs)
 
 
 def parse_document(data: dict[str, Any]) -> StrategyDocument:
@@ -715,8 +747,7 @@ def parse_document(data: dict[str, Any]) -> StrategyDocument:
     try:
         resolved = inline_defs(body, defs)
         doc = StrategyDocument.model_validate({**resolved, "defs": defs})
-        doc._written_execution = tuple(
-            _written_condition(raw["when"], rule) for raw, rule in zip(body["execution"]["rules"], doc.execution.rules))
+        doc._written_execution = _written_execution(body, defs)
         return doc
     except DocumentError:
         raise

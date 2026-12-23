@@ -89,6 +89,7 @@ def _is_zero(node: Node) -> bool:
 def _sources(actions: Sequence[Action], side: Side) -> list[str]:
     """One sentence for each kind of action that can produce ``side``; none when nothing can."""
     out: list[str] = []
+    zero: list[str] = []  # named after both target types
     for cls, name in ((TargetWeightAction, "weight"), (TargetQuantityAction, "quantity")):
         zeros = [_is_zero(getattr(a, name)) for a in actions if isinstance(a, cls)]
         if not zeros:
@@ -97,7 +98,8 @@ def _sources(actions: Sequence[Action], side: Side) -> list[str]:
             limit = "less" if side == "buy" else "more"
             out.append(f"Portfolio's “{cls.title}” can {side} when you hold {limit} than its target.")
         elif side == "sell":
-            out.append(f"Portfolio's “{cls.title}” is set to 0, which sells the whole holding.")
+            zero.append(f"Portfolio's “{cls.title}” is set to 0, which sells the whole holding.")
+    out += zero
     if side == "sell":
         if any(isinstance(a, ExitAction) for a in actions):
             out.append(f"Portfolio's “{ExitAction.title}” sells the whole holding.")

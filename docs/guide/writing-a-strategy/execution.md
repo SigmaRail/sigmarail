@@ -35,8 +35,9 @@ the last row of the table, a stock whose range is 1% or less is still bought, by
 skip that buy, put the test in the [Portfolio](portfolio.md) rule that asks for it.
 
 The first matching rule that can place its order wins. A rule whose limit or stop price is unknown
-that day places nothing, and the next rule is tried. Each rule holds one order, and Check refuses a
-second. To have a fallback, write another rule with a lower priority.
+that day places nothing, and the next rule is tried. If no later rule places an order, that stock
+gets none that day and the run goes on. Each rule holds one order, and Check refuses a second. To
+have a fallback, write another rule with a lower priority.
 
 ## How orders fill in a backtest
 

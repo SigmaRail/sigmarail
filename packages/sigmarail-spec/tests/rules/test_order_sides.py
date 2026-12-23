@@ -125,6 +125,10 @@ NEVER = [rule("e1", "Never", FALSE)]
     ((WEIGHT_0,), (), None, "Portfolio's “Target a weight” is set to 0, which sells the whole holding."),
     ((SHARES_0,), (), None, "Portfolio's “Target a share count” is set to 0, which sells the whole holding."),
     ((WEIGHT_0, WEIGHT), (), WEIGHT_BUYS, WEIGHT_SELLS),
+    # A target of 0 is named after both target types.
+    ((WEIGHT_0, SHARES), (), "Portfolio's “Target a share count” can buy when you hold less than its target.",
+     "Portfolio's “Target a share count” can sell when you hold more than its target. "
+     "Portfolio's “Target a weight” is set to 0, which sells the whole holding."),
     ((EXIT,), (), None, EXIT_SELLS),
     ((EXIT,), (SELL_PART,), None,
      f"{EXIT_SELLS} Risk's “Sell part of the position” can sell some or all of a holding."),
@@ -174,6 +178,11 @@ BUYS = rule("buys", "Buys", side("buy"))
     (every(side("buy"), over("param", "floor"), STRONG), f"{RS} and the parameter “floor”"),
     # "Is known" of a value that may be unknown isn't settled by the side either.
     ({"type": "not", "item": {"type": "is_known", "arg": ref("row", "rs_rating")}}, RS),
+    # "Or true if unknown" applies only when the rating is unknown: a known rating can still make it false.
+    ({"type": "coalesce", "args": [STRONG, TRUE]}, RS),
+    # Either branch may be used, so a true "then" doesn't settle it.
+    ({"type": "if", "when": STRONG, "then": TRUE, "otherwise": over("param", "floor")},
+     f"{RS} and the parameter “floor”"),
 ])
 def test_a_buy_rule_that_reads_more_than_the_side_can_miss_buys(when, tests):
     execution = [rule("e1", "Strong", when), SELLS]
@@ -192,6 +201,36 @@ def test_a_definition_is_not_looked_inside_even_when_it_only_tests_the_side():
               "doesn't look inside.")
     assert uncovered(document([rule("e1", "Named", ref("def", "only_buys")), SELLS])) == [
         can_miss("buy", WEIGHT_BUYS, reason)]
+
+
+@pytest.mark.parametrize("name", ["only", "only it", "Only It", "Only-It"])
+@pytest.mark.parametrize("which, sources, other", [("buy", WEIGHT_BUYS, SELLS), ("sell", WEIGHT_SELLS, BUYS)])
+def test_a_definition_is_not_looked_inside_whatever_its_name(name, which, sources, other):
+    """A field's name can't hold a space or a capital, but a definition's can."""
+    reason = (f"“Named” may not match every {which} order, because it depends on the definition “{name}”, which "
+              "Check doesn't look inside.")
+    for when in (ref("def", name), either(every(side(which), ref("def", name)), FALSE)):
+        doc = document([rule("e1", "Named", when), other])
+        doc["defs"] = {name: side(which)}
+        assert uncovered(doc) == [can_miss(which, sources, reason)]
+
+
+def test_a_definition_that_holds_a_whole_rule_still_loads():
+    doc = document([ref("def", "Any order")])
+    doc["defs"] = {"Any order": rule("e1", "All", ref("def", "yes")), "yes": TRUE}
+    reason = ("“All” may not match every {} order, because it depends on the definition “yes”, which Check doesn't "
+              "look inside.")
+    assert [d.message for d in validate_document(parse_document(doc))] == [
+        can_miss("buy", WEIGHT_BUYS, reason.format("buy")), can_miss("sell", WEIGHT_SELLS, reason.format("sell"))]
+
+
+def test_a_definition_used_for_a_list_of_values_leaves_the_condition_undecided():
+    doc = document([rule("e1", "Listed", {"type": "in", "value": ref("order", "side"), "items": ref("def", "sides")})])
+    doc["defs"] = {"sides": ["buy", "sell"]}
+    reason = ("“Listed” may not match every {} order, because it depends on the definition “sides”, which Check "
+              "doesn't look inside.")
+    assert [d.message for d in validate_document(parse_document(doc))] == [
+        can_miss("buy", WEIGHT_BUYS, reason.format("buy")), can_miss("sell", WEIGHT_SELLS, reason.format("sell"))]
 
 
 def test_definitions_are_named_last_and_together():
