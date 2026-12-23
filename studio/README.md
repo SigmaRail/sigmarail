@@ -16,10 +16,11 @@ remains to be adapted.
   an independently versioned distribution in `packages/sigmarail-spec/`.
 - **AppTension** owns the SigmaRail web interface and authenticated application shell.
 - **SigmaRail Studio services** under `studio/` own the Django REST API, MCP host, and query orchestration during migration.
-- **SigmaRail Lean** will own strategy execution and LEAN integration when that project is migrated.
+- **SigmaRail Lab** (`src/sigmarail_lab/`) owns strategy execution: the version 3 runtime and the LEAN integration. `trading_lab/` holds the LEAN project templates and runners. The LEAN engine is SigmaRail's fork, [SigmaRail/Lean](https://github.com/SigmaRail/Lean), which runs as a container image.
 
 These services consume published contracts and call explicit data/runtime
-services. They should not duplicate schema SQL or absorb the LEAN execution engine.
+services. They should not duplicate schema SQL or strategy execution. The backtest worker, which
+starts the LEAN container, still runs from `sigmarail_studio_mcp/backtest_runner/` in this directory.
 
 ## Current migration status
 

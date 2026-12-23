@@ -614,7 +614,11 @@ class StrategyRuntime:
                 record["execution"][-1]["unsized"] = True
                 continue
             if not orders:
-                raise NotRunnable(f"{context.session}: no Execution rule matched the {symbol} target of {want} shares")
+                raise NotRunnable(
+                    f"{context.session}: no Execution rule matched the {side} order for {symbol} (holding {held_qty} "
+                    f"shares, target {want} shares), so the run stopped. Check should have found this before the run. "
+                    f"Add an Execution rule with the condition “Order side equals {side}”, save the strategy and run "
+                    "it again.")
             # #637: the order used is the first one placed, by the rule that placed it. A
             # higher-priority rule that matched with an unknown price placed nothing (ADR 0042).
             rule_id, first = next((r.rule_id, e) for r in trace.rules for e in r.effects if isinstance(e, fx.Order))

@@ -629,7 +629,8 @@ def test_a_buy_only_order_needs_a_buy_side_condition():
 
     def codes(when):
         doc = copy.deepcopy(spy)
-        doc["execution"]["rules"] = [{"id": "e1", "label": "Stop", "when": when, "then": [stop]}]
+        doc["execution"]["rules"] = [{"id": "e1", "label": "Stop", "when": when, "then": [stop]},
+                                     {"id": "e2", "label": "The rest", "when": TRUE, "then": [_order("market", "open")]}]
         return [(d.code, d.rule_id) for d in validate_document(parse_document(doc))]
 
     assert codes(TRUE) == [("buy_only_order", "e1")]

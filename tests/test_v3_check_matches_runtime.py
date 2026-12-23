@@ -46,7 +46,9 @@ def _check_accepts(decide, order_type, session):
         doc["schedule"]["minutes"] = RUNTIME_DECISION_MINUTES
     order = {"type": "order", "order_type": order_type, "session": session,
              **{name: {"type": "lit", "value": price} for name, price in _prices(order_type).items()}}
-    doc["execution"]["rules"] = [{"id": "e1", "label": "Buy", "when": BUYS, "then": [order]}]
+    sells = {"id": "e2", "label": "Sell", "when": {"type": "lit", "value": True}, "priority": -1,
+             "then": [{"type": "order", "order_type": "market", "session": "open"}]}  # placed under both modes
+    doc["execution"]["rules"] = [{"id": "e1", "label": "Buy", "when": BUYS, "then": [order]}, sells]
     return diagnose(doc) == []
 
 

@@ -71,7 +71,8 @@ The draft can't run yet. You still write:
 2. an **Alpha** rule that says when to buy;
 3. a **Portfolio** rule that says how much to buy, and the limits under Allocation, such as the most
    positions to hold;
-4. an **Execution** rule that places the orders.
+4. an **Execution** rule that places the orders,
+   [sells as well as buys](execution.md#every-target-needs-an-order-rule).
 
 The sell rule is a place to start, not advice. It sells the whole position. At each decision, a stock
 you hold is treated like this:
@@ -183,8 +184,8 @@ says whether your edits are saved:
 Studio checks the strategy as you edit, so there is no button to press. The status line beside the
 badge gives the result: **Runnable once saved**, **Saved · runnable**, or the number of things to do.
 You can save a strategy that still has things to do, but **Run backtest** waits until there are none.
-A runnable strategy is one Check finds no problem in. A run can still stop, for example when no
-Execution rule matches a target.
+A runnable strategy is one Check finds no problem in. A run can still fail, for example because it
+ran out of memory. Its card under [Backtests](../backtests.md#find-a-run) then says why.
 
 Check can't tell what you meant. In the worked example, change "below" to "above" in the
 rule that sells a stopped-out stock, and the strategy is still runnable. A stock that closes
