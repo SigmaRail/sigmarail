@@ -7,7 +7,7 @@ import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
 import { UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { TryAgainButton } from "../TryAgainButton";
-import { columnNameToShow, isLookBack, LookBackProblems, placeQueryProblems } from "./LookBackProblems";
+import { columnNameToShow, isEmptySortKey, isLookBack, LookBackProblems, placeQueryProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
@@ -834,21 +834,20 @@ function SortRow({
   const view = useExprView();
   const sentence = useSentences();
   const open = view ? view.isOpen(path) : true;
-  const set = keys.filter((key) => key.expr);
+  // The line names the keys that read something; an empty key says nothing here, as it sorts nothing.
+  const set = keys.map((key, i) => ({ key, i })).filter(({ key }) => !isEmptySortKey(key));
   return (
     <div className="space-y-1">
       <div data-testid="query-sort-row" className="flex min-w-0 items-start gap-x-2">
         <span className={rowLabel} title="order_by">Sort by</span>{" "}
         <span data-testid="query-sort-text" className="min-w-0 flex-1 py-1 text-[12px] leading-snug text-ink [overflow-wrap:anywhere]">
           {set.length
-            ? keys.map((key, i) =>
-                key.expr ? (
-                  <span key={i}>
-                    {i > 0 ? " · " : null}
-                    {sentence(key.expr, `${path}[${i}].expr`)}, {key.direction === "asc" ? "ascending" : "descending"}
-                  </span>
-                ) : null,
-              )
+            ? set.map(({ key, i }, n) => (
+                <span key={i}>
+                  {n > 0 ? " · " : null}
+                  {sentence(key.expr, `${path}[${i}].expr`)}, {key.direction === "asc" ? "ascending" : "descending"}
+                </span>
+              ))
             : <span className="text-ink-faint">none</span>}
         </span>
         <EditButton path={path} label="Edit sort order" />
