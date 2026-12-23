@@ -244,7 +244,7 @@ def test_a_revised_dividend_or_split_is_read_once_at_its_latest_value():
         out = subprocess.run(
             ["clickhouse", "local", "--multiquery"], input=setup + sql + "\nFORMAT CSVWithNames",
             capture_output=True, text=True, check=True).stdout
-        return pd.read_csv(io.StringIO(out))
+        return pd.read_csv(io.StringIO(out), na_values=["\\N"])  # ClickHouse writes NULL as \N
 
     rows = edge_rows(SimpleNamespace(query_df=query_df), "sep",
                      [(t, "2026-06-18") for t in ("DIV", "SPL", "TWO")])
