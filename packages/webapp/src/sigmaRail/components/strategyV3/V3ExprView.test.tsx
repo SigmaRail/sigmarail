@@ -53,6 +53,20 @@ describe("rules read as sentences (#671)", () => {
     expect(screen.getByTestId("s")).toHaveTextContent("when Close is below position entry price - definition stop_distance: sell everything");
   });
 
+  it("a definition's link has a press area 44 px high and wide round it, under every link's words (#1402)", () => {
+    const defs = { stop_distance: "Close / 2" };
+    render(<p><DescribedText text="sell below stop_distance" defs={defs} /></p>);
+    const link = screen.getByRole("button", { name: "definition stop_distance" });
+    // Out of the flow and centred on the link: it takes no room, so the line keeps its height and breaks.
+    expect(link).toHaveClass("relative", "after:absolute", "after:left-1/2", "after:top-1/2", "after:-translate-x-1/2", "after:-translate-y-1/2");
+    expect(link).toHaveClass("after:h-11", "after:w-full", "after:min-w-11", "after:content-['']");
+    expect(link.className).not.toMatch(/(^|\s)(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|leading|h|min-h|min-w)-/);
+    // A neighbour's area can lie over this line; the words are above it, so they open their own link.
+    const words = screen.getByText("definition stop_distance");
+    expect(words.parentElement).toBe(link);
+    expect(words).toHaveClass("relative", "z-[1]");
+  });
+
   it("labels only whole names, and a definition with no formula served has nothing to open", () => {
     render(<p data-testid="s"><DescribedText text="stop is above my_stop_distance and stop" defs={{ stop: "" }} /></p>);
     expect(screen.getByTestId("s")).toHaveTextContent("definition stop is above my_stop_distance and definition stop");

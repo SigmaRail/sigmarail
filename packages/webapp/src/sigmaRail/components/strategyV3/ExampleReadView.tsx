@@ -84,7 +84,7 @@ export function ExampleReadView({
               const query = slot === "universe" ? doc.universe.query : null;
               const lines = (section.rules ?? []).map((rule) => ({ rule, text: rules[`${slot}.rule.${rule.id}`] }));
               return (
-                <Card key={slot} className="space-y-2 px-4 py-3 shadow-none" data-testid={`example-slot-${slot}`}>
+                <Card key={slot} className="isolate space-y-2 px-4 py-3 shadow-none" data-testid={`example-slot-${slot}`}>
                   <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
                   {query && queryServed(query, expressions) ? (
                     <p className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-query">
