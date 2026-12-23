@@ -32,7 +32,7 @@ const PLACES = Object.keys(SENTENCES) as Place[];
 
 /** `refused`: the query doesn't compile. `invalid`: refused for another reason. `timeout`: a gateway's 504. */
 type Answer = "refused" | "invalid" | "timeout" | "loaded";
-type Check = "look-back" | "clean" | "failed" | Promise<unknown>;
+type Check = "look-back" | "look-back and another" | "clean" | "failed" | Promise<unknown>;
 
 const SESSION = "2026-12-10";
 const json = (body: unknown, status = 200) =>
@@ -87,6 +87,10 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
     if (url.includes("/validate")) {
       if (check === "failed") return json(null, 504);
       if (check === "clean") return json({ valid: true, diagnostics: [] });
+      if (check === "look-back and another") {
+        const another = { code: "unknown_field", path: "universe.query.where", message: "There is no such field.", rule_id: null };
+        return json({ valid: false, diagnostics: [another, ...lookBack.diagnostics] });
+      }
       if (check !== "look-back") await check;
       return json(lookBack);
     }
@@ -150,6 +154,7 @@ const says = (place: Place) =>
 const RETRY: Record<Place, string> = { count: "Couldn’t count; retry", membership: "Retry", rows: "Retry", charts: "Retry" };
 const offersRetry = (place: Place) =>
   waitFor(() => expect(within(placeOf(place)).getByRole("button", { name: RETRY[place] })).toBeTruthy(), WAIT);
+const tableLine = () => screen.getByTestId("v3-universe-funnel-line").textContent;
 const noSentence = (place: Place) => expect(document.body.textContent).not.toContain(SENTENCES[place]);
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 1_200)));
 
@@ -163,17 +168,31 @@ afterEach(() => setActiveTenantId(null));
 test("a look-back problem that every request was refused for: each place says its sentence, with no control", async () => {
   open({});
   for (const place of PLACES) await says(place);
+  // The result table's line reads the same count.
+  expect(tableLine()).toBe(SENTENCES.count);
   // The period stays beside the charts' sentence, and can still be changed.
   expect(screen.getByTestId("condition-charts-period-button")).toBeTruthy();
 });
 
+test("a look-back problem beside another problem: each place still says its sentence", async () => {
+  open({}, "look-back and another");
+  for (const place of PLACES) await says(place);
+  expect(tableLine()).toBe(SENTENCES.count);
+});
+
 describe("the problem without the refusal", () => {
+  test("the result table's line: a count that timed out keeps its own words", async () => {
+    open({ count: "timeout" });
+    await offersRetry("count");
+    await says("rows");
+    expect(tableLine()).toBe("Couldn't count the funnel.");
+  });
+
   test.each(PLACES)("%s: its own request timed out, so it keeps its Retry", async (place) => {
     open({ [place]: "timeout" });
     await offersRetry(place);
     for (const other of PLACES) {
-      // A count that failed for its own reason hides the charts' period line, as it did.
-      if (other !== place && !(place === "count" && other === "charts")) await says(other);
+      if (other !== place) await says(other);
     }
     noSentence(place);
   });
@@ -197,6 +216,13 @@ describe("the problem without the refusal", () => {
 });
 
 describe("the refusal without the problem", () => {
+  test("the result table's line: Check reports no look-back, so it keeps its own words", async () => {
+    open({}, "clean");
+    await offersRetry("count");
+    await settle();
+    expect(tableLine()).toBe("Couldn't count the funnel.");
+  });
+
   test.each(PLACES)("%s: Check reports no look-back, so it shows what it did", async (place) => {
     // With the count loaded, the charts' line is on screen to be read.
     open(place === "charts" ? { count: "loaded" } : {}, "clean");

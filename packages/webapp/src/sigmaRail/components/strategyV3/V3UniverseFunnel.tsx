@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
 import { isNotCompilable } from "../../api/httpErrors";
 import { formatNumber } from "../../lib/format";
+import { LOOK_BACK_WAITS } from "./LookBackProblems";
 import type { V3Document } from "./v3Document";
 import type { FunnelDatePicker, QueryCounts } from "./V3QueryEditor";
 
@@ -163,16 +164,18 @@ export function useUniverseQueryCounts(lookBackProblem = false): QueryCounts | n
 
 /**
  * The funnel's one line at the top of the result table (#750): "412 matched, limit keeps 50".
- * It counts the query only; membership after the rules is not claimed here.
+ * It counts the query only; membership after the rules is not claimed here. `lookBackProblem` as
+ * for `useUniverseQueryCounts` (#1385).
  */
-export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
+export function V3UniverseFunnelLine({ target, lookBackProblem = false }: { target: FunnelTarget; lookBackProblem?: boolean }) {
   // The same request as the query editor's counts: one cache entry serves both.
   const query = useFunnelQuery(target);
   const funnel = query.data;
   if (!funnel) {
+    const failure = lookBackProblem && isNotCompilable(query.error) ? LOOK_BACK_WAITS.count : "Couldn't count the funnel.";
     return (
       <span data-testid="v3-universe-funnel-line" className="text-ink-muted">
-        {query.isError ? "Couldn't count the funnel." : "Counting…"}
+        {query.isError ? failure : "Counting…"}
       </span>
     );
   }

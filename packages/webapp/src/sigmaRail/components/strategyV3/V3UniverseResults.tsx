@@ -488,7 +488,10 @@ export function V3UniverseResults({
           <span className={pageSession ? "mr-auto" : undefined}>
             {shownFunnelDate && !noSession ? (
               <>
-                <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
+                <V3UniverseFunnelLine
+                  target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }}
+                  lookBackProblem={lookBackProblem}
+                />
                 {runMembers != null ? (
                   <span data-testid="v3-universe-run-members" className="font-semibold text-ink">
                     {` · ${formatNumber(runMembers)} members`}

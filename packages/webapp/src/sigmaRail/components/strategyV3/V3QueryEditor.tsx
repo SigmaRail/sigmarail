@@ -255,11 +255,12 @@ function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   }
   if (counts.failed) {
     return (
-      <p data-testid="query-funnel-scanned" className="text-[11px] text-warn">
-        <button type="button" data-learn-pass="" className="hover:underline" onClick={counts.retry}>
+      <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
+        <button type="button" data-learn-pass="" className="text-warn hover:underline" onClick={counts.retry}>
           Couldn&rsquo;t count; retry
         </button>
-      </p>
+        {period ? <> · {period}</> : null}
+      </div>
     );
   }
   return (
