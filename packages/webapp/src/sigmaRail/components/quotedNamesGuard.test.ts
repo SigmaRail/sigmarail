@@ -1,5 +1,7 @@
-import { readdirSync, readFileSync, statSync } from "fs";
+import { readFileSync } from "fs";
 import { join, relative } from "path";
+
+import { NOT_ON_SCREEN, sourceFiles } from "./sourceFiles";
 
 /**
  * #1402: a name, title or label quoted in text a person reads is in curly quotes. Straight quotes
@@ -15,16 +17,8 @@ function straightQuotes(text: string): number[] {
   return [...text.matchAll(STRAIGHT)].map((match) => text.slice(0, match.index! + match[1].length).split("\n").length);
 }
 
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === "stories" ? [] : sources(path);
-    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
-  });
-}
-
 it("no text a person reads puts a name in straight quotes (#1402)", () => {
-  const found = sources(ROOT)
+  const found = sourceFiles(ROOT, NOT_ON_SCREEN)
     .filter((path) => !NOT_READ_BY_A_PERSON.includes(relative(ROOT, path)))
     .flatMap((path) => straightQuotes(readFileSync(path, "utf8")).map((line) => `${relative(ROOT, path)}:${line}`));
   expect(found).toEqual([]);

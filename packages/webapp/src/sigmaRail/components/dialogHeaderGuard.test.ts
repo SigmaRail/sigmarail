@@ -1,13 +1,17 @@
-import { readdirSync, readFileSync, statSync } from "fs";
+import { readdirSync, readFileSync } from "fs";
 import { join, relative } from "path";
+
+import { sourceFiles } from "./sourceFiles";
 
 /**
  * #1402: every dialog has a 44 px close button in its top right corner. `DialogHeader` keeps clear
  * of it by itself, but a header that sets `p-` or `px-` replaces that padding, so it must say its
- * own `pr-` of 48 px or more. This reads every header in the web app and its libraries.
+ * own `pr-` of 48 px or more. This reads every header in the web app and its libraries. It sees only
+ * classes written inside the tag before its first `>`, so not a constant, nor one after an arrow function.
  */
 const PACKAGES = join(__dirname, "../../../..");
 const CLEAR = 12; // 48 px
+const NOT_READ = /^(node_modules|__tests__)$|\.(test|spec|stories)\.tsx?$/;
 
 function coveredHeaders(text: string): number[] {
   return [...text.matchAll(/<DialogHeader\b([^>]*)>/g)]
@@ -23,19 +27,12 @@ function coveredHeaders(text: string): number[] {
     .map((header) => text.slice(0, header.index).split("\n").length);
 }
 
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    if (name === "node_modules" || name === "__tests__") return [];
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return sources(path);
-    return name.endsWith(".tsx") && !/\.(test|spec|stories)\.tsx$/.test(name) ? [path] : [];
-  });
-}
-
 it("every dialog header keeps its text clear of the close button (#1402)", () => {
   const libs = join(PACKAGES, "webapp-libs");
-  const roots = [join(PACKAGES, "webapp/src"), ...readdirSync(libs).map((lib) => join(libs, lib, "src"))];
-  const files = roots.filter((dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory()).flatMap(sources);
+  // A folder's own hidden files, such as .DS_Store, are no library.
+  const names = readdirSync(libs).filter((name) => !name.startsWith("."));
+  const roots = [join(PACKAGES, "webapp/src"), ...names.map((lib) => join(libs, lib, "src"))];
+  const files = roots.flatMap((root) => sourceFiles(root, NOT_READ));
   const found = files.flatMap((path) => coveredHeaders(readFileSync(path, "utf8")).map((line) => `${relative(PACKAGES, path)}:${line}`));
   expect(found).toEqual([]);
 });

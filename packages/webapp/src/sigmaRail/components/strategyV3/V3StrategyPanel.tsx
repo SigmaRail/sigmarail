@@ -1098,7 +1098,7 @@ export function V3StrategyPanel({
     : dirty
       ? "Save your edits to run them."
       : validateError
-        ? "The strategy could not be checked; retry the check to run it."
+        ? "The strategy couldn't be checked, so it can't run yet. Press Try again."
         : !diagnostics || validating
           ? "Checking the strategy…"
           : problems

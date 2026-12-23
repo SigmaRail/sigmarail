@@ -769,6 +769,15 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     expect(screen.queryByTestId("strategy-load-error")).toBeNull();
   });
 
+  it("says beside Run backtest, and on it, why a saved strategy whose check failed can't run", async () => {
+    validate.mockRejectedValue(new Error("Request failed 502: bad gateway"));
+    renderPanel("strat-1");
+    await screen.findByTestId("strategy-check-error");
+    const reason = "The strategy couldn't be checked, so it can't run yet. Press Try again.";
+    expect(screen.getByTestId("run-blocked-reason").textContent).toBe(reason);
+    expect(screen.getByRole("button", { name: "Run backtest" })).toHaveAttribute("title", reason);
+  });
+
   it("shows a failed check with Try again", async () => {
     validate.mockRejectedValueOnce(new Error("Request failed 502: bad gateway")).mockResolvedValue({ valid: true, diagnostics: [] });
     renderPanel();
