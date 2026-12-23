@@ -2,7 +2,7 @@
   "lock_version": 1,
   "sources": {
     "sigmarail": {
-      "content_sha256": "fec50ac97f6ee3d93007a2e9b1a7d0a6262e897428b145ae1ab073ff47014791",
+      "content_sha256": "a8eaa6a1de382e772820f0af3921680c3ddec96c4de2481e9515d95ba837e688",
       "hashed_paths": [
         "tools/generate_lineage_manifest.py",
         "src/sigmarail/query.py",

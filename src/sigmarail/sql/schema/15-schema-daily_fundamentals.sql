@@ -65,9 +65,9 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `art_depamor` Nullable(Float64) COMMENT 'kind=delivery_projection. Depreciation/Amortization (ART) from art. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.',
     `art_fxusd` Nullable(Float64) COMMENT 'kind=delivery_projection. FXUSD from art.',
     `art_capex_abs` Nullable(Float64) COMMENT 'kind=delivery_projection. abs(capex) from art. It is unknown when capital spending is unknown.',
-    `art_fcf` Nullable(Float64) COMMENT 'kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.',
-    `art_revenue` Nullable(Float64) COMMENT 'kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no sales figure for the trailing year.',
-    `art_roic` Nullable(Float64) COMMENT 'kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.',
+    `art_fcf` Nullable(Float64) COMMENT 'kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn''t 0.',
+    `art_revenue` Nullable(Float64) COMMENT 'kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no revenue figure for the trailing year.',
+    `art_roic` Nullable(Float64) COMMENT 'kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.',
     `art_ocf_margin` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived: ncfo/revenue.',
     `art_fcf_margin` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived: fcf/revenue.',
     `art_capex_to_ocf` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived: capex_abs/ncfo.',
@@ -77,10 +77,10 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `art_capex_yoy_growth` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived CapEx YoY.',
     `art_capex_vs_5y` Nullable(Float64) COMMENT 'kind=delivery_projection. From art_derived CapEx vs 5y avg.',
     `art_cash_posture` Nullable(Int8) COMMENT 'kind=delivery_projection. From art_derived cash_posture.',
-    `art_roe` Nullable(Float64) COMMENT 'Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.',
+    `art_roe` Nullable(Float64) COMMENT 'Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.',
     `art_currentratio` Nullable(Float64) COMMENT 'Current Ratio (ART), from the filing in use (ADR 0106 rule 1).',
-    `art_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.',
-    `art_netmargin` Nullable(Float64) COMMENT 'Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.',
+    `art_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.',
+    `art_netmargin` Nullable(Float64) COMMENT 'Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)

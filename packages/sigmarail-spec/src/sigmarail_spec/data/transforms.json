@@ -1147,7 +1147,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/13-schema-mrt.sql",
-      "sql_sha256": "f52fe6a0880107dee8f46585d882a0a7afe52e33dcc837d1ea3806ac992d296f",
+      "sql_sha256": "50173edb42b12d96aac7070d83304f2530ddb75239d249966d0ca27dcb0e94bc",
       "target": "mrt",
       "view": "xform_mrt"
     },
@@ -1315,7 +1315,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/174-schema-art.sql",
-      "sql_sha256": "0bd1360c77db298cfca26d818655ae69faa518fd948459ec56516a262f0a0083",
+      "sql_sha256": "042385d127734108da845237bcaeb66f38949b29de680c1489f27a51d10a17d2",
       "target": "art",
       "view": "xform_art"
     },
@@ -1997,7 +1997,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals.sql",
-      "sql_sha256": "794939e2806a722553f80ac4c1080d3ac8044851739bf2e4c920641fb050e41f",
+      "sql_sha256": "1fb1a548d622188907c696549729578945c9ebd0cdada0878e342ca19cffa34f",
       "target": "daily_fundamentals",
       "view": "xform_daily_fundamentals"
     },
@@ -2244,7 +2244,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals_restated.sql",
-      "sql_sha256": "ccec0fcbd257416e51a7d34f06824b87bda82f0ff2973714e687de595b388162",
+      "sql_sha256": "70e41b3804aff41ff6fd4f7db7bfd6031cc9c9967af82aa5b39cef73ef045be6",
       "target": "daily_fundamentals_restated",
       "view": "xform_daily_fundamentals_restated"
     },
@@ -4350,7 +4350,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/177-schema-screener_fundamentals_daily.sql",
-      "sql_sha256": "a33d9b22403820f2db006ab61ed2971e9528eb80b9f2d4463437ea5c62677f9e",
+      "sql_sha256": "f8a6e80a96dffbf2bb703ce1eff981df768bd4964695d8f5a4ac35daf43d2bfb",
       "target": "screener_fundamentals_daily",
       "view": "xform_screener_fundamentals_daily"
     },

@@ -1460,7 +1460,7 @@
     },
     {
       "column": "de",
-      "description": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+      "description": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
       "id": "sigmarail.field.art.de.de",
       "lineage_roots": [
         "actions",
@@ -1470,7 +1470,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+        "definition": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
         "id": "sigmarail.mart.art.de",
         "kind": "concept",
         "title": "de"
@@ -1548,7 +1548,7 @@
     },
     {
       "column": "epsdil",
-      "description": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+      "description": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
       "id": "sigmarail.field.art.epsdil.epsdil",
       "lineage_roots": [
         "actions",
@@ -1558,7 +1558,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+        "definition": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
         "id": "sigmarail.mart.art.epsdil",
         "kind": "concept",
         "title": "epsdil"
@@ -1592,7 +1592,7 @@
     },
     {
       "column": "fcf",
-      "description": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+      "description": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.art.fcf.fcf",
       "lineage_roots": [
         "actions",
@@ -1602,7 +1602,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+        "definition": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.art.fcf",
         "kind": "concept",
         "title": "fcf"
@@ -1636,7 +1636,7 @@
     },
     {
       "column": "gp",
-      "description": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+      "description": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
       "id": "sigmarail.field.art.gp.gp",
       "lineage_roots": [
         "actions",
@@ -1646,7 +1646,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+        "definition": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
         "id": "sigmarail.mart.art.gp",
         "kind": "concept",
         "title": "gp"
@@ -1658,7 +1658,7 @@
     },
     {
       "column": "grossmargin",
-      "description": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+      "description": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
       "id": "sigmarail.field.art.grossmargin.grossmargin",
       "lineage_roots": [
         "actions",
@@ -1668,7 +1668,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+        "definition": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
         "id": "sigmarail.mart.art.grossmargin",
         "kind": "concept",
         "title": "grossmargin"
@@ -1763,7 +1763,7 @@
     },
     {
       "column": "netmargin",
-      "description": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+      "description": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
       "id": "sigmarail.field.art.netmargin.netmargin",
       "lineage_roots": [
         "actions",
@@ -1773,7 +1773,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+        "definition": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
         "id": "sigmarail.mart.art.netmargin",
         "kind": "concept",
         "title": "netmargin"
@@ -1807,7 +1807,7 @@
     },
     {
       "column": "revenue",
-      "description": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+      "description": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.art.revenue.revenue",
       "lineage_roots": [
         "actions",
@@ -1817,7 +1817,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+        "definition": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.art.revenue",
         "kind": "concept",
         "title": "revenue"
@@ -1829,7 +1829,7 @@
     },
     {
       "column": "roa",
-      "description": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+      "description": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
       "id": "sigmarail.field.art.roa.roa",
       "lineage_roots": [
         "actions",
@@ -1839,7 +1839,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+        "definition": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
         "id": "sigmarail.mart.art.roa",
         "kind": "concept",
         "title": "roa"
@@ -1851,7 +1851,7 @@
     },
     {
       "column": "roe",
-      "description": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+      "description": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
       "id": "sigmarail.field.art.roe.roe",
       "lineage_roots": [
         "actions",
@@ -1861,7 +1861,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+        "definition": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
         "id": "sigmarail.mart.art.roe",
         "kind": "concept",
         "title": "roe"
@@ -1873,7 +1873,7 @@
     },
     {
       "column": "roic",
-      "description": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+      "description": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.art.roic.roic",
       "lineage_roots": [
         "actions",
@@ -1883,7 +1883,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+        "definition": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.art.roic",
         "kind": "concept",
         "title": "roic"
@@ -5662,7 +5662,7 @@
     },
     {
       "column": "art_fcf",
-      "description": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+      "description": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.daily_fundamentals.art_fcf.art_fcf",
       "lineage_roots": [
         "actions",
@@ -5674,7 +5674,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+        "definition": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.daily_fundamentals.art_fcf",
         "kind": "concept",
         "title": "art fcf"
@@ -5806,7 +5806,7 @@
     },
     {
       "column": "art_grossmargin",
-      "description": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+      "description": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
       "id": "sigmarail.field.daily_fundamentals.art_grossmargin.art_grossmargin",
       "lineage_roots": [
         "actions",
@@ -5818,7 +5818,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+        "definition": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
         "id": "sigmarail.mart.daily_fundamentals.art_grossmargin",
         "kind": "concept",
         "title": "art_grossmargin"
@@ -5854,7 +5854,7 @@
     },
     {
       "column": "art_netmargin",
-      "description": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+      "description": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
       "id": "sigmarail.field.daily_fundamentals.art_netmargin.art_netmargin",
       "lineage_roots": [
         "actions",
@@ -5866,7 +5866,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+        "definition": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
         "id": "sigmarail.mart.daily_fundamentals.art_netmargin",
         "kind": "concept",
         "title": "art_netmargin"
@@ -5902,7 +5902,7 @@
     },
     {
       "column": "art_revenue",
-      "description": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+      "description": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.daily_fundamentals.art_revenue.art_revenue",
       "lineage_roots": [
         "actions",
@@ -5914,7 +5914,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+        "definition": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.daily_fundamentals.art_revenue",
         "kind": "concept",
         "title": "art revenue"
@@ -5926,7 +5926,7 @@
     },
     {
       "column": "art_roe",
-      "description": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+      "description": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
       "id": "sigmarail.field.daily_fundamentals.art_roe.art_roe",
       "lineage_roots": [
         "actions",
@@ -5938,7 +5938,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+        "definition": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
         "id": "sigmarail.mart.daily_fundamentals.art_roe",
         "kind": "concept",
         "title": "art_roe"
@@ -5950,7 +5950,7 @@
     },
     {
       "column": "art_roic",
-      "description": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+      "description": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.daily_fundamentals.art_roic.art_roic",
       "lineage_roots": [
         "actions",
@@ -5962,7 +5962,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+        "definition": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.daily_fundamentals.art_roic",
         "kind": "concept",
         "title": "art roic"
@@ -7566,7 +7566,7 @@
     },
     {
       "column": "mrt_de",
-      "description": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+      "description": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_de.mrt_de",
       "lineage_roots": [
         "actions",
@@ -7578,7 +7578,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+        "definition": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_de",
         "kind": "concept",
         "title": "mrt de"
@@ -7662,7 +7662,7 @@
     },
     {
       "column": "mrt_epsdil",
-      "description": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+      "description": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_epsdil.mrt_epsdil",
       "lineage_roots": [
         "actions",
@@ -7674,7 +7674,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+        "definition": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_epsdil",
         "kind": "concept",
         "title": "mrt epsdil"
@@ -7710,7 +7710,7 @@
     },
     {
       "column": "mrt_fcf",
-      "description": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+      "description": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf.mrt_fcf",
       "lineage_roots": [
         "actions",
@@ -7722,7 +7722,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+        "definition": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_fcf",
         "kind": "concept",
         "title": "mrt fcf"
@@ -7830,7 +7830,7 @@
     },
     {
       "column": "mrt_gp",
-      "description": "Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+      "description": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_gp.mrt_gp",
       "lineage_roots": [
         "actions",
@@ -7842,7 +7842,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+        "definition": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_gp",
         "kind": "concept",
         "title": "mrt gp"
@@ -7854,7 +7854,7 @@
     },
     {
       "column": "mrt_grossmargin",
-      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
         "actions",
@@ -7866,7 +7866,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+        "definition": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_grossmargin",
         "kind": "concept",
         "title": "mrt grossmargin"
@@ -7950,7 +7950,7 @@
     },
     {
       "column": "mrt_netmargin",
-      "description": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+      "description": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_netmargin.mrt_netmargin",
       "lineage_roots": [
         "actions",
@@ -7962,7 +7962,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+        "definition": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_netmargin",
         "kind": "concept",
         "title": "mrt netmargin"
@@ -7998,7 +7998,7 @@
     },
     {
       "column": "mrt_revenue",
-      "description": "Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+      "description": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_revenue.mrt_revenue",
       "lineage_roots": [
         "actions",
@@ -8010,7 +8010,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+        "definition": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_revenue",
         "kind": "concept",
         "title": "mrt revenue"
@@ -8022,7 +8022,7 @@
     },
     {
       "column": "mrt_roa",
-      "description": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+      "description": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa.mrt_roa",
       "lineage_roots": [
         "actions",
@@ -8034,7 +8034,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+        "definition": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roa",
         "kind": "concept",
         "title": "mrt roa"
@@ -8118,7 +8118,7 @@
     },
     {
       "column": "mrt_roe",
-      "description": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+      "description": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe.mrt_roe",
       "lineage_roots": [
         "actions",
@@ -8130,7 +8130,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+        "definition": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roe",
         "kind": "concept",
         "title": "mrt roe"
@@ -8214,7 +8214,7 @@
     },
     {
       "column": "mrt_roic",
-      "description": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+      "description": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic.mrt_roic",
       "lineage_roots": [
         "actions",
@@ -8226,7 +8226,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+        "definition": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_roic",
         "kind": "concept",
         "title": "mrt roic"
@@ -17552,7 +17552,7 @@
     },
     {
       "column": "de",
-      "description": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+      "description": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
       "id": "sigmarail.field.mrt.de.de",
       "lineage_roots": [
         "actions",
@@ -17562,7 +17562,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+        "definition": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
         "id": "sigmarail.mart.mrt.de",
         "kind": "concept",
         "title": "de"
@@ -17640,7 +17640,7 @@
     },
     {
       "column": "epsdil",
-      "description": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+      "description": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
       "id": "sigmarail.field.mrt.epsdil.epsdil",
       "lineage_roots": [
         "actions",
@@ -17650,7 +17650,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+        "definition": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
         "id": "sigmarail.mart.mrt.epsdil",
         "kind": "concept",
         "title": "epsdil"
@@ -17684,7 +17684,7 @@
     },
     {
       "column": "fcf",
-      "description": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+      "description": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.mrt.fcf.fcf",
       "lineage_roots": [
         "actions",
@@ -17694,7 +17694,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+        "definition": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.mrt.fcf",
         "kind": "concept",
         "title": "fcf"
@@ -17728,7 +17728,7 @@
     },
     {
       "column": "gp",
-      "description": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+      "description": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
       "id": "sigmarail.field.mrt.gp.gp",
       "lineage_roots": [
         "actions",
@@ -17738,7 +17738,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+        "definition": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
         "id": "sigmarail.mart.mrt.gp",
         "kind": "concept",
         "title": "gp"
@@ -17750,7 +17750,7 @@
     },
     {
       "column": "grossmargin",
-      "description": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+      "description": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
       "id": "sigmarail.field.mrt.grossmargin.grossmargin",
       "lineage_roots": [
         "actions",
@@ -17760,7 +17760,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+        "definition": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
         "id": "sigmarail.mart.mrt.grossmargin",
         "kind": "concept",
         "title": "grossmargin"
@@ -17855,7 +17855,7 @@
     },
     {
       "column": "netmargin",
-      "description": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+      "description": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
       "id": "sigmarail.field.mrt.netmargin.netmargin",
       "lineage_roots": [
         "actions",
@@ -17865,7 +17865,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+        "definition": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
         "id": "sigmarail.mart.mrt.netmargin",
         "kind": "concept",
         "title": "netmargin"
@@ -17877,7 +17877,7 @@
     },
     {
       "column": "revenue",
-      "description": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+      "description": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.mrt.revenue.revenue",
       "lineage_roots": [
         "actions",
@@ -17887,7 +17887,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+        "definition": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.mrt.revenue",
         "kind": "concept",
         "title": "revenue"
@@ -17899,7 +17899,7 @@
     },
     {
       "column": "roa",
-      "description": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+      "description": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
       "id": "sigmarail.field.mrt.roa.roa",
       "lineage_roots": [
         "actions",
@@ -17909,7 +17909,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+        "definition": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
         "id": "sigmarail.mart.mrt.roa",
         "kind": "concept",
         "title": "roa"
@@ -17987,7 +17987,7 @@
     },
     {
       "column": "roe",
-      "description": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+      "description": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
       "id": "sigmarail.field.mrt.roe.roe",
       "lineage_roots": [
         "actions",
@@ -17997,7 +17997,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+        "definition": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
         "id": "sigmarail.mart.mrt.roe",
         "kind": "concept",
         "title": "roe"
@@ -18075,7 +18075,7 @@
     },
     {
       "column": "roic",
-      "description": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+      "description": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.mrt.roic.roic",
       "lineage_roots": [
         "actions",
@@ -18085,7 +18085,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+        "definition": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.mrt.roic",
         "kind": "concept",
         "title": "roic"
@@ -23509,7 +23509,7 @@
     },
     {
       "column": "art_fcf",
-      "description": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+      "description": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_fcf.art_fcf",
       "lineage_roots": [
         "actions",
@@ -23521,7 +23521,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+        "definition": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf",
         "kind": "concept",
         "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
@@ -23709,7 +23709,7 @@
     },
     {
       "column": "art_revenue",
-      "description": "Revenue (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+      "description": "Revenue (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_revenue.art_revenue",
       "lineage_roots": [
         "actions",
@@ -23721,7 +23721,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+        "definition": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_revenue",
         "kind": "concept",
         "title": "Revenue, trailing 12 months as reported (reporting currency)",
@@ -23734,7 +23734,7 @@
     },
     {
       "column": "art_roic",
-      "description": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+      "description": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_roic.art_roic",
       "lineage_roots": [
         "actions",
@@ -23746,7 +23746,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+        "definition": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_roic",
         "kind": "concept",
         "title": "Return on invested capital, trailing 12 months as reported (fraction)",
@@ -25270,7 +25270,7 @@
     },
     {
       "column": "mrt_de",
-      "description": "Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+      "description": "Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_de.mrt_de",
       "lineage_roots": [
         "actions",
@@ -25282,7 +25282,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+        "definition": "Restated; shows values that were not known on this date. Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_de",
         "kind": "concept",
         "title": "Debt to equity, trailing 12 months, restated (ratio)",
@@ -25370,7 +25370,7 @@
     },
     {
       "column": "mrt_epsdil",
-      "description": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+      "description": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_epsdil.mrt_epsdil",
       "lineage_roots": [
         "actions",
@@ -25382,7 +25382,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_epsdil",
         "kind": "concept",
         "title": "Diluted earnings per share, trailing 12 months, restated (reporting currency per share)",
@@ -25420,7 +25420,7 @@
     },
     {
       "column": "mrt_fcf",
-      "description": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+      "description": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf.mrt_fcf",
       "lineage_roots": [
         "actions",
@@ -25432,7 +25432,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf",
         "kind": "concept",
         "title": "Free cash flow, trailing 12 months, restated (reporting currency)",
@@ -25545,7 +25545,7 @@
     },
     {
       "column": "mrt_gp",
-      "description": "Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+      "description": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_gp.mrt_gp",
       "lineage_roots": [
         "actions",
@@ -25557,7 +25557,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_gp",
         "kind": "concept",
         "title": "Gross profit, trailing 12 months, restated (reporting currency)",
@@ -25570,7 +25570,7 @@
     },
     {
       "column": "mrt_grossmargin",
-      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
         "actions",
@@ -25582,7 +25582,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_grossmargin",
         "kind": "concept",
         "title": "Gross margin, trailing 12 months, restated (fraction)",
@@ -25670,7 +25670,7 @@
     },
     {
       "column": "mrt_netmargin",
-      "description": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+      "description": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_netmargin.mrt_netmargin",
       "lineage_roots": [
         "actions",
@@ -25682,7 +25682,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+        "definition": "Restated; shows values that were not known on this date. Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netmargin",
         "kind": "concept",
         "title": "Net margin, trailing 12 months, restated (fraction)",
@@ -25720,7 +25720,7 @@
     },
     {
       "column": "mrt_revenue",
-      "description": "Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+      "description": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_revenue.mrt_revenue",
       "lineage_roots": [
         "actions",
@@ -25732,7 +25732,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+        "definition": "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_revenue",
         "kind": "concept",
         "title": "Revenue, trailing 12 months, restated (reporting currency)",
@@ -25745,7 +25745,7 @@
     },
     {
       "column": "mrt_roa",
-      "description": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+      "description": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa.mrt_roa",
       "lineage_roots": [
         "actions",
@@ -25757,7 +25757,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+        "definition": "Restated; shows values that were not known on this date. Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa",
         "kind": "concept",
         "title": "Return on assets, trailing 12 months, restated (fraction)",
@@ -25845,7 +25845,7 @@
     },
     {
       "column": "mrt_roe",
-      "description": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+      "description": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe.mrt_roe",
       "lineage_roots": [
         "actions",
@@ -25857,7 +25857,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+        "definition": "Restated; shows values that were not known on this date. Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe",
         "kind": "concept",
         "title": "Return on equity, trailing 12 months, restated (fraction)",
@@ -25945,7 +25945,7 @@
     },
     {
       "column": "mrt_roic",
-      "description": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+      "description": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic.mrt_roic",
       "lineage_roots": [
         "actions",
@@ -25957,7 +25957,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+        "definition": "Restated; shows values that were not known on this date. Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic",
         "kind": "concept",
         "title": "Return on invested capital, trailing 12 months, restated (fraction)",

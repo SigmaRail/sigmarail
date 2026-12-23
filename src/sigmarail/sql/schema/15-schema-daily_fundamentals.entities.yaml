@@ -476,7 +476,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_fcf
   kind: concept
   title: art fcf
-  definition: kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.
+  definition: kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.
   binds:
     column: art_fcf
     table: daily_fundamentals
@@ -484,7 +484,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_revenue
   kind: concept
   title: art revenue
-  definition: kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no sales figure for the trailing year.
+  definition: kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no revenue figure for the trailing year.
   binds:
     column: art_revenue
     table: daily_fundamentals
@@ -492,7 +492,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_roic
   kind: concept
   title: art roic
-  definition: kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.
+  definition: kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.
   binds:
     column: art_roic
     table: daily_fundamentals
@@ -572,7 +572,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_roe
   kind: concept
   title: art_roe
-  definition: Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.
+  definition: Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.
   binds:
     column: art_roe
     table: daily_fundamentals
@@ -588,7 +588,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_grossmargin
   kind: concept
   title: art_grossmargin
-  definition: Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.
+  definition: Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.
   binds:
     column: art_grossmargin
     table: daily_fundamentals
@@ -596,7 +596,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_netmargin
   kind: concept
   title: art_netmargin
-  definition: Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.
+  definition: Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.
   binds:
     column: art_netmargin
     table: daily_fundamentals

@@ -20,7 +20,7 @@ entities:
 - id: sigmarail.mart.mrt.roa
   kind: concept
   title: roa
-  definition: 'Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.'
+  definition: 'Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.'
   binds:
     column: roa
     table: mrt
@@ -28,7 +28,7 @@ entities:
 - id: sigmarail.mart.mrt.roe
   kind: concept
   title: roe
-  definition: 'Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.'
+  definition: 'Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.'
   binds:
     column: roe
     table: mrt
@@ -36,7 +36,7 @@ entities:
 - id: sigmarail.mart.mrt.roic
   kind: concept
   title: roic
-  definition: 'Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.'
+  definition: 'Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.'
   binds:
     column: roic
     table: mrt
@@ -44,7 +44,7 @@ entities:
 - id: sigmarail.mart.mrt.revenue
   kind: concept
   title: revenue
-  definition: Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no sales figure for the trailing year.
+  definition: Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no revenue figure for the trailing year.
   binds:
     column: revenue
     table: mrt
@@ -52,7 +52,7 @@ entities:
 - id: sigmarail.mart.mrt.gp
   kind: concept
   title: gp
-  definition: 'Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.'
+  definition: 'Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.'
   binds:
     column: gp
     table: mrt
@@ -84,7 +84,7 @@ entities:
 - id: sigmarail.mart.mrt.epsdil
   kind: concept
   title: epsdil
-  definition: 'Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.'
+  definition: 'Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.'
   binds:
     column: epsdil
     table: mrt
@@ -92,7 +92,7 @@ entities:
 - id: sigmarail.mart.mrt.fcf
   kind: concept
   title: fcf
-  definition: 'Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.'
+  definition: 'Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn''t 0.'
   binds:
     column: fcf
     table: mrt
@@ -172,7 +172,7 @@ entities:
 - id: sigmarail.mart.mrt.de
   kind: concept
   title: de
-  definition: 'Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is zero.'
+  definition: 'Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is 0.'
   binds:
     column: de
     table: mrt
@@ -180,7 +180,7 @@ entities:
 - id: sigmarail.mart.mrt.grossmargin
   kind: concept
   title: grossmargin
-  definition: 'Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.'
+  definition: 'Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.'
   binds:
     column: grossmargin
     table: mrt
@@ -188,7 +188,7 @@ entities:
 - id: sigmarail.mart.mrt.netmargin
   kind: concept
   title: netmargin
-  definition: 'Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.'
+  definition: 'Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.'
   binds:
     column: netmargin
     table: mrt

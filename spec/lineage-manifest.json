@@ -1128,7 +1128,7 @@
         {
           "name": "roa",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+          "comment": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.art.roa.roa",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1142,7 +1142,7 @@
         {
           "name": "roe",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+          "comment": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.art.roe.roe",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1156,7 +1156,7 @@
         {
           "name": "roic",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+          "comment": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.art.roic.roic",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1170,7 +1170,7 @@
         {
           "name": "revenue",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+          "comment": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.art.revenue.revenue",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1184,7 +1184,7 @@
         {
           "name": "gp",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+          "comment": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.art.gp.gp",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1240,7 +1240,7 @@
         {
           "name": "epsdil",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+          "comment": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.art.epsdil.epsdil",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1254,7 +1254,7 @@
         {
           "name": "fcf",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+          "comment": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.art.fcf.fcf",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1324,7 +1324,7 @@
         {
           "name": "de",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+          "comment": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.art.de.de",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1338,7 +1338,7 @@
         {
           "name": "grossmargin",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+          "comment": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
           "id": "sigmarail.field.art.grossmargin.grossmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -1352,7 +1352,7 @@
         {
           "name": "netmargin",
           "type": "Nullable(Float64)",
-          "comment": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+          "comment": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.art.netmargin.netmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4503,7 +4503,7 @@
         {
           "name": "art_fcf",
           "type": "Nullable(Float64)",
-          "comment": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+          "comment": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.daily_fundamentals.art_fcf.art_fcf",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4519,7 +4519,7 @@
         {
           "name": "art_revenue",
           "type": "Nullable(Float64)",
-          "comment": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+          "comment": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.daily_fundamentals.art_revenue.art_revenue",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4535,7 +4535,7 @@
         {
           "name": "art_roic",
           "type": "Nullable(Float64)",
-          "comment": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+          "comment": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.daily_fundamentals.art_roic.art_roic",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4695,7 +4695,7 @@
         {
           "name": "art_roe",
           "type": "Nullable(Float64)",
-          "comment": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+          "comment": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.daily_fundamentals.art_roe.art_roe",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4727,7 +4727,7 @@
         {
           "name": "art_grossmargin",
           "type": "Nullable(Float64)",
-          "comment": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+          "comment": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
           "id": "sigmarail.field.daily_fundamentals.art_grossmargin.art_grossmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4743,7 +4743,7 @@
         {
           "name": "art_netmargin",
           "type": "Nullable(Float64)",
-          "comment": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+          "comment": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.daily_fundamentals.art_netmargin.art_netmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4887,7 +4887,7 @@
         {
           "name": "mrt_roa",
           "type": "Nullable(Float64)",
-          "comment": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+          "comment": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa.mrt_roa",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4903,7 +4903,7 @@
         {
           "name": "mrt_roe",
           "type": "Nullable(Float64)",
-          "comment": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+          "comment": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe.mrt_roe",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4919,7 +4919,7 @@
         {
           "name": "mrt_roic",
           "type": "Nullable(Float64)",
-          "comment": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+          "comment": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic.mrt_roic",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4935,7 +4935,7 @@
         {
           "name": "mrt_revenue",
           "type": "Nullable(Float64)",
-          "comment": "Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+          "comment": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_revenue.mrt_revenue",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -4951,7 +4951,7 @@
         {
           "name": "mrt_gp",
           "type": "Nullable(Float64)",
-          "comment": "Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+          "comment": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_gp.mrt_gp",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -5015,7 +5015,7 @@
         {
           "name": "mrt_epsdil",
           "type": "Nullable(Float64)",
-          "comment": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+          "comment": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_epsdil.mrt_epsdil",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -5031,7 +5031,7 @@
         {
           "name": "mrt_fcf",
           "type": "Nullable(Float64)",
-          "comment": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+          "comment": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf.mrt_fcf",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -5111,7 +5111,7 @@
         {
           "name": "mrt_de",
           "type": "Nullable(Float64)",
-          "comment": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+          "comment": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_de.mrt_de",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -5127,7 +5127,7 @@
         {
           "name": "mrt_grossmargin",
           "type": "Nullable(Float64)",
-          "comment": "Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+          "comment": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_grossmargin.mrt_grossmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -5143,7 +5143,7 @@
         {
           "name": "mrt_netmargin",
           "type": "Nullable(Float64)",
-          "comment": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+          "comment": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_netmargin.mrt_netmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12886,7 +12886,7 @@
         {
           "name": "roa",
           "type": "Nullable(Float64)",
-          "comment": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+          "comment": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.mrt.roa.roa",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12900,7 +12900,7 @@
         {
           "name": "roe",
           "type": "Nullable(Float64)",
-          "comment": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+          "comment": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.mrt.roe.roe",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12914,7 +12914,7 @@
         {
           "name": "roic",
           "type": "Nullable(Float64)",
-          "comment": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+          "comment": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.mrt.roic.roic",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12928,7 +12928,7 @@
         {
           "name": "revenue",
           "type": "Nullable(Float64)",
-          "comment": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+          "comment": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.mrt.revenue.revenue",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12942,7 +12942,7 @@
         {
           "name": "gp",
           "type": "Nullable(Float64)",
-          "comment": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+          "comment": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.mrt.gp.gp",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12998,7 +12998,7 @@
         {
           "name": "epsdil",
           "type": "Nullable(Float64)",
-          "comment": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+          "comment": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.mrt.epsdil.epsdil",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -13012,7 +13012,7 @@
         {
           "name": "fcf",
           "type": "Nullable(Float64)",
-          "comment": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+          "comment": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.mrt.fcf.fcf",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -13152,7 +13152,7 @@
         {
           "name": "de",
           "type": "Nullable(Float64)",
-          "comment": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+          "comment": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.mrt.de.de",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -13166,7 +13166,7 @@
         {
           "name": "grossmargin",
           "type": "Nullable(Float64)",
-          "comment": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+          "comment": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
           "id": "sigmarail.field.mrt.grossmargin.grossmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -13180,7 +13180,7 @@
         {
           "name": "netmargin",
           "type": "Nullable(Float64)",
-          "comment": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+          "comment": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.mrt.netmargin.netmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16796,7 +16796,7 @@
         {
           "name": "mrt_roa",
           "type": "Nullable(Float64)",
-          "comment": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.",
+          "comment": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa.mrt_roa",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16812,7 +16812,7 @@
         {
           "name": "mrt_roe",
           "type": "Nullable(Float64)",
-          "comment": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.",
+          "comment": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe.mrt_roe",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16828,7 +16828,7 @@
         {
           "name": "mrt_roic",
           "type": "Nullable(Float64)",
-          "comment": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+          "comment": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic.mrt_roic",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16844,7 +16844,7 @@
         {
           "name": "mrt_revenue",
           "type": "Nullable(Float64)",
-          "comment": "Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+          "comment": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_revenue.mrt_revenue",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16860,7 +16860,7 @@
         {
           "name": "mrt_gp",
           "type": "Nullable(Float64)",
-          "comment": "Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.",
+          "comment": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_gp.mrt_gp",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16924,7 +16924,7 @@
         {
           "name": "mrt_epsdil",
           "type": "Nullable(Float64)",
-          "comment": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.",
+          "comment": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_epsdil.mrt_epsdil",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -16940,7 +16940,7 @@
         {
           "name": "mrt_fcf",
           "type": "Nullable(Float64)",
-          "comment": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+          "comment": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf.mrt_fcf",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17020,7 +17020,7 @@
         {
           "name": "mrt_de",
           "type": "Nullable(Float64)",
-          "comment": "Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.",
+          "comment": "Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_de.mrt_de",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17036,7 +17036,7 @@
         {
           "name": "mrt_grossmargin",
           "type": "Nullable(Float64)",
-          "comment": "Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.",
+          "comment": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17052,7 +17052,7 @@
         {
           "name": "mrt_netmargin",
           "type": "Nullable(Float64)",
-          "comment": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.",
+          "comment": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_netmargin.mrt_netmargin",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -19036,7 +19036,7 @@
         {
           "name": "art_fcf",
           "type": "Nullable(Float64)",
-          "comment": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.",
+          "comment": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_fcf.art_fcf",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -19052,7 +19052,7 @@
         {
           "name": "art_revenue",
           "type": "Nullable(Float64)",
-          "comment": "Revenue (ART). A value of 0 reads unknown when the source has no sales figure for the trailing year.",
+          "comment": "Revenue (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_revenue.art_revenue",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -19068,7 +19068,7 @@
         {
           "name": "art_roic",
           "type": "Nullable(Float64)",
-          "comment": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.",
+          "comment": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_roic.art_roic",
           "classification": "sharadar_derived",
           "lineage_roots": [

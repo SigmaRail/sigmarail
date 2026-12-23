@@ -52,7 +52,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roa
   kind: concept
   title: mrt roa
-  definition: Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are zero.
+  definition: Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.
   binds:
     column: mrt_roa
     table: daily_fundamentals_restated
@@ -60,7 +60,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roe
   kind: concept
   title: mrt roe
-  definition: Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is zero.
+  definition: Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.
   binds:
     column: mrt_roe
     table: daily_fundamentals_restated
@@ -68,7 +68,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roic
   kind: concept
   title: mrt roic
-  definition: Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is zero.
+  definition: Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.
   binds:
     column: mrt_roic
     table: daily_fundamentals_restated
@@ -76,7 +76,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_revenue
   kind: concept
   title: mrt revenue
-  definition: Revenue (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year.
+  definition: Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.
   binds:
     column: mrt_revenue
     table: daily_fundamentals_restated
@@ -84,7 +84,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_gp
   kind: concept
   title: mrt gp
-  definition: Gross Profit (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, or sales and cost of sales differ.
+  definition: Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.
   binds:
     column: mrt_gp
     table: daily_fundamentals_restated
@@ -116,7 +116,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_epsdil
   kind: concept
   title: mrt epsdil
-  definition: Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income is half a cent a share or more.
+  definition: Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.
   binds:
     column: mrt_epsdil
     table: daily_fundamentals_restated
@@ -124,7 +124,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_fcf
   kind: concept
   title: mrt fcf
-  definition: Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow and capital spending do not cancel.
+  definition: Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.
   binds:
     column: mrt_fcf
     table: daily_fundamentals_restated
@@ -164,7 +164,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_de
   kind: concept
   title: mrt de
-  definition: Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is zero.
+  definition: Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.
   binds:
     column: mrt_de
     table: daily_fundamentals_restated
@@ -172,7 +172,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_grossmargin
   kind: concept
   title: mrt grossmargin
-  definition: Gross Margin (TTM). A value of 0 reads unknown when the source has no sales figure for the trailing year, sales and cost of sales differ, or sales are zero.
+  definition: Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.
   binds:
     column: mrt_grossmargin
     table: daily_fundamentals_restated
@@ -180,7 +180,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_netmargin
   kind: concept
   title: mrt netmargin
-  definition: Net Margin (TTM). A value of 0 reads unknown when the source has no net income or sales figure for the trailing year, or sales are zero.
+  definition: Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.
   binds:
     column: mrt_netmargin
     table: daily_fundamentals_restated
