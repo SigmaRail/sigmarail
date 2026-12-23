@@ -642,7 +642,7 @@ const RoleEditorDialog = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col p-0 sm:p-0 gap-0 sm:gap-0">
-        <DialogHeader className="px-6 py-4 border-b bg-muted/30">
+        <DialogHeader className="px-6 py-4 pr-12 border-b bg-muted/30">
           <DialogTitle className="flex items-center gap-2">
             <Shield className="h-5 w-5 text-primary" />
             {isEditing ? (

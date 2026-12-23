@@ -72,6 +72,18 @@ export function parseDraft(raw: string | null): V3Draft | null {
   }
 }
 
+/**
+ * The never-saved draft to offer: `held`, the one this tab couldn't store, or the stored one.
+ * The held one is this tab's newest work, so it wins over an older stored draft and over another
+ * tab's. It loses only to a draft this tab stored after it, which makes it out of date.
+ */
+export function neverSavedDraftInHand(held: KeptDraft | null): KeptDraft | null {
+  const stored = readDraft(null);
+  if (!held) return stored;
+  const storedSince = stored?.tab === TAB_ID && held.savedAt !== null && stored.savedAt > held.savedAt;
+  return storedSince ? stored : held;
+}
+
 export function writeDraft(irId: string | null | undefined, draft: V3Draft): void {
   try {
     storage()?.setItem(draftKey(irId), JSON.stringify({ ...draft, tab: TAB_ID }));

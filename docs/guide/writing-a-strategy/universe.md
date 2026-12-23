@@ -21,8 +21,8 @@ it (unknown). A stock with an unknown value for a condition doesn't pass it. Use
 find the condition that does the most work, or one that removes too much.
 
 Use the pencil to edit a condition in the [Expression editor](expressions.md), the arrows to
-reorder, × to remove it, and **+ Condition** to add one. To start from a screen you already have,
-choose **Use in strategy** in the Screener.
+reorder, × to remove it, and **+ Condition** to add one. You can also
+[start a strategy from a screen](README.md#start-from-a-screen) you already have.
 
 **Sort by** orders what passed: the worked example sorts by relative strength rating, highest
 first, then by ticker. **Keep** sets how many to take from the top: the example keeps the top 50.
@@ -34,9 +34,10 @@ Universe rules have two actions, **Include** and **Exclude**. A stock no rule in
 out. The worked example has one rule, "Include query rows": when true, include. Every stock the
 screen kept is a member.
 
-Leaving the universe doesn't sell anything. A stock you hold stays held until a Portfolio or Risk
-rule sells it, and later steps can tell members from holdings that have left. An insight Alpha
-gave also stays live after its stock leaves the universe.
+Leaving the universe doesn't sell anything by itself. A stock you hold stays held until a Portfolio
+or Risk rule sells it. Such a rule can read whether the stock is still a member, as the
+[starting sell rule](README.md#start-from-a-screen) of a strategy begun from a screen does. An
+insight Alpha gave also stays live after its stock leaves the universe.
 
 ## Check the members
 

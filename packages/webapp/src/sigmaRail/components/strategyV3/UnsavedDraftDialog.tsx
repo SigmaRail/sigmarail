@@ -9,12 +9,13 @@ import {
 } from "@sb/webapp-core/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@sb/webapp-core/components/ui/button";
 import { cn } from "@sb/webapp-core/lib/utils";
-import { useRef } from "react";
+import { useFocusReturn } from "./focusReturn";
 
 /** What would take the draft's place, and the name the draft has, if any. */
 export type UnsavedDraftQuestion = { draftName?: string | null } & (
   | { from: "example" }
   | { from: "blank" }
+  | { from: "copy" }
   | { from: "screen"; screenName: string }
 );
 
@@ -30,6 +31,7 @@ interface UnsavedDraftDialogProps {
 const DISCARD_LABEL = {
   example: "Discard it and open the example",
   blank: "Discard it and start blank",
+  copy: "Discard it and copy the example",
   screen: "Discard it and start a new one",
 };
 
@@ -39,40 +41,35 @@ function consequence(question: UnsavedDraftQuestion): string {
       return "Opening the worked example discards it, and it can't be brought back.";
     case "blank":
       return "Starting a blank strategy discards it, and it can't be brought back.";
+    case "copy":
+      return "Copying this example discards it, and it can't be brought back.";
     case "screen":
-      return `You can put the screen "${question.screenName}" in its Universe, or discard the draft and start a new one.`;
+      return `You can put the screen “${question.screenName}” in its Universe, or discard the draft and start a new one.`;
   }
 }
 
-// Long labels wrap rather than widen the question; below 1024px each button is a 44px touch target.
-const CHOICE = "h-auto min-h-11 whitespace-normal lg:min-h-10";
+// Long labels wrap rather than widen the question; each button is a 44px target, as in the other dialogs.
+const CHOICE = "h-auto min-h-11 whitespace-normal";
 
 /**
  * The question before a never-saved draft is replaced (#1359). It is open while it is mounted, and
- * gives focus back to the button that asked when it goes, if that button is still on the page.
+ * gives focus back to the button that asked when it goes. For a screen that button was in the
+ * dialog of screens, which is gone: "Choose a screen" on the page has it instead (#1402).
  */
 export function UnsavedDraftDialog({ question, onKeep, onDiscard, onUseScreen }: UnsavedDraftDialogProps) {
-  const askedFrom = useRef<HTMLElement | null>(null);
+  const focusReturn = useFocusReturn(question.from === "screen" ? "choose-screen" : undefined);
   const draftName = question.draftName?.trim() || "Untitled strategy";
 
   return (
     <AlertDialog open onOpenChange={(open) => !open && onKeep()}>
       <AlertDialogContent
         className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg text-foreground sm:max-w-2xl"
-        onOpenAutoFocus={() => {
-          askedFrom.current = document.activeElement as HTMLElement | null;
-        }}
-        // Radix returns focus only to its own trigger, and the buttons that ask aren't one.
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const from = askedFrom.current;
-          if (from?.isConnected && from !== document.body) from.focus();
-        }}
+        {...focusReturn}
       >
         <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle>You have an unsaved draft</AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            {`"${draftName}" isn't saved. ${consequence(question)}`}
+            {`“${draftName}” isn't saved. ${consequence(question)}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-col sm:flex-wrap sm:gap-2 sm:space-x-0">

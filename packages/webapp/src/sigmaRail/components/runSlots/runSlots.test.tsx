@@ -205,7 +205,7 @@ describe("RunAlphaTab (#330)", () => {
     expect(await screen.findByText(/^Couldn't load the next sessions\./)).toBeTruthy();
     expect(screen.getByTestId("run-alpha-sessions")).toBeTruthy();
     expect(screen.queryByTestId("run-alpha-error")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTestId("run-facts-progress")).toHaveTextContent("2 of 2 sessions loaded"));
     expect(facts).toHaveBeenLastCalledWith({ run: "run-1", view: "alpha", cursor: "2026-11-03" });
   });

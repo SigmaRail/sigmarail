@@ -13,7 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@sb/webapp-core/components/ui/dropdown-menu";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, X } from "lucide-react";
 import { backtestRunPath, strategyRevision } from "../../routes";
 import {
   ApiError,
@@ -38,14 +38,18 @@ import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { Learnable } from "../../learn/Learnable";
 import { StageBar } from "../StageBar";
+import { TryAgainButton } from "../TryAgainButton";
 import { VersionRecords } from "../VersionRecords";
 import { V3NameInput } from "./V3NameInput";
 import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
+import { focusHome } from "./focusReturn";
+import { isLookBack } from "./LookBackProblems";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { useUnsavedDraftQuestion } from "./useUnsavedDraftQuestion";
 import { problemCount,
   blankV3Document,
+  diagnosticsUnder,
   documentForEditing,
   documentForSave,
   isV3Document,
@@ -63,6 +67,9 @@ import {
   type V3MergeConflict,
   type V3Resolution,
 } from "./v3Merge";
+import { rowFieldTitles } from "./plainFieldNames";
+import { draftFromScreen, startsWithDollarVolume } from "./startingRule";
+import { newStrategyIrId } from "./strategyCopy";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type KeptDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
@@ -74,10 +81,6 @@ function draftContent(draft: V3Draft): string {
 
 const LOADED_NOTICE = "Loaded the other tab's edits";
 const LOADED_INTO_YOURS = `${LOADED_NOTICE} into yours.`;
-
-function newStrategyIrId(): string {
-  return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
 
 const TAB_KEYS = new Set(["universe", "alpha", "portfolio", "risk", "execution", "settings"]);
 
@@ -123,8 +126,13 @@ export type V3StrategyPanelProps = {
   draftFrom?: string | null;
   /** Update the address bar when opening or saving a strategy; `null` starts a new draft. */
   onNavigateStrategy?: (irId: string | null, options?: { replace?: boolean }) => void;
-  /** Start a new unsaved draft from the worked example (#867). */
-  onStartFromExample?: () => void;
+  /**
+   * "New strategy": open "How do you want to begin?" (#431). It is given this page's never-saved
+   * draft when the browser couldn't store it, so the draft still waits there.
+   */
+  onNewStrategy?: (unstored: KeptDraft | null) => void;
+  /** The editor left the page while it had a never-saved draft the browser couldn't store. */
+  onLeaveWithUnstoredDraft?: (unstored: KeptDraft) => void;
   /** Changes with each press of the worked example's button, so a second press starts a fresh copy. */
   exampleStart?: number | null;
   /**
@@ -169,7 +177,8 @@ export function V3StrategyPanel({
   routeStrategyIrId,
   draftFrom,
   onNavigateStrategy,
-  onStartFromExample,
+  onNewStrategy,
+  onLeaveWithUnstoredDraft,
   exampleStart,
   discardForExample,
   draftToOpen,
@@ -301,6 +310,7 @@ export function V3StrategyPanel({
 
   /** This page's never-saved edits, in case the browser couldn't store them. */
   const unsavedNewRef = useRef<V3Document | null>(null);
+  const unsavedNewAt = useRef<string | null>(null);
   /** Whether the author is looking at never-saved edits, so keeping the draft changes nothing. */
   const draftOnScreen = useRef(false);
   /**
@@ -314,16 +324,46 @@ export function V3StrategyPanel({
     return notStored ? { doc: mine, savedAt: null } : stored;
   }, []);
 
+  // Leaving the page (Back, Forward, another tab of Strategies) hands up a draft the browser couldn't
+  // store. Declared after the draft write's flush, so it reads what that write stored.
+  const leaveWithUnstored = useRef(onLeaveWithUnstoredDraft);
+  leaveWithUnstored.current = onLeaveWithUnstoredDraft;
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      // Unstored also when what is stored is another tab's draft, not these edits.
+      const mine = unsavedNewRef.current;
+      const stored = readDraft(null);
+      if (!mine || (stored && canonical(stored.doc) === canonical(mine))) return;
+      const unstored = { doc: mine, savedAt: unsavedNewAt.current };
+      // Only once the editor is really gone: in development React runs this once with it still there.
+      queueMicrotask(() => {
+        if (left.current) leaveWithUnstored.current?.(unstored);
+      });
+    };
+  }, []);
+
   // Opening another saved strategy starts with every expression collapsed again (issue #152);
   // saving a new strategy, which gives it an id, keeps what the author has open.
   const [editorSession, setEditorSession] = useState(0);
   const [saves, setSaves] = useState(0);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const slotTabsRef = useRef<HTMLDivElement>(null);
+  /** Closing the notice hides that message only; the tab on show takes the focus its button had (#1402). */
+  const closeNotice = () => {
+    setRemoteNotice(null);
+    const tab = slotTabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+    (tab ?? nameInputRef.current)?.focus();
+  };
   /** Counts the times the name should take focus, because the button that asked is gone (#1359). */
   const [nameFocus, setNameFocus] = useState(0);
   useEffect(() => {
     if (nameFocus) nameInputRef.current?.focus();
   }, [nameFocus]);
+  /** The copy just made in the library, until it is open and its name has the focus (#1402). */
+  const openedCopy = useRef<string | null>(null);
 
   const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);
@@ -489,6 +529,11 @@ export function V3StrategyPanel({
   }, [loaded?.ir_id]);
   const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
   unsavedNewRef.current = isNew && dirty ? savedDoc : null;
+  // When those edits last changed: the time a draft the browser couldn't store is shown with (#431).
+  const unsavedNewText = isNew && dirty && savedDoc ? canonical(savedDoc) : null;
+  useEffect(() => {
+    unsavedNewAt.current = unsavedNewText ? new Date().toISOString() : null;
+  }, [unsavedNewText]);
   // Only descriptions of items unchanged since the check that made them (issue #513).
   const shownRuleDescriptions = useMemo(
     () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc, validating ? markUpdating : undefined),
@@ -868,10 +913,30 @@ export function V3StrategyPanel({
   useEffect(() => {
     if (!screenHandoff) navigatedForScreen.current = false;
   }, [screenHandoff]);
+  /**
+   * A screen's new draft is waiting for the served titles. Leaving meanwhile drops the screen, and
+   * with it any answer to discard a draft: a later visit asks afresh.
+   */
+  const waitingForTitles = useRef(false);
+  const handoffDone = useRef(onScreenHandoffDone);
+  handoffDone.current = onScreenHandoffDone;
+  useEffect(
+    () => () => {
+      if (waitingForTitles.current) handoffDone.current?.();
+    },
+    [],
+  );
   useEffect(() => {
+    if (!pendingScreen) waitingForTitles.current = false;
     if (!pendingScreen || !base || (loadingId && loadingId !== loaded?.ir_id)) return;
     const { mode, name, query } = pendingScreen;
     if (mode === "ask" || mode === "askDraft") return;
+    if (waitingForTitles.current && routeStrategyIrId) {
+      // The person opened a strategy while the titles were loading.
+      setPendingScreen(null);
+      onScreenHandoffDone?.();
+      return;
+    }
     const finish = (notice: string) => {
       setPendingScreen(null);
       navigatedForScreen.current = false;
@@ -923,15 +988,22 @@ export function V3StrategyPanel({
       if (!loaded?.ir_id) setPendingScreen({ ...pendingScreen, mode: "replace" });
       return;
     }
+    // The notice names dollar volume by its served title, so a draft that starts with it waits for the titles.
+    // Until they load nothing is made or discarded; a failed load shows the editor's own error and Try again.
+    if (startsWithDollarVolume(query) && !authoringQuery.data) {
+      waitingForTitles.current = true;
+      return;
+    }
     flushDraftWrite();
     if (mode === "discardDraft") clearDraft(null);
     setDraftOffer(null);
     setPending(null);
     setLoaded(null);
-    const fresh = blankV3Document(name);
-    setDoc(documentForEditing({ ...fresh, universe: { ...fresh.universe, query } }));
-    setBase({ doc: documentForSave(fresh), hash: null });
-    finish(`New draft from the screen “${name}”: its filters, sort and limit are the Universe query.`);
+    // The screen is the Universe, unchanged, with the starting rule that sells where it can be added (#431).
+    const start = draftFromScreen(name, query, authoringQuery.data ? rowFieldTitles(authoringQuery.data) : undefined);
+    setDoc(start.doc);
+    setBase({ doc: documentForSave(blankV3Document(name)), hash: null });
+    finish([`New draft from the screen “${name}”: its filters, sort and limit are the Universe query.`, ...start.notices].join(" "));
   }, [
     pendingScreen,
     base,
@@ -940,6 +1012,7 @@ export function V3StrategyPanel({
     routeStrategyIrId,
     draftOffer,
     dirty,
+    authoringQuery.data,
     restoreDraft,
     onNavigateStrategy,
     onScreenHandoffDone,
@@ -1000,14 +1073,25 @@ export function V3StrategyPanel({
       // while the new one's load (#871).
       setEditorSession((n) => n + 1);
     });
-  const startFromExample = () =>
-    startOver("example", (discarded) => {
-      discardAnswer.current = discarded && canonical(discarded.doc);
-      onStartFromExample?.();
-    });
+  /** Nothing is replaced by asking how to begin, so nothing is asked here; the draft waits on that page. */
+  const newStrategy = () => {
+    if (!onNewStrategy) {
+      startNew();
+      return;
+    }
+    flushDraftWrite();
+    discardAnswer.current = null;
+    opensWith.current = null;
+    const draft = neverSavedDraft();
+    // A draft the browser couldn't store goes along, with the time this page last saw it change.
+    onNewStrategy(draft && draft.savedAt === null ? { ...draft, savedAt: unsavedNewAt.current } : null);
+  };
 
   // Whether the problems shown were found in the document now open (#852).
   const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
+  // Only Check's answer for this very document explains a refused request (#1385).
+  const lookBackProblem =
+    checkedIsCurrent && !validating && !validateError && diagnosticsUnder(shownDiagnostics, "universe.query").some(isLookBack);
   // Served groups count once: a blank strategy's five missing limits are one thing to do (#863).
   const problems = diagnostics ? problemCount(diagnostics, authoringQuery.data?.problem_groups) : 0;
   const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && checkedIsCurrent && !validating && !validateError && problems === 0);
@@ -1016,7 +1100,7 @@ export function V3StrategyPanel({
     : dirty
       ? "Save your edits to run them."
       : validateError
-        ? "The strategy could not be checked; retry the check to run it."
+        ? "The strategy couldn't be checked, so it can't run yet. Press Try again."
         : !diagnostics || validating
           ? "Checking the strategy…"
           : problems
@@ -1087,7 +1171,18 @@ export function V3StrategyPanel({
   const showBody = !opening && !loadError;
   const choosingScreen = pendingScreen?.mode === "ask";
   /** Editing waits until the author restores or discards an offered draft, or places a screen. */
+  // A screen's new draft waiting for the served titles: the editor's own loading or error shows, not a draft on offer.
+  const screenWaits =
+    Boolean(pendingScreen) &&
+    !["ask", "askDraft", "useDraft", "replace"].includes(pendingScreen!.mode) &&
+    startsWithDollarVolume(pendingScreen!.query) &&
+    !authoringQuery.data;
   const editable = showBody && !draftOffer && !choosingScreen;
+  useEffect(() => {
+    if (!editable || !openedCopy.current || openedCopy.current !== loaded?.ir_id) return;
+    openedCopy.current = null;
+    nameInputRef.current?.focus();
+  }, [editable, loaded?.ir_id]);
   draftOnScreen.current = editable && isNew && dirty;
 
   return (
@@ -1099,14 +1194,9 @@ export function V3StrategyPanel({
             name and status into a thin column. */}
         {/* Starting another strategy and the library are always in view, not only in a menu (#867). */}
         <div className="flex flex-wrap items-center gap-1.5" data-testid="strategy-start-actions">
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={startNew}>
-            New blank strategy
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={newStrategy}>
+            New strategy
           </Button>
-          {onStartFromExample ? (
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={startFromExample}>
-              Start from the worked example
-            </Button>
-          ) : null}
           <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setLibraryOpen(true)}>
             Strategy library
           </Button>
@@ -1116,6 +1206,7 @@ export function V3StrategyPanel({
             {doc && editable ? (
               <Learnable topic="glossary:strategy" id={loaded?.ir_id ? `strategy:${loaded.ir_id}` : undefined} value={doc.name || undefined}>
                 <V3NameInput
+                  {...focusHome("page")}
                   aria-label="Name of this strategy"
                   data-testid="strategy-name"
                   inputRef={nameInputRef}
@@ -1126,7 +1217,7 @@ export function V3StrategyPanel({
                 />
               </Learnable>
             ) : isLegacy && showBody && loaded ? (
-              <h2 data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
+              <h2 {...focusHome("page")} tabIndex={-1} data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
                 {loaded.title || loaded.ir_id}
               </h2>
             ) : null}
@@ -1216,15 +1307,12 @@ export function V3StrategyPanel({
               </span>
             ) : null}
             {validateError && doc && showBody ? (
-              <Button
-                type="button"
+              <TryAgainButton
                 variant="ghost"
-                size="sm"
                 className="h-6 px-2 text-[11px]"
                 onClick={() => setValidateAttempt((n) => n + 1)}
-              >
-                Retry check
-              </Button>
+                retrying={validating}
+              />
             ) : null}
             {lastSaved && doc ? (
               // Shrinks before it wraps, so the status stays one line; the full text is on hover.
@@ -1284,7 +1372,7 @@ export function V3StrategyPanel({
             </p>
           </div>
         ) : null}
-        {draftOffer && showBody && !choosingScreen ? (
+        {draftOffer && showBody && !choosingScreen && !screenWaits ? (
           <div
             role="status"
             data-testid="draft-offer"
@@ -1292,7 +1380,7 @@ export function V3StrategyPanel({
           >
             <span>
               You have unsaved changes to {draftOffer.doc.name ? `“${draftOffer.doc.name}”` : "this strategy"} from{" "}
-              {new Date(draftOffer.savedAt).toLocaleString()}. Restore or discard them to go on editing.
+              {formatTime(draftOffer.savedAt)}. Restore or discard them to go on editing.
             </span>
             <span className="flex gap-2">
               <Button type="button" size="sm" onClick={restoreDraft}>
@@ -1382,12 +1470,18 @@ export function V3StrategyPanel({
           </div>
         ) : null}
         {remoteNotice ? (
-          <div
-            role="status"
-            data-testid="remote-notice"
-            className="rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
-          >
-            {remoteNotice}
+          <div className="flex items-start rounded border border-accent/40 bg-accent-soft pl-3 text-[12px] text-ink">
+            <div role="status" data-testid="remote-notice" className="min-w-0 flex-1 py-2">
+              {remoteNotice}
+            </div>
+            <button
+              type="button"
+              aria-label="Close this message"
+              onClick={closeNotice}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
           </div>
         ) : null}
         {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} allocationFields={authoringQuery.data?.allocation.fields} /> : null}
@@ -1399,7 +1493,7 @@ export function V3StrategyPanel({
 
         {isLegacy && loaded && showBody ? <StoredStrategyReadOnly spec={loaded} /> : null}
 
-        {doc && editable && authoringQuery.isPending ? (
+        {doc && (editable || (showBody && screenWaits)) && authoringQuery.isPending ? (
           <Card className="flex shadow-none">
             <PanelState
               testId="authoring-pending"
@@ -1426,14 +1520,17 @@ export function V3StrategyPanel({
             onChange={setDoc}
             authoring={authoringQuery.data}
             diagnostics={shownDiagnostics}
+            lookBackProblem={lookBackProblem}
             activeTab={activeTab}
             onTabChange={setActiveTab}
+            slotTabsRef={slotTabsRef}
             ruleDescriptions={shownRuleDescriptions}
             expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}
             universeResults={
               <V3UniverseResults
                 doc={doc}
+                lookBackProblem={lookBackProblem}
                 authoring={authoringQuery.data}
                 // The table's columns edit the query's returned fields (#833).
                 onFieldsChange={(fields) =>
@@ -1458,7 +1555,7 @@ export function V3StrategyPanel({
           />
           </ConditionPeriodProvider>
         ) : null}
-        {doc && editable && authoringQuery.isError && !authoringQuery.data ? (
+        {doc && (editable || (showBody && screenWaits)) && authoringQuery.isError && !authoringQuery.data ? (
           <PanelState
             size="inline"
             testId="authoring-error"
@@ -1493,24 +1590,9 @@ export function V3StrategyPanel({
           }
           if (spec.ir_id) onNavigateStrategy?.(spec.ir_id);
         }}
-        onDuplicateSpec={(spec) => {
-          void (async () => {
-            setError(null);
-            try {
-              const detail = spec.ir_id ? await fetchBacktestSpecDetail(spec.ir_id) : null;
-              if (!detail || detail.schema_status !== "v3" || !isV3Document(detail.spec)) {
-                setError("Only version 3 strategies can be copied.");
-                return;
-              }
-              const newId = newStrategyIrId();
-              const copy = { ...(detail.spec as V3Document), name: `Copy of ${(detail.spec as V3Document).name}` };
-              await saveBacktestSpec({ ir_id: newId, title: copy.name, spec: copy as unknown as Record<string, unknown> });
-              onNavigateStrategy?.(newId);
-              void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
-            } catch (err) {
-              setError(`Copy failed: ${errorText(err, "the server did not answer")}`);
-            }
-          })();
+        onCopied={(irId) => {
+          openedCopy.current = irId;
+          onNavigateStrategy?.(irId);
         }}
       />
     </div>

@@ -102,7 +102,9 @@ async function openList(user: User, path = WHEN, root = path) {
 const options = () => screen.getAllByRole("option").filter((option) => option.tagName !== "OPTION");
 const titleOf = (option: HTMLElement) => option.querySelector("span span")!.textContent;
 async function choose(user: User, title: string, search = title) {
-  await user.type(screen.getByRole("combobox", { name: "Find a field" }), search);
+  await user.click(screen.getByRole("combobox", { name: "Find a field" }));
+  // Pasted, not typed: each key redraws the whole list, which on CI ran past the test's time limit.
+  await user.paste(search);
   await user.click(options().find((option) => titleOf(option) === title)!);
 }
 async function pick(user: User, title: string, path = WHEN, root = path) {
@@ -418,6 +420,41 @@ describe("a screen that looks back over past sessions", () => {
         { path: "universe.query.fields.is_stage_2_advancing", text: problemOf(STAGE_2), how: { block: "center" } },
       ]);
     } finally {
+      HTMLElement.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("stops looking for the problem once the editor is gone", async () => {
+    const scrolled: (string | undefined)[] = [];
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.diagnosticPath);
+    };
+    const frames = new Map<number, FrameRequestCallback>();
+    let asked = 0;
+    const later = jest.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
+      frames.set(++asked, frame);
+      return asked;
+    });
+    const cancel = jest.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => void frames.delete(id));
+    const other = document.createElement("div");
+    other.dataset.diagnosticPath = "universe.query.fields.is_stage_2_advancing";
+    try {
+      const { user, unmount } = open(backwards(), { diagnostics: check });
+      await pick(user, STAGE_2);
+      frames.clear();
+      scrolled.length = 0;
+      await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+      expect(frames.size).toBeGreaterThan(0);
+      unmount();
+      // The next editor shows the same field's problem.
+      document.body.append(other);
+      [...frames.values()].forEach((frame) => frame(0));
+      expect(scrolled).toEqual([]);
+    } finally {
+      other.remove();
+      later.mockRestore();
+      cancel.mockRestore();
       HTMLElement.prototype.scrollIntoView = before;
     }
   });

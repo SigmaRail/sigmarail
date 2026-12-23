@@ -29,7 +29,10 @@ you choose, keeping the top number you set. It opens on the latest day that has 
 and tells you when a later day has none yet. To see one working, pick an example screen; to
 build your own, add a filter, pick how to rank, and choose how many to keep.
 
-When the list looks right, **Use in strategy** takes it into a strategy's Universe step.
+When the list looks right, **Use in strategy** takes it into a strategy's Universe step. A new
+strategy begun this way also gets a first rule that sells, and leaves the buying to you:
+[Start from a screen](writing-a-strategy/README.md#start-from-a-screen) says what is left to write.
+For your first strategy, start from an example instead, as the next section does.
 [Screening stocks](screening.md) covers the Screener, Charts, Watchlists and Market.
 
 ### 2. Write a strategy
@@ -42,14 +45,16 @@ Each trading day, every step reads what the one before it handed on.
 The surest way to learn the steps is to start from an example whose steps are all filled in,
 change one thing, and predict what the change does:
 
-1. Open **Strategies** and press **Start from the worked example**. An unsaved copy opens, named
-   "Copy of Trend template breakout with a risk ladder". The example itself never changes.
-2. Open the **Risk** tab and read one rule as a sentence: "When the last close is below the stop,
+1. Open **Strategies**. If it opens a strategy, press **New strategy**. The page asks "How do you
+   want to begin?"
+2. Under **Start from a working example**, find **Trend template breakout with a risk ladder** and
+   press **Copy and edit**. Name the copy something you will recognize in a list of runs, and press
+   **Create copy**. The copy opens, not yet saved. The example itself never changes.
+3. Open the **Risk** tab and read one rule as a sentence: "When the last close is below the stop,
    sell all of the position and start a 10-session cooldown." If you can say each rule this way,
    you understand the strategy. If you can't, press **Learn**.
-3. Open the **Settings** tab and change the name to one you will recognize in a list of runs.
-4. Further down **Settings**, under **Parameters**, change `stop_atr` from 2 to 3. This puts the
-   first stop three average true ranges below the entry instead of two. A stock's average true
+4. Open the **Settings** tab and, under **Parameters**, change `stop_atr` from 2 to 3. This puts
+   the first stop three average true ranges below the entry instead of two. A stock's average true
    range is how far it typically moves in a day, overnight gaps included. Before you go on, decide
    what the change does to the number of shares bought.
 5. Read the status line under the name. **Runnable once saved** means that nothing is left to fix.

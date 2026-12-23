@@ -21,8 +21,10 @@ returns the transform's stale pieces and why:
 
 The input fingerprint combines its pieces by a sum modulo 2^64 of their hashes, where the
 design doc says "the hash of the sorted pairs". Both are order-independent and change when any
-piece's key or column fingerprint changes; the sum lets one query join each piece with its input
-pieces without building arrays of up to 7,000 date pieces per piece.
+piece's key or column fingerprint changes. A sum over a window is also one running total less
+another, which is how the query finds it (ADR 0141): it reads pieces plus source pieces, not
+pieces times source pieces. A per-ticker transform is checked in slices of its tickers, and a
+scoped chunk by its own tickers.
 
 :class:`Driver` rebuilds the stale pieces chunk by chunk in rule 7's order: read the inputs,
 insert through the view, delete the keys the chunk no longer produces, fingerprint what was
@@ -52,7 +54,7 @@ from sigmarail import ticker_gate
 from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text
 from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
-from sigmarail.populate_retry import RetryingClient
+from sigmarail.populate_retry import RetryingClient, is_memory_error
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
 from sigmarail.sql_script import normalise_sql
 
@@ -90,6 +92,15 @@ CHUNK_EARLY_DAYS = 31
 SELF_REACH_ROUNDS = 400
 
 QUERY_SETTINGS = {"join_use_nulls": 0}
+#: Pieces in one slice of a per-ticker transform's check (ADR 0141 rule 3).
+SLICE_PIECES = 70_000
+#: Times one slice is cut in two after it passed its own memory limit, before the failure stands:
+#: at most 64 queries where there was one.
+SLICE_SPLITS = 6
+#: ClickHouse's words when a query passed its own ``max_memory_usage``, as 26.5 and 26.6 send
+#: them. The server's limit reads "(total) memory limit exceeded" (26.5): that is other queries'
+#: memory, and does not match.
+QUERY_MEMORY_LIMIT = re.compile(r"\bquery memory limit exceeded", re.IGNORECASE)
 
 
 def sessions_to_days(sessions: int) -> int:
@@ -311,16 +322,38 @@ def source_inputs(client, node: Node, kinds: Mapping[str, Set[str]]) -> List[Sou
     return result
 
 
-def _state(table: str, kind: str) -> str:
-    return f"FROM build_state FINAL WHERE `table` = {quote_string(table)} AND kind = {quote_string(kind)}"
+def _state(table: str, kind: str, where: str = "") -> str:
+    return (f"FROM build_state FINAL WHERE `table` = {quote_string(table)} AND kind = {quote_string(kind)}"
+            + (f" AND {where}" if where else ""))
 
 
 def _in_list(values: Iterable[str]) -> str:
     return ", ".join(quote_string(v) for v in values)
 
 
-def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
-    """The node's expected piece keys, from its sources' pieces in ``build_state``."""
+def ticker_condition(node: Node, part: Optional[Tuple[int, int]] = None, tickers: Optional[str] = None) -> str:
+    """The condition on a ``ticker`` column that narrows a per-ticker node's check; ``''`` for none.
+
+    ``part`` is ``(parts, part)``, one slice of the tickers by hash (ADR 0141 rule 3), and
+    ``tickers`` a subquery of tickers (a scoped chunk's, rule 4). A date-grain or whole-table
+    node has no ticker to narrow by.
+    """
+    if not node.per_ticker:
+        return ""
+    conditions = []
+    if part is not None and int(part[0]) > 1:
+        conditions.append(f"cityHash64(ticker) % {int(part[0])} = {int(part[1])}")
+    if tickers:
+        conditions.append(f"ticker IN ({tickers})")
+    return " AND ".join(conditions)
+
+
+def expected_sql(node: Node, inputs: Sequence[SourceInput], only: str = "") -> str:
+    """The node's expected piece keys, from its sources' pieces in ``build_state``.
+
+    ``only`` (:func:`ticker_condition`) narrows a per-ticker node's pieces where ``build_state``
+    is read, so a slice or a chunk reads only its own tickers' state.
+    """
     rec = f"SELECT ticker, period_start, period_end {_state(node.target, node.kind)}"
     no_period = date_literal(fpm.NO_PERIOD)
     if node.kind == "table":
@@ -328,10 +361,13 @@ def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
             return f"SELECT '' AS ticker, {no_period} AS period_start, {no_period} AS period_end"
         return rec
     if node.per_ticker:
+        if only:
+            rec += f" AND {only}"
         tables = sorted({i.source for i in inputs if i.ticker_pieces and not i.input_only})
         if not tables:
             return rec
-        sources = f"FROM build_state FINAL WHERE `table` IN ({_in_list(tables)}) AND kind = 'ticker_period'"
+        sources = (f"FROM build_state FINAL WHERE `table` IN ({_in_list(tables)}) AND kind = 'ticker_period'"
+                   + (f" AND {only}" if only else ""))
         # A view may date a row before its ticker's first source day (a weekly row on its week's
         # Monday): a recorded piece up to CHUNK_EARLY_DAYS before the ticker's first source piece
         # is expected too, so it is not deleted as an orphan.
@@ -355,6 +391,47 @@ def expected_sql(node: Node, inputs: Sequence[SourceInput]) -> str:
     )
 
 
+def _window(node: Node) -> Tuple[str, str]:
+    """A piece's input window (ADR 0068 rule 4) as two ``Date32`` expressions over its period."""
+    lb = node.lineage.lookback
+    if lb.unbounded:
+        lo = WINDOW_MIN
+    else:
+        days = lb.count if lb.unit == "days" else sessions_to_days(lb.count)
+        lo = f"toDate32(period_start) - {days}"
+    la = node.lineage.lookahead_sessions
+    hi = WINDOW_MAX if la is None else f"toDate32(period_end) + {sessions_to_days(la)}"
+    return lo, hi
+
+
+def _hashes(source: SourceInput, where: str = "") -> str:
+    """One row per piece of a source: its key and the hash a reader's input fingerprint sums."""
+    return (
+        "SELECT ticker AS s_ticker, period_start AS s_start, period_end AS s_end, "
+        "cityHash64(ticker, period_start, period_end, "
+        f"if(mapContains(fp_cols, {source.set_key}), fp_cols[{source.set_key}], fp)) AS h "
+        f"{_state(source.source, source.kind, where)}"
+    )
+
+
+def _totals(name: str, rows: str, key: str, by_ticker: bool) -> str:
+    """A CTE of running totals of ``rows``' hashes in ``key`` order (``s_start`` or ``s_end``).
+
+    Columns are ``<name>_t`` (the ticker, or 1 when the rows are one series), ``<name>_k`` (the
+    key as ``Date32``) and ``<name>_v`` (the sum of the hashes up to that key, modulo 2^64).
+    """
+    series = "s_ticker" if by_ticker else "toUInt8(1)"
+    over = "PARTITION BY s_ticker " if by_ticker else ""
+    group = "s_ticker, " if by_ticker else ""
+    return (f"{name} AS (SELECT {series} AS {name}_t, toDate32({key}) AS {name}_k, "
+            f"sum(sum(h)) OVER ({over}ORDER BY {key}) AS {name}_v FROM {rows} GROUP BY {group}{key})")
+
+
+def _lookup(name: str, series: str, op: str, bound: str) -> str:
+    """Join each piece to the last total of ``name`` whose key is ``op`` the piece's ``bound``."""
+    return f"ASOF LEFT JOIN {name} ON {name}.{name}_t = e.{series} AND {name}.{name}_k {op} e.{bound}"
+
+
 def staleness_sql(
     node: Node,
     inputs: Sequence[SourceInput],
@@ -363,8 +440,152 @@ def staleness_sql(
     pieces: Optional[str] = None,
     all_rows: bool = False,
     orphans: bool = True,
+    part: Optional[Tuple[int, int]] = None,
+    tickers: Optional[str] = None,
 ) -> str:
-    """The one query that finds a node's stale pieces from ``build_state`` alone (rule 5).
+    """The query that finds a node's stale pieces from ``build_state`` alone (rule 5).
+
+    Rows are ``(ticker, period_start, period_end, cause, input_fp)``; ``cause`` is ``new``,
+    ``code``, ``input:<source>``, ``orphan``, or ``''`` for a current piece (only with
+    ``all_rows``). ``restrict`` narrows the expected pieces (a chunk or a manual range) and
+    ``pieces``, a subquery of ``(ticker, period_start, period_end)``, replaces them; with either,
+    no orphans are reported.
+
+    An input fingerprint is the sum, modulo 2^64, of the hashes of the source pieces that
+    overlap the piece's window. It is computed from running totals (ADR 0141 rule 1): the total
+    over the pieces that start on or before the window's end, less the total over the pieces
+    that end before its start. A piece starts no later than it ends, so the second set is inside
+    the first and the difference is the pieces that overlap. Each piece finds its two totals
+    with an ``ASOF`` join, so the query reads pieces plus source pieces.
+
+    ``part``, ``(parts, part)``, checks one slice of a per-ticker node's tickers (rule 3), and
+    ``tickers``, a subquery, only those tickers (a scoped chunk, rule 4). Both narrow the
+    expected pieces, the recorded state and each per-ticker source's state where ``build_state``
+    is read; a benchmark's pieces are read apart, so every slice has them.
+    """
+    lo, hi = _window(node)
+    bounded = not node.lineage.lookback.unbounded
+    only = ticker_condition(node, part, tickers)
+    base = pieces if pieces is not None else expected_sql(node, inputs, only)
+    where = " AND ".join(f"({c})" for c in (restrict, only) if c)
+    where = f" WHERE {where}" if where else ""
+    ctes = [
+        f"e AS (SELECT ticker, period_start, period_end, {lo} AS lo, {hi} AS hi, toUInt8(1) AS one "
+        f"FROM ({base}){where})",
+        "rec AS (SELECT ticker AS r_ticker, period_start AS r_start, period_end AS r_end, "
+        f"toUInt8(1) AS found, code_fp AS rcode, input_fp AS rin {_state(node.target, node.kind, only)})",
+    ]
+    joins: List[str] = []
+    values: List[str] = []
+    benchmarks = list(dict.fromkeys(node.lineage.benchmarks))
+
+    def difference(upper: str, lower: Optional[str]) -> str:
+        return f"toUInt64({upper}_v - {lower}_v)" if lower else f"{upper}_v"
+
+    for index, source in enumerate(inputs):
+        if source.mode == "none":
+            values.append("toUInt64(0)")
+            continue
+        if source.mode == "all":
+            # Read whole: every piece, whatever the window (rule 2).
+            values.append(f"(SELECT sum(h) FROM ({_hashes(source)}))")
+            continue
+        if source.mode == "self":
+            # The stored piece with the latest start before the piece's start, same ticker; 0 when
+            # there is none (a ticker's first piece). Pieces of a ticker do not overlap.
+            name = f"p{index}"
+            ctes.append(f"{name} AS (SELECT s_ticker AS {name}_t, s_start AS {name}_k, h AS {name}_v "
+                        f"FROM ({_hashes(source, only)}))")
+            joins.append(f"ASOF LEFT JOIN {name} ON {name}.{name}_t = e.ticker AND {name}.{name}_k < e.period_start")
+            values.append(f"{name}_v")
+            continue
+        if source.mode == "date":
+            # One series of date pieces: those dated inside the window.
+            ctes.append(f"s{index} AS ({_hashes(source)})")
+            ctes.append(_totals(f"a{index}", f"s{index}", "s_start", False))
+            joins.append(_lookup(f"a{index}", "one", "<=", "hi"))
+            if bounded:
+                ctes.append(_totals(f"b{index}", f"s{index}", "s_start", False))
+                joins.append(_lookup(f"b{index}", "one", "<", "lo"))
+            values.append(difference(f"a{index}", f"b{index}" if bounded else None))
+            continue
+        # The piece's own ticker, and each benchmark's pieces on every other ticker's pieces.
+        ctes.append(f"s{index} AS ({_hashes(source, only)})")
+        if source.kind == "ticker_period":
+            ctes.append(_totals(f"a{index}", f"s{index}", "s_start", True))
+            joins.append(_lookup(f"a{index}", "ticker", "<=", "hi"))
+            if bounded:
+                ctes.append(_totals(f"b{index}", f"s{index}", "s_end", True))
+                joins.append(_lookup(f"b{index}", "ticker", "<", "lo"))
+            value = difference(f"a{index}", f"b{index}" if bounded else None)
+        else:
+            # One piece per ticker and no period (``tickers``): joined on the ticker, no window.
+            name = f"t{index}"
+            ctes.append(f"{name} AS (SELECT s_ticker AS {name}_t, sum(h) AS {name}_v FROM s{index} GROUP BY s_ticker)")
+            joins.append(f"LEFT JOIN {name} ON {name}.{name}_t = e.ticker")
+            value = f"{name}_v"
+        for number, benchmark in enumerate(benchmarks):
+            # Read by its own key, not from the slice: ``m`` names keep clear of the ``b`` totals.
+            rows = f"m{index}_{number}"
+            ctes.append(f"{rows} AS ({_hashes(source, f'ticker = {quote_string(benchmark)}')})")
+            if source.kind == "ticker_period":
+                ctes.append(_totals(f"ma{index}_{number}", rows, "s_start", False))
+                joins.append(_lookup(f"ma{index}_{number}", "one", "<=", "hi"))
+                if bounded:
+                    ctes.append(_totals(f"mb{index}_{number}", rows, "s_end", False))
+                    joins.append(_lookup(f"mb{index}_{number}", "one", "<", "lo"))
+                added = difference(f"ma{index}_{number}", f"mb{index}_{number}" if bounded else None)
+            else:
+                added = f"(SELECT sum(h) FROM {rows})"
+            value += f" + if(e.ticker = {quote_string(benchmark)}, toUInt64(0), {added})"
+        values.append(value)
+    names = [i.source for i in inputs]
+    if names:
+        input_map = "CAST(map(" + ", ".join(
+            f"{quote_string(n)}, {v}" for n, v in zip(names, values)
+        ) + "), 'Map(String, UInt64)')"
+        name_array = f"[{_in_list(sorted(names))}]"
+    else:
+        input_map = "CAST(map(), 'Map(String, UInt64)')"
+        name_array = "CAST([], 'Array(String)')"
+    # A piece recorded before an input-only source existed has no entry for it: that reads as 0,
+    # the value of a piece with none of its pieces in reach, so only pieces that have some differ.
+    optional = [i.source for i in inputs if i.input_only]
+    absent = "NOT mapContains(rin, x)" + (f" AND x NOT IN ({_in_list(sorted(optional))})" if optional else "")
+    first_diff = f"arrayFirst(x -> ({absent}) OR rin[x] != inputs[x], {name_array})"
+    body = (
+        f"SELECT ticker, period_start, period_end, cause, inputs FROM ("
+        f"SELECT e.ticker AS ticker, e.period_start AS period_start, e.period_end AS period_end, "
+        f"{input_map} AS inputs, {first_diff} AS first_diff, "
+        f"multiIf(found = 0, 'new', rcode != {node.code_fp}, 'code', first_diff != '', "
+        f"concat('input:', first_diff), '') AS cause FROM e {' '.join(joins)} "
+        f"LEFT JOIN rec ON rec.r_ticker = e.ticker AND rec.r_start = e.period_start "
+        f"AND rec.r_end = e.period_end)"
+        + ("" if all_rows else " WHERE cause != ''")
+    )
+    if orphans and restrict is None and pieces is None:
+        body += (
+            " UNION ALL SELECT r_ticker AS ticker, r_start AS period_start, r_end AS period_end, "
+            "'orphan' AS cause, CAST(map(), 'Map(String, UInt64)') AS inputs FROM rec "
+            "WHERE (r_ticker, r_start, r_end) NOT IN (SELECT ticker, period_start, period_end FROM e)"
+        )
+    return "WITH " + ", ".join(ctes) + " " + body
+
+
+def staleness_sql_by_join(
+    node: Node,
+    inputs: Sequence[SourceInput],
+    *,
+    restrict: Optional[str] = None,
+    pieces: Optional[str] = None,
+    all_rows: bool = False,
+    orphans: bool = True,
+) -> str:
+    """The stale-piece query as it was before ADR 0141, kept only to test agreement.
+
+    It joins each piece to every source piece of its ticker and then keeps those in the window,
+    so it reads pieces times source pieces. The populate does not call it. ADR 0141 rule 6
+    deletes it once :func:`staleness_sql` agrees with it on every piece of staging.
 
     Rows are ``(ticker, period_start, period_end, cause, input_fp)``; ``cause`` is ``new``,
     ``code``, ``input:<source>``, ``orphan``, or ``''`` for a current piece (only with
@@ -475,16 +696,116 @@ def manual_pieces_sql(node: Node, inputs: Sequence[SourceInput], restrict: str) 
             f"FROM ({expected_sql(node, inputs)}) WHERE {restrict}")
 
 
-def query_staleness(client, node: Node, inputs: Sequence[SourceInput], settings=None, **options) -> List[tuple]:
-    sql = staleness_sql(node, inputs, **options)
-    return client.query(sql, settings={**dict(settings or {}), **QUERY_SETTINGS}).result_rows
+def slice_parts(client, node: Node, inputs: Sequence[SourceInput], settings=None,
+                tickers: Optional[str] = None) -> int:
+    """How many slices a node's check runs in: its pieces over SLICE_PIECES, rounded up (ADR 0141 rule 3).
+
+    ClickHouse counts the pieces. A date-grain or whole-table node is not sliced.
+    """
+    if not node.per_ticker:
+        return 1
+    expected = expected_sql(node, inputs, ticker_condition(node, tickers=tickers))
+    count = client.query(
+        f"SELECT toUInt64(ceil(count() / {SLICE_PIECES})) FROM ({expected})", settings=dict(settings or {}),
+    ).result_rows[0][0]
+    return max(1, int(count))
+
+
+def is_query_memory_limit(error: BaseException) -> bool:
+    """Whether ``error`` is ClickHouse stopping a query at its own ``max_memory_usage``.
+
+    False for the server's limit and for the overcommit tracker's choice, which stop whichever
+    query asks last and say nothing about this query's size. A text this does not know reads as
+    the server's limit, so the slice waits and is not cut.
+    """
+    return bool(QUERY_MEMORY_LIMIT.search(str(error)))
+
+
+def each_slice(client, node: Node, inputs: Sequence[SourceInput], run: Callable[[Any, Optional[Tuple[int, int]]], Any],
+               settings=None, *, tickers: Optional[str] = None, parts: Optional[int] = None) -> List[Any]:
+    """Call ``run(client, part)`` once for each slice of a node's check; the results, in order.
+
+    ``part`` is what :func:`staleness_sql` takes: ``(parts, part)``, or None for a node that is
+    not per ticker, which is checked whole. ``parts`` defaults to :func:`slice_parts`.
+
+    A slice that passes its own memory limit is cut in two and both halves run (rule 3): the
+    tickers of slice ``(n, p)`` are those of ``(2n, p)`` and ``(2n, p + n)``. So ``run`` must be
+    safe to run again for tickers it already saw: a read, or an insert that replaces. Waiting
+    does not make a query smaller, so such a slice is cut at once, without the client's waits,
+    and each cut is counted as a retry. A slice cut SLICE_SPLITS times is not cut again: its
+    failure stands.
+
+    Any other memory failure is the server's limit, reached because of other queries
+    (:func:`is_query_memory_limit` tells them apart by ClickHouse's words). The slice is not
+    cut: it runs again through the client's own waits, and is cut afterwards only if it then
+    passes its own limit.
+    """
+    if not node.per_ticker:
+        return [run(client, None)]
+    if parts is None:
+        parts = slice_parts(client, node, inputs, settings, tickers)
+    todo = [(parts, part, 0) for part in reversed(range(parts))]
+    results = []
+    while todo:
+        count, part, splits = todo.pop()
+        try:
+            try:
+                results.append(run(getattr(client, "inner", client), (count, part)))
+            except Exception as error:  # noqa: BLE001 - re-raised unless the server is short of memory
+                if is_query_memory_limit(error) or not is_memory_error(error) or not hasattr(client, "inner"):
+                    raise
+                logger.warning("%s: slice %s of %s of the stale-piece check failed on the server's memory "
+                               "limit; running it again with the waits", node.target, part, count)
+                results.append(run(client, (count, part)))
+        except Exception as error:  # noqa: BLE001 - re-raised unless the query passed its own limit
+            if splits >= SLICE_SPLITS or not is_query_memory_limit(error):
+                raise
+            logger.warning("%s: slice %s of %s of the stale-piece check passed its memory limit; "
+                           "cutting it in two", node.target, part, count)
+            getattr(client, "on_retry", lambda: None)()
+            todo += [(count * 2, part + count, splits + 1), (count * 2, part, splits + 1)]
+    return results
+
+
+def query_staleness(client, node: Node, inputs: Sequence[SourceInput], settings=None, *,
+                    parts: Optional[int] = None, **options) -> List[tuple]:
+    """The rows of :func:`staleness_sql`, read slice by slice for a per-ticker node (rule 3)."""
+    merged = {**dict(settings or {}), **QUERY_SETTINGS}
+
+    def run(client, part):
+        return client.query(staleness_sql(node, inputs, part=part, **options), settings=merged).result_rows
+
+    slices = each_slice(client, node, inputs, run, settings, tickers=options.get("tickers"), parts=parts)
+    return [row for rows in slices for row in rows]
 
 
 def stale_counts(client, node: Node, inputs: Sequence[SourceInput], settings=None) -> Dict[str, int]:
-    """Stale pieces by cause, counted in ClickHouse."""
-    sql = f"SELECT cause, count() FROM ({staleness_sql(node, inputs)}) GROUP BY cause"
-    rows = client.query(sql, settings={**dict(settings or {}), **QUERY_SETTINGS}).result_rows
-    return {cause: n for cause, n in rows}
+    """Stale pieces by cause, counted in ClickHouse, slice by slice for a per-ticker node."""
+    merged = {**dict(settings or {}), **QUERY_SETTINGS}
+
+    def run(client, part):
+        sql = f"SELECT cause, count() FROM ({staleness_sql(node, inputs, part=part)}) GROUP BY cause"
+        return client.query(sql, settings=merged).result_rows
+
+    counts: Dict[str, int] = {}
+    for rows in each_slice(client, node, inputs, run, settings):
+        for cause, n in rows:
+            counts[cause] = counts.get(cause, 0) + n
+    return counts
+
+
+def rewrite_inputs_sql(node: Node, inputs: Sequence[SourceInput], part: Optional[Tuple[int, int]] = None) -> str:
+    """Write again the state rows of one slice whose recorded inputs are not what the check reads now."""
+    sql = staleness_sql(node, inputs, all_rows=True, orphans=False, part=part)
+    return (
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, "
+        "code_fp, input_fp, build_id) "
+        f"SELECT {quote_string(node.target)}, {quote_string(node.kind)}, q.ticker, q.period_start, "
+        "q.period_end, r.fp, r.fp_cols, r.code_fp, q.inputs, r.build_id "
+        f"FROM ({sql}) AS q INNER JOIN (SELECT ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        f"input_fp, build_id {_state(node.target, node.kind, ticker_condition(node, part))}) AS r "
+        "USING (ticker, period_start, period_end) WHERE r.input_fp != q.inputs"
+    )
 
 
 def summarise(counts: Mapping[str, int]) -> str:
@@ -854,6 +1175,8 @@ class Driver:
 
     #: Off unless ``__init__`` turns it on, so a driver built without it still writes rows.
     record_only: bool = False
+    #: Slices of each transform's check, counted once a run for its unscoped chunks.
+    _parts: Optional[Dict[str, int]] = None
 
     def __init__(self, populator, specs, all_specs, effective: date, today: date, *, bodies=None, log=None,
                  record_only: bool = False):
@@ -958,12 +1281,12 @@ class Driver:
         date_ranges: List[Tuple[date, date]] = []
         survey = next_round(self.client, self.build_text, node.target)
         if manual is None:
-            self._survey(node, staleness_sql(node, inputs), survey)
+            self._survey_stale(node, inputs, survey)
             counts = {c: n for c, n in work_counts(self.client, self.build_text, node.target, survey).items() if c}
             if counts.get("orphan"):
                 date_ranges += self._delete_orphans(node, survey, counts["orphan"])
                 survey += 1
-                self._survey(node, staleness_sql(node, inputs, orphans=False), survey)
+                self._survey_stale(node, inputs, survey, orphans=False)
         else:
             start, end, tickers = manual
             where = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
@@ -985,6 +1308,36 @@ class Driver:
             survey_sql(source_sql, self.build_text, node.target, round_, cause),
             settings={**dict(self.settings), **QUERY_SETTINGS},
         )
+
+    def _survey_stale(self, node: Node, inputs, round_: int, *, orphans: bool = True,
+                      tickers: Optional[str] = None) -> None:
+        """Store a node's stale pieces as a survey round, slice by slice (ADR 0141 rule 3).
+
+        A slice cut in two after a memory failure may store a piece again: the row replaces
+        itself. ``tickers`` keeps the check to those tickers (rule 4).
+        """
+        settings = {**dict(self.settings), **QUERY_SETTINGS}
+
+        def run(client, part):
+            sql = staleness_sql(node, inputs, orphans=orphans, part=part, tickers=tickers)
+            client.command(survey_sql(sql, self.build_text, node.target, round_), settings=settings)
+
+        each_slice(self.client, node, inputs, run, self.settings, tickers=tickers)
+
+    def _chunk_check(self, node: Node, inputs, chunk: Chunk, **options) -> List[tuple]:
+        """Every piece of a chunk with its inputs, by the chunk's tickers or in slices (rule 4).
+
+        A scoped chunk reads the state of its own tickers and of the benchmarks only. An
+        unscoped chunk rewrites every ticker of its period, so every ticker is read, in slices.
+        """
+        if chunk.scoped and chunk.work is not None:
+            return query_staleness(self.client, node, inputs, self.settings, parts=1,
+                                   tickers=chunk.work.tickers(), **options)
+        if self._parts is None:
+            self._parts = {}
+        if node.target not in self._parts:
+            self._parts[node.target] = slice_parts(self.client, node, inputs, self.settings)
+        return query_staleness(self.client, node, inputs, self.settings, parts=self._parts[node.target], **options)
 
     def _run_round(self, node: Node, inputs, survey: int, result: NodeResult,
                    ranges: List[Tuple[date, date]]) -> Optional[int]:
@@ -1021,10 +1374,10 @@ class Driver:
         """
         carried = f"input:{node.target}"
         for _ in range(SELF_REACH_ROUNDS):
-            restrict = (f"ticker IN (SELECT ticker FROM lineage_work WHERE "
-                        f"{work_where(self.build_text, node.target, planned)} AND chunk_no > 0)")
+            rebuilt = (f"SELECT ticker FROM lineage_work WHERE "
+                       f"{work_where(self.build_text, node.target, planned)} AND chunk_no > 0")
             survey = planned + 1
-            self._survey(node, staleness_sql(node, inputs, restrict=restrict, orphans=False), survey)
+            self._survey_stale(node, inputs, survey, orphans=False, tickers=rebuilt)
             found = work_counts(self.client, self.build_text, node.target, survey)
             if not found:
                 return
@@ -1045,8 +1398,7 @@ class Driver:
         """One chunk in rule 7's order: inputs, rows, dropped keys, fingerprints, state."""
         # 1. The input fingerprints, read before the computation.
         restrict = chunk_restrict(chunk) if node.ranged else None
-        rows = query_staleness(self.client, node, inputs, self.settings, restrict=restrict,
-                               all_rows=True, orphans=False)
+        rows = self._chunk_check(node, inputs, chunk, restrict=restrict, all_rows=True, orphans=False)
         recorded_inputs = {tuple(row[:3]): dict(row[4]) for row in rows}
         if node.date_pieces:
             # Until the refresh rewrites them, readers of this table's date pieces see them change.
@@ -1115,8 +1467,7 @@ class Driver:
                                        False, chunk_rows(node, written))
             written_pieces = ("SELECT _ticker AS ticker, _period_start AS period_start, "
                               f"_period_end AS period_end FROM ({keys})")
-            for row in query_staleness(self.client, node, inputs, self.settings,
-                                       pieces=written_pieces, all_rows=True):
+            for row in self._chunk_check(node, inputs, chunk, pieces=written_pieces, all_rows=True):
                 recorded_inputs.setdefault(tuple(row[:3]), dict(row[4]))
         # 5. The state rows, in two inserts so that a test can stop between them.
         empty = self._empty_fp()
@@ -1149,8 +1500,7 @@ class Driver:
         restrict = chunk_restrict(written) if node.ranged else None
         current = {
             tuple(row[:3]): dict(row[4])
-            for row in query_staleness(self.client, node, inputs, self.settings, restrict=restrict,
-                                       all_rows=True, orphans=False)
+            for row in self._chunk_check(node, inputs, written, restrict=restrict, all_rows=True, orphans=False)
         }
         again = []
         for row in state:
@@ -1415,15 +1765,15 @@ class Driver:
             fpm._delete_pieces(self.client, node.target, "ticker_period", month_where)
 
     def _rewrite_inputs(self, node: Node) -> None:
-        """Rewrite the recorded inputs of a node's pieces from the merged keys, keeping the rest."""
-        sql = staleness_sql(node, self._inputs(node), all_rows=True, orphans=False)
-        self.client.command(
-            "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, "
-            "code_fp, input_fp, build_id) "
-            f"SELECT {quote_string(node.target)}, {quote_string(node.kind)}, q.ticker, q.period_start, "
-            "q.period_end, r.fp, r.fp_cols, r.code_fp, q.inputs, r.build_id "
-            f"FROM ({sql}) AS q INNER JOIN (SELECT ticker, period_start, period_end, fp, fp_cols, code_fp, "
-            f"input_fp, build_id {_state(node.target, node.kind)}) AS r "
-            "USING (ticker, period_start, period_end) WHERE r.input_fp != q.inputs",
-            settings={**dict(self.settings), **QUERY_SETTINGS},
-        )
+        """Rewrite the recorded inputs of a node's pieces from the merged keys, keeping the rest.
+
+        Slice by slice for a per-ticker node (ADR 0141 rule 3): a slice run again writes the
+        same rows.
+        """
+        inputs = self._inputs(node)
+        settings = {**dict(self.settings), **QUERY_SETTINGS}
+
+        def run(client, part):
+            client.command(rewrite_inputs_sql(node, inputs, part), settings=settings)
+
+        each_slice(self.client, node, inputs, run, self.settings)

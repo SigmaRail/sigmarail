@@ -2,6 +2,7 @@ import { Component, type ReactNode } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { ApiError } from "../api/httpErrors";
 import { PanelState, useSecondsSince } from "./PanelState";
+import { TryAgainButton } from "./TryAgainButton";
 
 /** How often a finished run's report is asked for again while its results are still written. */
 export const REPORT_PREPARE_RETRY_MS = 3_000;
@@ -59,7 +60,7 @@ export function RunReportWaiting({ preparing, onRetry }: { preparing: boolean; o
   );
 }
 
-/** A report that really can't be loaded (#860): why, in plain words, and Retry. */
+/** A report that really can't be loaded (#860): why, in plain words, and Try again. */
 export function RunReportFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const shown = reportNotReady(error)
     ? new Error("The run finished, but its results still weren't saved after about two minutes.")
@@ -73,7 +74,7 @@ export function RunReportFailed({ error, onRetry }: { error: unknown; onRetry: (
 
 /**
  * Keeps one part of a run's report from blanking the page (#860): a part that throws while it
- * draws (a figure the server didn't send, say) shows why and a Retry, and the rest of the report
+ * draws (a figure the server didn't send, say) shows why and Try again, and the rest of the report
  * stays. `whole` is the report itself, which falls back to "The report couldn't be loaded."
  */
 export class ReportPartBoundary extends Component<
@@ -102,9 +103,7 @@ export class ReportPartBoundary extends Component<
     return (
       <div role="alert" data-testid="report-part-failed" className="space-y-2 rounded border border-line bg-surface px-3 py-2 text-[12px] text-ink-muted">
         <p>This part of the report couldn't be shown: {error.message || "it ran into a problem"}.</p>
-        <Button type="button" size="sm" variant="outline" onClick={this.retry}>
-          Retry
-        </Button>
+        <TryAgainButton onClick={this.retry} />
       </div>
     );
   }

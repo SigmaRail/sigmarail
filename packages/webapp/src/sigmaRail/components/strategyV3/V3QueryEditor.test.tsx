@@ -98,7 +98,8 @@ describe("the query editor takes a version 3 query and its counts (#1141)", () =
   test("a failed count says so with retry, and no row shows a number", () => {
     const retry = jest.fn();
     renderEditor({ counts: { ...COUNTS, failed: true, retry } });
-    fireEvent.click(screen.getByRole("button", { name: "Couldn’t count; retry" }));
+    expect(screen.getByTestId("query-funnel-scanned").textContent).toMatch(/^Couldn’t count\. Try again/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("query-condition-counts")).toBeNull();
     expect(screen.queryByTestId("query-limit-counts")).toBeNull();

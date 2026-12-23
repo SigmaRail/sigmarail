@@ -107,7 +107,7 @@ export function StrategyEditorView({
     for (const stage of filterStages) {
       if (hasIncompleteFilter(stage.filters ?? [])) {
         setValidationError(
-          `Stage "${stage.name}" has an incomplete filter: left and right are required.`,
+          `Stage “${stage.name}” has an incomplete filter: left and right are required.`,
         );
         return;
       }

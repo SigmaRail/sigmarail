@@ -63,6 +63,8 @@ export class ConditionCountsRefused extends Error {
   constructor(
     message: string,
     readonly code: string,
+    /** What was wrong with the query, each with its own code. */
+    readonly diagnostics?: unknown,
   ) {
     super(message);
     this.name = "ConditionCountsRefused";
@@ -92,9 +94,9 @@ export async function fetchConditionCounts(
   if (payload?.errors?.length) {
     throw new Error(payload.errors.map((error) => error.message || "The counts request failed").join("; "));
   }
-  const answer = payload?.data?.sigmarailQueryConditionCounts as (ConditionCounts & { error?: string; code?: string }) | undefined;
+  const answer = payload?.data?.sigmarailQueryConditionCounts as (ConditionCounts & { error?: string; code?: string; diagnostics?: unknown }) | undefined;
   if (!answer) throw new Error("The server returned no counts");
-  if (answer.code) throw new ConditionCountsRefused(answer.error || answer.code, answer.code);
+  if (answer.code) throw new ConditionCountsRefused(answer.error || answer.code, answer.code, answer.diagnostics);
   return answer;
 }
 

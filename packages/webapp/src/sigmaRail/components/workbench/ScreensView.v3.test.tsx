@@ -149,7 +149,7 @@ test("Load screen names each unlisted saved screen with why, once, and ? brings 
 
 const conditions = () => [...document.querySelectorAll("[data-condition-path]")].length;
 
-test("a failed page request shows a Retry that asks again (#418)", async () => {
+test("a failed page request shows Try again that asks again (#418)", async () => {
   const timeout = () => new ApiError("Gateway Timeout", 504, null);
   jest.mocked(fetchTemplates).mockClear();
   jest.mocked(fetchSavedScreens).mockClear();
@@ -157,14 +157,14 @@ test("a failed page request shows a Retry that asks again (#418)", async () => {
   jest.mocked(fetchSavedScreens).mockRejectedValueOnce(timeout());
   renderPage();
   const templates = await screen.findByTestId("screens-error-templates");
-  expect(templates).toHaveTextContent(/^Couldn't load the built-in screens\. The server took too long to answer\.Retry$/);
+  expect(templates).toHaveTextContent(/^Couldn't load the built-in screens\. The server took too long to answer\.Try again$/);
   expect(await screen.findByTestId("screens-error-saved")).toHaveTextContent(
-    /^Couldn't load your saved screens\. The server took too long to answer\.Retry$/,
+    /^Couldn't load your saved screens\. The server took too long to answer\.Try again$/,
   );
-  fireEvent.click(within(templates).getByRole("button", { name: "Retry" }));
+  fireEvent.click(within(templates).getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.queryByTestId("screens-error-templates")).toBeNull());
   expect(fetchTemplates).toHaveBeenCalledTimes(2);
-  // The other failure stays until its own Retry.
+  // The other failure stays until its own Try again.
   expect(screen.getByTestId("screens-error-saved")).toBeInTheDocument();
   expect(fetchSavedScreens).toHaveBeenCalledTimes(1);
 });

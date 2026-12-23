@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type Ref } from "react";
 import { paramValues, useConditionCharts } from "./V3ConditionCharts";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -13,6 +13,7 @@ import { SpecInline } from "../../learn/SpecText";
 import { servedLabel } from "../../lib/servedTitle";
 import { FieldHint, fieldTitle, valueMeaning, valueTitle } from "./fieldWords";
 import { exprValue } from "./v3LearnValues";
+import { isLookBack } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "./V3UniverseFunnel";
@@ -57,6 +58,8 @@ export type V3StrategyEditorProps = {
   diagnostics: V3Diagnostic[];
   activeTab: string;
   onTabChange: (tab: string) => void;
+  /** The row of slot tabs, so the page can put the focus on the one on show. */
+  slotTabsRef?: Ref<HTMLDivElement>;
   /** Rule descriptions from validation, keyed `<slot>.rule.<id>`. */
   ruleDescriptions?: V3RuleDescriptions;
   /** Expression descriptions from validation, keyed by editor path (Spec `describe_expressions`). */
@@ -67,6 +70,8 @@ export type V3StrategyEditorProps = {
   universeResults?: ReactNode;
   /** How many times this draft was saved while open. */
   saves?: number;
+  /** Check's answer for this very document has a look-back problem on Universe's query (#1385). */
+  lookBackProblem?: boolean;
 };
 
 /** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
@@ -77,11 +82,13 @@ export function V3StrategyEditor({
   diagnostics,
   activeTab,
   onTabChange,
+  slotTabsRef,
   ruleDescriptions = {},
   expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
   universeResults,
   saves = 0,
+  lookBackProblem = false,
 }: V3StrategyEditorProps) {
   const universeTab = useRef<HTMLButtonElement>(null);
   const view = useRef<V3ExprView | null>(null);
@@ -143,7 +150,7 @@ export function V3StrategyEditor({
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
           part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
       <Learnable topic="glossary:slot" id="pipeline" value={slotCounts(doc)}>
-      <TabsList className="grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1">
+      <TabsList ref={slotTabsRef} className="grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1">
         {TABS.map(([key, label]) => {
           const count = countFor(key);
           return (
@@ -165,7 +172,13 @@ export function V3StrategyEditor({
       <TabsContent value="universe">
         <Card className="space-y-4 p-3.5 shadow-sm">
           {header("universe")}
-          <UniverseQueryEditor doc={doc} onChange={onChange} authoring={authoring} diagnostics={diagnostics} />
+          <UniverseQueryEditor
+            doc={doc}
+            onChange={onChange}
+            authoring={authoring}
+            diagnostics={diagnostics}
+            lookBackProblem={lookBackProblem}
+          />
           {rulesEditor("universe")}
           {universeResults}
         </Card>
@@ -294,14 +307,16 @@ function UniverseQueryEditor({
   onChange,
   authoring,
   diagnostics,
+  lookBackProblem,
 }: {
   doc: V3Document;
   onChange: (doc: V3Document) => void;
   authoring: V3Authoring;
   diagnostics: V3Diagnostic[];
+  lookBackProblem: boolean;
 }) {
   const view = useExprView();
-  const counts = useUniverseQueryCounts();
+  const counts = useUniverseQueryCounts(lookBackProblem);
   const query = doc.universe.query;
   const queryDiagnostics = diagnosticsUnder(diagnostics, "universe.query");
   // Each condition's chart over the page's charts period (#1143): V3StrategyPanel sets it.
@@ -310,10 +325,12 @@ function UniverseQueryEditor({
     query: query ?? null,
     params,
     defs: doc.defs,
-    enabled: Boolean(query && counts) && queryDiagnostics.length === 0,
+    // A look-back problem doesn't always stop the charts, so the server says whether it does (#1385).
+    enabled: Boolean(query && counts) && (queryDiagnostics.length === 0 || queryDiagnostics.some(isLookBack)),
     date: counts?.asOf ?? "",
     onPickDate: (date) => counts?.picker?.pick(date),
     queryPath: QUERY_SECTION,
+    lookBackProblem,
   });
   if (!query) {
     return (

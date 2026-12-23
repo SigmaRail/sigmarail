@@ -6,7 +6,8 @@ import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
 import { UndoLine } from "../ruleFieldPicker/FieldNotice";
-import { columnNameToShow, isLookBack, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
+import { TryAgainButton } from "../TryAgainButton";
+import { columnNameToShow, isLookBack, LOOK_BACK_WAITS, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
@@ -36,6 +37,8 @@ export type QueryCounts = {
   /** The last counts that arrived, or null before any. */
   funnel: Pick<UniverseFunnel, "rows_scanned" | "lines" | "matched"> | null;
   failed: boolean;
+  /** It failed because of the look-back problem Check reports: trying again can't help (#1385). */
+  waitsForLookBack?: boolean;
   /** A count is running. */
   fetching: boolean;
   /**
@@ -237,18 +240,27 @@ function longDay(iso: string): string {
 
 /**
  * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
- * recount runs, or "Couldn't count; retry" on an error. The date is the date picker (#1091).
+ * recount runs, or "Couldn't count. Try again" on an error; a count that waits for a look-back problem
+ * says so, with the charts' period (#1385). The date is the date picker (#1091).
  */
 function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (!counts) return null;
   const { funnel, fetching, whereChanged } = counts;
+  if (counts.failed && counts.waitsForLookBack) {
+    return (
+      <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
+        <span className="text-warn">{LOOK_BACK_WAITS.count}</span>
+        {period ? <> · {period}</> : null}
+      </div>
+    );
+  }
   if (counts.failed) {
     return (
-      <p data-testid="query-funnel-scanned" className="text-[11px] text-warn">
-        <button type="button" data-learn-pass="" className="hover:underline" onClick={counts.retry}>
-          Couldn&rsquo;t count; retry
-        </button>
-      </p>
+      <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
+        <span className="text-warn">Couldn&rsquo;t count.</span>{" "}
+        <TryAgainButton inText data-learn-pass="" className="text-warn underline hover:no-underline" onClick={counts.retry} />
+        {period ? <> · {period}</> : null}
+      </div>
     );
   }
   return (

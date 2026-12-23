@@ -489,7 +489,7 @@ function checkOperandColumns(op: IrOperand, allowedNames: Set<string>): string |
       allowedNames.has(nameLower) ||
       /^(px|rt|st|fd|ow|fa|kb|mx|tf|rv)\.[a-z0-9_]+$/i.test(op.name);
     if (!isKnown) {
-      return `Unknown column "${op.name}"`;
+      return `Unknown column “${op.name}”`;
     }
   }
   if (op.type === "formula" && op.args) {

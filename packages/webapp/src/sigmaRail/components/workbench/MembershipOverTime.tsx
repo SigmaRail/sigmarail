@@ -64,6 +64,8 @@ interface MembershipOverTimeProps {
    */
   window?: { from: string; to: string } | null;
   onWindowChoose?: (window: { from: string; to: string }) => void;
+  /** What to say, with no Try again, for a failure that trying again can't help; null for any other. */
+  waitsFor?: (error: unknown) => string | null;
 }
 
 export function MembershipOverTime({
@@ -84,6 +86,7 @@ export function MembershipOverTime({
   onWindowChange,
   window: pageWindow = null,
   onWindowChoose,
+  waitsFor,
 }: MembershipOverTimeProps) {
   // A caller may not have a strategy's evaluation start; default to the last year so the window
   // is always valid (and cheap — the full history is one click away via `Max`).
@@ -137,6 +140,7 @@ export function MembershipOverTime({
 
   const dates = rangeQuery.data?.dates ?? [];
   const memberCounts = rangeQuery.data?.member_counts ?? [];
+  const waiting = rangeQuery.error ? (waitsFor?.(rangeQuery.error) ?? null) : null;
 
   return (
     <div className="space-y-2">
@@ -190,13 +194,17 @@ export function MembershipOverTime({
         <PanelState
           size="inline"
           testId="membership-error"
-          status={{
-            kind: "failed",
-            what: "the membership history",
-            error: rangeQuery.error,
-            retrying: rangeQuery.isFetching,
-            onRetry: () => void rangeQuery.refetch(),
-          }}
+          status={
+            waiting
+              ? { kind: "refused", message: waiting }
+              : {
+                  kind: "failed",
+                  what: "the membership history",
+                  error: rangeQuery.error,
+                  retrying: rangeQuery.isFetching,
+                  onRetry: () => void rangeQuery.refetch(),
+                }
+          }
         />
       ) : null}
       {asOf && !rangeQuery.data && !rangeQuery.error ? (

@@ -111,7 +111,7 @@ export const WelcomeModal = () => {
             </div>
           </div>
 
-          <DialogHeader className="items-center">
+          <DialogHeader className="items-center pr-0">
             <DialogTitle className="text-2xl font-bold tracking-tight text-foreground text-center">
               <FormattedMessage
                 defaultMessage="Welcome aboard!"

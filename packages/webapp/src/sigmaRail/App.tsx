@@ -38,7 +38,7 @@ import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { isScreenQuery } from "./components/strategyV3/screenDocument";
-import { useUnsavedDraftQuestion } from "./components/strategyV3/useUnsavedDraftQuestion";
+import { useUnsavedDraftQuestion, type DraftAnswer } from "./components/strategyV3/useUnsavedDraftQuestion";
 import { readDraft } from "./components/strategyV3/v3Draft";
 import type { V3Query } from "./components/strategyV3/v3Document";
 import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
@@ -336,7 +336,7 @@ function SigmaRailAppContent() {
     null,
   );
   const [screenHandoff, setScreenHandoff] = useState<ScreenHandoff | null>(null);
-  const { askAboutDraft, draftQuestion } = useUnsavedDraftQuestion();
+  const { beforeReplacing, draftQuestion } = useUnsavedDraftQuestion();
   // A screen sent to Strategies is for that visit only: leaving Strategies drops it (#429).
   const previousTab = useRef<WorkbenchTab | null>(null);
   useEffect(() => {
@@ -509,7 +509,7 @@ function SigmaRailAppContent() {
   // The screen the address named on arrival opens once the saved screens are known.
   useEffect(() => {
     // Held until the saved screens load. If they fail, the address keeps the screen while the
-    // page offers a Retry (#417); choosing another screen lets it go.
+    // page offers Try again (#417); choosing another screen lets it go.
     if (!pendingScreenId || !savedScreensQuery.data) return;
     const found = savedScreensQuery.data.screens.find((s) => String(s.id) === pendingScreenId);
     // A tree the address carries alongside stays the screen; the saved one is its origin (#417).
@@ -665,7 +665,7 @@ function SigmaRailAppContent() {
     setGridVisibleCount(RESULTS_GRID_CHUNK);
   }, [asOf, preset, templateId, savedScreenId, source, debouncedSpecKey]);
 
-  // What the screener couldn't load, said plainly, with a Retry and a way to close it (issue #470).
+  // What the screener couldn't load, said plainly, with Try again and a way to close it (issue #470).
   const bootFailures = [
     { what: "screen presets", query: presetsQuery },
     { what: "trading dates", query: rangeQuery },
@@ -808,7 +808,7 @@ function SigmaRailAppContent() {
 
   const handleDeleteSaved = async (screen: SavedScreen) => {
     if (
-      !window.confirm(`Delete saved screen "${screen.name}"? This cannot be undone.`)
+      !window.confirm(`Delete saved screen “${screen.name}”? This cannot be undone.`)
     ) {
       return;
     }
@@ -982,6 +982,24 @@ function SigmaRailAppContent() {
       return;
     }
     navigate(withLocalePath(generateLocalePath, TAB_PATHS[next]));
+  };
+
+  /**
+   * A screen becomes the Universe of a strategy draft: from Screens, or chosen on "How do you want
+   * to begin?" (#431). That page knows a draft the browser couldn't store, so it asks and gives
+   * the answer as `answered`; nothing asks twice.
+   */
+  const sendToStrategy = (query: V3Query, name: string, answered?: DraftAnswer) => {
+    // The screen's query goes unchanged into the draft's Universe (ADR 0113 rule 3, #1015).
+    const screenName = name || "Screen";
+    const send = (draft?: ScreenHandoff["draft"]) => {
+      setScreenHandoff({ id: Date.now(), query, name: screenName, draft });
+      handleTabChange("compose");
+    };
+    // Asked here, before the page changes, so keeping the draft stays on the screen (#1359).
+    const go = (answer: DraftAnswer) => send(answer === "none" ? undefined : answer);
+    if (answered) go(answered);
+    else beforeReplacing(readDraft(null), { from: "screen", screenName }, go);
   };
 
   // Keep StudioAgentBridge state in sync with active React state
@@ -1195,23 +1213,7 @@ function SigmaRailAppContent() {
             setScreenEdited(Boolean(query));
           }}
           onAsOfChange={(date) => setAsOf(date ?? defaultAsOf ?? "")}
-          onSendToStrategy={(query, name) => {
-            // The screen's query goes unchanged into the draft's Universe (ADR 0113 rule 3, #1015).
-            const screenName = name || "Screen";
-            const send = (draft?: ScreenHandoff["draft"]) => {
-              setScreenHandoff({ id: Date.now(), query, name: screenName, draft });
-              handleTabChange("compose");
-            };
-            // Asked here, before the page changes, so keeping the draft stays on the screen (#1359).
-            const unsaved = readDraft(null);
-            if (!unsaved) send();
-            else
-              askAboutDraft({
-                question: { from: "screen", screenName, draftName: unsaved.doc.name },
-                onUseScreen: () => send("use"),
-                onDiscard: () => send("discard"),
-              });
-          }}
+          onSendToStrategy={sendToStrategy}
         />
       ) : activeTab === "charts" ? (
         <StockPage
@@ -1250,6 +1252,7 @@ function SigmaRailAppContent() {
           routeStrategyIrId={routeStrategyIrId}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={() => setScreenHandoff(null)}
+          onStartFromScreen={sendToStrategy}
         />
       )}
       </Suspense>

@@ -12,6 +12,7 @@ import {
 import { runTimeLabel } from "../lib/runListWords";
 import { versionName } from "../lib/versionWords";
 import { useIsWorkspaceOwner } from "../lib/workspaceOwner";
+import { TryAgainButton } from "./TryAgainButton";
 
 const OVERRIDE_ASK =
   "Override the Validator's rejection of this version? Paper can then start on it, once Risk's sign-off on it stands, although the Validator rejected it. The override is recorded with your reason and stays on the record.";
@@ -246,9 +247,7 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
           </span>
         </p>
         {query.isError ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>
-            Try again
-          </Button>
+          <TryAgainButton variant="ghost" onClick={() => void query.refetch()} retrying={query.isFetching} />
         ) : entries.length ? (
           <Button type="button" variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setOpen(!expanded)}>
             {expanded ? "Hide records" : `Show records (${entries.length})`}
