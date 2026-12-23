@@ -1134,7 +1134,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/13-schema-mrt.sql",
-      "sql_sha256": "af076da7127b3f1672f779fafbd00af0cc705ae188692458a118f1f4d3a7f1a9",
+      "sql_sha256": "78bed753eec8514a05fadf38336c91649291dfafc48fd71ae831e291ef13bdfa",
       "target": "mrt",
       "view": "xform_mrt"
     },
@@ -1289,7 +1289,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/174-schema-art.sql",
-      "sql_sha256": "7cbc9989e64300ca7b7587ed12a12bb475477f771d3f1c13fb64a8e44f643f53",
+      "sql_sha256": "95759f261b2a41afca07174169db475bf0ccc6af1e3dbbec8063a774b87438cc",
       "target": "art",
       "view": "xform_art"
     },
