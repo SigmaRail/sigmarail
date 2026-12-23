@@ -14,6 +14,7 @@ from sigmarail_spec.authoring_v3 import authoring_fields, v3_authoring
 from sigmarail_spec.document import GROUP_FIELD_TEXT, MARKET_FIELDS, REGIME_FIELDS, STATE_FIELDS
 from sigmarail_spec.lang import FieldSpec
 from sigmarail_spec.lang.schema import UNITS
+from sigmarail_spec.lang.screener import screener_text
 from sigmarail_spec.rules import ACTION_TYPES, NAMESPACE_TEXT, SLOT_RULES
 
 #: Units each language type may carry (ADR 0082 rule 1).
@@ -176,3 +177,14 @@ def test_served_text_names_no_issue_numbers():
 
     served = json.dumps(v3_authoring()) + json.dumps(entries())
     assert not re.findall(r"#\d+", served)
+
+
+def test_a_dividend_per_share_field_is_in_dollars_and_is_not_converted():
+    # The source gives dividends per share in US dollars, so dividing by the rate converts it twice (#1428).
+    text = {column: screener_text()[column] for column in ("ary_dps", "mry_dps")}
+    assert {column: unit for column, (_, unit, _) in text.items()} == {"ary_dps": "dollars", "mry_dps": "dollars"}
+    for column, (title, _, meaning) in text.items():
+        assert title.endswith("(US dollars per share)"), column
+        assert "It is already in US dollars" in meaning, column
+        assert "don't divide it by the exchange rate field" in meaning, column
+        assert "or divide by" not in meaning, column
