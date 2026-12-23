@@ -5,6 +5,9 @@ from __future__ import annotations
 from .accounting import reconcile_accounting
 from ..artifact_codec import ArtifactCodecError, decode as decode_artifact, loads as load_artifact
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
+from .benchmark_statistics import (
+    DEFINITIONS as BENCHMARK_STATISTIC_DEFINITIONS, reason_text, run_benchmark_statistics,
+)
 from .artifact_redaction import safe_artifact_output, sanitize_artifact, sanitize_json_text
 from .report_cache import cached
 
@@ -1144,6 +1147,9 @@ RATE_DEFINITIONS: dict[str, str] = {
         "loss. Open trades are not counted."),
     "trades_by_setup.by_entry_setup[].win_rate": (
         "As the win rate by setup, grouped by the setup that opened the trade."),
+    "metrics.alpha": BENCHMARK_STATISTIC_DEFINITIONS["alpha"],
+    "metrics.beta": BENCHMARK_STATISTIC_DEFINITIONS["beta"],
+    "metrics.information_ratio": BENCHMARK_STATISTIC_DEFINITIONS["information_ratio"],
     "metrics.total_return": (
         "The portfolio's return over the run, after fees, as a fraction (0.12 = 12%): ending equity "
         "in dollars over starting equity, minus 1 (ADR 0089)."),
@@ -1646,8 +1652,9 @@ def _build_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
     derived = closed_trade_metrics(evidence)
     accounting_ledger, order_events = _read_accounting_artifacts(client, run_id, artifact_types)
     v3_sessions = _read_v3_sessions(client, run_id, artifact_types)
+    benchmark_index: list[tuple[Any, float]] = []
     if v3_sessions is not None:
-        benchmark = v3_benchmark_metrics(client, v3_sessions, run.get("total_return"))
+        benchmark, benchmark_index = _v3_benchmark(client, v3_sessions, run.get("total_return"))
     else:
         benchmark = benchmark_metrics(
             evidence,
@@ -1655,6 +1662,17 @@ def _build_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             run.get("period_end"),
             run.get("total_return"),
         )
+    # #1379: alpha, beta and information ratio come from the run's daily returns and the benchmark
+    # captured with it, by the calculation Studio's benchmark panel reads. LEAN's own are not used.
+    try:
+        equity_points = evidence["charts"]["Strategy Equity"]["series"]["Equity"]["values"]
+    except (KeyError, TypeError):
+        equity_points = []
+    statistics = run_benchmark_statistics(
+        equity_points if isinstance(equity_points, list) else [],
+        {day.isoformat(): level for day, level in benchmark_index},
+        benchmark_return_known=benchmark["status"] == "available",
+    )
     if accounting_ledger is None:
         accounting_ledger = _v3_accounting_ledger(v3_sessions)
     try:
@@ -1682,9 +1700,9 @@ def _build_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
         "benchmark_return": benchmark["benchmark_return"],
         "relative_return": benchmark["relative_return"],
         "spy_return": (benchmark["benchmark_return"] if benchmark["ticker"] == "SPY" else None),
-        "alpha": run.get("alpha") if benchmark["status"] == "available" else None,
-        "beta": run.get("beta") if benchmark["status"] == "available" else None,
-        "information_ratio": run.get("information_ratio") if benchmark["status"] == "available" else None,
+        "alpha": statistics["alpha"],
+        "beta": statistics["beta"],
+        "information_ratio": statistics["information_ratio"],
     }
     costs = _run_costs(accounting_ledger)
     totals = v3_cost_totals(v3_sessions)
@@ -1736,6 +1754,9 @@ def _build_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             "benchmark": benchmark,
             "relative_return": {"definition": "same-period arithmetic excess return: portfolio total return minus benchmark total return",
                                 "status": benchmark["status"]},
+            # Every value of the one calculation; "unknown" says why a value is null.
+            "benchmark_statistics": {**statistics, "unknown": reason_text(statistics),
+                                     "definitions": BENCHMARK_STATISTIC_DEFINITIONS},
         },
         "summary_statistics_keys": sorted(summary_stats.keys()) if summary_stats else [],
         "highlights": _metric_highlights(run, summary_stats),

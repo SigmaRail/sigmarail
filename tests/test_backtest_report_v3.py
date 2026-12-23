@@ -74,6 +74,67 @@ BENCHMARK_CLOSES = {"2025-05-29": 99.0, "2025-05-30": 100.0, "2025-06-02": 101.0
 TOTAL_RETURN = 0.031
 
 
+def _benchmark_statistics_client(days, equity, closes):
+    """A run with a Strategy Equity chart (points at 21:00 UTC) and a captured SPY with no actions."""
+    from datetime import datetime, timezone
+
+    stamp = lambda day: int(datetime.fromisoformat(f"{day}T21:00:00").replace(tzinfo=timezone.utc).timestamp())  # noqa: E731
+    chart = {"charts": {"Strategy Equity": {"series": {"Equity": {"values": [
+        [stamp(day), value] for day, value in zip(days, equity)]}}}}}
+    captured = {"symbol": "SPY", "price_basis": "raw", "corporate_actions": [],
+                "closes": [{"session": day, "close": close} for day, close in zip(days, closes)]}
+    sessions = [{**SESSIONS[0], "session": day, "equity": value} for day, value in zip(days, equity)]
+    return _Client({"v3_sessions": json.dumps({**V3_SESSIONS, "sessions": sessions, "benchmark": captured}),
+                    "backtest_results": json.dumps(chart)}, benchmark_closes={})
+
+
+def test_report_alpha_beta_and_information_ratio_come_from_the_run_and_its_benchmark():
+    """#1379: the report returned null for all three on every run. Daily returns here are
+    +10%, -10%, +10% for the portfolio and +5%, -5%, +5% for the benchmark."""
+    import math
+
+    client = _benchmark_statistics_client(
+        ["2025-06-02", "2025-06-03", "2025-06-04", "2025-06-05"],
+        [100000.0, 110000.0, 99000.0, 108900.0], [100.0, 105.0, 99.75, 104.7375])
+
+    report = get_backtest_report(client, RUN_ID)
+
+    metrics, statistics = report["metrics"], report["metric_metadata"]["benchmark_statistics"]
+    assert metrics["beta"] == pytest.approx(2.0)
+    # Mean daily difference 0.05 / 3 times 252 is 4.2; its sample deviation times sqrt(252) is sqrt(0.84).
+    assert metrics["information_ratio"] == pytest.approx(math.sqrt(21))
+    assert statistics["annualized_excess_return"] == pytest.approx(4.2)
+    assert statistics["tracking_error"] == pytest.approx(math.sqrt(0.84))
+    assert statistics["sessions"] == 4
+    # No risk-free rate series is held: alpha is unknown and says so; it is not the 4.2 above.
+    assert metrics["alpha"] is None
+    assert statistics["reasons"] == {"alpha": "no_risk_free_rate"}
+    assert statistics["unknown"] == {
+        "alpha": "SigmaRail holds no risk-free rate series, so alpha can't be calculated."}
+    assert report["rate_definitions"]["metrics.beta"].startswith("How much the portfolio's daily return moved")
+    assert report["rate_definitions"]["metrics.alpha"] == statistics["definitions"]["alpha"]
+
+
+def test_report_statistics_are_unknown_with_a_reason_when_they_cannot_be_calculated(client):
+    # Two matching sessions: one daily return, too few for a variance.
+    short = _benchmark_statistics_client(["2025-06-02", "2025-06-03"], [100000.0, 110000.0], [100.0, 105.0])
+    report = get_backtest_report(short, RUN_ID)
+    assert report["metrics"]["benchmark_return"] == pytest.approx(0.05)
+    for name in ("alpha", "beta", "information_ratio"):
+        assert report["metrics"][name] is None
+        assert report["metric_metadata"]["benchmark_statistics"]["reasons"][name] == "too_few_sessions"
+
+    # The standing fixture: no captured benchmark and no daily equity chart.
+    report = get_backtest_report(client, RUN_ID)
+    statistics = report["metric_metadata"]["benchmark_statistics"]
+    assert report["metrics"]["benchmark_return"] is not None
+    assert (report["metrics"]["alpha"], report["metrics"]["beta"], report["metrics"]["information_ratio"]) == (
+        None, None, None)
+    assert statistics["reasons"]["beta"] == "no_benchmark_series"
+    assert statistics["unknown"]["beta"] == (
+        "The run did not capture its benchmark's daily values, so there are no daily returns to compare.")
+
+
 class _Rows:
     def __init__(self, columns, rows):
         self.column_names = columns
