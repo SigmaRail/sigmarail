@@ -1,17 +1,21 @@
 /**
  * #1385 item 1: while Check reports a screen that looks back over past sessions, each part of
  * Universe whose own request was refused for that says so, with no control. Every other failure
- * keeps Try again. The page is real; only the network is mocked.
+ * keeps Try again. While Check hasn't answered for a refused query the place is loading, and an
+ * empty sort key stops each request before it is sent (#1402 decisions 1 and 5, #1409).
+ * The page is real; only the network is mocked.
  */
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
 import { setActiveTenantId } from "../../lib/tenantRequest";
+import { InlineScreenerPanel, MEMBERSHIP_STORAGE_KEY } from "../workbench/InlineScreenerPanel";
 import { V3StrategyPanel } from "./V3StrategyPanel";
-import type { V3Document } from "./v3Document";
+import type { V3Document, V3Query } from "./v3Document";
 
 jest.mock("../../api/authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
 // lightweight-charts needs a canvas.
@@ -32,11 +36,18 @@ const PLACES = Object.keys(SENTENCES) as Place[];
 
 /** `refused`: the query doesn't compile. `invalid`: refused for another reason. `timeout`: a gateway's 504. */
 type Answer = "refused" | "invalid" | "timeout" | "loaded";
-type Check = "look-back" | "look-back and another" | "clean" | "failed" | Promise<unknown>;
+type Check = "look-back" | "look-back and another" | "another" | "clean" | "failed" | "empty sort key" | Promise<unknown>;
 
 const SESSION = "2026-12-10";
 const json = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body), headers: new Headers() }) as Response;
+/** What the server has answered, so a test can say "nothing appears" once every answer is in, with no wait. */
+type Asked = Place | "check";
+const answered = new Set<Asked>();
+const answer = (who: Asked, response: Response) => {
+  answered.add(who);
+  return response;
+};
 const never = () => new Promise<Response>(() => undefined);
 
 const REFUSAL = "A look-back screen reads the screener only.";
@@ -70,6 +81,12 @@ LOADED.membership = LOADED.charts = {
 };
 
 const LOOK_BACK_IN_FILTER = "universe.query.where";
+const EMPTY_KEY = "This sort key is empty. Choose a field or a formula, or remove it.";
+const EMPTY_KEY_SENTENCES: Record<Exclude<Place, "count">, string> = {
+  membership: "This chart can't load until the empty sort key is filled in or removed.",
+  rows: "These rows can't load until the empty sort key is filled in or removed.",
+  charts: "These charts can't load until the empty sort key is filled in or removed.",
+};
 
 function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: string) {
   const graphql = (field: string, place: Place) => {
@@ -78,6 +95,7 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
     if (answer === "loaded") return json({ data: { [field]: LOADED[place] } });
     return json({ data: { [field]: { error: REFUSAL, code: "invalid_universe_query", diagnostics: diagnosticsFor(answer) } } });
   };
+  const graphqlAnswer = (field: string, place: Place) => answer(place, graphql(field, place));
   const lookBack = {
     valid: false,
     diagnostics: [{ code: "unsupported_look_back", path, message: "Debt to equity can't be read here.", rule_id: null }],
@@ -85,31 +103,41 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
   jest.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.includes("/validate")) {
-      if (check === "failed") return json(null, 504);
-      if (check === "clean") return json({ valid: true, diagnostics: [] });
+      if (check === "empty sort key") {
+        const { document } = JSON.parse(String(init?.body)) as { document: V3Document };
+        const at = document.universe.query!.order_by.findIndex((key) => key.expr === null);
+        const empty = { code: "schema", path: `universe.query.order_by[${at}].expr`, message: EMPTY_KEY, rule_id: null };
+        return answer("check", json(at < 0 ? { valid: true, diagnostics: [] } : { valid: false, diagnostics: [empty] }));
+      }
+      if (check === "failed") return answer("check", json(null, 504));
+      if (check === "clean") return answer("check", json({ valid: true, diagnostics: [] }));
+      const another = { code: "unknown_field", path: "universe.query.where", message: "There is no such field.", rule_id: null };
+      if (check === "another") return answer("check", json({ valid: false, diagnostics: [another] }));
       if (check === "look-back and another") {
-        const another = { code: "unknown_field", path: "universe.query.where", message: "There is no such field.", rule_id: null };
-        return json({ valid: false, diagnostics: [another, ...lookBack.diagnostics] });
+        return answer("check", json({ valid: false, diagnostics: [another, ...lookBack.diagnostics] }));
       }
       if (check !== "look-back") await check;
-      return json(lookBack);
+      return answer("check", json(lookBack));
     }
     if (url.includes("/universe/members")) {
-      const answer = answers.rows ?? "refused";
-      if (answer === "timeout") return json(null, 504);
-      return answer === "loaded" ? json(LOADED.rows) : json({ detail: REFUSAL, diagnostics: diagnosticsFor(answer) }, 400);
+      const rows = answers.rows ?? "refused";
+      if (rows === "timeout") return answer("rows", json(null, 504));
+      return answer("rows", rows === "loaded" ? json(LOADED.rows) : json({ detail: REFUSAL, diagnostics: diagnosticsFor(rows) }, 400));
     }
     if (url.includes("/authoring")) return json(authoring);
-    if (url.includes("/as-of-range")) return json({ dates: [SESSION, "2026-12-09"] });
+    if (url.includes("/as-of-range")) {
+      await datesAfter;
+      return json({ dates: [SESSION, "2026-12-09"] });
+    }
     if (url.includes("/backtests/runs?")) return json({ runs: [] });
     if (url.includes("/backtests/specs/strat-1")) {
       return json({ ir_id: "strat-1", title: leaders.name, schema_status: "v3", spec: leaders, ir_content_hash: "h1" });
     }
     if (url.includes("/graphql")) {
       const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { groupBy?: string | null } };
-      if (query.includes("PreviewSigmaRailScreen")) return graphql("sigmarailScreenPreview", "count");
+      if (query.includes("PreviewSigmaRailScreen")) return graphqlAnswer("sigmarailScreenPreview", "count");
       if (query.includes("GetSigmaRailQueryConditionCounts")) {
-        return graphql("sigmarailQueryConditionCounts", variables.groupBy ? "membership" : "charts");
+        return graphqlAnswer("sigmarailQueryConditionCounts", variables.groupBy ? "membership" : "charts");
       }
       if (query.includes("PreviewSigmaRailUniverseAfterRules")) {
         return json({ data: { sigmarailUniverseAfterRules: { refused: { code: "once_rule", reason: "Run a backtest.", problems: [] } } } });
@@ -117,6 +145,44 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
     }
     return never();
   });
+}
+
+/** The market dates wait for this, so a test can have Check answer before any place may ask. */
+let datesAfter: Promise<unknown> | null = null;
+
+/** The same query as a screen: it names no parameter or definition. */
+const SCREEN = { ...leaders.universe.query!, where: { type: "all", items: [leaders.universe.query!.where!.items[1]!] } } as V3Query;
+
+function Screener() {
+  const [query, setQuery] = useState(SCREEN);
+  return (
+    <InlineScreenerPanel
+      query={query}
+      loaded
+      onQueryChange={setQuery}
+      asOf={null}
+      onAsOfChange={() => undefined}
+      presets={[]}
+      savedScreens={[]}
+      onSelectPreset={() => undefined}
+      onSelectSaved={() => undefined}
+      screenName="Leaders"
+      screenKind="Saved screen"
+    />
+  );
+}
+
+/** The Screener on the same server, with Membership over time open. */
+function openScreener(answers: Partial<Record<Place, Answer>>, check: Check = "look-back") {
+  window.localStorage.setItem(MEMBERSHIP_STORAGE_KEY, "open");
+  serve(answers, check, LOOK_BACK_IN_FILTER);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <Screener />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
 function open(answers: Partial<Record<Place, Answer>>, check: Check = "look-back", path = LOOK_BACK_IN_FILTER) {
@@ -161,12 +227,32 @@ const offersRetry = (place: Place) =>
   }, WAIT);
 const tableLine = () => screen.getByTestId("v3-universe-funnel-line").textContent;
 const noSentence = (place: Place) => expect(document.body.textContent).not.toContain(SENTENCES[place]);
-const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 1_200)));
+/** Every one of these has its answer and the page has drawn it: what isn't on screen now won't come. */
+const settle = async (...asked: Asked[]) => {
+  await waitFor(() => expect(asked.filter((who) => !answered.has(who))).toEqual([]), WAIT);
+  await act(async () => undefined);
+};
+const EVERY: Asked[] = [...PLACES, "check"];
+/** A place that is loading: its loading words, no sentence, no control and none of the server's own words. */
+const LOADING: Record<Exclude<Place, "charts">, { testId: string; text: string }> = {
+  count: { testId: "query-funnel-scanned", text: "Counting…" },
+  membership: { testId: "membership-loading", text: "Loading the membership history…" },
+  rows: { testId: "v3-universe-rows-state", text: "Loading the query's rows…" },
+};
+const loads = (place: Exclude<Place, "charts">) =>
+  waitFor(() => {
+    const shown = screen.getByTestId(LOADING[place].testId);
+    expect(shown.textContent).toContain(LOADING[place].text);
+    expect(within(shown).queryByRole("button", { name: "Try again" })).toBeNull();
+  }, WAIT);
+const noRawText = () => expect(document.body.textContent).not.toContain(REFUSAL);
 
 beforeEach(() => {
   window.localStorage.clear();
   setActiveTenantId("tenant-1");
   jest.mocked(authenticatedFetch).mockReset();
+  answered.clear();
+  datesAfter = null;
 });
 afterEach(() => setActiveTenantId(null));
 
@@ -205,7 +291,7 @@ describe("the problem without the refusal", () => {
   test("a query refused for another reason keeps Try again", async () => {
     open({ count: "invalid", membership: "invalid", rows: "invalid", charts: "invalid" });
     for (const place of ["count", "membership", "rows"] as const) await offersRetry(place);
-    await settle();
+    await settle(...EVERY);
     PLACES.forEach(noSentence);
   });
 
@@ -213,7 +299,7 @@ describe("the problem without the refusal", () => {
     open({ count: "loaded", membership: "loaded", rows: "loaded", charts: "loaded" });
     await waitFor(() => expect(screen.getByTestId("query-funnel-scanned").textContent).toContain("5,210 scanned"), WAIT);
     await waitFor(() => expect(within(screen.getByTestId("v3-universe-rows")).getByText("AAA")).toBeTruthy(), WAIT);
-    await settle();
+    await settle(...EVERY);
     expect(screen.queryByTestId("membership-error")).toBeNull();
     expect(screen.queryByTestId("condition-charts-message")).toBeNull();
     PLACES.forEach(noSentence);
@@ -224,7 +310,7 @@ describe("the refusal without the problem", () => {
   test("the result table's line: Check reports no look-back, so it keeps its own words", async () => {
     open({}, "clean");
     await offersRetry("count");
-    await settle();
+    await settle(...EVERY);
     expect(tableLine()).toBe("Couldn't count the funnel.");
   });
 
@@ -233,29 +319,31 @@ describe("the refusal without the problem", () => {
     open(place === "charts" ? { count: "loaded" } : {}, "clean");
     if (place === "charts") {
       await waitFor(() => expect(screen.getByTestId("condition-charts-period-button")).toBeTruthy(), WAIT);
-      await settle();
+      await settle(...EVERY);
       expect(screen.queryByTestId("condition-charts-message")).toBeNull();
     } else {
       await offersRetry(place);
-      await settle();
+      await settle(...EVERY);
     }
     noSentence(place);
   });
 
   test("while Check runs nothing is claimed; its answer brings the sentences", async () => {
-    let answer: (value?: unknown) => void = () => undefined;
-    open({}, new Promise((resolve) => (answer = resolve)));
-    for (const place of ["count", "membership", "rows"] as const) await offersRetry(place);
-    await settle();
+    let checkAnswers: (value?: unknown) => void = () => undefined;
+    open({}, new Promise((resolve) => (checkAnswers = resolve)));
+    // Refused, and Check hasn't said why yet: each place is still loading (#1402 decision 1).
+    await settle(...PLACES);
+    for (const place of ["count", "membership", "rows"] as const) await loads(place);
     PLACES.forEach(noSentence);
-    await act(async () => answer());
+    noRawText();
+    await act(async () => checkAnswers());
     for (const place of PLACES) await says(place);
   });
 
   test("when Check failed, each keeps Try again", async () => {
     open({}, "failed");
     for (const place of ["count", "membership", "rows"] as const) await offersRetry(place);
-    await settle();
+    await settle(...EVERY);
     PLACES.forEach(noSentence);
   });
 
@@ -264,8 +352,10 @@ describe("the refusal without the problem", () => {
     for (const place of PLACES) await says(place);
     serve({}, new Promise(() => undefined), LOOK_BACK_IN_FILTER);
     fireEvent.change(screen.getByRole("textbox", { name: "Name of this strategy" }), { target: { value: "Renamed" } });
-    for (const place of ["count", "membership", "rows"] as const) await offersRetry(place);
+    // Check is asked again and hasn't answered: loading, not a sentence it no longer stands behind (#1402 decision 1).
+    for (const place of ["count", "membership", "rows"] as const) await loads(place);
     PLACES.forEach(noSentence);
+    noRawText();
   });
 });
 
@@ -274,6 +364,107 @@ test("a look-back in a returned column: the rows wait for it, and a count that t
   open({ count: "timeout", membership: "loaded", charts: "loaded" }, "look-back", `universe.query.fields.${column}`);
   await says("rows");
   await offersRetry("count");
-  await settle();
+  await settle(...EVERY);
   for (const place of ["count", "membership", "charts"] as const) noSentence(place);
+});
+
+const ALL_LOADED = { count: "loaded", membership: "loaded", rows: "loaded", charts: "loaded" } as const;
+
+/** Adds an empty sort key on the open page, reads every place, then removes the key. */
+async function emptySortKey() {
+  const rows = () => within(screen.getByTestId("v3-universe-rows")).getByText("AAA");
+  await waitFor(() => expect(placeOf("count").textContent).toContain("5,210 scanned"), WAIT);
+  await waitFor(() => expect(rows()).toBeTruthy(), WAIT);
+  await settle(...EVERY);
+
+  answered.clear();
+  fireEvent.click(screen.getByRole("button", { name: "Edit sort order" }));
+  fireEvent.click(screen.getByText("+ add sort key"));
+  // At once, before Check answers: each place that would ask says why it can't, with no control.
+  for (const place of ["membership", "rows", "charts"] as const) {
+    expect(placeOf(place).textContent!.replace(/^ · /, "").trim()).toBe(EMPTY_KEY_SENTENCES[place]);
+    expect(within(placeOf(place)).queryByRole("button")).toBeNull();
+  }
+  // The count was made for this filter and limit, so it stays.
+  expect(placeOf("count").textContent).toContain("5,210 scanned");
+  expect(document.body.textContent).not.toContain("The count can't run");
+
+  // Check's answer puts the served message under Sort by, and nowhere in the list below Keep.
+  const sortBy = screen.getByTestId("query-sort-row").parentElement!;
+  await waitFor(() => expect(within(sortBy).getByText(EMPTY_KEY)).toBeTruthy(), WAIT);
+  const shown = [...document.querySelectorAll("[data-diagnostic-path^='universe.query.order_by']")];
+  expect(shown.map((problem) => sortBy.contains(problem))).toEqual([true]);
+  expect(within(screen.getByTestId("query-keep-row").parentElement!).queryByText(EMPTY_KEY)).toBeNull();
+  // Nothing but Check was asked about the query with the empty key.
+  expect([...answered]).toEqual(["check"]);
+
+  answered.clear();
+  const removes = screen.getAllByRole("button", { name: "Remove sort key" });
+  fireEvent.click(removes[removes.length - 1]!);
+  // Gone at once, without waiting for Check.
+  expect(within(sortBy).queryByText(EMPTY_KEY)).toBeNull();
+  for (const sentence of Object.values(EMPTY_KEY_SENTENCES)) expect(document.body.textContent).not.toContain(sentence);
+  await waitFor(() => expect(rows()).toBeTruthy(), WAIT);
+  expect(screen.queryByTestId("membership-error")).toBeNull();
+  expect(screen.queryByTestId("condition-charts-message")).toBeNull();
+}
+
+test("an empty sort key: its message under Sort by, each place's sentence, no request, and all back once it is removed", async () => {
+  open(ALL_LOADED, "empty sort key");
+  await emptySortKey();
+});
+
+describe("the Screener follows the same rule (#1402 decision 2)", () => {
+  const asked = (part: string) => jest.mocked(authenticatedFetch).mock.calls.filter(([url]) => String(url).includes(part)).length;
+
+  test("a look-back problem that every request was refused for: each place says its sentence, with no control", async () => {
+    openScreener({});
+    for (const place of PLACES) await says(place);
+    expect(tableLine()).toBe(SENTENCES.count);
+  });
+
+  test("until Check answers, a refused place is loading; then it says its sentence", async () => {
+    let release!: () => void;
+    openScreener({}, new Promise<void>((resolve) => (release = resolve)));
+    for (const place of ["count", "membership", "rows"] as const) await loads(place);
+    await settle(...PLACES);
+    PLACES.forEach(noSentence);
+    noRawText();
+    release();
+    for (const place of PLACES) await says(place);
+  });
+
+  test("Check reports no look-back problem: a refused place keeps Try again", async () => {
+    openScreener({}, "clean");
+    for (const place of ["count", "membership", "rows"] as const) await offersRetry(place);
+    await settle(...EVERY);
+    PLACES.forEach(noSentence);
+  });
+
+  test("the server doesn't answer: each place keeps Try again, and pressing it asks again", async () => {
+    openScreener({ count: "timeout", membership: "timeout", rows: "timeout", charts: "timeout" }, "failed");
+    for (const place of PLACES) await offersRetry(place);
+    PLACES.forEach(noSentence);
+    expect(asked("/universe/members")).toBe(1);
+    fireEvent.click(within(placeOf("rows")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(asked("/universe/members")).toBe(2), WAIT);
+    await offersRetry("rows");
+  });
+
+  test("a problem other than look-back: the charts send no request", async () => {
+    let release!: () => void;
+    datesAfter = new Promise<void>((resolve) => (release = resolve));
+    openScreener(ALL_LOADED, "another");
+    // Check has answered before the market dates let any place ask.
+    await settle("check");
+    release();
+    await settle("count", "membership", "rows");
+    expect(answered.has("charts")).toBe(false);
+    expect(screen.queryByTestId("condition-charts-message")).toBeNull();
+  });
+
+  test("an empty sort key: its message under Sort by, each place's sentence, no request, and all back once it is removed", async () => {
+    openScreener(ALL_LOADED, "empty sort key");
+    await emptySortKey();
+  });
 });
