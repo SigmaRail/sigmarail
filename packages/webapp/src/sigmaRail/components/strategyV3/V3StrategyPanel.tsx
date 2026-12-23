@@ -43,8 +43,9 @@ import { VersionRecords } from "../VersionRecords";
 import { V3NameInput } from "./V3NameInput";
 import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
 import { focusHome } from "./focusReturn";
-import { isLookBack } from "./LookBackProblems";
+import { isLookBack, type QueryCheck } from "./LookBackProblems";
 import { V3UniverseResults } from "./V3UniverseResults";
+import { resultsKey } from "./V3UniverseFunnel";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { useUnsavedDraftQuestion } from "./useUnsavedDraftQuestion";
 import { problemCount,
@@ -1089,9 +1090,12 @@ export function V3StrategyPanel({
 
   // Whether the problems shown were found in the document now open (#852).
   const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
-  // Only Check's answer for this very document explains a refused request (#1385).
-  const lookBackProblem =
-    checkedIsCurrent && !validating && !validateError && diagnosticsUnder(shownDiagnostics, "universe.query").some(isLookBack);
+  // Only Check's answer for this very query, with its parameters and definitions, explains a refused
+  // request (#1385, #1409). An edit elsewhere (the name) leaves that answer standing; after an edit
+  // to them, Check hasn't answered while it runs, and a Check that failed reports nothing.
+  const queryChecked = Boolean(savedDoc && describedDoc && resultsKey(describedDoc) === resultsKey(savedDoc));
+  let queryCheck: QueryCheck = validating ? "pending" : "none";
+  if (queryChecked) queryCheck = diagnosticsUnder(shownDiagnostics, "universe.query").some(isLookBack) ? "look-back" : "none";
   // Served groups count once: a blank strategy's five missing limits are one thing to do (#863).
   const problems = diagnostics ? problemCount(diagnostics, authoringQuery.data?.problem_groups) : 0;
   const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && checkedIsCurrent && !validating && !validateError && problems === 0);
@@ -1520,7 +1524,7 @@ export function V3StrategyPanel({
             onChange={setDoc}
             authoring={authoringQuery.data}
             diagnostics={shownDiagnostics}
-            lookBackProblem={lookBackProblem}
+            queryCheck={queryCheck}
             activeTab={activeTab}
             onTabChange={setActiveTab}
             slotTabsRef={slotTabsRef}
@@ -1530,7 +1534,6 @@ export function V3StrategyPanel({
             universeResults={
               <V3UniverseResults
                 doc={doc}
-                lookBackProblem={lookBackProblem}
                 authoring={authoringQuery.data}
                 // The table's columns edit the query's returned fields (#833).
                 onFieldsChange={(fields) =>
