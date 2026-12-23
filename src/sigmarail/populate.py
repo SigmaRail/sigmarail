@@ -2703,8 +2703,15 @@ class DataPopulator:
         ADR 0135 rules 4, 5 and 8: the report lists tickers with no ticker-list entry, categories
         the mapping does not name and every shell window; the guard counts held-out tickers and
         rows in a shell window in every derived table, and any count above zero fails the run.
+        A table on hold is not checked: no populate writes it, so its rows cannot be put right by
+        another run. The log names each one.
         """
-        targets = {spec.target for spec in discover_transform_specs(modules=self.modules) if spec.target}
+        specs = [spec for spec in discover_transform_specs(modules=self.modules) if spec.target]
+        targets = {spec.target for spec in specs if not self._spec_on_hold(spec)}
+        for table in sorted({spec.target for spec in specs} - targets):
+            line = f"{table} is on hold, so the ticker gate check leaves it out."
+            logger.info(line)
+            print(line, flush=True)
         message = ticker_gate.report_and_guard(self.client, targets, write=False)  # written at the run's start
         if message:
             raise RuntimeError(message)

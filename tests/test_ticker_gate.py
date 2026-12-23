@@ -524,6 +524,28 @@ def test_the_populate_fails_when_a_transform_target_holds_a_held_out_ticker():
     )
 
 
+@needs_local
+def test_the_populate_leaves_a_table_on_hold_out_of_the_check_and_says_so(capsys):
+    # No populate writes screener_vcp_pivot_daily, so its old rows must not fail every run.
+    # A table that is not on hold still fails beside it.
+    held = (
+        "CREATE TABLE screener_vcp_pivot_daily (ticker String, date Date) ENGINE = MergeTree ORDER BY ticker;\n"
+        "INSERT INTO screener_vcp_pivot_daily VALUES ('AAA','2021-01-04'),('WRT','2021-01-04');\n"
+    )
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = LocalClient(_world() + held)
+    pop.modules = []
+    pop._check_ticker_gate()
+    assert "screener_vcp_pivot_daily is on hold, so the ticker gate check leaves it out." in capsys.readouterr().out
+
+    pop.client = LocalClient(_world() + held + (
+        "CREATE TABLE daily_metrics (ticker String, date Date) ENGINE = MergeTree ORDER BY ticker;\n"
+        "INSERT INTO daily_metrics VALUES ('WRT','2021-01-04');\n"
+    ))
+    with pytest.raises(RuntimeError, match="1 derived table holds rows the gate excludes: daily_metrics "):
+        pop._check_ticker_gate()
+
+
 # --- every populate runs the report and guard (rules 4, 5 and 8) ----------------------------------
 
 RUN_DB = "t1327_gate_populate"
