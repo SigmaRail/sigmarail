@@ -1,12 +1,26 @@
-# SigmaRail — Local Stock Research and Automated Trading
+# SigmaRail — Transparent Strategy Testing and Trading for People and AI Agents
 
-SigmaRail is an open-source platform for researching U.S. stocks, testing strategies,
-and trading them automatically. You can run the entire platform on your own hardware.
-Its ClickHouse data warehouse stores the historical market data you load and the
-indicators SigmaRail calculates from it. The warehouse stays local and can be updated
-when you import more data. Studio uses the warehouse to explore stocks and market
-conditions over time and to screen historical data. The trading engine uses it to
-test strategies against historical prices and screening results.
+SigmaRail is an open-source platform for researching U.S. stocks, testing trading
+strategies on historical data, and trading them automatically. It is built to be fully
+transparent: a strategy is a document you can read rule by rule, and every calculation
+SigmaRail makes is in open-source code. People and AI agents are equal users. Both work
+on the same screens, strategies, and results, and both can inspect the calculations
+behind them.
+
+SigmaRail is built on ClickHouse, a database designed for analyzing large amounts of
+data. ClickHouse is where technical and fundamental data from different sources is
+standardized, and where the mathematics is expressed: the SQL that combines the sources,
+aggregates them, and calculates each indicator.
+
+The aim is one platform that runs on your own workstation, in the cloud, or scaled up
+to a large cluster, and that takes a strategy from a first idea to live trading.
+
+- **Working today:** research, screening, backtesting, and automated trading on a paper
+  account, which uses pretend cash. The whole platform runs on a single workstation,
+  though setting up Studio on a new machine still takes
+  [manual work](#run-the-studio-application).
+- **Still to come:** live trading with real money, and running in the cloud or on a
+  cluster. None of these is built yet.
 
 ## Study stocks and market conditions over time
 
@@ -16,9 +30,12 @@ For example, screen for stocks above rising long-term moving averages with stron
 relative strength, then follow which stocks continued to qualify through a market
 decline and recovery.
 
-SigmaRail defines its indicators and screening metrics in readable SQL views. You can
-inspect the formulas and source fields, reproduce a calculation, or recreate a screen
-from another trading system and test it against your own historical data.
+The formulas for SigmaRail's indicators and screening metrics are in its
+[SQL files](src/sigmarail/sql/schema). You can trace a figure to its source fields,
+reproduce a calculation, or recreate a screen from another trading system and test it
+against your own historical data. Some figures, such as market capitalization and the
+price-to-earnings ratio, arrive already calculated by the data provider. SigmaRail
+stores those as supplied, so their formulas are the provider's.
 
 ## Use your screens in trading strategies
 
@@ -28,18 +45,20 @@ when to buy or sell, how much to hold, and when to reduce or exit a position. Ba
 the strategy, compare runs, and review simulated orders, fills, returns, and drawdowns.
 
 SigmaRail's customized version of QuantConnect LEAN runs backtests using historical
-prices and volume from ClickHouse. It also requests the eligible stock list from
-SigmaRail's screening service, so the screen's rules determine which stocks the
-strategy can trade on each date. After reviewing a backtest, deploy that strategy to
-a configured paper or live brokerage account. In live trading, LEAN processes your
-live data feed and submits orders through the brokerage. Studio shows the deployment
-status, holdings, and recent orders.
+prices and volume from ClickHouse. Before a backtest starts, SigmaRail records the
+stocks the screen selected on each date, and the strategy chooses new stocks only from
+that record. Once a strategy's backtest has been reviewed and approved, a person can
+deploy the strategy from Studio to a paper account at Alpaca. LEAN then runs it each
+trading day and sends its orders to that account. Studio shows the deployment's status,
+its number of open positions, each day's orders, and any alerts.
 
 ## Work with AI agents
 
-SigmaRail's MCP connector describes the platform, its datasets, expressions, and tools
-to AI agents as they work. Agents can use that information to draft screens and
-strategy specifications for you to review and backtest.
+SigmaRail MCP connects AI agents to the platform and describes its datasets,
+expressions, and tools to them as they work. An agent can run screens, write and edit
+strategies, submit and compare backtests, and read what a strategy decided on each day.
+It edits the same strategy document you see in Studio, so you can review or change its
+work there. Only a person can start a deployment; an agent can ask for one to be stopped.
 
 ## User guide
 
@@ -137,11 +156,10 @@ redistribute provider data through SigmaRail unless the applicable provider
 license expressly permits it. See [optional data modules](docs/OPTIONAL_DATA_MODULES.md)
 for the current schema and integration boundaries.
 
-Backtesting and live trading in SigmaRail are based on the open-source
+Backtesting and paper trading in SigmaRail are based on the open-source
 [QuantConnect LEAN engine](https://github.com/QuantConnect/Lean). SigmaRail provides
 a [customized version of LEAN](https://github.com/SigmaRail/Lean) that integrates
-ClickHouse as a live data source, so LEAN can read SigmaRail data directly from the
-database.
+ClickHouse, so LEAN can read SigmaRail's price data directly from the database.
 
 The scheduled data updater is an optional Docker service. Its setup and credential
 handling are described in [`scripts/README.md`](scripts/README.md). It is separate
