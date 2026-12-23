@@ -97,7 +97,10 @@ def test_the_staleness_query_reads_only_build_state_and_names_each_cause():
     for cause in ("'new'", "'code'", "'input:'", "'orphan'"):
         assert cause in sql
     assert "rcode != 12345" in sql
-    assert "arrayDistinct([ticker, 'SPY'])" in sql, "benchmarks' pieces are inputs"
+    # The benchmark's pieces are read by its key and added, except on its own pieces.
+    assert "`table` = 'sep' AND kind = 'ticker_period' AND ticker = 'SPY'" in sql
+    assert "a0_v + if(e.ticker = 'SPY', toUInt64(0), ma0_0_v)" in sql
+    assert "t2_v + if(e.ticker = 'SPY', toUInt64(0), (SELECT sum(h) FROM m2_0))" in sql
     assert "fp_cols[7]" in sql and "fp_cols[9]" in sql, "readers compare the columns they read"
     assert "toDate32('1900-01-01') AS lo" in sql, "lookback all"
     assert "'gone', toUInt64(0)" in sql
@@ -111,6 +114,58 @@ def test_windows_follow_lookback_and_lookahead():
     assert f"toDate32(period_end) + {lineage.sessions_to_days(5)} AS hi" in sessions
     assert lineage.sessions_to_days(0) == 0
     assert lineage.sessions_to_days(252) >= 365, "a year of sessions covers a calendar year"
+
+
+def test_inputs_are_running_totals_looked_up_at_the_window_bounds():
+    """ADR 0141 rule 1: the total up to the window's end, less the total before its start."""
+    node = _node(lookback=Lookback("days", 400), benchmarks=("SPY",))
+    sql = staleness_sql(node, _inputs()[:2])
+    assert "sum(sum(h)) OVER (PARTITION BY s_ticker ORDER BY s_start) AS a0_v FROM s0 GROUP BY s_ticker, s_start" in sql
+    assert "sum(sum(h)) OVER (PARTITION BY s_ticker ORDER BY s_end) AS b0_v FROM s0 GROUP BY s_ticker, s_end" in sql
+    assert "ASOF LEFT JOIN a0 ON a0.a0_t = e.ticker AND a0.a0_k <= e.hi" in sql
+    assert "ASOF LEFT JOIN b0 ON b0.b0_t = e.ticker AND b0.b0_k < e.lo" in sql
+    assert "'sep', toUInt64(a0_v - b0_v) + if(e.ticker = 'SPY', toUInt64(0), toUInt64(ma0_0_v - mb0_0_v))" in sql
+    # A date source is one series: both totals run on the date, and no benchmark is added.
+    assert "sum(sum(h)) OVER (ORDER BY s_start) AS b1_v FROM s1 GROUP BY s_start" in sql
+    assert "ASOF LEFT JOIN b1 ON b1.b1_t = e.one AND b1.b1_k < e.lo" in sql
+    assert "'daily_price_sequence', toUInt64(a1_v - b1_v))" in sql
+    # No piece is joined to its ticker's source pieces any more.
+    assert "arrayJoin" not in sql and "INNER JOIN" not in sql
+    # An unbounded lookback has nothing before the window to take away.
+    unbounded = staleness_sql(_node(), _inputs()[:1])
+    assert "b0" not in unbounded and "'sep', a0_v)" in unbounded
+
+
+def test_a_slice_and_a_chunks_tickers_narrow_every_per_ticker_read():
+    node, inputs = _node(benchmarks=("SPY",)), _inputs()
+    assert lineage.ticker_condition(node, (16, 3)) == "cityHash64(ticker) % 16 = 3"
+    assert lineage.ticker_condition(node, (1, 0)) == ""
+    assert lineage.ticker_condition(node, (4, 1), "SELECT 'A'") == "cityHash64(ticker) % 4 = 1 AND ticker IN (SELECT 'A')"
+    assert lineage.ticker_condition(_node("market_breadth", "date"), (16, 3), "SELECT 'A'") == ""
+    assert staleness_sql(node, inputs, part=(1, 0)) == staleness_sql(node, inputs)
+    sql = staleness_sql(node, inputs, part=(16, 3))
+    state = "FROM build_state FINAL WHERE `table` = '{}' AND kind = '{}'"
+    only = " AND cityHash64(ticker) % 16 = 3"
+    # The pieces expected and the target's recorded state, then each per-ticker source.
+    assert sql.count(state.format("daily_metrics", "ticker_period") + only) == 2
+    assert sql.count(state.format("sep", "ticker_period") + only) == 1
+    assert sql.count(state.format("tickers", "ticker") + only) == 1
+    # The benchmark is read by its key in every slice, and the date source whole.
+    assert sql.count(state.format("sep", "ticker_period") + " AND ticker = 'SPY'") == 1
+    assert state.format("daily_price_sequence", "date") + ")" in sql
+    assert sql.count("cityHash64(ticker) % 16 = 3") == 5  # those four, and the expected pieces kept
+    chunk = staleness_sql(node, inputs, tickers="SELECT ticker FROM lineage_work WHERE chunk_no = 2")
+    assert chunk.count("AND ticker IN (SELECT ticker FROM lineage_work WHERE chunk_no = 2)") == 4
+    assert chunk.count("ticker IN (SELECT ticker FROM lineage_work WHERE chunk_no = 2)") == 5
+
+
+def test_the_query_before_adr_0141_is_kept_for_the_agreement_test_only():
+    import inspect
+
+    old = lineage.staleness_sql_by_join(_node(benchmarks=("SPY",)), _inputs())
+    assert "arrayDistinct([ticker, 'SPY'])" in old and "ASOF" not in old
+    source = inspect.getsource(lineage)
+    assert source.count("staleness_sql_by_join(") == 1, "the populate does not call it"
 
 
 def test_a_chunk_query_reports_no_orphans():
