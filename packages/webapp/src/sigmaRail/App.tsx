@@ -808,7 +808,7 @@ function SigmaRailAppContent() {
 
   const handleDeleteSaved = async (screen: SavedScreen) => {
     if (
-      !window.confirm(`Delete saved screen "${screen.name}"? This cannot be undone.`)
+      !window.confirm(`Delete saved screen “${screen.name}”? This cannot be undone.`)
     ) {
       return;
     }

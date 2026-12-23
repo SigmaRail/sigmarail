@@ -855,7 +855,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
     const asked = await question();
-    expect(asked.textContent).toContain('"My draft" isn\'t saved. You can put the screen "High Relative Strength" in its Universe');
+    expect(asked.textContent).toContain('“My draft” isn\'t saved. You can put the screen “High Relative Strength” in its Universe');
     expect(screen.queryByTestId("screen-handoff-choice")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
     fireEvent.click(within(asked).getByRole("button", { name: "Use the screen in this draft" }));
@@ -972,7 +972,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       draft: "discard",
     };
     const NOTICE =
-      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. New stocks are bought in order of RS rating, then \"Average daily dollar volume, 20 sessions (USD)\", highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).";
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. New stocks are bought in order of RS rating, then “Average daily dollar volume, 20 sessions (USD)”, highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).";
     const storeMyDraft = () =>
       writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -1102,7 +1102,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       const choice = await screen.findByTestId("screen-handoff-choice");
       expect(screen.queryByRole("alertdialog")).toBeNull();
       fireEvent.click(within(choice).getByRole("button", { name: "Start a new draft" }));
-      expect((await question()).textContent).toContain('"My draft" isn\'t saved.');
+      expect((await question()).textContent).toContain('“My draft” isn\'t saved.');
       return onDone;
     }
 

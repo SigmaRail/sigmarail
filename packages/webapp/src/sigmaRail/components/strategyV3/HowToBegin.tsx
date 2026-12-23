@@ -49,7 +49,7 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
           <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 shadow-none" data-testid="begin-draft">
             <div className="min-w-0 flex-1 basis-64 space-y-1">
               <h2 className={SECTION_TITLE}>Continue your unsaved strategy</h2>
-              <p className={BODY}>{`"${draft.name}" was last changed at ${draft.lastChanged} and hasn't been saved.`}</p>
+              <p className={BODY}>{`“${draft.name}” was last changed at ${draft.lastChanged} and hasn't been saved.`}</p>
             </div>
             <Button type="button" className={ACTION} onClick={onContinue}>
               Continue

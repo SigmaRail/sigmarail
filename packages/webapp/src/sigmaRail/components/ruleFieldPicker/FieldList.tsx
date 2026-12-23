@@ -227,7 +227,7 @@ export function FieldList({
           </Line>
         ) : null}
         {catalog.status === "ready" && options.length === 0 && search.trim() ? (
-          <Line role="status">{`No field matches "${search.trim()}".`}</Line>
+          <Line role="status">{`No field matches “${search.trim()}”.`}</Line>
         ) : null}
         {listing.groups.map((group) => (
           <div key={group.id}>

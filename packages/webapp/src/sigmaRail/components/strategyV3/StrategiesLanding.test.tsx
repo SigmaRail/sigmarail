@@ -202,7 +202,7 @@ describe("How do you want to begin? (#431, #671)", () => {
     const { onContinue } = renderLanding({ draft });
     const waiting = screen.getByTestId("begin-draft");
     expect(waiting.textContent).toBe(
-      'Continue your unsaved strategy"Breakout 50" was last changed at 7 Dec 2026, 09:05 and hasn\'t been saved.Continue',
+      'Continue your unsaved strategy“Breakout 50” was last changed at 7 Dec 2026, 09:05 and hasn\'t been saved.Continue',
     );
     expect(screen.getAllByRole("heading", { level: 2 })[0]!.textContent).toBe("Continue your unsaved strategy");
     await press("Continue", waiting);

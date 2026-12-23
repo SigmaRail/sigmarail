@@ -293,7 +293,7 @@ describe.each([
     noQuestion();
     expect(stored()).toBe(before);
     expect(draftCard().textContent).toBe(
-      `Continue your unsaved strategy"Other tab's idea" was last changed at 7 Dec 2026, 10:05 and hasn't been saved.Continue`,
+      `Continue your unsaved strategy“Other tab's idea” was last changed at 7 Dec 2026, 10:05 and hasn't been saved.Continue`,
     );
   });
 
@@ -341,7 +341,7 @@ describe.each([
     const before = stored();
     await begin();
     await press(button);
-    expect((await question()).textContent).toContain(`"Other tab's idea" isn't saved. ${consequence}, and it can't be brought back.`);
+    expect((await question()).textContent).toContain(`“Other tab's idea” isn't saved. ${consequence}, and it can't be brought back.`);
     expect(address()).toBe(here);
     expect(stored()).toBe(before);
     expect(screen.queryByRole("dialog", { name: "Name your copy" })).toBeNull();
@@ -364,7 +364,7 @@ describe.each([
     expect(address()).toBe(here);
     expect(stored()).toBe(before);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(draftCard().textContent).toContain(`"Other tab's idea" was last changed at 7 Dec 2026, 10:05`);
+    expect(draftCard().textContent).toContain(`“Other tab's idea” was last changed at 7 Dec 2026, 10:05`);
     await waitFor(() => expect(screen.getByRole("button", { name: button })).toHaveFocus());
   });
 
@@ -474,7 +474,7 @@ describe("Discard answers one question, about the draft it named (#1359)", () =>
     const failed = await screen.findByTestId("strategy-load-error");
     store("Edited since");
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
-    expect((await question()).textContent).toContain('"Edited since" isn\'t saved.');
+    expect((await question()).textContent).toContain('“Edited since” isn\'t saved.');
     expect(detail).toHaveBeenCalledTimes(1);
     expect(readDraft(null)?.doc.name).toBe("Edited since");
   });
@@ -493,7 +493,7 @@ describe("Discard answers one question, about the draft it named (#1359)", () =>
     const settle = await discardedAndLoading();
     store("Edited since");
     settle.arrive();
-    expect((await question()).textContent).toContain('"Edited since" isn\'t saved.');
+    expect((await question()).textContent).toContain('“Edited since” isn\'t saved.');
     expect(readDraft(null)?.doc.name).toBe("Edited since");
   });
 });
@@ -510,7 +510,7 @@ describe("the draft open on the page (#1359, #431)", () => {
     const { unmount } = await typed("Typed just now");
     fireEvent.click(screen.getByRole("button", { name: NEW }));
     await beginPage();
-    expect(draftCard().textContent).toContain('"Typed just now" was last changed at');
+    expect(draftCard().textContent).toContain('“Typed just now” was last changed at');
     expect(readDraft(null)?.doc.name).toBe("Typed just now");
     await press("Continue");
     expect((await nameField()).value).toBe("Typed just now");
@@ -537,9 +537,9 @@ describe("the draft open on the page (#1359, #431)", () => {
     await typed("My version", FROM_EXAMPLE);
     await press(NEW);
     await beginPage();
-    expect(draftCard().textContent).toContain('"My version" was last changed at');
+    expect(draftCard().textContent).toContain('“My version” was last changed at');
     await press(COPY_BUTTON);
-    expect((await question()).textContent).toContain('"My version" isn\'t saved. Copying this example discards it');
+    expect((await question()).textContent).toContain('“My version” isn\'t saved. Copying this example discards it');
   });
 
   it("a draft the browser couldn't store still waits, is asked about, and Continue has it", async () => {
@@ -550,9 +550,9 @@ describe("the draft open on the page (#1359, #431)", () => {
       await typed("Not stored");
       await press(NEW);
       await beginPage();
-      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+      expect(draftCard().textContent).toContain('“Not stored” was last changed at');
       await press(BLANK_BUTTON);
-      expect((await question()).textContent).toContain('"Not stored" isn\'t saved.');
+      expect((await question()).textContent).toContain('“Not stored” isn\'t saved.');
       await press(KEEP);
       await waitFor(noQuestion);
       await press("Continue");
@@ -570,7 +570,7 @@ describe("the draft open on the page (#1359, #431)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Use this screen" }));
   };
   const SCREEN_QUESTION =
-    '"Not stored" isn\'t saved. You can put the screen "Leaders above 80" in its Universe, or discard the draft and start a new one.';
+    '“Not stored” isn\'t saved. You can put the screen “Leaders above 80” in its Universe, or discard the draft and start a new one.';
 
   it("a screen chosen over a draft the browser couldn't store asks first, and Keep leaves it waiting", async () => {
     const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -587,7 +587,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       await waitFor(noQuestion);
       expect(startFromScreen).not.toHaveBeenCalled();
       expect(address()).toBe(CHOOSE);
-      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+      expect(draftCard().textContent).toContain('“Not stored” was last changed at');
       // Asked again, Discard hands the screen on with the answer, so nothing asks twice.
       await chooseScreen();
       await question();
@@ -606,7 +606,7 @@ describe("the draft open on the page (#1359, #431)", () => {
     await beginPage();
     await chooseScreen();
     expect((await question()).textContent).toContain(
-      '"Other tab\'s idea" isn\'t saved. You can put the screen "Leaders above 80" in its Universe, or discard the draft and start a new one.',
+      '“Other tab\'s idea” isn\'t saved. You can put the screen “Leaders above 80” in its Universe, or discard the draft and start a new one.',
     );
     expect(startFromScreen).not.toHaveBeenCalled();
     await press("Use the screen in this draft");
@@ -628,7 +628,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       // It is still the draft in hand: New strategy shows it waiting again.
       await press(NEW);
       await beginPage();
-      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+      expect(draftCard().textContent).toContain('“Not stored” was last changed at');
     } finally {
       full.mockRestore();
     }
@@ -646,7 +646,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
       goForward();
       await beginPage();
-      await waitFor(() => expect(draftCard().textContent).toContain('"Not stored" was last changed at'));
+      await waitFor(() => expect(draftCard().textContent).toContain('“Not stored” was last changed at'));
       await press("Continue");
       await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
     } finally {
@@ -682,7 +682,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
       await press(NEW);
       await beginPage();
-      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+      expect(draftCard().textContent).toContain('“Not stored” was last changed at');
     } finally {
       full.mockRestore();
     }
@@ -714,7 +714,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       expect(readDraft(null)?.doc.name).toBe("First");
       await press(NEW);
       await beginPage();
-      expect(draftCard().textContent).toContain('"Second" was last changed at');
+      expect(draftCard().textContent).toContain('“Second” was last changed at');
       await press("Continue");
       await waitFor(async () => expect((await nameField()).value).toBe("Second"));
     });
@@ -731,7 +731,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       writeDraft(null, { doc: { ...EXAMPLE, name: "Stored later" }, base: null, baseHash: null, savedAt: new Date(Date.now() + 60_000).toISOString() } as never);
       await press(NEW);
       await beginPage();
-      expect(draftCard().textContent).toContain('"Stored later" was last changed at');
+      expect(draftCard().textContent).toContain('“Stored later” was last changed at');
       await press("Continue");
       await waitFor(async () => expect((await nameField()).value).toBe("Stored later"));
     });
@@ -758,7 +758,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       open(FROM_EXAMPLE, BLANK);
       fireEvent.change(await nameField(), { target: { value: "Not stored" } });
       goBack();
-      expect((await question()).textContent).toContain('"Not stored" isn\'t saved.');
+      expect((await question()).textContent).toContain('“Not stored” isn\'t saved.');
       await press(KEEP);
       await waitFor(() => expect(address()).toBe(BLANK));
       await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
@@ -790,7 +790,7 @@ describe("a field added to Universe from a rule (#1360)", () => {
     await pickField();
     await press(NEW);
     await beginPage();
-    expect(draftCard().textContent).toContain(`"Copy of ${EXAMPLE.name}" was last changed at`);
+    expect(draftCard().textContent).toContain(`“Copy of ${EXAMPLE.name}” was last changed at`);
     const kept = readDraft(null)!.doc;
     expect(kept.universe.query!.fields.sma50d).toEqual({ type: "ref", ns: "row", field: "sma50d" });
     expect(kept.alpha.rules![0]!.then[0]!.confidence).toMatchObject({ left: { type: "ref", ns: "row", field: "sma50d" } });
@@ -819,7 +819,7 @@ describe("the example by address (#1359)", () => {
   it("a direct link asks before loading, and Keep opens the draft", async () => {
     store("Left behind");
     open(FROM_EXAMPLE);
-    expect((await question()).textContent).toContain('"Left behind" isn\'t saved. Opening the worked example');
+    expect((await question()).textContent).toContain('“Left behind” isn\'t saved. Opening the worked example');
     expect(detail).not.toHaveBeenCalled();
     await press(KEEP);
     await waitFor(() => expect(address()).toBe(BLANK));
@@ -843,7 +843,7 @@ describe("the example by address (#1359)", () => {
     open(FROM_EXAMPLE, BLANK);
     fireEvent.change(await nameField(), { target: { value: "Typed just now" } });
     goBack();
-    expect((await question()).textContent).toContain('"Typed just now" isn\'t saved.');
+    expect((await question()).textContent).toContain('“Typed just now” isn\'t saved.');
     expect(readDraft(null)?.doc.name).toBe("Typed just now");
   });
 });

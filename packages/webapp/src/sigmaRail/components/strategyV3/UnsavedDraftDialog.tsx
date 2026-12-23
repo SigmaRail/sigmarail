@@ -44,7 +44,7 @@ function consequence(question: UnsavedDraftQuestion): string {
     case "copy":
       return "Copying this example discards it, and it can't be brought back.";
     case "screen":
-      return `You can put the screen "${question.screenName}" in its Universe, or discard the draft and start a new one.`;
+      return `You can put the screen “${question.screenName}” in its Universe, or discard the draft and start a new one.`;
   }
 }
 
@@ -76,7 +76,7 @@ export function UnsavedDraftDialog({ question, onKeep, onDiscard, onUseScreen }:
         <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle>You have an unsaved draft</AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            {`"${draftName}" isn't saved. ${consequence(question)}`}
+            {`“${draftName}” isn't saved. ${consequence(question)}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-col sm:flex-wrap sm:gap-2 sm:space-x-0">

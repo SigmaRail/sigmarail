@@ -458,7 +458,7 @@ export function TextFormulaInput({
                             <button
                               type="button"
                               onClick={async () => {
-                                if (!confirm(`Delete "${p.label}"?`)) return;
+                                if (!confirm(`Delete “${p.label}”?`)) return;
                                 try {
                                   await authenticatedFetch(`/api/screens/formula-presets/${p.id}`, { method: "DELETE" });
                                   setPresets(prev => prev.filter(x => x.id !== p.id));
