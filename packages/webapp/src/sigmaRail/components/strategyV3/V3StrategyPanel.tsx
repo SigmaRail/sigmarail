@@ -42,6 +42,7 @@ import { TryAgainButton } from "../TryAgainButton";
 import { VersionRecords } from "../VersionRecords";
 import { V3NameInput } from "./V3NameInput";
 import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
+import { focusHome } from "./focusReturn";
 import { isLookBack } from "./LookBackProblems";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
@@ -1201,6 +1202,7 @@ export function V3StrategyPanel({
             {doc && editable ? (
               <Learnable topic="glossary:strategy" id={loaded?.ir_id ? `strategy:${loaded.ir_id}` : undefined} value={doc.name || undefined}>
                 <V3NameInput
+                  {...focusHome("page")}
                   aria-label="Name of this strategy"
                   data-testid="strategy-name"
                   inputRef={nameInputRef}
@@ -1211,7 +1213,7 @@ export function V3StrategyPanel({
                 />
               </Learnable>
             ) : isLegacy && showBody && loaded ? (
-              <h2 data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
+              <h2 {...focusHome("page")} tabIndex={-1} data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
                 {loaded.title || loaded.ir_id}
               </h2>
             ) : null}

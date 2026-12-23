@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
-import { useFocusReturn } from "./focusReturn";
+import { useFocusReturn, type FocusHome } from "./focusReturn";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 
@@ -17,11 +17,14 @@ import { Input } from "@sb/webapp-core/components/ui/input";
  */
 export function NameCopyDialog({
   exampleName,
+  openedBy,
   onCreate,
   onCancel,
 }: {
   /** The example being copied; null keeps the dialog closed. */
   exampleName: string | null;
+  /** The button that asked, for when the question about the draft stood between it and this. */
+  openedBy?: FocusHome;
   onCreate: (name: string) => void;
   onCancel: () => void;
 }) {
@@ -35,7 +38,7 @@ export function NameCopyDialog({
     setRefused(false);
   }, [exampleName]);
 
-  const focusReturn = useFocusReturn();
+  const focusReturn = useFocusReturn(openedBy);
 
   return (
     <Dialog open={exampleName !== null} onOpenChange={(open) => !open && onCancel()}>

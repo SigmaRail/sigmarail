@@ -1,4 +1,3 @@
-import { IdBadge } from "../IdBadge";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -7,7 +6,9 @@ import { fetchBacktestSpecDetail, fetchBacktestSpecs } from "../../api/backtests
 import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
+import { IdBadge } from "../IdBadge";
 import { PanelState } from "../PanelState";
+import { useFocusReturn } from "../strategyV3/focusReturn";
 import { describeSaved, describeTrades, kindLabel } from "./libraryCard";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -73,6 +74,8 @@ export function SpecLibraryModal({
   ]);
   const [schemaFilters, setSchemaFilters] = useState<Array<"v3" | "legacy">>(DEFAULT_SCHEMA_FILTERS);
   const [inspectingJsonSpec, setInspectingJsonSpec] = useState<BacktestSpecSummary | null>(null);
+  const focusReturn = useFocusReturn();
+  const inspectorFocusReturn = useFocusReturn();
 
   const toggleCategoryFilter = (filter: "strategies" | "templates" | "catalog", checked: boolean) => {
     setCategoryFilters((current) =>
@@ -211,13 +214,15 @@ export function SpecLibraryModal({
       : legacyShown
       ? "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are read-only."
       : "Open a strategy to edit it, or copy it to start a new one. Older strategies saved before version 3 are hidden; turn on Legacy under Filters to see them.";
-  if (!isOpen) return null;
-
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         size="full"
-        onOpenAutoFocus={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          focusReturn.onOpenAutoFocus();
+        }}
+        onCloseAutoFocus={focusReturn.onCloseAutoFocus}
         className="flex h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)] w-[calc(100vw-1rem)] max-w-6xl min-h-0 flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[92dvh] sm:max-h-[92dvh]"
       >
         {/* Modal Header */}
@@ -504,9 +509,9 @@ export function SpecLibraryModal({
       </DialogContent>
 
       {/* JSON Inspector Slide-over / Modal */}
-      {inspectingJsonSpec ? (
+      {isOpen && inspectingJsonSpec ? (
         <Dialog open onOpenChange={(open) => !open && setInspectingJsonSpec(null)}>
-          <DialogContent size="lg" className="flex max-h-[88dvh] flex-col overflow-hidden p-0">
+          <DialogContent size="lg" className="flex max-h-[88dvh] flex-col overflow-hidden p-0" {...inspectorFocusReturn}>
             <DialogHeader className="border-b px-4 py-3 pr-12 sm:pl-5">
               <DialogTitle className="text-sm [overflow-wrap:anywhere]">
                 {inspectingJsonSpec.title}

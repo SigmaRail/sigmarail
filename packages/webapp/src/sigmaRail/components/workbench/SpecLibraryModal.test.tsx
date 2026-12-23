@@ -2,10 +2,14 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { fetchBacktestSpecs } from "../../api/backtests";
 import { fetchCatalogTemplates } from "../../api/strategy";
 import type { BacktestSpecSummary } from "../../types";
+import { HowToBegin } from "../strategyV3/HowToBegin";
+import { V3NameInput } from "../strategyV3/V3NameInput";
 import { SpecLibraryModal } from "./SpecLibraryModal";
 
 import { ApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
@@ -269,5 +273,95 @@ describe("SpecLibraryModal cards (issue #471)", () => {
     renderLibrary();
     await screen.findByTestId("library-error");
     expect(screen.queryByTestId("library-count")).toBeNull();
+  });
+});
+
+describe("where focus goes when the library closes (#1402)", () => {
+  const nothing = () => undefined;
+
+  function Host({ editor = false, losesOpener = false }: { editor?: boolean; losesOpener?: boolean }) {
+    const [open, setOpen] = useState(false);
+    const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    const opener = (
+      <button type="button" onClick={() => setOpen(true)}>
+        Strategy library
+      </button>
+    );
+    return (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          {losesOpener && open ? null : opener}
+          {editor ? (
+            <V3NameInput data-focus-home="page" aria-label="Name of this strategy" value="Mine" onCommit={nothing} />
+          ) : (
+            <HowToBegin
+              examples={{ state: "ready", examples: [] }}
+              draft={null}
+              onContinue={nothing}
+              onOpenSaved={() => setOpen(true)}
+              onRead={nothing}
+              onCopy={nothing}
+              onChooseScreen={nothing}
+              onStartBlank={nothing}
+            />
+          )}
+          <SpecLibraryModal isOpen={open} onClose={() => setOpen(false)} onSelectSpec={nothing} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+
+  beforeEach(() => {
+    specs.mockReset().mockResolvedValue([V3]);
+    catalog.mockReset().mockResolvedValue([]);
+  });
+
+  const close = async (how: string) => {
+    if (how === "Escape") await userEvent.keyboard("{Escape}");
+    else await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+
+  it.each([
+    ["Escape", "Open a saved strategy", false],
+    ["×", "Open a saved strategy", false],
+    ["Escape", "Strategy library", true],
+    ["×", "Strategy library", true],
+  ])("%s returns it to %s, which opened it", async (how, name, editor) => {
+    render(<Host editor={editor} />);
+    const opener = screen.getByRole("button", { name });
+    opener.focus();
+    await userEvent.keyboard("{Enter}");
+    await screen.findByText("Breakout leaders");
+    await close(how);
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it.each([
+    ["the page's heading", false],
+    ["the strategy's name in the editor", true],
+  ])("with the button that opened it gone, %s has it", async (_place, editor) => {
+    // The button leaves while the library is open, and a new one takes its place when it closes.
+    render(<Host editor={editor} losesOpener />);
+    await userEvent.click(screen.getByRole("button", { name: "Strategy library" }));
+    await screen.findByText("Breakout leaders");
+    await close("Escape");
+    const place = editor
+      ? screen.getByRole("textbox", { name: "Name of this strategy" })
+      : screen.getByRole("heading", { name: "How do you want to begin?" });
+    await waitFor(() => expect(place).toHaveFocus());
+  });
+
+  it("closing a strategy's Details returns it to that card's Details", async () => {
+    specs.mockResolvedValue([{ ...V3, algorithm_json: "{}" }]);
+    render(<Host />);
+    await userEvent.click(screen.getByRole("button", { name: "Open a saved strategy" }));
+    const details = await screen.findByRole("button", { name: "Details" });
+    await userEvent.click(details);
+    await screen.findByRole("button", { name: "Open this strategy" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Open this strategy" })).toBeNull());
+    expect(screen.getByText("Breakout leaders")).toBeVisible();
+    await waitFor(() => expect(details).toHaveFocus());
   });
 });

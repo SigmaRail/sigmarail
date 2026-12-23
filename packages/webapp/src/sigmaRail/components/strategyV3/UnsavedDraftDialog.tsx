@@ -9,7 +9,7 @@ import {
 } from "@sb/webapp-core/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@sb/webapp-core/components/ui/button";
 import { cn } from "@sb/webapp-core/lib/utils";
-import { useRef } from "react";
+import { useFocusReturn } from "./focusReturn";
 
 /** What would take the draft's place, and the name the draft has, if any. */
 export type UnsavedDraftQuestion = { draftName?: string | null } & (
@@ -53,25 +53,18 @@ const CHOICE = "h-auto min-h-11 whitespace-normal";
 
 /**
  * The question before a never-saved draft is replaced (#1359). It is open while it is mounted, and
- * gives focus back to the button that asked when it goes, if that button is still on the page.
+ * gives focus back to the button that asked when it goes. For a screen that button was in the
+ * dialog of screens, which is gone: "Choose a screen" on the page has it instead (#1402).
  */
 export function UnsavedDraftDialog({ question, onKeep, onDiscard, onUseScreen }: UnsavedDraftDialogProps) {
-  const askedFrom = useRef<HTMLElement | null>(null);
+  const focusReturn = useFocusReturn(question.from === "screen" ? "choose-screen" : undefined);
   const draftName = question.draftName?.trim() || "Untitled strategy";
 
   return (
     <AlertDialog open onOpenChange={(open) => !open && onKeep()}>
       <AlertDialogContent
         className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg text-foreground sm:max-w-2xl"
-        onOpenAutoFocus={() => {
-          askedFrom.current = document.activeElement as HTMLElement | null;
-        }}
-        // Radix returns focus only to its own trigger, and the buttons that ask aren't one.
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const from = askedFrom.current;
-          if (from?.isConnected && from !== document.body) from.focus();
-        }}
+        {...focusReturn}
       >
         <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle>You have an unsaved draft</AlertDialogTitle>

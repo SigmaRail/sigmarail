@@ -182,6 +182,8 @@ describe("Strategies with nothing to reopen (#431)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Create copy" }));
     await waitFor(() => expect(address()).toBe(BLANK));
     expect((await nameField()).value).toBe("My breakout");
+    // The page that asked is gone: the strategy's name, this page's heading, has focus (#1402).
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Name of this strategy" })).toHaveFocus());
     // The example itself was not opened or saved over: the copy is a new strategy.
     expect(detail).not.toHaveBeenCalled();
     // The check is asked about the same document: the example under its new name.
@@ -206,6 +208,7 @@ describe("Strategies with nothing to reopen (#431)", () => {
     await press("Back to all the ways to begin");
     await waitFor(() => expect(address()).toBe(CHOOSE));
     await beginPage();
+    expect(screen.getByRole("button", { name: `Read it: ${EXAMPLE.name}` })).toHaveFocus();
     // The browser's own Back returns to the example.
     goBack();
     await screen.findByTestId("example-read");
@@ -392,6 +395,7 @@ describe.each([
     // Cancelling the name is not an answer to lose the draft by.
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: COPY_BUTTON })).toHaveFocus());
     expect(stored()).toBe(before);
     expect(address()).toBe(here);
 
@@ -586,6 +590,7 @@ describe("the draft open on the page (#1359, #431)", () => {
       await press(KEEP);
       await waitFor(noQuestion);
       expect(startFromScreen).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Choose a screen" })).toHaveFocus());
       expect(address()).toBe(CHOOSE);
       expect(draftCard().textContent).toContain('“Not stored” was last changed at');
       // Asked again, Discard hands the screen on with the answer, so nothing asks twice.

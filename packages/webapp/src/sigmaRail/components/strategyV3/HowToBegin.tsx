@@ -3,6 +3,7 @@ import { Card } from "@sb/webapp-core/components/ui/card";
 import type { StrategyExample } from "../../api/strategyExamples";
 import { TryAgainButton } from "../TryAgainButton";
 import { EXAMPLE_FACTS, inStudioOrder } from "./exampleCards";
+import { focusHome } from "./focusReturn";
 
 /** What is known of the served examples: still loading, failed, or the list. */
 export type ExamplesState =
@@ -37,7 +38,9 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
       <div className="mx-auto w-full max-w-7xl space-y-5 px-3 py-5 sm:px-6">
         <header className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="min-w-0 text-[20px] font-semibold text-ink">How do you want to begin?</h1>
+            <h1 {...focusHome("page")} tabIndex={-1} className="min-w-0 text-[20px] font-semibold text-ink">
+              How do you want to begin?
+            </h1>
             <Button type="button" variant="outline" className={ACTION} onClick={onOpenSaved}>
               Open a saved strategy
             </Button>
@@ -97,10 +100,24 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
                         </dl>
                       ) : null}
                       <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                        <Button type="button" variant="outline" className={ACTION} aria-label={`Read it: ${example.name}`} onClick={() => onRead(example)}>
+                        <Button
+                          {...focusHome(`read:${example.id}`)}
+                          type="button"
+                          variant="outline"
+                          className={ACTION}
+                          aria-label={`Read it: ${example.name}`}
+                          onClick={() => onRead(example)}
+                        >
                           Read it
                         </Button>
-                        <Button type="button" variant="outline" className={ACTION} aria-label={`Copy and edit: ${example.name}`} onClick={() => onCopy(example)}>
+                        <Button
+                          {...focusHome(`copy:${example.id}`)}
+                          type="button"
+                          variant="outline"
+                          className={ACTION}
+                          aria-label={`Copy and edit: ${example.name}`}
+                          onClick={() => onCopy(example)}
+                        >
                           Copy and edit
                         </Button>
                       </div>
@@ -119,7 +136,7 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
               The screen becomes the strategy's Universe, with a starting rule that sells and a starting order to buy in. You choose when to buy and how much.
             </p>
             <div className="mt-auto">
-              <Button type="button" variant="outline" className={ACTION} onClick={onChooseScreen}>
+              <Button {...focusHome("choose-screen")} type="button" variant="outline" className={ACTION} onClick={onChooseScreen}>
                 Choose a screen
               </Button>
             </div>

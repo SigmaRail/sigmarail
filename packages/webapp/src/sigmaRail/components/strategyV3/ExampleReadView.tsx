@@ -3,6 +3,7 @@ import { Card } from "@sb/webapp-core/components/ui/card";
 import type { StrategyExample } from "../../api/strategyExamples";
 import type { V3ValidationResult } from "../../api/strategyV3";
 import { TryAgainButton } from "../TryAgainButton";
+import { focusHome } from "./focusReturn";
 import { DescribedText, definitionsRead, type V3ExprDescriptions } from "./V3ExprView";
 import { querySummary } from "./V3StrategyEditor";
 import type { V3Document, V3SlotKey } from "./v3Document";
@@ -58,8 +59,10 @@ export function ExampleReadView({
         </Button>
         <header className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="min-w-0 text-[20px] font-semibold text-ink [overflow-wrap:anywhere]">{example.name}</h1>
-            <Button type="button" className={ACTION} onClick={onCopy}>
+            <h1 {...focusHome("page")} tabIndex={-1} className="min-w-0 text-[20px] font-semibold text-ink [overflow-wrap:anywhere]">
+              {example.name}
+            </h1>
+            <Button {...focusHome(`copy:${example.id}`)} type="button" className={ACTION} onClick={onCopy}>
               Copy and edit
             </Button>
           </div>

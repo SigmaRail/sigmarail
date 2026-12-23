@@ -222,6 +222,26 @@ describe("How do you want to begin? (#431, #671)", () => {
 });
 
 describe("Read it (#671)", () => {
+  const readButton = (name: string) => screen.getByRole("button", { name: `Read it: ${name}` });
+
+  it("back on the page, the example's own Read it has focus; without its card, the page's heading (#1402)", async () => {
+    const view = renderLanding({ readingId: "trend-template-breakout" });
+    await screen.findByTestId("example-read");
+    await userEvent.click(screen.getByRole("button", { name: "Back to all the ways to begin" }));
+    view.again({ readingId: null });
+    expect(readButton(BREAKOUT)).toHaveFocus();
+    view.again({ readingId: "liquid-rs-leaders" });
+    await userEvent.click(screen.getByRole("button", { name: "Back to all the ways to begin" }));
+    view.again({ readingId: null });
+    expect(readButton(LEADERS)).toHaveFocus();
+    await userEvent.click(document.body);
+    // An example no longer served: its card is gone.
+    view.again({ readingId: "retired-example" });
+    view.again({ readingId: null });
+    expect(screen.getByRole("heading", { name: "How do you want to begin?" })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "How do you want to begin?" })).toHaveAttribute("tabindex", "-1");
+  });
+
   it("asks for the example by address", async () => {
     const { onRead } = renderLanding();
     await press("Read it", await card("trend-template-breakout"));

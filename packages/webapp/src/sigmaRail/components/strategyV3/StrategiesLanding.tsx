@@ -9,6 +9,7 @@ import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { ChooseScreenDialog, type ScreenChoices } from "./ChooseScreenDialog";
 import { ExampleReadView, type ExampleSentences } from "./ExampleReadView";
 import { HowToBegin, type ExamplesState } from "./HowToBegin";
+import { focusIsLost, focusPage } from "./focusReturn";
 import { NameCopyDialog } from "./NameCopyDialog";
 import { isScreenQuery } from "./screenDocument";
 import type { V3Document, V3Query } from "./v3Document";
@@ -76,6 +77,16 @@ export function StrategiesLanding({
     if (last) onOpen(last, { replace: true });
   }, [last, onOpen]);
 
+  // Back from an example, by its button or the browser's Back: its "Read it" has focus (#1402).
+  const lastRead = useRef(readingId);
+  useEffect(() => {
+    if (readingId) lastRead.current = readingId;
+    else if (lastRead.current) {
+      if (focusIsLost()) focusPage(`read:${lastRead.current}`);
+      lastRead.current = null;
+    }
+  }, [readingId]);
+
   const examplesQuery = useQuery({ queryKey: ["strategy-examples"], queryFn: fetchStrategyExamples, enabled: !reopening, retry: false });
   const examples: ExamplesState = examplesQuery.data
     ? { state: "ready", examples: examplesQuery.data }
@@ -130,6 +141,7 @@ export function StrategiesLanding({
       )}
       <NameCopyDialog
         exampleName={copying?.name ?? null}
+        openedBy={copying ? `copy:${copying.id}` : undefined}
         onCancel={() => setCopying(null)}
         onCreate={(name) => {
           const example = copying!;
