@@ -3,8 +3,10 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { ConditionCountsRefused, fetchConditionCounts, type ConditionCounts, type ConditionCountsLine } from "../../api/conditionCounts";
+import { isNotCompilable } from "../../api/httpErrors";
 import { formatDate, formatNumber } from "../../lib/format";
 import { RANGE_PRESETS, clampWindow, presetWindow } from "../../lib/rangePresets";
+import { LOOK_BACK_WAITS } from "./LookBackProblems";
 import { V3ConditionChart, type ConditionChartState, type ConditionSeries } from "./V3ConditionChart";
 import type { V3Expr, V3Query } from "./v3Document";
 
@@ -27,6 +29,8 @@ export type ChartsStatus =
   | { kind: "counting"; sessions: number | null }
   | { kind: "refused"; code: string }
   | { kind: "failed" }
+  /** Refused because of the look-back problem Check reports: trying again can't help (#1385). */
+  | { kind: "look-back" }
   /** The query doesn't check: no request; the diagnostics already say why. */
   | { kind: "unchecked" };
 
@@ -64,6 +68,7 @@ export function chartsMessage(status: ChartsStatus): string | null {
     return status.sessions != null ? `Counting ${formatNumber(status.sessions)} sessions…` : "Counting…";
   }
   if (status.kind === "failed") return "Couldn't load the charts.";
+  if (status.kind === "look-back") return LOOK_BACK_WAITS.charts;
   if (status.kind === "refused" && status.code === "query_time_limit") {
     // The period is already on the line; "Choose a shorter period" is the button (#1143 story review).
     return "Too long to count within the time limit.";
@@ -254,7 +259,7 @@ export function useConditionChartSlot({
   return (path, condition) => {
     const line = answer ? lineFor(answer, queryPath, path, condition) : null;
     let state: ConditionChartState;
-    if (status.kind === "refused" || status.kind === "failed" || status.kind === "unchecked") state = "empty";
+    if (status.kind !== "ready" && status.kind !== "counting") state = "empty";
     else if (!line) state = status.kind === "counting" ? "counting" : "empty";
     else state = stale ? "stale" : "ready";
     const series: ConditionSeries | null = line ? { left: line.left, alone: line.alone, unknown: line.unknown } : null;
@@ -324,7 +329,9 @@ export function useConditionCounts({
   } else if (result.error) status = { kind: "failed" };
   else status = { kind: "ready" };
   const answer = result.error ? null : (result.data ?? null);
-  return { answer, stale: result.isPlaceholderData, status, retry: () => void result.refetch() };
+  // This request's own refusal: none while it is off or running.
+  const notCompilable = status.kind === "unchecked" && enabled && isNotCompilable(result.error);
+  return { answer, stale: result.isPlaceholderData, status, notCompilable, retry: () => void result.refetch() };
 }
 
 /** The page's one charts period, shared by the condition charts and Membership history (#1143). */
@@ -402,6 +409,7 @@ export function useConditionCharts({
   date,
   onPickDate,
   queryPath,
+  lookBackProblem = false,
 }: {
   query: V3Query | null;
   params?: Record<string, unknown> | null;
@@ -413,6 +421,8 @@ export function useConditionCharts({
   date: string;
   onPickDate: (date: string) => void;
   queryPath: string;
+  /** Check reports a look-back problem on this query; a page with no Check leaves it out. */
+  lookBackProblem?: boolean;
 }) {
   const shared = useConditionPeriod();
   const period = shared?.period ?? null;
@@ -430,7 +440,9 @@ export function useConditionCharts({
   const status: ChartsStatus =
     (counts.status.kind === "counting" || waiting) && period
       ? { kind: "counting", sessions: sessionsIn(datesDesc, period) }
-      : counts.status;
+      : lookBackProblem && counts.notCompilable
+        ? { kind: "look-back" }
+        : counts.status;
   const conditionChart = useConditionChartSlot({
     queryPath,
     answer: counts.answer,

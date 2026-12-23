@@ -65,6 +65,14 @@ describe("SpecLibraryModal (issue #419)", () => {
     expect(await screen.findByText("Breakout leaders")).toBeTruthy();
   });
 
+  it("has one close button, the dialog's own (#1402)", async () => {
+    specs.mockResolvedValue([V3]);
+    renderLibrary();
+    await screen.findByText("Breakout leaders");
+    const closers = screen.getAllByRole("button", { name: /close/i });
+    expect(closers.map((button) => button.textContent)).toEqual(["Close"]);
+  });
+
   it("opens on version 3 only", async () => {
     specs.mockResolvedValue([V3, LEGACY]);
     renderLibrary();

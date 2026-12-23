@@ -532,7 +532,7 @@ export function FieldBrowserModal({
         className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-[1240px] flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[86dvh] sm:max-h-[86dvh] sm:w-[96vw]"
       >
         {/* Header */}
-        <DialogHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 pr-12 sm:px-4 sm:py-2.5">
+        <DialogHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 pr-12 sm:pl-4 sm:py-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="flex h-6 w-6 items-center justify-center rounded bg-accent/15 text-accent text-xs font-bold">
               {purpose === "filter" ? "ƒ" : purpose === "sort" ? "⇅" : purpose === "number" ? "Σ" : "ℹ"}

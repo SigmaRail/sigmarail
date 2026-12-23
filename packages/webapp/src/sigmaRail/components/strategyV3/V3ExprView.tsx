@@ -126,17 +126,73 @@ export function paramValueWords(value: V3Param["value"]): string {
 }
 
 /**
- * A description as a sentence (#671): each "parameter <name>" keeps its name as written and shows
- * the value it has in this strategy beside it, underlined, e.g. "parameter top_n (5)".
+ * The definitions an expression or a rule reads, each with the formula served for it (empty until
+ * one is). Read from the tree, so a sentence only labels the definitions it really uses.
  */
-export function DescribedText({ text, params }: { text: string; params?: Record<string, V3Param> }) {
+export function definitionsRead(value: unknown, descriptions: V3ExprDescriptions): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (node && typeof node === "object") {
+      const { type, ns, field } = node as { type?: unknown; ns?: unknown; field?: unknown };
+      if (type === "ref" && ns === "def" && typeof field === "string" && field) out[field] ??= descriptions[`defs.${field}`] ?? "";
+      else Object.values(node).forEach(walk);
+    }
+  };
+  walk(value);
+  return out;
+}
+
+/** A definition's name in a sentence, labelled as one; pressing it shows its formula beside it. */
+function DefinitionInline({ name, formula, params }: { name: string; formula: string; params?: Record<string, V3Param> }) {
+  const [open, setOpen] = useState(false);
+  if (!formula) return <span data-testid="def-inline">definition {name}</span>;
+  return (
+    <span data-testid="def-inline">
+      <button
+        type="button"
+        aria-expanded={open}
+        className="underline decoration-dotted underline-offset-2 hover:text-accent"
+        onClick={() => setOpen((was) => !was)}
+      >
+        definition {name}
+      </button>
+      {open ? (
+        <>
+          {" ("}
+          <DescribedText text={formula} params={params} />
+          {")"}
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * A description as a sentence (#671): each "parameter <name>" keeps its name as written and shows
+ * the value it has in this strategy beside it, underlined, e.g. "parameter top_n (5)". The Spec
+ * writes a definition by its bare name; given the definitions the sentence reads (`defs`, from
+ * `definitionsRead`), each is labelled "definition <name>" and its formula can be read there.
+ */
+export function DescribedText({
+  text,
+  params,
+  defs,
+}: {
+  text: string;
+  params?: Record<string, V3Param>;
+  defs?: Record<string, string>;
+}) {
   const view = useExprView();
   const values = params ?? view?.params ?? NO_PARAMS;
-  const parts = text.split(/(\bparameter [A-Za-z_][A-Za-z0-9_]*)/);
+  const names = Object.keys(defs ?? {}).filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
+  const defPattern = names.length ? `|\\b(?:${names.join("|")})\\b` : "";
+  const parts = text.split(new RegExp(`(\\bparameter [A-Za-z_][A-Za-z0-9_]*${defPattern})`));
   if (parts.length === 1) return <>{text}</>;
   return (
     <>
       {parts.map((part, i) => {
+        if (defs && Object.hasOwn(defs, part)) return <DefinitionInline key={i} name={part} formula={defs[part]!} params={params} />;
         const match = /^parameter ([A-Za-z_][A-Za-z0-9_]*)$/.exec(part);
         const param = match ? values[match[1]!] : undefined;
         if (!match || !param) return part;

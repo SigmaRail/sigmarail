@@ -44,8 +44,10 @@ pick, from one month to all loaded history, and how that list was spread across 
 saved; you can filter the list and search it by name.
 
 **Use in strategy** takes the screen into a strategy's Universe step, where it decides which
-stocks the strategy considers each day. [Universe](writing-a-strategy/universe.md) covers that
-step.
+stocks the strategy considers each day. A new strategy begun this way also gets a first rule that
+sells and an order to buy in.
+[Start from a screen](writing-a-strategy/README.md#start-from-a-screen) explains both and lists what
+you still have to write.
 
 ## Charts
 
