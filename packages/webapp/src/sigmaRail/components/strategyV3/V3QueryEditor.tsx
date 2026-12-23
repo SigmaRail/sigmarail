@@ -7,7 +7,7 @@ import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
 import { UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { TryAgainButton } from "../TryAgainButton";
-import { columnNameToShow, isLookBack, LOOK_BACK_WAITS, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
+import { columnNameToShow, isLookBack, LookBackProblems, placeQueryProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
@@ -36,10 +36,11 @@ export type QueryCounts = {
   picker: FunnelDatePicker | null;
   /** The last counts that arrived, or null before any. */
   funnel: Pick<UniverseFunnel, "rows_scanned" | "lines" | "matched"> | null;
+  /** The count failed, and asking again may help. */
   failed: boolean;
-  /** It failed because of the look-back problem Check reports: trying again can't help (#1385). */
-  waitsForLookBack?: boolean;
-  /** A count is running. */
+  /** The sentence of a count that can't run until a problem with the query is fixed (#1385, #1409); no asking again. */
+  waits?: string | null;
+  /** A count is running, or about to. */
   fetching: boolean;
   /**
    * The counts shown were counted for another filter or session than the one on screen: an edit
@@ -146,7 +147,7 @@ export function V3QueryEditor({
   const paths = queryPaths(path);
   const setQuery = (next: Partial<V3Query>) => onChange({ ...query, ...next });
   const shown = { counts, topic: countsTopic, period: chartPeriod };
-  const problems = placeLookBackProblems(diagnostics, { query, path, doc, authoring });
+  const problems = placeQueryProblems(diagnostics, { query, path, doc, authoring });
   return (
     <>
       <ScreenForEditor
@@ -240,16 +241,16 @@ function longDay(iso: string): string {
 
 /**
  * Above the conditions (#833): "12,517 scanned · counts for 4 Dec 2026", "Counting…" while a
- * recount runs, or "Couldn't count. Try again" on an error; a count that waits for a look-back problem
- * says so, with the charts' period (#1385). The date is the date picker (#1091).
+ * recount runs, or "Couldn't count. Try again" on an error; a count that waits for a problem with
+ * the query says so, with the charts' period (#1385, #1409). The date is the date picker (#1091).
  */
 function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (!counts) return null;
   const { funnel, fetching, whereChanged } = counts;
-  if (counts.failed && counts.waitsForLookBack) {
+  if (counts.waits) {
     return (
       <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
-        <span className="text-warn">{LOOK_BACK_WAITS.count}</span>
+        <span className="text-warn">{counts.waits}</span>
         {period ? <> · {period}</> : null}
       </div>
     );
@@ -332,9 +333,12 @@ function CountsDate({ asOf, picker }: { asOf: string; picker: FunnelDatePicker |
   );
 }
 
+/** The count failed or waits: the scanned line says so, and no row shows a count. */
+const stopped = (counts: QueryCounts) => counts.failed || Boolean(counts.waits);
+
 /** One condition's counts (#833): "645 left · −13 alone · 111 unknown"; muted when it removes none. */
 function ConditionCounts({ path, shown: { counts, topic } }: { path: string; shown: Shown }) {
-  if (!counts || counts.failed) return null;
+  if (!counts || stopped(counts)) return null;
   // After an edit, counts matched by path may belong to another condition: none show until the
   // edited filter is counted (#834 review).
   if (counts.whereChanged) return counting("query-condition-counting");
@@ -356,8 +360,9 @@ function ConditionCounts({ path, shown: { counts, topic } }: { path: string; sho
 /** A filter that isn't one top-level `all`: its total, "442 matched". */
 function MatchedCounts({ shown: { counts, topic } }: { shown: Shown }) {
   if (!counts) return null;
-  if (counts.whereChanged && !counts.failed) return counting("query-condition-counting");
-  if (!counts.funnel || counts.failed) return null;
+  if (stopped(counts)) return null;
+  if (counts.whereChanged) return counting("query-condition-counting");
+  if (!counts.funnel) return null;
   return (
     <CountsButton
       topic={topic}
@@ -372,8 +377,9 @@ function MatchedCounts({ shown: { counts, topic } }: { shown: Shown }) {
 /** The end of the Keep row (#833, #1091): "Keep top 50 of 442" ends "of 442", the rows matched. */
 function LimitCounts({ shown: { counts, topic } }: { shown: Shown }) {
   if (!counts) return null;
-  if (counts.limitChanged && !counts.failed) return counting("query-limit-counting");
-  if (!counts.funnel || counts.failed) return null;
+  if (stopped(counts)) return null;
+  if (counts.limitChanged) return counting("query-limit-counting");
+  if (!counts.funnel) return null;
   return (
     <CountsButton topic={topic} testId="query-limit-counts" className={cn("text-ink-muted", counts.fetching && "opacity-50")}>
       of {count(counts.funnel.matched)}

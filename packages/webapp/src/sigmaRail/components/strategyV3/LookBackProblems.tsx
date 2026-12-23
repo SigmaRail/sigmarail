@@ -1,3 +1,4 @@
+import { isNotCompilable } from "../../api/httpErrors";
 import { FieldProblem } from "../ruleFieldPicker/FieldNotice";
 import { rowFieldTitles, rowFieldsIn } from "./plainFieldNames";
 import { screenFieldsRead } from "./universeFields";
@@ -9,8 +10,8 @@ const LOOK_BACK = "unsupported_look_back";
 export const isLookBack = (problem: V3Diagnostic) => problem.code === LOOK_BACK;
 
 /**
- * What each part of Universe says when its own request was refused as not compilable while Check
- * reports a look-back problem (#1385): trying again can't help until the problem is fixed.
+ * What each place of a query's results says when its own request was refused as not compilable
+ * while Check reports a look-back problem (#1385): trying again can't help until the problem is fixed.
  */
 export const LOOK_BACK_WAITS = {
   count: "The count can't run until the problem with looking back over past sessions is fixed.",
@@ -18,6 +19,63 @@ export const LOOK_BACK_WAITS = {
   rows: "These rows can't load until the problem with looking back over past sessions is fixed.",
   charts: "These charts can't load until the problem with looking back over past sessions is fixed.",
 };
+
+/** A place that shows a query's results: the count, Membership over time, the rows, the conditions' charts. */
+export type QueryPlace = keyof typeof LOOK_BACK_WAITS;
+
+/**
+ * What each place says while a sort key of the query has no field or formula (#1402 decision 5).
+ * The server refuses the whole query then, so the place sends no request.
+ */
+export const EMPTY_SORT_KEY_WAITS: Record<QueryPlace, string> = {
+  count: "The count can't run until the empty sort key is filled in or removed.",
+  membership: "This chart can't load until the empty sort key is filled in or removed.",
+  rows: "These rows can't load until the empty sort key is filled in or removed.",
+  charts: "These charts can't load until the empty sort key is filled in or removed.",
+};
+
+/** A sort key of the query itself is empty. Portfolio's own order stops none of these requests. */
+export const hasEmptySortKey = (query: Pick<V3Query, "order_by"> | null | undefined) =>
+  Boolean(query?.order_by?.some((key) => key.expr == null));
+
+/**
+ * What Check says of the query on screen. `pending`: it hasn't answered for this query yet.
+ * `none`: it reports no look-back problem, or it failed, or the page runs no Check.
+ */
+export type QueryCheck = "pending" | "look-back" | "none";
+
+/**
+ * What a place shows: its own loading or results (`own`), that it is loading, a sentence with no
+ * button (`waits`), or its ordinary failure with Try again (`failed`).
+ */
+export type PlaceShows = { kind: "own" } | { kind: "loading" } | { kind: "waits"; message: string } | { kind: "failed" };
+
+/**
+ * The one rule for what a place of a query's results shows, on Universe and on the Screener
+ * (#1409, #1402 decisions 1, 2 and 5). A failure belongs to the query that was asked: once the
+ * query on screen differs from it, the place is loading again.
+ */
+export function placeShows(
+  place: QueryPlace,
+  known: {
+    /** The query on screen. */
+    query: Pick<V3Query, "order_by"> | null | undefined;
+    /** The place's request was for the query on screen, not for one before an edit. */
+    asked: boolean;
+    /** That request's failure, if it failed. */
+    error: unknown;
+    check: QueryCheck;
+    /** The place already shows an answer that still holds for the query on screen (the count: same filter and limit). */
+    holds?: boolean;
+  },
+): PlaceShows {
+  if (hasEmptySortKey(known.query)) return known.holds ? { kind: "own" } : { kind: "waits", message: EMPTY_SORT_KEY_WAITS[place] };
+  if (known.error == null) return { kind: "own" };
+  if (!known.asked) return { kind: "loading" };
+  if (!isNotCompilable(known.error)) return { kind: "failed" };
+  if (known.check === "pending") return { kind: "loading" };
+  return known.check === "look-back" ? { kind: "waits", message: LOOK_BACK_WAITS[place] } : { kind: "failed" };
+}
 
 export type PlacedProblems = {
   /** By condition: its place in a top-level `all`, or 0 for any other filter. */
@@ -31,8 +89,9 @@ export type PlacedProblems = {
 /**
  * Puts each look-back problem at what reads the field. Check reports the filter as a whole and
  * names the field only by its title, so the conditions themselves say which of them read it.
+ * An empty sort key's problem goes under Sort by too, for as long as that key is empty.
  */
-export function placeLookBackProblems(
+export function placeQueryProblems(
   diagnostics: V3Diagnostic[],
   { query, path, doc, authoring }: { query: V3Query; path: string; doc: V3Document; authoring: V3Authoring }
 ): PlacedProblems {
@@ -53,9 +112,16 @@ export function placeLookBackProblems(
     return first && second && titles.get(first) === titles.get(second) ? undefined : first;
   };
 
+  /** The sort key a problem is on, when the problem is on its whole expression. */
+  const sortKeyOf = (problem: V3Diagnostic) => {
+    const at = problem.path.startsWith(`${path}.order_by[`) ? /^\[(\d+)\]\.expr$/.exec(problem.path.slice(`${path}.order_by`.length)) : null;
+    return at ? query.order_by[Number(at[1])] : undefined;
+  };
+
   for (const problem of diagnostics) {
     const column = problem.path.startsWith(`${path}.fields.`) ? problem.path.slice(`${path}.fields.`.length) : null;
-    if (!isLookBack(problem)) placed.rest.push(problem);
+    if (problem.code === "schema" && sortKeyOf(problem)?.expr === null) placed.sort.push(problem);
+    else if (!isLookBack(problem)) placed.rest.push(problem);
     else if (problem.path === `${path}.where`) {
       const field = named(problem.message);
       const readers = read.flatMap((fields, i) => (field && fields.has(field) ? [i] : []));
@@ -71,7 +137,7 @@ export function placeLookBackProblems(
   return placed;
 }
 
-/** Look-back problems at what reads the field; `column` names a column the message's title doesn't. */
+/** Problems at what they are about; `column` names a column the message's title doesn't. */
 export function LookBackProblems({
   problems = [],
   column,

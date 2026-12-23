@@ -17,7 +17,6 @@ import { cn } from "../../lib/utils";
 import type { ChartOrigin } from "../../routes";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
-import { isNotCompilable } from "../../api/httpErrors";
 import { fetchConditionCounts, membershipFromCounts } from "../../api/conditionCounts";
 import { paramValues, useConditionPeriod } from "./V3ConditionCharts";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
@@ -44,10 +43,17 @@ import {
 } from "../../api/universeAfterRules";
 import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
-import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
+import {
+  countKey,
+  resultsKey,
+  SESSION_PICKER_ID,
+  usePublishFunnelTarget,
+  useQueryCheck,
+  V3UniverseFunnelLine,
+} from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
-import { LOOK_BACK_WAITS } from "./LookBackProblems";
+import { hasEmptySortKey, placeShows, type PlaceShows, type QueryPlace } from "./LookBackProblems";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
@@ -98,7 +104,6 @@ export function V3UniverseResults({
   emptyText = null,
   stockReview = false,
   sectorTable = true,
-  lookBackProblem = false,
 }: {
   /** Check reports a look-back problem on this query (#1385); a page with no Check leaves it out. */
   lookBackProblem?: boolean;
@@ -133,16 +138,14 @@ export function V3UniverseResults({
 }) {
   // Only the query and the parameters change the results; edits elsewhere don't refetch.
   const chartsPeriod = useConditionPeriod();
-  const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params, defs: doc.defs }), 500);
+  const liveKey = resultsKey(doc);
+  const queryKey = useDebouncedValue(liveKey, 500);
   // The document as of the debounced key, so a request always matches its key.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requestDoc = useMemo(() => doc, [queryKey]);
-  // The funnel counts the filter and the limit only: a column edit doesn't rerun its scan (#834 review).
+  // The funnel counts what `countKey` names only: a column edit doesn't rerun its scan (#834 review).
   const query = doc.universe.query;
-  const funnelKey = useDebouncedValue(
-    JSON.stringify({ from: query?.from, where: query?.where, limit: query?.limit, params: doc.params, defs: doc.defs }),
-    500,
-  );
+  const funnelKey = useDebouncedValue(countKey(doc), 500);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const funnelDoc = useMemo(() => doc, [funnelKey]);
   const hasQuery = Boolean(doc.universe.query);
@@ -168,19 +171,29 @@ export function V3UniverseResults({
   const membersQuery = useQuery({
     queryKey: ["v3-universe-members", queryKey, asOf],
     queryFn: () => fetchV3UniverseMembers(requestDoc, asOf),
-    enabled: hasQuery && Boolean(asOf),
+    // An empty sort key is refused whole, so nothing is asked while the query has one.
+    enabled: hasQuery && Boolean(asOf) && !hasEmptySortKey(requestDoc.universe.query) && !hasEmptySortKey(query),
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     retry: false,
   });
   const members = membersQuery.data;
   // The rows' first-load state (#1000). A failed load shows the failure, never the last date's rows.
-  const membersStatus: PanelStatus =
-    lookBackProblem && membersQuery.isError && isNotCompilable(membersQuery.error)
-      ? { kind: "refused", message: LOOK_BACK_WAITS.rows }
-      : hasQuery && asOf
-        ? panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" })
-        : { kind: "ready" };
+  const check = useQueryCheck();
+  // The requests follow the query on screen once typing settles; until then theirs is a query before the edit.
+  const asked = queryKey === liveKey;
+  // Between filling in an empty sort key and the request that follows, the settled query still has the empty key.
+  const notYetAsked = hasEmptySortKey(requestDoc.universe.query);
+  const shows = (place: QueryPlace, error: unknown): PlaceShows => {
+    const shown = placeShows(place, { query, asked, error, check });
+    return shown.kind === "own" && notYetAsked ? { kind: "loading" } : shown;
+  };
+  const rowsShow = shows("rows", membersQuery.isError ? membersQuery.error : null);
+  let membersStatus: PanelStatus;
+  if (!hasQuery || !asOf) membersStatus = { kind: "ready" };
+  else if (rowsShow.kind === "waits") membersStatus = { kind: "refused", message: rowsShow.message };
+  else if (rowsShow.kind === "loading") membersStatus = { kind: "loading", what: "the query's rows" };
+  else membersStatus = panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" });
 
   // The funnel counts the session the rows are for: a picked date with no session (a weekend,
   // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
@@ -385,7 +398,7 @@ export function V3UniverseResults({
             onPickDate={(date) => setPinnedDate(date)}
             markDate={members?.as_of ?? null}
             memberLabel="Query rows"
-            waitsFor={(error) => (lookBackProblem && isNotCompilable(error) ? LOOK_BACK_WAITS.membership : null)}
+            shows={(error) => shows("membership", error)}
             afterRules={afterRules}
             onWindowChange={setChartWindow}
             priceTicker={stockReview ? (selectedTicker ?? null) : undefined}
@@ -490,7 +503,6 @@ export function V3UniverseResults({
               <>
                 <V3UniverseFunnelLine
                   target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }}
-                  lookBackProblem={lookBackProblem}
                 />
                 {runMembers != null ? (
                   <span data-testid="v3-universe-run-members" className="font-semibold text-ink">

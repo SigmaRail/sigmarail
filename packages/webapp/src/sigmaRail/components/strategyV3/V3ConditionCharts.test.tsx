@@ -4,7 +4,7 @@ import { fetchConditionCounts } from "../../api/conditionCounts";
 import { fetchAsOfRange } from "../../api/screens";
 import type { ConditionCounts } from "../../api/conditionCounts";
 import { ChartPeriodLine, ConditionPeriodProvider, lineFor, useConditionCharts, useConditionPeriod, sessionsEndingOn, sessionsIn, type AnsweredCounts, type ChartsStatus } from "./V3ConditionCharts";
-import { blankV3Document, type V3Expr } from "./v3Document";
+import { blankV3Document, type V3Diagnostic, type V3Expr } from "./v3Document";
 
 jest.mock("../../api/screens", () => ({ fetchAsOfRange: jest.fn() }));
 jest.mock("../../api/conditionCounts", () => ({ ...jest.requireActual("../../api/conditionCounts"), fetchConditionCounts: jest.fn() }));
@@ -141,5 +141,51 @@ describe("the page's period and requests", () => {
     expect(fetchConditionCounts).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(fetchConditionCounts).toHaveBeenCalledTimes(2));
     expect(jest.mocked(fetchConditionCounts).mock.calls[1]![0]).toEqual(edited);
+  });
+
+  describe("the query's problems (#1409)", () => {
+    const problem = (code: string, at = "where"): V3Diagnostic =>
+      ({ code, path: `universe.query.${at}`, message: "A problem.", rule_id: null }) as V3Diagnostic;
+    const LOOK_BACK = problem("unsupported_look_back");
+    const OTHER = problem("unknown_field");
+    const just = (item: V3Expr) => ({ ...ANSWER.query, where: { type: "all" as const, items: [item] } });
+    function Charts({ id, query, problems }: { id: string; query: typeof ANSWER.query; problems: V3Diagnostic[] }) {
+      const { chartPeriod } = useConditionCharts({ query, enabled: true, date: "2026-12-10", onPickDate: () => undefined, queryPath: "universe.query", problems });
+      return <div data-testid={id}>{chartPeriod}</div>;
+    }
+    const message = (id: string) => screen.getByTestId(id).querySelector('[data-testid="condition-charts-message"]')?.textContent?.replace(/^ · /, "").trim() ?? null;
+
+    test("a problem other than look-back sends no request; look-back alone still asks", async () => {
+      // Three pages on one period: the one whose only problem is a look-back is the only one to ask.
+      render(
+        wrap(
+          <ConditionPeriodProvider source={false}>
+            <Charts id="other" query={just(A)} problems={[OTHER]} />
+            <Charts id="both" query={just(B)} problems={[OTHER, LOOK_BACK]} />
+            <Charts id="look-back" query={just(C)} problems={[LOOK_BACK]} />
+          </ConditionPeriodProvider>,
+        ),
+      );
+      await waitFor(() => expect(fetchConditionCounts).toHaveBeenCalled());
+      expect(jest.mocked(fetchConditionCounts).mock.calls.map(([query]) => query)).toEqual([just(C)]);
+      // Not asked, so nothing is claimed of the charts; a look-back in the filter would refuse them all the same.
+      expect(message("other")).toBeNull();
+      expect(message("both")).toBe("These charts can't load until the problem with looking back over past sessions is fixed.");
+    });
+
+    test("an empty sort key sends no request and says so", async () => {
+      const emptyKey = { ...just(A), order_by: [{ expr: null, direction: "desc" as const }] };
+      render(
+        wrap(
+          <ConditionPeriodProvider source={false}>
+            <Charts id="empty" query={emptyKey} problems={[]} />
+            <Charts id="asks" query={just(C)} problems={[]} />
+          </ConditionPeriodProvider>,
+        ),
+      );
+      await waitFor(() => expect(fetchConditionCounts).toHaveBeenCalled());
+      expect(jest.mocked(fetchConditionCounts).mock.calls.map(([query]) => query)).toEqual([just(C)]);
+      expect(message("empty")).toBe("These charts can't load until the empty sort key is filled in or removed.");
+    });
   });
 });

@@ -2,9 +2,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
-import { isNotCompilable } from "../../api/httpErrors";
 import { formatNumber } from "../../lib/format";
-import { LOOK_BACK_WAITS } from "./LookBackProblems";
+import { hasEmptySortKey, placeShows, type PlaceShows, type QueryCheck } from "./LookBackProblems";
 import type { V3Document } from "./v3Document";
 import type { FunnelDatePicker, QueryCounts } from "./V3QueryEditor";
 
@@ -36,7 +35,9 @@ function useFunnelQuery(target: FunnelTarget) {
     }),
     // The editor's counts and the table's line share the request: a second reader arriving must
     // not rerun a scan that failed (it may have hit the time limit); Try again does.
-    enabled: (query) => Boolean(target.doc.universe.query && target.asOf) && query.state.status !== "error",
+    // An empty sort key is refused whole, so nothing is asked while the target has one.
+    enabled: (query) =>
+      Boolean(target.doc.universe.query && target.asOf) && !hasEmptySortKey(target.doc.universe.query) && query.state.status !== "error",
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     retry: false,
@@ -51,13 +52,35 @@ const counted = (doc: Pick<V3Document, "universe"> | null | undefined): CountedQ
   limit: JSON.stringify(doc?.universe.query?.limit ?? null),
 });
 
+/**
+ * What a count is asked for, as one key (#1409): the source, the filter, the limit, what each sort
+ * key reads, the parameters and the definitions. A sort key that looks back makes the count read
+ * more past sessions, so what a key reads is part of it; its direction changes no count, and a
+ * key still empty reads nothing. The results publish their target under this key, settled; the
+ * provider compares it with the query on screen.
+ */
+export function countKey(doc: Pick<V3Document, "universe" | "params" | "defs">): string {
+  const query = doc.universe.query;
+  return JSON.stringify({
+    from: query?.from,
+    where: query?.where,
+    limit: query?.limit,
+    order: (query?.order_by ?? []).filter((key) => key.expr != null).map((key) => key.expr),
+    params: doc.params,
+    defs: doc.defs,
+  });
+}
+
+/** What the rows and the membership history are asked for, as one key: the whole query, the parameters and the definitions. */
+export const resultsKey = (doc: Pick<V3Document, "universe" | "params" | "defs">): string =>
+  JSON.stringify({ query: doc.universe.query, params: doc.params, defs: doc.defs });
+
 /** Where the funnel's request stands, as the reader last saw it. */
 type FunnelRead = {
   key: string;
   data: CountedFunnel | null;
-  failed: boolean;
-  /** It failed because the query doesn't compile. */
-  notCompilable: boolean;
+  /** Its failure, or null. */
+  error: unknown;
   fetching: boolean;
   retry: () => void;
 };
@@ -72,6 +95,10 @@ type FunnelContext = {
   setPicker: (picker: FunnelDatePicker | null) => void;
   /** The query as the person is editing it, so counts of an older version never pass as current. */
   live: CountedQuery;
+  /** The query on screen, and its count's key. */
+  query: V3Document["universe"]["query"];
+  liveKey: string;
+  check: QueryCheck;
   read: FunnelRead | null;
 };
 const Context = createContext<FunnelContext | null>(null);
@@ -80,14 +107,27 @@ const Context = createContext<FunnelContext | null>(null);
  * Shares the Universe funnel between the results, which pick the session, and the query editor,
  * which shows each condition's counts beside it (#833). One request serves both.
  */
-export function UniverseFunnelProvider({ doc, children }: { doc: V3Document; children: ReactNode }) {
+export function UniverseFunnelProvider({
+  doc,
+  check = "none",
+  children,
+}: {
+  doc: V3Document;
+  /** What Check says of the query on screen; a page with no Check leaves it out. */
+  check?: QueryCheck;
+  children: ReactNode;
+}) {
   const [target, setTarget] = useState<FunnelTarget | null>(null);
   const [picker, setPicker] = useState<FunnelDatePicker | null>(null);
   const [read, setRead] = useState<FunnelRead | null>(null);
   const { where, limit } = counted(doc);
+  const liveKey = countKey(doc);
+  const query = doc.universe.query;
   const value = useMemo(
-    () => ({ target, setTarget, picker, setPicker, live: { where, limit }, read }),
-    [target, picker, where, limit, read],
+    () => ({ target, setTarget, picker, setPicker, live: { where, limit }, query, liveKey, check, read }),
+    // `query` is read for its sort keys only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [target, picker, where, limit, liveKey, JSON.stringify(query?.order_by ?? null), check, read],
   );
   return (
     <Context.Provider value={value}>
@@ -101,11 +141,11 @@ export function UniverseFunnelProvider({ doc, children }: { doc: V3Document; chi
 /** Reads the funnel of `target` for the provider; renders nothing. */
 function FunnelReader({ target, onRead }: { target: FunnelTarget; onRead: (read: FunnelRead | null) => void }) {
   const { data, error, isError, isFetching, refetch } = useFunnelQuery(target);
-  const notCompilable = isError && isNotCompilable(error);
+  const failure = isError ? error : null;
   useEffect(() => {
-    onRead({ key: targetKey(target), data: data ?? null, failed: isError, notCompilable, fetching: isFetching, retry: () => void refetch() });
+    onRead({ key: targetKey(target), data: data ?? null, error: failure, fetching: isFetching, retry: () => void refetch() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onRead, data, isError, notCompilable, isFetching, refetch, target.docKey, target.asOf]);
+  }, [onRead, data, failure, isFetching, refetch, target.docKey, target.asOf]);
   useEffect(() => () => onRead(null), [onRead]);
   return null;
 }
@@ -128,13 +168,17 @@ export function usePublishFunnelTarget(doc: V3Document, docKey: string, asOf: st
   useEffect(() => () => setPicker?.(null), [setPicker]);
 }
 
+/** What Check says of the query on screen, as the provider around was told; "none" outside one. */
+export function useQueryCheck(): QueryCheck {
+  return useContext(Context)?.check ?? "none";
+}
+
 /**
  * The Universe query's counts for the query editor's rows (#833, #1141), from the funnel the
  * results asked for; null outside a provider or before the results know their session, so the
- * editor alone makes no request (#833). `lookBackProblem`: Check reports one on this query, so a
- * count refused as not compilable waits for it (#1385); a page with no Check leaves it out.
+ * editor alone makes no request (#833).
  */
-export function useUniverseQueryCounts(lookBackProblem = false): QueryCounts | null {
+export function useUniverseQueryCounts(): QueryCounts | null {
   const context = useContext(Context);
   const target = context?.target;
   if (!context || !target) return null;
@@ -148,34 +192,57 @@ export function useUniverseQueryCounts(lookBackProblem = false): QueryCounts | n
   const stamp = data?.counted ?? { ...counted(target.doc), asOf: target.asOf };
   const otherSession = stamp.asOf !== target.asOf;
   const whereChanged = stamp.where !== context.live.where || otherSession;
+  const limitChanged = whereChanged || stamp.limit !== context.live.limit;
+  // The target follows the query on screen once typing settles; until then the count is of a query before the edit.
+  const asked = countKey(target.doc) === context.liveKey;
+  const shows = placeShows("count", {
+    query: context.query,
+    asked,
+    error: read?.error ?? null,
+    check: context.check,
+    holds: Boolean(data) && !limitChanged,
+  });
   return {
     asOf: target.asOf,
     picker: context.picker,
     funnel: data,
-    failed: read?.failed ?? false,
-    waitsForLookBack: lookBackProblem && Boolean(read?.notCompilable),
-    // Until the reader reports, the request is starting.
-    fetching: read?.fetching ?? true,
+    failed: shows.kind === "failed",
+    waits: shows.kind === "waits" ? shows.message : null,
+    // Until the reader reports, the request is starting; a failure of a query before the edit is loading again.
+    fetching: (read?.fetching ?? true) || shows.kind === "loading",
     whereChanged,
-    limitChanged: whereChanged || stamp.limit !== context.live.limit,
+    limitChanged,
     retry: read?.retry ?? (() => undefined),
   };
 }
 
-/**
- * The funnel's one line at the top of the result table (#750): "412 matched, limit keeps 50".
- * It counts the query only; membership after the rules is not claimed here. `lookBackProblem` as
- * for `useUniverseQueryCounts` (#1385).
- */
-export function V3UniverseFunnelLine({ target, lookBackProblem = false }: { target: FunnelTarget; lookBackProblem?: boolean }) {
+/** What the table's count line shows for `target`, by the one rule. */
+function useFunnelLine(target: FunnelTarget): { funnel: CountedFunnel | undefined; shows: PlaceShows } {
+  const context = useContext(Context);
   // The same request as the query editor's counts: one cache entry serves both.
   const query = useFunnelQuery(target);
+  const live = context ? context.live : counted(target.doc);
   const funnel = query.data;
-  if (!funnel) {
-    const failure = lookBackProblem && isNotCompilable(query.error) ? LOOK_BACK_WAITS.count : "Couldn't count the funnel.";
+  const shows = placeShows("count", {
+    query: context ? context.query : target.doc.universe.query,
+    asked: !context || countKey(target.doc) === context.liveKey,
+    error: query.isError ? query.error : null,
+    check: context?.check ?? "none",
+    holds: Boolean(funnel) && funnel?.counted.where === live.where && funnel?.counted.limit === live.limit,
+  });
+  return { funnel, shows };
+}
+
+/**
+ * The funnel's one line at the top of the result table (#750): "412 matched, limit keeps 50".
+ * It counts the query only; membership after the rules is not claimed here.
+ */
+export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
+  const { funnel, shows } = useFunnelLine(target);
+  if (shows.kind === "waits" || !funnel) {
     return (
       <span data-testid="v3-universe-funnel-line" className="text-ink-muted">
-        {query.isError ? failure : "Counting…"}
+        {shows.kind === "waits" ? shows.message : shows.kind === "failed" ? "Couldn't count the funnel." : "Counting…"}
       </span>
     );
   }
