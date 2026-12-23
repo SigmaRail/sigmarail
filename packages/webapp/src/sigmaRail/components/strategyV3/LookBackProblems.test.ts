@@ -1,3 +1,6 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+
 import { ApiError } from "../../api/httpErrors";
 import { hasEmptySortKey, isEmptySortKey, placeQueryProblems, placeShows, type QueryCheck, withoutEmptySortKeys } from "./LookBackProblems";
 import { blankV3Document, type V3Authoring, type V3Diagnostic, type V3Document, type V3Expr, type V3Query } from "./v3Document";
@@ -140,8 +143,21 @@ describe("what a place shows (#1409, #1402 decisions 1 and 5)", () => {
   });
 });
 
+/** The shapes the Spec's Check reads the same way; its tests read this list too. */
+const SHAPES = JSON.parse(
+  readFileSync(join(__dirname, "../../../../../sigmarail-spec/tests/fixtures/sort-key-shapes.json"), "utf-8"),
+) as Record<"empty" | "not_empty", Array<{ name: string; expr: unknown }>>;
+
 describe("a sort key is empty until its field or formula is chosen (#1409)", () => {
   const key = (expr: unknown) => ({ expr, direction: "desc" }) as V3Query["order_by"][number];
+
+  it.each(SHAPES.empty.map(({ name, expr }) => [name, expr]))("as the Spec reads it, %s: empty", (_, expr) => {
+    expect(isEmptySortKey(key(expr))).toBe(true);
+  });
+  it.each(SHAPES.not_empty.map(({ name, expr }) => [name, expr]))("as the Spec reads it, %s: not empty", (_, expr) => {
+    expect(isEmptySortKey(key(expr))).toBe(false);
+  });
+
   // What "Choose…" writes for each choice before anything is picked or typed.
   it.each([
     ["no choice yet", null],

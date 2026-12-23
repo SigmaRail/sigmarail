@@ -41,7 +41,8 @@ function isBlank(value: unknown): boolean {
   if (typeof value !== "object") return false;
   const node = value as Record<string, unknown>;
   if (typeof node.type !== "string" || node.type === "lit") return false;
-  if (node.type === "ref") return isBlank(node.ns) || isBlank(node.field);
+  // A field with no namespace is a mistake of its own, which Check names; it is not a key with nothing chosen.
+  if (node.type === "ref") return isBlank(node.field);
   return Object.entries(node).every(([name, item]) => name === "type" || isBlank(item));
 }
 
