@@ -84,9 +84,14 @@ export function ExampleReadView({
                       <p key={rule.id} className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-rule">
                         <DescribedText text={text} params={doc.params} defs={definitionsRead(rule, expressions)} />
                       </p>
-                    ) : null,
+                    ) : (
+                      // A sentence that wasn't served is said in the rule's place, never left out as if the rule weren't there.
+                      <p key={rule.id} className="text-[14px] text-ink-muted" data-testid="example-rule-unserved">
+                        This rule's sentence couldn't be loaded.
+                      </p>
+                    ),
                   )}
-                  {!query && lines.length === 0 ? <p className="text-[14px] text-ink-muted">{`No ${title} rules.`}</p> : null}
+                  {!query && lines.length === 0 ? <p className="text-[14px] text-ink-muted">{`This example has no ${title} rules.`}</p> : null}
                 </Card>
               );
             })}

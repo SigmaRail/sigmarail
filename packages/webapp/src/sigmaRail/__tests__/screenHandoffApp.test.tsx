@@ -90,10 +90,10 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     (await screen.findByRole("textbox", { name: "Name of this strategy" }, { timeout: 5_000 })) as HTMLInputElement;
 
   /** Screens, with the button pressed and the question open; the address and the draft as they were. */
-  async function asked() {
+  async function asked(screens = SCREENS) {
     writeLastStrategy("last-strategy");
     writeDraft(null, { doc: { ...EXAMPLE, name: "My idea" }, base: null, baseHash: null, savedAt: "2026-12-13T18:46:21Z" } as never);
-    window.history.replaceState(null, "", SCREENS);
+    window.history.replaceState(null, "", screens);
     render(
       <BrowserRouter>
         <SigmaRailApplication />
@@ -147,7 +147,26 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     expect([doc.universe.rules ?? [], doc.alpha.rules ?? [], doc.execution.rules ?? []]).toEqual([[], [], []]);
     expect(doc.portfolio.allocation.order_by).toEqual([{ expr: { type: "ref", ns: "row", field: "rs_rating" }, direction: "desc" }]);
     expect(screen.getByText(/New draft from the screen/).textContent).toBe(
-      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio. Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+    );
+  }, 20_000);
+
+  it("Discard names dollar volume by its served title when the screen's order to buy in has it", async () => {
+    const ref = (field: string) => ({ type: "ref", ns: "row", field });
+    const query = { ...HIGH_RS, fields: { ticker: ref("ticker"), adv20_dollar: ref("adv20_dollar") } };
+    (fetchTemplate as jest.Mock).mockImplementation(async (id: string) => ({ id, label: "High Relative Strength", spec: query }));
+    // Its own template: the application keeps a template it has read, and the tests above read high_rs.
+    await asked("/en/screens?template=high_rs_liquid&view=list");
+    fireEvent.click(screen.getByRole("button", { name: "Discard it and start a new one" }));
+    await nameField();
+    await waitFor(() =>
+      expect(readDraft(null)?.doc.portfolio.allocation.order_by).toEqual([
+        { expr: ref("rs_rating"), direction: "desc" },
+        { expr: ref("adv20_dollar"), direction: "desc" },
+      ]),
+    );
+    expect(screen.getByText(/New draft from the screen/).textContent).toBe(
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, then Average daily dollar volume, 20 sessions (USD), highest first. You can change this under Candidate order in Portfolio. Still to choose: when to buy, how much to buy, and how many stocks to hold.",
     );
   }, 20_000);
 

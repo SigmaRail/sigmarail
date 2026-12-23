@@ -117,7 +117,7 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
           <Card className="flex flex-col gap-3 px-4 py-3 shadow-none" data-testid="begin-screen">
             <h2 className={SECTION_TITLE}>Start from one of your screens</h2>
             <p className={BODY}>
-              The screen becomes the strategy's Universe, with a starting rule that sells. You choose when to buy and how much.
+              The screen becomes the strategy's Universe, with a starting rule that sells and a starting order to buy in. You choose when to buy and how much.
             </p>
             <div className="mt-auto">
               <Button type="button" variant="outline" className={ACTION} onClick={onChooseScreen}>

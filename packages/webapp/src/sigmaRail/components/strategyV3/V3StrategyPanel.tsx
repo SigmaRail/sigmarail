@@ -63,7 +63,8 @@ import {
   type V3MergeConflict,
   type V3Resolution,
 } from "./v3Merge";
-import { draftFromScreen } from "./startingRule";
+import { rowFieldTitles } from "./plainFieldNames";
+import { draftFromScreen, startsWithDollarVolume } from "./startingRule";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type KeptDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
@@ -933,13 +934,15 @@ export function V3StrategyPanel({
       if (!loaded?.ir_id) setPendingScreen({ ...pendingScreen, mode: "replace" });
       return;
     }
+    // The notice names dollar volume by its served title, so a draft that starts with it waits for the titles.
+    if (startsWithDollarVolume(query) && authoringQuery.isPending) return;
     flushDraftWrite();
     if (mode === "discardDraft") clearDraft(null);
     setDraftOffer(null);
     setPending(null);
     setLoaded(null);
     // The screen is the Universe, unchanged, with the starting rule that sells where it can be added (#431).
-    const start = draftFromScreen(name, query);
+    const start = draftFromScreen(name, query, authoringQuery.data ? rowFieldTitles(authoringQuery.data) : undefined);
     setDoc(start.doc);
     setBase({ doc: documentForSave(blankV3Document(name)), hash: null });
     finish([`New draft from the screen “${name}”: its filters, sort and limit are the Universe query.`, ...start.notices].join(" "));
@@ -951,6 +954,8 @@ export function V3StrategyPanel({
     routeStrategyIrId,
     draftOffer,
     dirty,
+    authoringQuery.isPending,
+    authoringQuery.data,
     restoreDraft,
     onNavigateStrategy,
     onScreenHandoffDone,

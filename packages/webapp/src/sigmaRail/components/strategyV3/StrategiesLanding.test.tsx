@@ -113,7 +113,7 @@ describe("How do you want to begin? (#431, #671)", () => {
       screen.getByText("Each one is complete and can be backtested as it is. They show how a strategy is written, not that it makes money."),
     ).toBeInTheDocument();
     expect(screen.getByTestId("begin-screen").textContent).toBe(
-      "Start from one of your screensThe screen becomes the strategy's Universe, with a starting rule that sells. You choose when to buy and how much.Choose a screen",
+      "Start from one of your screensThe screen becomes the strategy's Universe, with a starting rule that sells and a starting order to buy in. You choose when to buy and how much.Choose a screen",
     );
     expect(screen.getByTestId("begin-blank").textContent).toBe(
       "Start blankNo slot has a rule yet, so you write every one, including one that sells.Start blank",
@@ -266,7 +266,27 @@ describe("Read it (#671)", () => {
 
   it("says a slot has no rules instead of leaving it out", async () => {
     renderLanding({ readingId: "liquid-rs-leaders" });
-    expect((await screen.findByTestId("example-slot-risk")).textContent).toBe("RiskNo Risk rules.");
+    expect((await screen.findByTestId("example-slot-risk")).textContent).toBe("RiskThis example has no Risk rules.");
+  });
+
+  it("says so in a rule's place when its sentence isn't served, and keeps the sentences that are", async () => {
+    (validateV3Document as jest.Mock).mockImplementation(async () => {
+      const rules = { ...RULES["trend-template-breakout"] };
+      delete rules["risk.rule.r1"];
+      delete rules["execution.rule.e1"];
+      return { valid: true, diagnostics: [], rules, expressions: EXPRESSIONS["trend-template-breakout"] };
+    });
+    renderLanding({ readingId: "trend-template-breakout" });
+    const lines = (slot: HTMLElement) => Array.from(slot.querySelectorAll("p")).map((p) => p.textContent);
+    expect(lines(await screen.findByTestId("example-slot-risk"))).toEqual([
+      "when Current stop is known and Last close is below Current stop: sell all of the position; start a cooldown of 10 sessions",
+      "This rule's sentence couldn't be loaded.",
+      "when Gain in R is at least 2: set the stop at Average entry price",
+      "when Gain in R is at least 3: sell 33% of the position",
+      "when not (Close above the 50-day moving average (yes/no)): sell all of the position; start a cooldown of 10 sessions",
+    ]);
+    // A slot whose every rule lacks a sentence doesn't look empty, and isn't said to have no rules.
+    expect(screen.getByTestId("example-slot-execution").textContent).toBe("ExecutionThis rule's sentence couldn't be loaded.");
   });
 
   it("goes back to the page, with the example's card there again", async () => {

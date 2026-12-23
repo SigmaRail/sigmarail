@@ -14,7 +14,12 @@ export const STARTING_RULE_WORDS = {
   cannotAdd:
     "This strategy has no starting sell rule, because its Universe can't add the RS rating the rule reads. Write your own rule that sells.",
   left: "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+  order: "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
 };
+
+/** The same, when dollar volume is the order's second key: it is named by its served title, never by a word kept here. */
+const orderThen = (title: string) =>
+  `New stocks are bought in order of RS rating, then ${title}, highest first. You can change this under Candidate order in Portfolio.`;
 
 /** The most columns a query may return (Spec `Query.fields`). */
 const MAX_COLUMNS = 200;
@@ -58,6 +63,13 @@ export function isStartingSellRule(rule: Pick<V3Rule, "when" | "then">): boolean
   return JSON.stringify([rule.when, rule.then]) === SHAPE;
 }
 
+/** Whether a draft begun from this screen is given dollar volume as its buying order's second key. */
+export function startsWithDollarVolume(query: V3Query): boolean {
+  const named = query.fields[RS];
+  const rule = reads(named, RS) || (named === undefined && Object.keys(query.fields).length < MAX_COLUMNS);
+  return rule && reads(query.fields[DOLLAR_VOLUME], DOLLAR_VOLUME);
+}
+
 export type ScreenStart = {
   doc: V3Document;
   /** Whether the draft has the starting sell rule. */
@@ -73,8 +85,11 @@ export type ScreenStart = {
  * column named `rs_rating`: it is added when missing, and when it can't be (the name is taken by a
  * column that reads something else, or the query is full) the draft starts without the rule.
  * The screen's filters, order and limit are never changed.
+ *
+ * `rowTitles` is each row field's served title (`rowFieldTitles`). The notice names dollar volume
+ * by it; with dollar volume in the order and no served title, the notice has no sentence on the order.
  */
-export function draftFromScreen(name: string, query: V3Query): ScreenStart {
+export function draftFromScreen(name: string, query: V3Query, rowTitles: Map<string, string> = new Map()): ScreenStart {
   const fresh = blankV3Document(name);
   const named = query.fields[RS];
   const canAdd = named === undefined && Object.keys(query.fields).length < MAX_COLUMNS;
@@ -92,7 +107,10 @@ export function draftFromScreen(name: string, query: V3Query): ScreenStart {
   // The buying order (owner, 2026-12-22): RS rating high to low, then dollar volume high to low.
   // Dollar volume is used only when the screen already returns it: no column is added for it.
   const order: V3OrderKey[] = [{ expr: row(RS), direction: "desc" }];
-  if (reads(query.fields[DOLLAR_VOLUME], DOLLAR_VOLUME)) order.push({ expr: row(DOLLAR_VOLUME), direction: "desc" });
+  const thenDollarVolume = startsWithDollarVolume(query);
+  if (thenDollarVolume) order.push({ expr: row(DOLLAR_VOLUME), direction: "desc" });
+  const title = rowTitles.get(DOLLAR_VOLUME);
+  const said = !thenDollarVolume ? STARTING_RULE_WORDS.order : title ? orderThen(title) : null;
   return {
     doc: documentForEditing({
       ...fresh,
@@ -105,6 +123,6 @@ export function draftFromScreen(name: string, query: V3Query): ScreenStart {
     }),
     rule: true,
     rsAdded,
-    notices: [...(rsAdded ? [STARTING_RULE_WORDS.added] : []), STARTING_RULE_WORDS.left],
+    notices: [...(rsAdded ? [STARTING_RULE_WORDS.added] : []), ...(said ? [said] : []), STARTING_RULE_WORDS.left],
   };
 }

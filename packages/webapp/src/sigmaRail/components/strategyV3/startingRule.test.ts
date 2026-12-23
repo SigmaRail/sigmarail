@@ -1,5 +1,5 @@
 import { blankV3Document, type V3Expr, type V3Query } from "./v3Document";
-import { draftFromScreen, isStartingSellRule, startingSellRule, STARTING_RULE_WORDS } from "./startingRule";
+import { draftFromScreen, isStartingSellRule, startingSellRule, STARTING_RULE_WORDS, startsWithDollarVolume } from "./startingRule";
 
 const row = (field: string): V3Expr => ({ type: "ref", ns: "row", field });
 
@@ -55,6 +55,7 @@ describe("the starting sell rule (#431)", () => {
       cannotAdd:
         "This strategy has no starting sell rule, because its Universe can't add the RS rating the rule reads. Write your own rule that sells.",
       left: "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      order: "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
     });
   });
 });
@@ -71,7 +72,10 @@ describe("a draft begun from a screen (#431)", () => {
     expect(start.doc.universe.rules).toEqual([]);
     expect(start.doc.alpha.rules).toEqual([]);
     expect(start.doc.execution.rules).toEqual([]);
-    expect(start.notices).toEqual(["Still to choose: when to buy, how much to buy, and how many stocks to hold."]);
+    expect(start.notices).toEqual([
+      "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
+      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+    ]);
   });
 
   it("adds RS rating as the last column when it is missing, and changes nothing else in the query", () => {
@@ -83,6 +87,7 @@ describe("a draft begun from a screen (#431)", () => {
     expect(start.doc.portfolio.rules).toEqual([startingSellRule("p1")]);
     expect(start.notices).toEqual([
       "RS rating was added to the Universe's columns because the sell rule reads it.",
+      "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
       "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
     ]);
     // The screen handed over is not changed.
@@ -131,6 +136,38 @@ describe("a draft begun from a screen (#431)", () => {
     expect(without.doc.portfolio.allocation?.order_by).toEqual([{ expr: row("rs_rating"), direction: "desc" }]);
     // No column is added for the order: only RS rating, which the rule reads.
     expect(Object.keys(without.doc.universe.query!.fields)).toEqual(["ticker", "rs_rating"]);
+  });
+
+  it("says the buying order it gave, naming dollar volume by the title it is handed", () => {
+    const titles = new Map([["adv20_dollar", "Average daily dollar volume, 20 sessions (USD)"]]);
+    const both = screen({ ticker: row("ticker"), rs_rating: row("rs_rating"), adv20_dollar: row("adv20_dollar") });
+    expect(startsWithDollarVolume(both)).toBe(true);
+    expect(draftFromScreen("A", both, titles).notices).toEqual([
+      "New stocks are bought in order of RS rating, then Average daily dollar volume, 20 sessions (USD), highest first. You can change this under Candidate order in Portfolio.",
+      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+    ]);
+    // A column named adv20_dollar that reads something else isn't in the order, so the sentence doesn't name it.
+    const renamed = screen({ ticker: row("ticker"), rs_rating: row("rs_rating"), adv20_dollar: row("close") });
+    expect(startsWithDollarVolume(renamed)).toBe(false);
+    expect(draftFromScreen("B", renamed, titles).notices).toEqual([
+      "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
+      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+    ]);
+  });
+
+  it("says nothing about the order when dollar volume is in it and its title isn't served", () => {
+    const both = screen({ ticker: row("ticker"), rs_rating: row("rs_rating"), adv20_dollar: row("adv20_dollar") });
+    const start = draftFromScreen("A", both);
+    expect(start.doc.portfolio.allocation?.order_by).toHaveLength(2);
+    expect(start.notices).toEqual(["Still to choose: when to buy, how much to buy, and how many stocks to hold."]);
+  });
+
+  it("says nothing about a buying order when the draft was given none", () => {
+    const start = draftFromScreen("Renamed", screen({ ticker: row("ticker"), rs_rating: row("rs_rating_1m"), adv20_dollar: row("adv20_dollar") }));
+    expect(start.doc.portfolio.allocation?.order_by).toEqual([]);
+    expect(startsWithDollarVolume(screen({ ticker: row("ticker"), rs_rating: row("rs_rating_1m"), adv20_dollar: row("adv20_dollar") }))).toBe(false);
+    expect(start.notices.join(" ")).not.toContain("New stocks are bought");
+    expect(start.notices).toHaveLength(2);
   });
 
   it("leaves a blank strategy with no rules and no buying order", () => {
