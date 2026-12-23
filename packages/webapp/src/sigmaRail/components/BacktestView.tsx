@@ -1707,6 +1707,7 @@ export function BacktestView({
     [navigate, generateLocalePath],
   );
   // Strategies with no strategy and no new draft asked for reopens the last one, or offers a start (#715 C1).
+  // A strategy a run was opened with is the last one too, so it doesn't stand before a waiting draft (#1402).
   // Read from the address as it is now: Strategies' own "?new=blank" for a screen from Screens
   // can still be in flight when the panel is done with the screen, and for that one render the
   // landing would reopen the last strategy over the new draft (#1142, #998 item 1).
@@ -1716,7 +1717,7 @@ export function BacktestView({
   // "New strategy" asks for "How do you want to begin?" by address (#431); nothing is created there.
   const choosing = newDraft === CHOOSE;
   const showLanding =
-    activeTab === "compose" && !routeStrategyIrId && !screenHandoff && (choosing || (!newDraft && !loadedComposeSpec));
+    activeTab === "compose" && !routeStrategyIrId && !screenHandoff && (choosing || !newDraft);
   // A screen sent from Screens is a new draft, and the address says so. Otherwise, once the screen
   // is taken or refused, the landing would reopen the last strategy over the draft or the refusal
   // (#998 item 1).
@@ -1783,6 +1784,19 @@ export function BacktestView({
     navigate(choosePath());
   };
   const waitingDraft = showLanding ? draftInHand : null;
+  // The editor the landing replaces keeps its last edits as it leaves, just after the landing is first
+  // drawn; drawn again after that, the draft in hand is the one it left.
+  const [editorLeft, setEditorLeft] = useState(false);
+  useEffect(() => {
+    let current = true;
+    // After the editor's own microtask, which hands up a draft the browser couldn't store.
+    queueMicrotask(() => {
+      if (current) setEditorLeft(showLanding);
+    });
+    return () => {
+      current = false;
+    };
+  }, [showLanding]);
   /** Opens `kept` as the new draft at `?new=blank`, in place of any that waited. */
   const openAsDraft = (kept: KeptDraft) => {
     setHeldDraft(null);
@@ -1835,6 +1849,7 @@ export function BacktestView({
         <StrategiesLanding
           onOpen={navigateToStrategy}
           choosing={choosing}
+          draftKnown={editorLeft}
           readingId={search.get("example")}
           onRead={(exampleId) => navigate(choosePath(exampleId))}
           draft={waitingDraft}

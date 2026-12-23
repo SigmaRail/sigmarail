@@ -52,7 +52,7 @@ function renderLanding(props: Partial<StrategiesLandingProps> = {}) {
     onOpenScreener: jest.fn(),
     onStartBlank: jest.fn(),
   };
-  const all = { draft: null, ...handlers, ...props };
+  const all = { draft: null, draftKnown: true, ...handlers, ...props };
   const client = new QueryClient();
   const tree = (now: StrategiesLandingProps) => (
     <QueryClientProvider client={client}>
@@ -88,6 +88,20 @@ describe("Strategies landing (#715 C1)", () => {
     expect(onOpen).toHaveBeenCalledWith("strat-1", { replace: true });
     expect(container.textContent).toBe("");
     expect(examples).not.toHaveBeenCalled();
+  });
+
+  it("shows how to begin, not the last strategy, while a never-saved draft waits (#1402)", async () => {
+    writeLastStrategy("strat-1");
+    const draft = { doc: documentForSave(blankV3Document("Breakout 50")), savedAt: new Date(2026, 11, 7, 9, 5).toISOString() };
+    const view = renderLanding({ draft });
+    await card("spy-buy-and-hold");
+    expect(screen.getAllByRole("heading", { level: 2 })[0]!.textContent).toBe("Continue your unsaved strategy");
+    // Discarded here or in another tab while the page is open: the page stays.
+    view.again({ draft: null });
+    expect(screen.queryByTestId("begin-draft")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "How do you want to begin?" })).toBeInTheDocument();
+    expect(view.onOpen).not.toHaveBeenCalled();
+    expect(view.onContinue).not.toHaveBeenCalled();
   });
 
   it("shows how to begin instead when New strategy asked for it (#431)", async () => {

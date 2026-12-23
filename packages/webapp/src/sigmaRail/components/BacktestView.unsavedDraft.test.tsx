@@ -20,6 +20,7 @@ import {
 import { fetchSavedScreens } from "../api/screens";
 import { fetchStrategyExamples } from "../api/strategyExamples";
 import { fetchV3Authoring, validateV3Document } from "../api/strategyV3";
+import { writeLastStrategy } from "../lib/lastStrategy";
 import { strategyIrIdFromPath } from "../routes";
 import { BacktestView } from "./BacktestView";
 import { draftKey, readDraft, writeDraft } from "./strategyV3/v3Draft";
@@ -228,6 +229,52 @@ describe("Strategies with nothing to reopen (#431)", () => {
     await press("Choose a screen");
     await userEvent.click(await screen.findByRole("button", { name: "Open the Screener" }));
     expect(tabChange).toHaveBeenCalledWith("screens");
+  });
+});
+
+describe("the Strategies address with a last strategy to reopen (#1402)", () => {
+  beforeEach(() => writeLastStrategy("strat-1"));
+
+  it("with no draft, reopens it", async () => {
+    open(LANDING);
+    await waitFor(() => expect(address()).toBe(SAVED));
+    expect((await nameField()).value).toBe("Saved one");
+  });
+
+  it("with a never-saved draft waiting, shows how to begin with the draft first and opens neither", async () => {
+    store("Other tab's idea");
+    const before = stored();
+    open(LANDING);
+    await beginPage();
+    expect(address()).toBe(LANDING);
+    expect(screen.getAllByRole("heading", { level: 2 })[0]!.textContent).toBe("Continue your unsaved strategy");
+    expect(draftCard().textContent).toContain("Other tab's idea");
+    expect(stored()).toBe(before);
+    expect(detail).not.toHaveBeenCalled();
+    await press("Continue");
+    expect((await nameField()).value).toBe("Other tab's idea");
+  });
+
+  it.each([
+    ["the browser stored", false],
+    ["the browser couldn't store", true],
+  ])("from the draft's own page right after typing, the draft %s waits there with every letter", async (_how, full) => {
+    const blocked = full
+      ? jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+          throw new Error("QuotaExceededError");
+        })
+      : null;
+    try {
+      open(BLANK);
+      fireEvent.change(await nameField(), { target: { value: "Just typed" } });
+      go(LANDING);
+      await beginPage();
+      expect(address()).toBe(LANDING);
+      expect(draftCard().textContent).toContain("Just typed");
+      expect(detail).not.toHaveBeenCalled();
+    } finally {
+      blocked?.mockRestore();
+    }
   });
 });
 
@@ -865,6 +912,27 @@ describe("Back (#1359)", () => {
 });
 
 describe("after a run was opened in the editor (#1359)", () => {
+  it("Strategies shows how to begin while a draft waits, and reopens the run's strategy when none does (#1402)", async () => {
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() });
+    (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-1", ir_id: "strat-1", spec_title: "Saved one", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({ run_id: "run-1", ir_id: "strat-1" });
+    store("Left behind");
+    open("/en/backtests/run-1/overview");
+    await userEvent.click(await screen.findByRole("button", { name: "Open in the editor" }));
+    await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
+    go("/en/backtests/run-1/overview");
+    await screen.findByRole("button", { name: "Open in the editor" });
+    go(LANDING);
+    await beginPage();
+    expect(draftCard().textContent).toContain("Left behind");
+    go("/en/backtests/run-1/overview");
+    await screen.findByRole("button", { name: "Open in the editor" });
+    window.localStorage.removeItem(draftKey(null));
+    go(LANDING);
+    await waitFor(() => expect(address()).toBe(SAVED));
+    expect((await nameField()).value).toBe("Saved one");
+  });
+
   it("New strategy, then Start blank, replaces the run's strategy", async () => {
     window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() });
     (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-1", ir_id: "strat-1", spec_title: "Saved one", status: "done" }]);
