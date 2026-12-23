@@ -583,10 +583,11 @@
     {
       "id": "ready_to_run",
       "term": "Ready to run",
-      "definition": "A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty.\n\nNo problems means the strategy can start, not that it does what you want. Check doesn't tell you that no rule sells, or that no rule buys. A run can also stop partway, when no Execution rule matches an order the strategy wants to place.",
+      "definition": "A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty.\n\nNo problems means the strategy can start, not that it does what you want. Check doesn't tell you that no rule sells, or that no rule buys. It does tell you when your Execution rules could miss an order the strategy wants to place, because a run stops at the first order that no rule matches.",
       "records": [
         "0006",
         "0027",
+        "0072",
         "0080"
       ],
       "fields": [],

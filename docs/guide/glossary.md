@@ -459,7 +459,7 @@ An example's page shows its query and rules, not its limits. Its card says what 
 
 A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty.
 
-No problems means the strategy can start, not that it does what you want. Check doesn't tell you that no rule sells, or that no rule buys. A run can also stop partway, when no Execution rule matches an order the strategy wants to place.
+No problems means the strategy can start, not that it does what you want. Check doesn't tell you that no rule sells, or that no rule buys. It does tell you when your Execution rules could miss an order the strategy wants to place, because a run stops at the first order that no rule matches.
 
 **Example:** A draft begun from a screen already has one Portfolio rule, the one that sells. Write everything else but forget the rule that says how much to buy, and Check finds no problems. The backtest then buys nothing.
 

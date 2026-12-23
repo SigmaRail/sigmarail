@@ -1052,7 +1052,7 @@
             "id": "every_change_needs_a_rule",
             "title": "Every change needs a rule",
             "summary": "If no Execution rule matches a target, the run stops at that target (\"no Execution rule matched\").",
-            "text": "Check doesn't catch an uncovered buy or sell side before the run yet, so keep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. A gate such as \"don't buy in a weak market\" doesn't go here: Execution must place an order for every change, so put the gate in the Portfolio rule that makes the change.",
+            "text": "Check reports this before the run: it names a side, buy or sell, that your Execution rules could miss. Keep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. A gate such as \"don't buy in a weak market\" doesn't go here: Execution must place an order for every change, so put the gate in the Portfolio rule that makes the change.",
             "rules": [
               "e1"
             ],
