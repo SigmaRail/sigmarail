@@ -257,8 +257,8 @@ _FIELD_DESCRIPTIONS: dict[str, str] = {
     "dividend_rating": "Dividend safety and yield percentile rating.",
     "growth_rating": "Quarterly EPS & sales growth rate acceleration percentile.",
     "health_rating": "Balance sheet leverage and liquidity health score.",
-    "stage_code": "Detailed daily market stage token, including substages when available (for example 2A or 2B).",
-    "stage_duration": "Consecutive valid daily observations in the current detailed stage.",
+    "stage_code": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
+    "stage_duration": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
 }
 
 
