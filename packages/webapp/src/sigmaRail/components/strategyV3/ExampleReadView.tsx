@@ -2,9 +2,9 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import type { StrategyExample } from "../../api/strategyExamples";
 import type { V3ValidationResult } from "../../api/strategyV3";
-import { DescribedText, definitionsRead } from "./V3ExprView";
+import { DescribedText, definitionsRead, type V3ExprDescriptions } from "./V3ExprView";
 import { querySummary } from "./V3StrategyEditor";
-import type { V3SlotKey } from "./v3Document";
+import type { V3Document, V3SlotKey } from "./v3Document";
 
 /** The Spec's sentences for the example: still loading, failed, or served. */
 export type ExampleSentences =
@@ -20,6 +20,16 @@ const SLOTS: Array<[V3SlotKey, string]> = [
   ["execution", "Execution"],
 ];
 const ACTION = "h-auto min-h-11 whitespace-normal";
+
+/** Whether every part of the query's one line (its filter, each order key, its limit) has a served sentence. */
+function queryServed(query: NonNullable<V3Document["universe"]["query"]>, expressions: V3ExprDescriptions): boolean {
+  const parts = [
+    query.where ? "universe.query.where" : null,
+    ...query.order_by.map((key, i) => (key.expr ? `universe.query.order_by[${i}].expr` : null)),
+    query.limit ? "universe.query.limit" : null,
+  ];
+  return parts.every((path) => path === null || Boolean(expressions[path]));
+}
 
 /**
  * "Read it" (#671): one served example with its five slots in order and every rule as the Spec's
@@ -74,9 +84,14 @@ export function ExampleReadView({
               return (
                 <Card key={slot} className="space-y-2 px-4 py-3 shadow-none" data-testid={`example-slot-${slot}`}>
                   <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-                  {query ? (
+                  {query && queryServed(query, expressions) ? (
                     <p className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-query">
                       <DescribedText text={querySummary(query, expressions)} params={doc.params} defs={definitionsRead(query, expressions)} />
+                    </p>
+                  ) : query ? (
+                    // A part that wasn't served is never filled with a word of ours, which would read as the example's.
+                    <p className="text-[14px] text-ink-muted" data-testid="example-query-unserved">
+                      This condition's sentence couldn't be loaded.
                     </p>
                   ) : null}
                   {lines.map(({ rule, text }) =>

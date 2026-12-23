@@ -289,6 +289,22 @@ describe("Read it (#671)", () => {
     expect(screen.getByTestId("example-slot-execution").textContent).toBe("ExecutionThis rule's sentence couldn't be loaded.");
   });
 
+  it.each(["universe.query.where", "universe.query.order_by[1].expr", "universe.query.limit"])(
+    "says so in the query's place when %s isn't served, never a made-up word for it",
+    async (missing) => {
+      (validateV3Document as jest.Mock).mockImplementation(async () => {
+        const expressions = { ...EXPRESSIONS["trend-template-breakout"] };
+        delete expressions[missing];
+        return { valid: true, diagnostics: [], rules: RULES["trend-template-breakout"], expressions };
+      });
+      renderLanding({ readingId: "trend-template-breakout" });
+      const universe = await screen.findByTestId("example-slot-universe");
+      expect(within(universe).getByTestId("example-query-unserved").textContent).toBe("This condition's sentence couldn't be loaded.");
+      expect(within(universe).queryByTestId("example-query")).toBeNull();
+      expect(universe.textContent).not.toMatch(/a filter|…/);
+    },
+  );
+
   it("goes back to the page, with the example's card there again", async () => {
     const view = renderLanding({ readingId: "trend-template-breakout" });
     await screen.findByTestId("example-read");
