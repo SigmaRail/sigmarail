@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { fetchRunBenchmarkComparison } from "../../api/backtests";
 import { ReportPartBoundary } from "../RunReportStatus";
-import { BenchmarkComparisonPanel, completeMetrics } from "./BenchmarkComparisonPanel";
+import { BenchmarkComparisonPanel, comparisonMetrics, unknownReasons } from "./BenchmarkComparisonPanel";
 
 jest.mock("../../api/backtests", () => ({ fetchRunBenchmarkComparison: jest.fn() }));
 jest.mock("../../api/preferences", () => ({
@@ -30,14 +30,14 @@ describe("benchmark comparison right after a run finishes (#860)", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
-  it("shows figures only when every one was sent", () => {
-    expect(completeMetrics({})).toBeNull();
-    expect(completeMetrics({ beta: 1 })).toBeNull();
-    const full = {
-      strategy_total_return: 0.1, benchmark_total_return: 0.05, beta: 1, correlation: 0.8,
-      up_market_capture: 90, down_market_capture: 80, alpha_annualized: 0.02, information_ratio: 0.5,
+  it("shows figures when both total returns were sent, and keeps a figure that is unknown as null", () => {
+    expect(comparisonMetrics({})).toBeNull();
+    expect(comparisonMetrics({ beta: 1 })).toBeNull();
+    const sent = {
+      strategy_total_return: 0.1, benchmark_total_return: 0.05, alpha: null, beta: 1, correlation: 0.8,
+      up_market_capture: 90, down_market_capture: 80, annualized_excess_return: 0.02, information_ratio: 0.5,
     };
-    expect(completeMetrics(full)).toEqual(full);
+    expect(comparisonMetrics(sent)).toEqual(sent);
   });
 });
 
@@ -92,17 +92,86 @@ describe("the benchmark comparison writes figures with the shared helper (#1003 
       ],
       metrics: {
         strategy_total_return: -0.028, benchmark_total_return: -0.0354, beta: 0.8123, correlation: -0.4567,
-        up_market_capture: 92.34, down_market_capture: 101.2, alpha_annualized: -0.0123, information_ratio: -0.3912,
+        up_market_capture: 92.34, down_market_capture: 101.2, annualized_excess_return: -0.0123, information_ratio: -0.3912,
+        alpha: null,
+        unknown: { alpha: "SigmaRail holds no risk-free rate series, so alpha can't be calculated." },
+        definitions: { alpha: "The yearly return left after the benchmark's effect and the risk-free rate are taken out." },
       },
     } as never);
     renderPanel();
     const figure = async (label: string | RegExp) => (await screen.findByText(label)).parentElement!;
     expect(await figure("Strategy return")).toHaveTextContent(/^Strategy return−2\.8%$/);
     expect(await figure("SPY return")).toHaveTextContent(/^SPY return−3\.5%$/);
-    expect(await figure("Beta / correlation")).toHaveTextContent(/^Beta \/ correlation0\.81 \/ −0\.46$/);
+    expect(await figure("Beta / correlation against SPY")).toHaveTextContent(/^Beta \/ correlation against SPY0\.81 \/ −0\.46$/);
     expect(await figure("Up-market capture")).toHaveTextContent(/^Up-market capture92\.3%$/);
     expect(await figure("Down-market capture")).toHaveTextContent(/^Down-market capture101\.2%$/);
-    expect(await figure(/^Alpha \(annualised/)).toHaveTextContent(/−1\.2%$/);
+    // #1379: the yearly return above the benchmark has its own name. Alpha isn't a number, so it
+    // has no tile, and with every drawn tile a number there is no reason line.
+    expect(await figure("Return above SPY (annualised from 2 sessions)")).toHaveTextContent(/sessions\)−1\.2%$/);
+    expect(screen.queryByText("Alpha")).toBeNull();
+    expect(screen.queryByTestId("benchmark-unknown")).toBeNull();
+    expect((await figure("Information ratio")).getAttribute("title")).toBe(
+      "Information ratio. Return above SPY divided by tracking error against SPY; both scaled to a year of 252 sessions from daily returns.",
+    );
     expect(await figure("Information ratio")).toHaveTextContent(/^Information ratio−0\.39$/);
+  });
+
+  it("draws the Alpha tile once alpha is a number (#1379)", async () => {
+    jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
+      series: [
+        { date: "2026-09-01", strategy_equity: 100, benchmark_equity: 100 },
+        { date: "2026-09-02", strategy_equity: 99, benchmark_equity: 98 },
+      ],
+      metrics: {
+        strategy_total_return: -0.028, benchmark_total_return: -0.0354, beta: 0.8123, correlation: -0.4567,
+        up_market_capture: 92.34, down_market_capture: 101.2, annualized_excess_return: -0.0123, information_ratio: -0.3912,
+        alpha: 0.0312,
+        definitions: { alpha: "The yearly return left after the benchmark's effect and the risk-free rate are taken out." },
+      },
+    } as never);
+    renderPanel();
+    const tile = (await screen.findByText("Alpha")).parentElement!;
+    expect(tile).toHaveTextContent(/^Alpha\+3\.1%$/);
+    expect(tile).toHaveAttribute("title", "Alpha. The yearly return left after the benchmark's effect and the risk-free rate are taken out.");
+  });
+
+  it("lists each different reason once, in tile order, and leaves out alpha's and a known figure's (#1379)", () => {
+    const flat = "The benchmark's daily return was the same every session, so beta, correlation and alpha can't be calculated.";
+    const neverFell = "The benchmark had no falling sessions in the run, so down-market capture can't be calculated.";
+    expect(
+      unknownReasons({
+        strategy_total_return: 0.1, benchmark_total_return: 0.05, alpha: null, beta: null, correlation: null,
+        up_market_capture: 90, down_market_capture: null, annualized_excess_return: 0.02, information_ratio: 0.5,
+        tracking_error: 0.04, var_95: null, cvar_95: null,
+        unknown: { alpha: flat, beta: flat, correlation: flat, down_market_capture: neverFell, information_ratio: "stale" },
+      }),
+    ).toEqual([flat, neverFell]);
+  });
+
+  it("shows a dash in each tile that can't be calculated, and the reason once under the tiles (#1379)", async () => {
+    const reason = "The run and the benchmark share fewer than 3 sessions, which is too few to compare their daily returns.";
+    const names = ["alpha", "beta", "correlation", "annualized_excess_return", "information_ratio", "up_market_capture", "down_market_capture"];
+    jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
+      series: [
+        { date: "2026-09-01", strategy_equity: 100, benchmark_equity: 100 },
+        { date: "2026-09-02", strategy_equity: 110, benchmark_equity: 105 },
+      ],
+      metrics: {
+        strategy_total_return: 0.1, benchmark_total_return: 0.05,
+        ...Object.fromEntries(names.map((name) => [name, null])),
+        unknown: Object.fromEntries(names.map((name) => [name, reason])),
+      },
+    } as never);
+    renderPanel();
+    const figure = async (label: string) => (await screen.findByText(label)).parentElement!;
+    expect(await figure("Strategy return")).toHaveTextContent(/^Strategy return\+10\.0%$/);
+    expect(await figure("Beta / correlation against SPY")).toHaveTextContent(/^Beta \/ correlation against SPY— \/ —$/);
+    expect(await figure("Beta / correlation against SPY")).toHaveAttribute("title", "Beta / correlation against SPY");
+    expect(await figure("Up-market capture")).toHaveTextContent(/^Up-market capture—$/);
+    expect(await figure("Down-market capture")).toHaveTextContent(/^Down-market capture—$/);
+    expect(await figure("Information ratio")).toHaveTextContent(/^Information ratio—$/);
+    expect(await figure("Return above SPY (annualised from 2 sessions)")).toHaveTextContent(/sessions\)—$/);
+    expect(screen.queryByText("Alpha")).toBeNull();
+    expect(screen.getByTestId("benchmark-unknown").textContent).toBe(reason);
   });
 });

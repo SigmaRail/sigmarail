@@ -6,7 +6,7 @@ import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
 import { UndoLine } from "../ruleFieldPicker/FieldNotice";
-import { columnNameToShow, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
+import { columnNameToShow, isLookBack, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
@@ -177,7 +177,9 @@ export function V3QueryEditor({
       {problems.columns.map(({ name, problems: ofColumn }) => (
         <LookBackProblems key={name} problems={ofColumn} column={columnNameToShow(query, name)} />
       ))}
-      <V3DiagnosticList diagnostics={problems.rest} />
+      {/* A look-back problem looks the same wherever it shows, also where its place can't be told. */}
+      <LookBackProblems problems={problems.rest.filter(isLookBack)} />
+      <V3DiagnosticList diagnostics={problems.rest.filter((problem) => !isLookBack(problem))} />
     </>
   );
 }
@@ -524,14 +526,9 @@ function ScreenForEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addAsked]);
   const [dragged, setDragged] = useState<number | null>(null);
-  // A removed condition can be put back for about 8 seconds (#833 review).
-  // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
+  // A removed condition can be put back until the filter is next edited: any other edit disarms it,
+  // so it never reverts one (#834 review). There is no timer.
   const [undo, setUndo] = useState<{ before: V3Expr; after: V3Expr | null; n: number } | null>(null);
-  useEffect(() => {
-    if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [undo]);
   useEffect(() => {
     if (undo && where !== undo.after) setUndo(null);
   }, [where, undo]);
@@ -659,7 +656,7 @@ function ScreenForEditor({
                         }
                       />
                     </div>
-                    <LookBackProblems problems={problems.get(i)} className="mb-1 ml-5" />
+                    <LookBackProblems problems={problems.get(i)} className="mb-1 ml-5 mt-2" />
                   </li>
                 );
               })}
@@ -699,7 +696,7 @@ function ScreenForEditor({
                   }
                 />
               </div>
-              <LookBackProblems problems={problems.get(0)} className="mb-1" />
+              <LookBackProblems problems={problems.get(0)} className="mb-1 mt-2" />
             </div>
             {undoLine}
           </>

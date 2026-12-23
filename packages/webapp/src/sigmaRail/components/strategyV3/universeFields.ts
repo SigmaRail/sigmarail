@@ -50,12 +50,43 @@ function servedField(authoring: V3Authoring, field: ServedField): PickableField 
   };
 }
 
-/** What a computed column holds, when its outermost step says. */
-function computedType(expr: V3Expr | null, authoring: V3Authoring, doc: V3Document): FieldFit | undefined {
+/** What a row field holds at the place an expression is read; undefined when that can't be told. */
+type RowType = (name: string) => FieldFit | undefined;
+
+/**
+ * What an expression holds, from the served types alone: a node's served result, a field's served
+ * type, a parameter's own, and a definition's through its expression. Undefined when the served
+ * types don't say, such as a node whose result depends on what it is given.
+ */
+function valueType(
+  expr: V3Expr | null | undefined,
+  authoring: V3Authoring,
+  doc: V3Document,
+  rowType: RowType,
+  inside: ReadonlySet<string> = new Set()
+): FieldFit | undefined {
   if (!expr) return undefined;
   if (expr.type === "lit") return typeof expr.value === "boolean" ? "bool" : asFit(typeof expr.value);
-  if (expr.type === "ref") return expr.ns === "param" ? asFit(doc.params[String(expr.field)]?.type) : undefined;
-  return asFit(authoring.nodes.find((node) => node.type === expr.type)?.returns);
+  if (expr.type !== "ref") return asFit(authoring.nodes.find((node) => node.type === expr.type)?.returns);
+  const name = String(expr.field);
+  if (expr.ns === "param") return asFit(doc.params[name]?.type);
+  if (expr.ns === "row") return rowType(name);
+  if (expr.ns !== "def") return servedType(authoring, String(expr.ns), name);
+  // A definition that reads itself has no type.
+  if (inside.has(name) || !(name in doc.defs)) return undefined;
+  return valueType(doc.defs[name], authoring, doc, rowType, new Set([...inside, name]));
+}
+
+const servedType = (authoring: V3Authoring, ns: string, name: string) =>
+  asFit(authoring.fields.find((field) => field.ns === ns && field.name === name)?.type);
+
+/** What a row field holds, for the screen (stored fields) or for what reads the Universe's returned ones. */
+function rowTypes(doc: V3Document, authoring: V3Authoring, returned: boolean): RowType {
+  const stored: RowType = (name) => servedType(authoring, "row", name);
+  if (!returned) return stored;
+  const fields = doc.universe.query?.fields ?? {};
+  // `in_universe` is the one row field a rule reads that the Universe doesn't return.
+  return (name) => (name in fields ? valueType(fields[name], authoring, doc, stored) : stored(name));
 }
 
 function returnedField(
@@ -67,7 +98,8 @@ function returnedField(
 ): PickableField {
   const id = `row.${name}`;
   const from = storedName(expr);
-  if (from === null) return { id, name, title: name, type: computedType(expr, authoring, doc), computed: true };
+  if (from === null)
+    return { id, name, title: name, type: valueType(expr, authoring, doc, rowTypes(doc, authoring, false)), computed: true };
   const source = stored.get(from);
   if (from === name) return source ?? { id, name, title: name };
   return { id, name, title: name, type: source?.type, meaning: source?.meaning, storedTitle: source?.title ?? from };
@@ -87,6 +119,7 @@ export function fieldCatalog(
   const query = doc.universe.query;
   const fields = query?.fields ?? {};
   const readsRow = namespaces.includes("row");
+  const defRows = rowTypes(doc, authoring, returned);
 
   const named = (ns: string): PickableField[] => {
     if (ns === "row") return returned ? row.filter((field) => field.name === IN_UNIVERSE) : [...stored.values()];
@@ -94,11 +127,11 @@ export function fieldCatalog(
       return Object.keys(doc.params)
         .sort()
         .map((name) => ({ id: `param.${name}`, name, title: name, type: asFit(doc.params[name]?.type) }));
-    // A definition's type is that of its expression, which the editor doesn't work out.
+    // A definition holds what its expression does, read as this place reads it.
     if (ns === "def")
       return Object.keys(doc.defs)
         .sort()
-        .map((name) => ({ id: `def.${name}`, name, title: name }));
+        .map((name) => ({ id: `def.${name}`, name, title: name, type: valueType(doc.defs[name], authoring, doc, defRows) }));
     return served(ns);
   };
   const others = namespaces.map((ns) => ({

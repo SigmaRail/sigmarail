@@ -45,6 +45,20 @@ function focusField(path: string) {
 }
 
 /**
+ * Scrolls to the problem Check reports at `path`. Universe is drawn after the edit that opens it,
+ * so this looks again each frame, for about half a second, and then leaves the page where it is.
+ */
+function showProblem(path: string, framesLeft = 30) {
+  window.requestAnimationFrame(() => {
+    const problem = [...document.querySelectorAll<HTMLElement>("[data-diagnostic-path]")].find(
+      (each) => each.dataset.diagnosticPath === path
+    );
+    if (problem) problem.scrollIntoView({ block: "center" });
+    else if (framesLeft > 1) showProblem(path, framesLeft - 1);
+  });
+}
+
+/**
  * The last field a pick added to Universe, and every edit of the strategy: `onChange` here is the
  * one the slot editors call, so that a pick reaches the draft as one edit in two places.
  */
@@ -60,7 +74,8 @@ export function useFieldPicksState({
   diagnostics: V3Diagnostic[];
   /** How many times the draft was saved; a save takes the notice away. */
   saves: number;
-  onGoToUniverse: () => void;
+  /** Opens Universe; `problemPath` is the problem about to be shown there, when there is one. */
+  onGoToUniverse: (problemPath?: string) => void;
 }): { picks: UniverseFieldPicks; onChange: (doc: V3Document) => void } {
   const learn = useLearn();
   const [last, setLast] = useState<LastPick | null>(null);
@@ -75,9 +90,9 @@ export function useFieldPicksState({
   const change = (): FieldChange | null => {
     if (!last || !holds) return null;
     if (last.undone) return { kind: "removed", title: last.title };
-    const problem = diagnosticsUnder(diagnostics, `universe.query.fields.${last.added.name}`)[0]?.message;
-    return { kind: "added", title: last.title, problem };
+    return { kind: "added", title: last.title, problem: problemOfAdded()?.message };
   };
+  const problemOfAdded = () => last && diagnosticsUnder(diagnostics, `universe.query.fields.${last.added.name}`)[0];
   const shown = change();
 
   return {
@@ -104,7 +119,11 @@ export function useFieldPicksState({
         onChange(next);
         focusField(last.added.path);
       },
-      goToUniverse: onGoToUniverse,
+      goToUniverse: () => {
+        const problem = shown?.kind === "added" ? problemOfAdded() : undefined;
+        onGoToUniverse(problem?.path);
+        if (problem) showProblem(problem.path);
+      },
     },
   };
 }
