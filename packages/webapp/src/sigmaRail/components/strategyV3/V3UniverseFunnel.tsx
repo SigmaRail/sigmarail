@@ -25,7 +25,10 @@ export type FunnelTarget = { doc: V3Document; docKey: string; asOf: string };
 /** A funnel with what it counted: the filter, the limit, the session (#1091) and its whole count key. */
 type CountedFunnel = UniverseFunnel & { counted: CountedQuery & { asOf: string; key: string } };
 
-/** `paused`: a sort key of the query on screen is empty, so nothing is asked, whatever the target. */
+/**
+ * `paused`: nothing is asked, whatever the target. A sort key of the query on screen is empty, or
+ * the query on screen has moved on from the target, whose count would be thrown away once the target follows.
+ */
 function useFunnelQuery(target: FunnelTarget, paused: boolean) {
   return useQuery({
     queryKey: ["v3-universe-funnel", target.docKey, target.asOf],
@@ -137,7 +140,7 @@ export function UniverseFunnelProvider({
   return (
     <Context.Provider value={value}>
       {/* The request exists only once the results name a session: the editor alone makes none (#833). */}
-      {target ? <FunnelReader target={target} paused={hasEmptySortKey(query)} onRead={setRead} /> : null}
+      {target ? <FunnelReader target={target} paused={hasEmptySortKey(query) || countKey(target.doc) !== liveKey} onRead={setRead} /> : null}
       {children}
     </Context.Provider>
   );
@@ -236,7 +239,7 @@ function useFunnelLine(target: FunnelTarget): { funnel: CountedFunnel | undefine
   const context = useContext(Context);
   // The same request as the query editor's counts: one cache entry serves both.
   const onScreen = context ? context.query : target.doc.universe.query;
-  const query = useFunnelQuery(target, hasEmptySortKey(onScreen));
+  const query = useFunnelQuery(target, hasEmptySortKey(onScreen) || Boolean(context && countKey(target.doc) !== context.liveKey));
   const funnel = query.data;
   const shows = placeShows("count", {
     query: onScreen,

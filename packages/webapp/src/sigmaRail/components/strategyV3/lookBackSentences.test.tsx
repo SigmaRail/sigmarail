@@ -585,6 +585,22 @@ function emptySortKeyTests(openPage: () => void, afterRules: Asked[]) {
     expect(placeOf("count").textContent).toContain("5,210 scanned");
   });
 
+  test("an empty sort key filled in after the filter changed: the count is asked once, for the query on screen", async () => {
+    openPage();
+    const added = await loaded();
+    fireEvent.click(screen.getByText("+ add sort key"));
+    keep(5);
+    await onlyCheckAsked();
+    const counts = () =>
+      jest.mocked(authenticatedFetch).mock.calls.filter(([, init]) => String(init?.body).includes("PreviewSigmaRailScreen")).length;
+    const before = counts();
+    fireEvent.change(screen.getByRole("combobox", { name: `Sort by ${added + 1}` }), { target: { value: "ref" } });
+    pickField(added);
+    await pass(1_000);
+    expect(counts() - before).toBe(1);
+    expect(placeOf("count").textContent).toContain("5,210 scanned");
+  });
+
   test("while a sort key is empty, a count made before another key's field changed is not shown as current", async () => {
     openPage();
     await loaded();
