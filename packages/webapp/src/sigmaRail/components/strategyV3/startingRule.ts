@@ -13,13 +13,13 @@ export const STARTING_RULE_WORDS = {
   added: "RS rating was added to the Universe's columns because the sell rule reads it.",
   cannotAdd:
     "This strategy has no starting sell rule, because its Universe can't add the RS rating the rule reads. Write your own rule that sells.",
-  left: "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+  left: "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
   order: "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
 };
 
 /** The same, when dollar volume is the order's second key: it is named by its served title, never by a word kept here. */
 const orderThen = (title: string) =>
-  `New stocks are bought in order of RS rating, then ${title}, highest first. You can change this under Candidate order in Portfolio.`;
+  `New stocks are bought in order of RS rating, then "${title}", highest first. You can change this under Candidate order in Portfolio.`;
 
 /** The most columns a query may return (Spec `Query.fields`). */
 const MAX_COLUMNS = 200;

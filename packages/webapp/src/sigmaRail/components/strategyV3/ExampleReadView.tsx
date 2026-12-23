@@ -91,7 +91,7 @@ export function ExampleReadView({
                   ) : query ? (
                     // A part that wasn't served is never filled with a word of ours, which would read as the example's.
                     <p className="text-[14px] text-ink-muted" data-testid="example-query-unserved">
-                      This condition's sentence couldn't be loaded.
+                      The Universe query's sentence couldn't be loaded.
                     </p>
                   ) : null}
                   {lines.map(({ rule, text }) =>

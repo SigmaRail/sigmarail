@@ -33,6 +33,7 @@ jest.mock("../api/screens", () => ({ fetchSavedScreens: jest.fn() }));
 jest.mock("../api/strategyExamples", () => ({ fetchStrategyExamples: jest.fn() }));
 jest.mock("../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(), validateV3Document: jest.fn() }));
 jest.mock("../lib/tenantRequest", () => ({ getActiveTenantId: () => "tenant-1" }));
+jest.mock("./RunFilterBar", () => ({ ...jest.requireActual("./RunFilterBar"), RunFilterBar: () => null }));
 jest.mock("./strategyV3/V3UniverseResults", () => ({ V3UniverseResults: () => null }));
 jest.mock("./workbench/SpecLibraryModal", () => ({ SpecLibraryModal: () => null }));
 
@@ -68,6 +69,10 @@ function Page() {
       <button type="button" onClick={() => navigate(-1)}>
         Browser back
       </button>
+      <button type="button" onClick={() => navigate(1)}>
+        Browser forward
+      </button>
+      <input aria-label="Go to address" onChange={(event) => navigate(event.target.value)} />
     </>
   );
 }
@@ -95,6 +100,8 @@ const question = () => screen.findByRole("alertdialog", { name: TITLE });
 const noQuestion = () => expect(screen.queryByRole("alertdialog")).toBeNull();
 const nameField = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
 const goBack = () => fireEvent.click(screen.getByRole("button", { name: "Browser back", hidden: true }));
+const goForward = () => fireEvent.click(screen.getByRole("button", { name: "Browser forward", hidden: true }));
+const go = (to: string) => fireEvent.change(screen.getByRole("textbox", { name: "Go to address", hidden: true }), { target: { value: to } });
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 
 const NEW = "New strategy";
@@ -572,6 +579,60 @@ describe("the draft open on the page (#1359, #431)", () => {
       await waitFor(() => expect(address()).toBe(BLANK));
       await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
       // It is still the draft in hand: New strategy shows it waiting again.
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("Back, then Forward: a draft the browser couldn't store still waits on how to begin", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      goBack();
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+      goForward();
+      await beginPage();
+      await waitFor(() => expect(draftCard().textContent).toContain('"Not stored" was last changed at'));
+      await press("Continue");
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("leaving for Runs and coming back: a draft the browser couldn't store is opened again", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      go("/en/backtests");
+      await waitFor(() => expect(address()).toBe("/en/backtests"));
+      goBack();
+      await waitFor(() => expect(address()).toBe(BLANK));
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("a saved strategy opened while a draft the browser couldn't store waits: New strategy still shows the draft", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      go(SAVED);
+      await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
       await press(NEW);
       await beginPage();
       expect(draftCard().textContent).toContain('"Not stored" was last changed at');

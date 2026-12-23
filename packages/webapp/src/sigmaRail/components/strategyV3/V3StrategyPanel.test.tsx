@@ -926,7 +926,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       draft: "discard",
     };
     const NOTICE =
-      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. New stocks are bought in order of RS rating, then Average daily dollar volume, 20 sessions (USD), highest first. You can change this under Candidate order in Portfolio. Still to choose: when to buy, how much to buy, and how many stocks to hold.";
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. New stocks are bought in order of RS rating, then \"Average daily dollar volume, 20 sessions (USD)\", highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).";
     const storeMyDraft = () =>
       writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 50)));

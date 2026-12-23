@@ -1720,10 +1720,18 @@ export function BacktestView({
   // A screen sent from Screens is a new draft, and the address says so. Otherwise, once the screen
   // is taken or refused, the landing would reopen the last strategy over the draft or the refusal
   // (#998 item 1).
+  /** The screen whose new draft's address has been shown; a return from there to choosing is the browser's Back. */
+  const screenAtDraft = useRef<number | null>(null);
+  const dropScreen = useRef(onScreenHandoffDone);
+  dropScreen.current = onScreenHandoffDone;
   useEffect(() => {
-    if (screenHandoff && activeTab === "compose" && !routeStrategyIrId && (!newDraft || choosing)) {
-      navigateToStrategy(null, { replace: true });
-    }
+    if (!screenHandoff) screenAtDraft.current = null;
+    if (!screenHandoff || activeTab !== "compose" || routeStrategyIrId) return;
+    if (newDraft === "blank") screenAtDraft.current = screenHandoff.id;
+    if (newDraft && !choosing) return;
+    // Back from the screen's draft, while it waited for something: the screen goes with it.
+    if (screenAtDraft.current === screenHandoff.id) dropScreen.current?.();
+    else navigateToStrategy(null, { replace: true });
   }, [screenHandoff, activeTab, routeStrategyIrId, newDraft, choosing, navigateToStrategy]);
 
   /** The draft agreed to be discarded, held for the worked example's load; leaving it drops the answer (#1359). */
@@ -1736,27 +1744,34 @@ export function BacktestView({
   }, [newDraft]);
   const { beforeReplacing, draftQuestion } = useUnsavedDraftQuestion();
   /**
-   * The editor's never-saved draft the browser couldn't store, held from "New strategy" until it is
-   * opened in the editor again or the person agrees to discard it.
+   * The editor's never-saved draft the browser couldn't store, held whenever the editor isn't on
+   * the page (How do you want to begin?, Runs, Optimize, Paper) until it is opened in the editor
+   * again or the person agrees to discard it. Leaving for Screens or Monitor still loses it (#1399).
    */
   const [heldDraft, setHeldDraft] = useState<KeptDraft | null>(null);
-  /** The held draft has waited on "How do you want to begin?": until then the editor that handed it over is still open. */
+  /** The held draft has waited with the editor gone: until then the editor that handed it over is still open. */
   const heldWaited = useRef(false);
   if (!heldDraft) heldWaited.current = false;
   else if (choosing) heldWaited.current = true;
-  // The browser's Back from "How do you want to begin?" to the new draft's address: the editor opens
-  // the held draft as it was. Set as the page is drawn, because the editor reads it as it mounts.
+  /** The editor left the page with a draft the browser couldn't store. */
+  const holdUnstoredDraft = useCallback((unstored: KeptDraft) => {
+    heldWaited.current = true;
+    setHeldDraft(unstored);
+  }, []);
+  // Back at the new draft's address (the browser's Back or Forward, or the Strategies tab): the editor
+  // opens the held draft as it was. Set as the page is drawn, because the editor reads it as it mounts.
   const backToHeldDraft =
     heldWaited.current && activeTab === "compose" && newDraft === "blank" && !routeStrategyIrId && !screenHandoff;
   if (backToHeldDraft && !draftToOpen.current) draftToOpen.current = heldDraft;
   useEffect(() => {
-    // The editor has it now, and hands it back at the next "New strategy".
+    // The editor has it now, and hands it back when it next leaves the page.
     if (backToHeldDraft) setHeldDraft(null);
   }, [backToHeldDraft]);
   const choosePath = (exampleId?: string | null) =>
     localePath(generateLocalePath, `${strategyPath(null)}?new=${CHOOSE}${exampleId ? `&example=${encodeURIComponent(exampleId)}` : ""}`);
   const openHowToBegin = (unstored: KeptDraft | null) => {
-    setHeldDraft(unstored);
+    // From a saved strategy the editor has none to hand over, and one already held stays held.
+    if (unstored) setHeldDraft(unstored);
     navigate(choosePath());
   };
   // Read as the page is drawn: another tab, or an answer just given, may have changed it.
@@ -1841,6 +1856,7 @@ export function BacktestView({
           draftFrom={newDraft === "example" ? EXAMPLE_WALK_STRATEGY : null}
           onNavigateStrategy={navigateToStrategy}
           onNewStrategy={openHowToBegin}
+          onLeaveWithUnstoredDraft={holdUnstoredDraft}
           exampleStart={(location.state as { exampleStart?: number } | null)?.exampleStart ?? null}
           discardForExample={discardForExample}
           draftToOpen={draftToOpen}

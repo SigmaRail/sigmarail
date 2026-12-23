@@ -83,6 +83,50 @@ const goTo = (path: string) =>
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
 
+// First in the file: the application keeps the titles once it has read them, and this one needs them not to load.
+// It keeps the saved screens too, so the list here has the screen the tests below choose.
+describe("Back while a screen's new draft waits for the served titles (#431)", () => {
+  const address = () => `${window.location.pathname}${window.location.search}`;
+  const CHOOSE = "/en/strategies?new=choose";
+
+  it("returns to How do you want to begin? and stays there; the screen is dropped", async () => {
+    const ref = (field: string) => ({ type: "ref", ns: "row", field });
+    (fetchV3Authoring as jest.Mock).mockRejectedValue(new Error("The titles are not loading"));
+    (fetchSavedScreens as jest.Mock).mockResolvedValue({
+      screens: [
+        { id: 7, name: "Leaders above 90", spec: HIGH_RS, is_system: false },
+        { id: 8, name: "Liquid leaders", spec: { ...HIGH_RS, fields: { ticker: ref("ticker"), adv20_dollar: ref("adv20_dollar") } }, is_system: false },
+      ],
+      unlisted: [],
+      shared_catalog_available: true,
+    });
+    window.history.replaceState(null, "", CHOOSE);
+    render(
+      <BrowserRouter>
+        <SigmaRailApplication />
+      </BrowserRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a screen" }, { timeout: 5_000 }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Liquid leaders" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use this screen" }));
+    await screen.findByTestId(/^authoring-(pending|error)$/, {}, { timeout: 5_000 });
+    expect(address()).toBe("/en/strategies?new=blank");
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(address()).toBe(CHOOSE);
+    expect(await screen.findByRole("heading", { name: "How do you want to begin?" })).toBeInTheDocument();
+    // Forward again opens a blank draft: the screen went with the Back.
+    await act(async () => {
+      window.history.forward();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(address()).toBe("/en/strategies?new=blank");
+    expect(screen.queryByText(/New draft from the screen/)).toBeNull();
+  }, 20_000);
+});
+
 describe("Use in strategy with a never-saved draft stored (#1359)", () => {
   const SCREENS = "/en/screens?template=high_rs&view=list";
   const address = () => `${window.location.pathname}${window.location.search}`;
@@ -147,7 +191,7 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     expect([doc.universe.rules ?? [], doc.alpha.rules ?? [], doc.execution.rules ?? []]).toEqual([[], [], []]);
     expect(doc.portfolio.allocation.order_by).toEqual([{ expr: { type: "ref", ns: "row", field: "rs_rating" }, direction: "desc" }]);
     expect(screen.getByText(/New draft from the screen/).textContent).toBe(
-      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio. Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     );
   }, 20_000);
 
@@ -166,7 +210,7 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
       ]),
     );
     expect(screen.getByText(/New draft from the screen/).textContent).toBe(
-      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, then Average daily dollar volume, 20 sessions (USD), highest first. You can change this under Candidate order in Portfolio. Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. New stocks are bought in order of RS rating, then \"Average daily dollar volume, 20 sessions (USD)\", highest first. You can change this under Candidate order in Portfolio. Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     );
   }, 20_000);
 

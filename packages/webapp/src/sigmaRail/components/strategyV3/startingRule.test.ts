@@ -8,6 +8,7 @@ const ROOT = join(__dirname, "../../../../../..");
 const json = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "utf-8"));
 /** The rule and the column limit the runtime's test reads too (tests/test_v3_starting_sell_rule_runtime.py). */
 const SHARED = json("tests/fixtures/starting_sell_rule.json");
+const SCREEN_DRAFT = json("tests/fixtures/starting_screen_draft.json");
 const AUTHORING = json("packages/sigmarail-spec/tests/fixtures/editing/authoring.json");
 
 const row = (field: string): V3Expr => ({ type: "ref", ns: "row", field });
@@ -72,7 +73,7 @@ describe("the starting sell rule (#431)", () => {
       added: "RS rating was added to the Universe's columns because the sell rule reads it.",
       cannotAdd:
         "This strategy has no starting sell rule, because its Universe can't add the RS rating the rule reads. Write your own rule that sells.",
-      left: "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      left: "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
       order: "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
     });
   });
@@ -92,7 +93,7 @@ describe("a draft begun from a screen (#431)", () => {
     expect(start.doc.execution.rules).toEqual([]);
     expect(start.notices).toEqual([
       "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
-      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     ]);
   });
 
@@ -106,7 +107,7 @@ describe("a draft begun from a screen (#431)", () => {
     expect(start.notices).toEqual([
       "RS rating was added to the Universe's columns because the sell rule reads it.",
       "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
-      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     ]);
     // The screen handed over is not changed.
     expect(Object.keys(query.fields)).toEqual(["ticker", "close"]);
@@ -122,7 +123,7 @@ describe("a draft begun from a screen (#431)", () => {
     expect(start.doc.portfolio.allocation?.order_by).toEqual([]);
     expect(start.notices).toEqual([
       "This strategy has no starting sell rule, because its Universe can't add the RS rating the rule reads. Write your own rule that sells.",
-      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     ]);
   });
 
@@ -183,15 +184,15 @@ describe("a draft begun from a screen (#431)", () => {
     const both = screen({ ticker: row("ticker"), rs_rating: row("rs_rating"), adv20_dollar: row("adv20_dollar") });
     expect(startsWithDollarVolume(both)).toBe(true);
     expect(draftFromScreen("A", both, titles).notices).toEqual([
-      "New stocks are bought in order of RS rating, then Average daily dollar volume, 20 sessions (USD), highest first. You can change this under Candidate order in Portfolio.",
-      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "New stocks are bought in order of RS rating, then \"Average daily dollar volume, 20 sessions (USD)\", highest first. You can change this under Candidate order in Portfolio.",
+      "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     ]);
     // A column named adv20_dollar that reads something else isn't in the order, so the sentence doesn't name it.
     const renamed = screen({ ticker: row("ticker"), rs_rating: row("rs_rating"), adv20_dollar: row("close") });
     expect(startsWithDollarVolume(renamed)).toBe(false);
     expect(draftFromScreen("B", renamed, titles).notices).toEqual([
       "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
-      "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+      "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     ]);
   });
 
@@ -199,7 +200,7 @@ describe("a draft begun from a screen (#431)", () => {
     const both = screen({ ticker: row("ticker"), rs_rating: row("rs_rating"), adv20_dollar: row("adv20_dollar") });
     const start = draftFromScreen("A", both);
     expect(start.doc.portfolio.allocation?.order_by).toHaveLength(2);
-    expect(start.notices).toEqual(["Still to choose: when to buy, how much to buy, and how many stocks to hold."]);
+    expect(start.notices).toEqual(["Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution)."]);
   });
 
   it("says nothing about a buying order when the draft was given none", () => {
@@ -215,4 +216,14 @@ describe("a draft begun from a screen (#431)", () => {
     expect([blank.universe.rules, blank.alpha.rules, blank.portfolio.rules, blank.execution.rules]).toEqual([[], [], [], []]);
     expect(blank.portfolio.allocation?.order_by).toEqual([]);
   });
+});
+
+it("the draft built from a screen that returns RS rating is the one validation is run on", () => {
+  // tests/test_v3_starting_sell_rule_runtime.py reads the same file and checks what Check still asks of it.
+  const start = draftFromScreen(SCREEN_DRAFT.screen.name, SCREEN_DRAFT.screen.query);
+  expect(start.doc).toEqual(SCREEN_DRAFT.draft);
+  expect(start.notices).toEqual([
+    "New stocks are bought in order of RS rating, highest first. You can change this under Candidate order in Portfolio.",
+    "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
+  ]);
 });

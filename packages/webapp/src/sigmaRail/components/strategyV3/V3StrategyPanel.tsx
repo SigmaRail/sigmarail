@@ -130,6 +130,8 @@ export type V3StrategyPanelProps = {
    * draft when the browser couldn't store it, so the draft still waits there.
    */
   onNewStrategy?: (unstored: KeptDraft | null) => void;
+  /** The editor left the page while it had a never-saved draft the browser couldn't store. */
+  onLeaveWithUnstoredDraft?: (unstored: KeptDraft) => void;
   /** Changes with each press of the worked example's button, so a second press starts a fresh copy. */
   exampleStart?: number | null;
   /**
@@ -175,6 +177,7 @@ export function V3StrategyPanel({
   draftFrom,
   onNavigateStrategy,
   onNewStrategy,
+  onLeaveWithUnstoredDraft,
   exampleStart,
   discardForExample,
   draftToOpen,
@@ -319,6 +322,25 @@ export function V3StrategyPanel({
     const notStored = mine && (!stored || (stored.tab === TAB_ID && canonical(stored.doc) !== canonical(mine)));
     return notStored ? { doc: mine, savedAt: null } : stored;
   }, []);
+
+  // Leaving the page (Back, Forward, another tab of Strategies) hands up a draft the browser couldn't
+  // store. Declared after the draft write's flush, so it reads what that write stored.
+  const leaveWithUnstored = useRef(onLeaveWithUnstoredDraft);
+  leaveWithUnstored.current = onLeaveWithUnstoredDraft;
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      const draft = neverSavedDraft();
+      if (!draft || draft.savedAt !== null) return;
+      const unstored = { ...draft, savedAt: unsavedNewAt.current };
+      // Only once the editor is really gone: in development React runs this once with it still there.
+      queueMicrotask(() => {
+        if (left.current) leaveWithUnstored.current?.(unstored);
+      });
+    };
+  }, [neverSavedDraft]);
 
   // Opening another saved strategy starts with every expression collapsed again (issue #152);
   // saving a new strategy, which gives it an id, keeps what the author has open.

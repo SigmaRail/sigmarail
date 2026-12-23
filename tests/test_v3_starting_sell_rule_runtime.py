@@ -14,10 +14,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from sigmarail_spec.edits import diagnose
 from sigmarail_spec.lang.query import Query
 from tests.test_v3_examples_runtime import days, example, matched, run
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/starting_sell_rule.json").read_text())
+SCREEN_DRAFT = json.loads((Path(__file__).parent / "fixtures/starting_screen_draft.json").read_text())
 ROW = {"type": "ref", "ns": "row"}
 
 
@@ -71,3 +73,66 @@ def test_the_column_limit_studio_stops_at_is_the_specs():
     assert len(Query.model_validate(query(limit)).fields) == 200
     with pytest.raises(ValidationError, match="at most 200"):
         Query.model_validate(query(limit + 1))
+
+
+# What Studio says is still to write on a draft begun from a screen: "which of the screen's stocks
+# to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks
+# to hold (Portfolio), and how to place the orders (Execution)." Each part, and what Check
+# (`diagnose`, behind Studio's validate endpoint) reports while it is missing.
+LIMITS = {"max_positions": {"type": "lit", "value": 10}, "max_weight": {"type": "lit", "value": 0.1},
+          "max_exposure": {"type": "lit", "value": 0.95}, "cash_buffer": {"type": "lit", "value": 0.02},
+          "overflow": "skip"}
+MISSING = {
+    "universe": ["universe.rules"],
+    "alpha": ["alpha.rules"],
+    "portfolio": [f"portfolio.allocation.{limit}" for limit in LIMITS],
+    "execution": ["execution.rules"],
+}
+
+
+def completed(without: str | None = None) -> dict[str, Any]:
+    """The draft Studio builds from a screen, with every part written but `without`."""
+    doc = json.loads(json.dumps(SCREEN_DRAFT["draft"]))
+    if without != "universe":
+        doc["universe"]["rules"] = [{"id": "u1", "label": "Keep every stock the screen returns",
+                                     "when": {"type": "lit", "value": True}, "then": [{"type": "include"}]}]
+    if without != "alpha":
+        doc["alpha"]["rules"] = [{"id": "a1", "label": "Every stock is a buy for a month",
+                                  "when": {"type": "lit", "value": True},
+                                  "then": [{"type": "insight", "direction": "up",
+                                            "period_days": {"type": "lit", "value": 21},
+                                            "weight": {"type": "lit", "value": 1}}]}]
+    if without != "portfolio":
+        doc["portfolio"]["rules"].append({
+            "id": "p2", "label": "Buy a tenth of equity",
+            "when": {"type": "all", "items": [{"type": "not", "item": {"type": "ref", "ns": "pos", "field": "is_open"}},
+                                              {**ROW, "field": "in_universe"}]},
+            "then": [{"type": "target_weight", "weight": {"type": "lit", "value": 0.095}}]})
+        doc["portfolio"]["allocation"].update(LIMITS)
+    if without != "execution":
+        doc["execution"]["rules"] = [{"id": "e1", "label": "Market on close", "when": {"type": "lit", "value": True},
+                                      "then": [{"type": "order", "order_type": "market", "session": "close"}]}]
+    return doc
+
+
+def test_a_draft_from_a_screen_is_missing_the_four_parts_studio_names():
+    found = [(d.code, d.path) for d in diagnose(SCREEN_DRAFT["draft"])]
+    assert found == [
+        ("empty_slot", "universe.rules"),
+        ("empty_slot", "alpha.rules"),
+        ("missing_value", "portfolio.allocation.max_positions"),
+        ("missing_value", "portfolio.allocation.max_weight"),
+        ("missing_value", "portfolio.allocation.max_exposure"),
+        ("missing_value", "portfolio.allocation.cash_buffer"),
+        ("missing_value", "portfolio.allocation.overflow"),
+        ("empty_slot", "execution.rules"),
+    ]
+
+
+def test_with_those_four_parts_written_the_draft_passes_check():
+    assert diagnose(completed()) == []
+
+
+@pytest.mark.parametrize("part", list(MISSING))
+def test_each_of_the_four_parts_is_needed(part):
+    assert [d.path for d in diagnose(completed(without=part))] == MISSING[part]

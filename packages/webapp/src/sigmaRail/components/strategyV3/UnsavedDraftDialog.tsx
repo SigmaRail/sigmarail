@@ -48,8 +48,8 @@ function consequence(question: UnsavedDraftQuestion): string {
   }
 }
 
-// Long labels wrap rather than widen the question; below 1024px each button is a 44px touch target.
-const CHOICE = "h-auto min-h-11 whitespace-normal lg:min-h-10";
+// Long labels wrap rather than widen the question; each button is a 44px target, as in the other dialogs.
+const CHOICE = "h-auto min-h-11 whitespace-normal";
 
 /**
  * The question before a never-saved draft is replaced (#1359). It is open while it is mounted, and

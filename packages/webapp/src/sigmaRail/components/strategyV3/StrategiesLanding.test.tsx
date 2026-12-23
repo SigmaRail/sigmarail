@@ -299,7 +299,7 @@ describe("Read it (#671)", () => {
       });
       renderLanding({ readingId: "trend-template-breakout" });
       const universe = await screen.findByTestId("example-slot-universe");
-      expect(within(universe).getByTestId("example-query-unserved").textContent).toBe("This condition's sentence couldn't be loaded.");
+      expect(within(universe).getByTestId("example-query-unserved").textContent).toBe("The Universe query's sentence couldn't be loaded.");
       expect(within(universe).queryByTestId("example-query")).toBeNull();
       expect(universe.textContent).not.toMatch(/a filter|…/);
     },
