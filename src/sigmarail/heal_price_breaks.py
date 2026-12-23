@@ -155,9 +155,10 @@ a AS (
            countIf(action IN ({structural})) AS structural
     FROM (
         -- The vendor sends some actions twice, differing only in contraticker
-        -- ('' and 'N/A'); count each (ticker, date, action, value) once.
+        -- ('' and 'N/A'); count each (ticker, date, action, value) once. It also
+        -- revises a value; FINAL reads only the latest copy of one action (#1421).
         SELECT DISTINCT upper(ticker) AS ticker, date, action, value
-        FROM {actions}
+        FROM {actions} FINAL
         WHERE upper(ticker) IN (SELECT ticker FROM e)
           AND date >= (SELECT min(edge) FROM e) AND date <= (SELECT max(edge) FROM e)
     )

@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS mrt
     `ncfo` Nullable(Float64) COMMENT 'kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.',
     `capex` Nullable(Float64) COMMENT 'kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.',
     `depamor` Nullable(Float64) COMMENT 'kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.',
-    `fxusd` Nullable(Float64) COMMENT 'kind=vendor_copy. Foreign currency to USD exchange rate from SF1 MRT (1.0 for USD reporters).',
+    `fxusd` Nullable(Float64) COMMENT 'kind=vendor_copy. Units of the reporting currency per US dollar (MRT); 1 for a company that reports in US dollars.',
     `capex_abs` Nullable(Float64) COMMENT 'kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.',
     `assetsavg` Nullable(Float64) COMMENT 'Average Total Assets (TTM). Used in ROA calculation. A value of 0 reads unknown.',
     `equityavg` Nullable(Float64) COMMENT 'Average Shareholders Equity (TTM). Used in ROE calculation. A value of 0 reads unknown.',

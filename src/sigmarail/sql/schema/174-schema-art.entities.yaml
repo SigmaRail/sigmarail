@@ -196,7 +196,7 @@ entities:
 - id: sigmarail.mart.art.fxusd
   kind: concept
   title: fxusd
-  definition: kind=vendor_copy. Foreign currency to USD exchange rate from SF1 ART.
+  definition: "kind=vendor_copy. Units of the reporting currency per US dollar (ART); 1 for a company that reports in US dollars."
   binds:
     column: fxusd
     table: art

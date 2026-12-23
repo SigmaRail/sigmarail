@@ -77,7 +77,7 @@ entities:
 - id: sigmarail.mart.mry.dps
   kind: concept
   title: dps
-  definition: Dividends per Basic Common Share (MRY) for the fiscal year.
+  definition: "Dividends per Basic Common Share (MRY) for the fiscal year, in US dollars per share."
   binds:
     column: dps
     table: mry

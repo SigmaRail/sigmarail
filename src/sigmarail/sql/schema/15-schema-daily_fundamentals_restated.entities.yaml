@@ -284,7 +284,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_fxusd
   kind: concept
   title: mrt fxusd
-  definition: kind=delivery_projection. FXUSD from mrt.
+  definition: "kind=delivery_projection. Units of the reporting currency per US dollar, from mrt."
   binds:
     column: mrt_fxusd
     table: daily_fundamentals_restated
@@ -588,7 +588,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mry_dps
   kind: concept
   title: mry dps
-  definition: Dividends Per Share (Most Recent Year)
+  definition: "Dividends Per Share (Most Recent Year), in US dollars per share."
   binds:
     column: mry_dps
     table: daily_fundamentals_restated

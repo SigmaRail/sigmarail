@@ -324,7 +324,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.ary_dps
   kind: concept
   title: ary dps
-  definition: Dividends Per Share (ARY)
+  definition: "Dividends Per Share (ARY), in US dollars per share."
   binds:
     column: ary_dps
     table: daily_fundamentals
@@ -460,7 +460,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_fxusd
   kind: concept
   title: art fxusd
-  definition: kind=delivery_projection. FXUSD from art.
+  definition: "kind=delivery_projection. Units of the reporting currency per US dollar, from art."
   binds:
     column: art_fxusd
     table: daily_fundamentals

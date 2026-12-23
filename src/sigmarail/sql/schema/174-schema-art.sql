@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS art
     `ncfo` Nullable(Float64) COMMENT 'kind=vendor_copy. Net Cash Flow from Operations (ART) from SF1. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.',
     `capex` Nullable(Float64) COMMENT 'kind=vendor_copy. Capital Expenditures (ART) from SF1. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.',
     `depamor` Nullable(Float64) COMMENT 'kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.',
-    `fxusd` Nullable(Float64) COMMENT 'kind=vendor_copy. Foreign currency to USD exchange rate from SF1 ART.',
+    `fxusd` Nullable(Float64) COMMENT 'kind=vendor_copy. Units of the reporting currency per US dollar (ART); 1 for a company that reports in US dollars.',
     `capex_abs` Nullable(Float64) COMMENT 'kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'

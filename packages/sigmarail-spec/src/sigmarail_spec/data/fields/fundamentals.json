@@ -1140,7 +1140,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars.",
+        "definition": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in US dollars. Divide an amount in the reporting currency by it to get US dollars. Don't divide an amount that is already in US dollars, such as dividends per share.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fxusd",
         "kind": "concept",
         "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
@@ -1340,11 +1340,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Dividends per share of common stock for the fiscal year. It is already in US dollars, including for a company that reports in another currency, so don't divide it by the exchange rate field. Earnings per share is in the company's reporting currency, so convert the earnings to US dollars before you compare the two.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_dps",
         "kind": "concept",
-        "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
-        "unit": "reporting_currency"
+        "title": "Dividends per share, fiscal year as reported (US dollars per share)",
+        "unit": "dollars"
       },
       "name": "ary_dps",
       "sql": "screener_fundamentals_daily.ary_dps",
@@ -3026,10 +3026,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. FXUSD (TTM)",
+        "definition": "Restated; shows values that were not known on this date. How many units of the company's reporting currency make one US dollar, for the trailing 12 months; 1 for a company that reports in US dollars. Divide an amount in the reporting currency by it to get US dollars. Don't divide an amount that is already in US dollars, such as dividends per share.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fxusd",
         "kind": "concept",
-        "title": "Exchange rate to US dollars, trailing 12 months, restated (USD per unit of reporting currency)",
+        "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months, restated (ratio)",
         "unit": "ratio"
       },
       "name": "mrt_fxusd",
@@ -3551,11 +3551,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Dividends Per Share (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Dividends per share of common stock for the fiscal year. It is already in US dollars, including for a company that reports in another currency, so don't divide it by the exchange rate field. Earnings per share is in the company's reporting currency, so convert the earnings to US dollars before you compare the two.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_dps",
         "kind": "concept",
-        "title": "Dividends per share, fiscal year, restated (reporting currency per share)",
-        "unit": "reporting_currency"
+        "title": "Dividends per share, fiscal year, restated (US dollars per share)",
+        "unit": "dollars"
       },
       "name": "mry_dps",
       "sql": "screener_fundamentals_daily.mry_dps",
