@@ -1,0 +1,110 @@
+/**
+ * What a strategy begun from a screen starts with (#431): the screen as its Universe, one
+ * Portfolio rule that sells, and a buying order. All of it is in the document, where the person
+ * reads, changes or deletes it; none of it is a runtime default. A blank strategy gets none of it.
+ */
+
+import { blankV3Document, documentForEditing, type V3Document, type V3Expr, type V3OrderKey, type V3Query, type V3Rule } from "./v3Document";
+
+/** The words agreed for the rule and for what the page says about it. */
+export const STARTING_RULE_WORDS = {
+  sentence: "Sell when the stock has left the Universe, or its RS rating is below 70. A day with no RS rating never sells it.",
+  note: "This is a starting rule. You can delete it or write your own.",
+  added: "RS rating was added to the Universe's columns because the sell rule reads it.",
+  cannotAdd:
+    "This strategy has no starting sell rule, because its Universe can't add the RS rating the rule reads. Write your own rule that sells.",
+  left: "Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+};
+
+/** The most columns a query may return (Spec `Query.fields`). */
+const MAX_COLUMNS = 200;
+const RS = "rs_rating";
+const DOLLAR_VOLUME = "adv20_dollar";
+
+const row = (field: string): V3Expr => ({ type: "ref", ns: "row", field });
+const reads = (expr: V3Expr | undefined, field: string) =>
+  Boolean(expr && expr.type === "ref" && expr.ns === "row" && expr.field === field);
+
+/**
+ * `pos.is_open and is_known(row.rs_rating) and (not row.in_universe or row.rs_rating < 70)`, then
+ * sell the whole position. A day with no RS rating fails `is_known`, so it never sells.
+ */
+export function startingSellRule(id: string): V3Rule {
+  return {
+    id,
+    label: "Starting sell rule",
+    when: {
+      type: "all",
+      items: [
+        { type: "ref", ns: "pos", field: "is_open" },
+        { type: "is_known", arg: row(RS) },
+        {
+          type: "any",
+          items: [
+            { type: "not", item: row("in_universe") },
+            { type: "lt", left: row(RS), right: { type: "lit", value: 70 } },
+          ],
+        },
+      ],
+    },
+    then: [{ type: "exit" }],
+  };
+}
+
+const SHAPE = JSON.stringify([startingSellRule("").when, startingSellRule("").then]);
+
+/** True while the rule still does exactly what the starting rule does; its id and label are the person's. */
+export function isStartingSellRule(rule: Pick<V3Rule, "when" | "then">): boolean {
+  return JSON.stringify([rule.when, rule.then]) === SHAPE;
+}
+
+export type ScreenStart = {
+  doc: V3Document;
+  /** Whether the draft has the starting sell rule. */
+  rule: boolean;
+  /** Whether RS rating was added to the Universe's columns for it. */
+  rsAdded: boolean;
+  /** What the page says about the start, in order. */
+  notices: string[];
+};
+
+/**
+ * A new draft named after the screen, with the screen's query as its Universe. The rule reads the
+ * column named `rs_rating`: it is added when missing, and when it can't be (the name is taken by a
+ * column that reads something else, or the query is full) the draft starts without the rule.
+ * The screen's filters, order and limit are never changed.
+ */
+export function draftFromScreen(name: string, query: V3Query): ScreenStart {
+  const fresh = blankV3Document(name);
+  const named = query.fields[RS];
+  const canAdd = named === undefined && Object.keys(query.fields).length < MAX_COLUMNS;
+  const rule = reads(named, RS) || canAdd;
+  if (!rule) {
+    return {
+      doc: documentForEditing({ ...fresh, universe: { ...fresh.universe, query } }),
+      rule: false,
+      rsAdded: false,
+      notices: [STARTING_RULE_WORDS.cannotAdd, STARTING_RULE_WORDS.left],
+    };
+  }
+  const rsAdded = named === undefined;
+  const universeQuery = rsAdded ? { ...query, fields: { ...query.fields, [RS]: row(RS) } } : query;
+  // The buying order (owner, 2026-12-22): RS rating high to low, then dollar volume high to low.
+  // Dollar volume is used only when the screen already returns it: no column is added for it.
+  const order: V3OrderKey[] = [{ expr: row(RS), direction: "desc" }];
+  if (reads(query.fields[DOLLAR_VOLUME], DOLLAR_VOLUME)) order.push({ expr: row(DOLLAR_VOLUME), direction: "desc" });
+  return {
+    doc: documentForEditing({
+      ...fresh,
+      universe: { ...fresh.universe, query: universeQuery },
+      portfolio: {
+        ...fresh.portfolio,
+        rules: [startingSellRule("p1")],
+        allocation: { ...fresh.portfolio.allocation, order_by: order },
+      },
+    }),
+    rule: true,
+    rsAdded,
+    notices: [...(rsAdded ? [STARTING_RULE_WORDS.added] : []), STARTING_RULE_WORDS.left],
+  };
+}
