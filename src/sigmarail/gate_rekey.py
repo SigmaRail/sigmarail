@@ -3,28 +3,41 @@
 Rule 12 changed what a gate reader's code hash takes from the gate's schema file: the
 definition and the mapping seed, no longer the whole file. No row changed, so one re-key
 replaces the old hash with the new in ``build_state`` instead of a full rebuild. The Lead
-runs it once on staging, with the nightly stopped: ``python -m sigmarail.gate_rekey``.
+runs it once on staging, with the nightly stopped: ``python -m sigmarail.gate_rekey --copy <table>``.
 
-It writes ``code_fp`` only in rows whose recorded hash equals the old hash exactly, and
-refuses, writing nothing, when any precondition of rule 12 fails.
+It moves only rows whose recorded hash equals the old hash exactly, and refuses, writing
+nothing, when any precondition of rule 12 fails.
 
 One precondition is that every row it moves was built by a run that started after the newest load
-of ``actions``. Code before rule 11 recorded no shell-day entry, and a missing entry reads as none,
-so a load that shrinks a shell window would leave that window's rows missing with nothing stale.
+of ``actions``, ``tickers`` and ``security_type_map``, the tables the gate reads. So the gate the
+row was built through is the gate as it stands.
 
-A piece stale for another cause (new, an orphan, an input) does not stop it. The re-key moves
-only the hash, so the piece stays stale for that cause; it is reported, and the next populate
-rebuilds it.
+A moved row with no shell-day entry (code before rule 11 recorded none) takes the one a populate
+would record now. The entry means "built with these shell days in effect", not "this SQL drops
+every shell day": the same SQL on the same gate is what a rebuild would run. Every other input
+entry is copied as it was, so a piece that is new, an orphan or stale by another input stays so;
+it is reported, and the next populate rebuilds it.
+
+Two more preconditions keep the order of rule 12. The schema of rule 12 is loaded: the gate is a
+stored table with its definition beside it, which the ``--rebuild`` of the two restated tables
+does. And a copy of ``build_state``, named on the command line, holds every row the re-key would
+move, as it is: restoring those rows undoes the re-key, at the cost of a rebuild.
+
+``screener_price_tech_daily`` is the one table moved though its SQL changed since: rule 6 gives
+``unknown`` to a row with no dated category. It is moved only when no stored row would change.
 """
 
 from __future__ import annotations
 
+import argparse
 import logging
+import re
 import sys
 from dataclasses import dataclass
+from datetime import date
 from typing import Callable, List, Optional
 
-from sigmarail import lineage, ticker_gate
+from sigmarail import fingerprints, lineage, ticker_gate
 from sigmarail.sql_script import normalise_sql
 
 logger = logging.getLogger(__name__)
@@ -175,6 +188,24 @@ LEFT JOIN shell_window AS w ON w.ticker = typed.ticker
 WHERE typed.admitted = 1;
 """
 
+
+SCREENER = "screener_price_tech_daily"
+
+#: The one change to the screener's SQL since OLD_GATE_COMMIT (rule 6), as normalised text: now, then.
+SCREENER_TYPE_NOW = ("multiIf( c.category = '', 'unknown', stc.admitted = 1, stc.security_type, "
+                     "t.security_type ) AS security_type")
+SCREENER_TYPE_THEN = "if(stc.admitted = 1, stc.security_type, t.security_type) AS security_type"
+
+#: The screener's code hash at OLD_GATE_COMMIT: its SQL there with OLD_GATE_FILE.
+OLD_SCREENER_CODE_FP = 9988442051097609217
+
+#: The stored rows the new SQL gives another type: no dated category, and not already ``unknown``.
+SCREENER_CHANGED_ROWS_SQL = f"SELECT count() FROM {SCREENER} FINAL WHERE category = '' AND security_type != 'unknown'"
+
+#: The tables the gate's definition reads: a load of any can change who is admitted or a shell window.
+GATE_SOURCES = ("actions", "tickers", "security_type_map")
+
+
 class RekeyRefused(RuntimeError):
     """A precondition of the re-key failed: nothing was written to ``build_state``."""
 
@@ -198,6 +229,16 @@ def old_code_fingerprint(body: str) -> int:
     return lineage.hash_sql(normalise_sql(f"{body}\n{OLD_GATE_FILE}"))
 
 
+def old_screener_body(body: str) -> Optional[str]:
+    """The screener's SQL as it was at OLD_GATE_COMMIT, or None when ``body`` differs from it by
+    more than the type rule, so its old hash is not known."""
+    text = normalise_sql(body)
+    if text.count(SCREENER_TYPE_NOW) != 1:
+        return None
+    old = text.replace(SCREENER_TYPE_NOW, SCREENER_TYPE_THEN)
+    return old if old_code_fingerprint(old) == OLD_SCREENER_CODE_FP else None
+
+
 def old_gate_statements() -> List[str]:
     """The old file's view and seeds, the view under the definition's name, as rule 12 hashes them."""
     return ticker_gate.gate_statements(OLD_GATE_FILE, view=ticker_gate.GATE_VIEW)
@@ -212,25 +253,57 @@ def _same_definition_and_seed() -> Optional[str]:
             "its readers' rows are stale by changed SQL, and a populate rebuilds them")
 
 
+def _schema_not_loaded(client) -> Optional[str]:
+    """None when the gate is a stored table with its definition beside it (rule 12)."""
+    engines = dict(client.query(
+        "SELECT name, engine FROM system.tables WHERE database = currentDatabase() "
+        f"AND name IN ('{ticker_gate.GATE_VIEW}', '{ticker_gate.GATE_DEFINITION}')").result_rows)
+    if engines.get(ticker_gate.GATE_DEFINITION) == "View" and engines.get(ticker_gate.GATE_VIEW, "View") != "View":
+        return None
+    return (f"{ticker_gate.GATE_VIEW} is not a stored table with its definition beside it, so the "
+            "schema of the stored gate is not loaded. Run --rebuild of ary_derived_restated and "
+            "art_derived_restated first, which loads it")
+
+
+def _check_copy(client, copy: str) -> None:
+    """Refuse unless ``copy`` is a table of this database other than ``build_state``."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", copy or "") or copy == "build_state":
+        raise RekeyRefused(f"{copy!r} does not name a copy of build_state. Copy build_state to a dated table first")
+    if not _count(client, "SELECT count() FROM system.tables WHERE database = currentDatabase() "
+                          f"AND name = '{copy}'"):
+        raise RekeyRefused(f"there is no table {copy}. Copy build_state to a dated table first, and name it")
+
+
+def _not_in_copy(client, copy: str, table: str, code_fp: int) -> int:
+    """The table's rows at ``code_fp`` that ``copy`` does not hold as they are."""
+    columns = "`table`, kind, ticker, period_start, period_end, fp, code_fp, build_id"
+    return _count(client, f"""
+        SELECT count()
+        FROM (SELECT {columns} FROM build_state FINAL WHERE `table` = '{table}' AND code_fp = {code_fp}) AS r
+        LEFT ANTI JOIN (SELECT {columns} FROM {copy} WHERE `table` = '{table}' AND code_fp = {code_fp}) AS c
+        USING ({columns})""")
+
+
 def _count(client, sql: str) -> int:
     return int(client.query(sql).result_rows[0][0])
 
 
 def _load_limit(client) -> int:
-    """The first millisecond a run may have started in, to have read all of ``actions``.
+    """The first millisecond a run may have started in, to have read all the gate reads.
 
-    From the table's active parts: every insert or mutation makes a new part, so the newest
-    part's time is never before the newest load. A merge moves it later, which can only refuse
-    a row that was fine. It is not read from ``build_state``, whose ``actions`` rows are written
+    From the active parts of GATE_SOURCES: every insert or mutation makes a new part, so the
+    newest part's time is never before the newest load. A merge moves it later, which can only
+    refuse a row that was fine. It is not read from ``build_state``, whose source rows are written
     when a run fingerprints the table: a load since then does not show. A part's time is in whole
     seconds, so the load's own second is excluded.
     """
-    ((parts, newest),) = client.query(
-        "SELECT count(), toUnixTimestamp(max(modification_time)) FROM system.parts "
-        "WHERE database = currentDatabase() AND `table` = 'actions' AND active").result_rows
-    if not parts:
-        raise RekeyRefused("actions has no rows, so the time of its newest load is not known")
-    return (int(newest) + 1) * 1000
+    newest = dict(client.query(
+        "SELECT `table`, toUnixTimestamp(max(modification_time)) FROM system.parts "
+        f"WHERE database = currentDatabase() AND `table` IN {GATE_SOURCES} AND active GROUP BY `table`").result_rows)
+    for table in GATE_SOURCES:
+        if table not in newest:
+            raise RekeyRefused(f"{table} has no rows, so the time of its newest load is not known")
+    return (max(newest.values()) + 1) * 1000
 
 
 def _built_before(client, table: str, code_fp: int, limit: int) -> int:
@@ -252,29 +325,69 @@ def _built_before(client, table: str, code_fp: int, limit: int) -> int:
         ) AS r ON r.k = p.k AND p.built >= r.started""")
 
 
-def rekey(populator, *, log: Optional[Callable[[str], None]] = None) -> List[TableCount]:
-    """Replace the old code hash with the new in every gate reader's rows at the old hash.
+def _move_sql(client, node, was: int, kinds) -> str:
+    """Writes the table's rows at hash ``was`` again at the node's hash, with their shell-day entry.
+
+    The entry is the one the staleness query computes for the piece (``lineage.staleness_sql``), so
+    it is what a populate would record. Only the pieces that query reads (``node.kind``) take one,
+    and one already recorded is kept.
+    """
+    rows = f"FROM build_state FINAL WHERE `table` = '{node.target}' AND code_fp = {was}"
+    gate = [i for i in lineage.source_inputs(client, node, kinds) if i.source == ticker_gate.GATE_VIEW]
+    entries = lineage.staleness_sql(
+        node, gate, all_rows=True,
+        pieces=f"SELECT ticker, period_start, period_end {rows} AND kind = '{node.kind}'")
+    name = f"'{ticker_gate.GATE_VIEW}'"
+    return (
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, "
+        "code_fp, input_fp, build_id, built_at) "
+        "SELECT r.`table`, r.kind, r.ticker, r.period_start, r.period_end, r.fp, r.fp_cols, "
+        f"{node.code_fp}, if(s.found = 0 OR mapContains(r.input_fp, {name}), r.input_fp, "
+        f"mapUpdate(r.input_fp, CAST(map({name}, s.entry), 'Map(String, UInt64)'))), "
+        "r.build_id, greatest(now64(3), addMilliseconds(r.built_at, 1)) "
+        f"FROM (SELECT * {rows}) AS r LEFT JOIN ("
+        f"SELECT '{node.kind}' AS kind, ticker, period_start, period_end, inputs[{name}] AS entry, 1 AS found "
+        f"FROM ({entries})) AS s USING (kind, ticker, period_start, period_end)")
+
+
+def rekey(populator, *, copy: str, log: Optional[Callable[[str], None]] = None) -> List[TableCount]:
+    """Move every gate reader's rows at the old code hash to the new, with their shell days.
 
     ``populator`` is a :class:`sigmarail.populate.DataPopulator`: its client, transform specs,
-    view bodies and populate lock are the ones a populate uses. Raises :class:`RekeyRefused`,
+    view bodies and populate lock are the ones a populate uses. ``copy`` names the copy of
+    ``build_state`` taken before the re-key. Raises :class:`RekeyRefused`,
     or ``lineage.PopulateLockHeld``, having written nothing to ``build_state``.
     """
     log = log or (lambda line: (logger.info(line), print(line, flush=True)))
     with lineage.populate_lock(populator._lineage_lock_path()):
         client = populator.client
         problem = _same_definition_and_seed()
+        problem = problem or _schema_not_loaded(client)
         if problem:
             raise RekeyRefused(problem)
+        _check_copy(client, copy)
         specs = populator._get_transform_specs(None)
         bodies = populator._view_bodies()
         nodes = [node for node in lineage.build_nodes(client, specs, specs, bodies) if node.gated]
-        old = {node.target: old_code_fingerprint(bodies.get(node.spec.view_name) or node.spec.body) for node in nodes}
-        kinds = lineage.table_kinds(client)
+        sql = {node.target: bodies.get(node.spec.view_name) or node.spec.body for node in nodes}
+        changed = 0
+        if SCREENER in sql:
+            sql[SCREENER] = old_screener_body(sql[SCREENER]) or sql[SCREENER]
+            changed = _count(client, SCREENER_CHANGED_ROWS_SQL)
+        old = {table: old_code_fingerprint(body) for table, body in sql.items()}
+        moved = [node for node in nodes if not (node.target == SCREENER and changed)]
+        missing = {node.target: _not_in_copy(client, copy, node.target, old[node.target]) for node in moved}
+        if any(missing.values()):
+            raise RekeyRefused(
+                f"{copy} does not hold every row the re-key would move, as it is now: "
+                + ", ".join(f"{table} ({n:,} pieces)" for table, n in missing.items() if n)
+                + ". Copy build_state again first")
         limit = _load_limit(client)
-        early = {node.target: _built_before(client, node.target, old[node.target], limit) for node in nodes}
+        early = {node.target: _built_before(client, node.target, old[node.target], limit) for node in moved}
         if any(early.values()):
             raise RekeyRefused(
-                "built before the newest load of actions, so a shell window may have changed since: "
+                "built before the newest load of actions, tickers or security_type_map, "
+                "so the ticker gate may have changed since: "
                 + ", ".join(f"{table} ({n:,} pieces)" for table, n in early.items() if n)
                 + ". Rebuild these tables with --rebuild first")
         ticker_gate.write_gate(client)
@@ -284,6 +397,11 @@ def rekey(populator, *, log: Optional[Callable[[str], None]] = None) -> List[Tab
         message = ticker_gate.report_and_guard(client, {spec.target for spec in specs if spec.target}, write=False)
         if message:
             raise RekeyRefused(message)
+        # Nothing below refuses: the shell days as a populate records them, then the rows.
+        settings = {**populator._populate_query_settings(), **lineage.QUERY_SETTINGS}
+        today = lineage.effective_today(client, getattr(populator, "_lineage_today", None) or date.today())
+        fingerprints.record_shell_days(client, specs, today, settings=settings, log=log)
+        kinds = lineage.table_kinds(client)
         log(f"Re-key of {len(nodes)} gate readers (ADR 0135 rule 12):")
         results = []
         for node in nodes:
@@ -292,29 +410,31 @@ def rekey(populator, *, log: Optional[Callable[[str], None]] = None) -> List[Tab
             rewritten = _count(client, f"SELECT count() FROM build_state FINAL WHERE {table} AND code_fp = {was}")
             already = _count(client, f"SELECT count() FROM build_state FINAL WHERE {table} AND code_fp = {now}")
             left = _count(client, f"SELECT count() FROM build_state FINAL WHERE {table} AND code_fp NOT IN ({was}, {now})")
-            if rewritten:
-                client.command(
-                    "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, "
-                    "code_fp, input_fp, build_id, built_at) "
-                    "SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, "
-                    f"{now}, input_fp, build_id, greatest(now64(3), addMilliseconds(built_at, 1)) "
-                    f"FROM build_state FINAL WHERE {table} AND code_fp = {was}")
+            if node not in moved:
+                log(f"  {node.target}: {changed:,} rows would take type unknown (rule 6), so it is not moved")
+                rewritten, left = 0, left + rewritten
+            elif rewritten:
+                client.command(_move_sql(client, node, was, kinds), settings=settings)
             result = TableCount(node.target, rewritten, already, left)
             log("  " + result.line())
             results.append(result)
         for node in nodes:
-            stale = lineage.stale_counts(client, node, lineage.source_inputs(client, node, kinds))
+            stale = lineage.stale_counts(client, node, lineage.source_inputs(client, node, kinds), settings)
             if sum(stale.values()):
                 log(f"  {node.target}: {lineage.summarise(stale)}, left for the next populate")
         return results
 
 
-def main() -> int:
+def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.populate import DataPopulator
 
+    parser = argparse.ArgumentParser(prog="python -m sigmarail.gate_rekey", description=__doc__.splitlines()[0])
+    parser.add_argument("--copy", required=True, metavar="TABLE",
+                        help="the copy of build_state taken before this run; it must hold every row the re-key moves")
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     try:
-        rekey(DataPopulator())
+        rekey(DataPopulator(), copy=args.copy)
     except lineage.PopulateLockHeld as error:
         print(f"Not run: {error}", file=sys.stderr)
         return 75

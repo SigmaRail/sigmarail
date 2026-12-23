@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+from contextlib import contextmanager
 from datetime import date, timedelta
 from time import monotonic
 from time import sleep as real_sleep  # bound before the no_waits fixture replaces time.sleep
@@ -763,10 +764,12 @@ def _add_mapping_version(client, ticker, first):
 
 @pytest.fixture
 def mapping_version_2(chain):
-    """Removes a mapping version a test added, so the next test's gate is version 2's again."""
+    """Removes a mapping version or row a test added, so the next test's gate is version 2's again:
+    ``db`` does not load the mapping table again."""
     yield
     chain["client"].command(
-        "ALTER TABLE security_type_map DELETE WHERE mapping_version > 2 SETTINGS mutations_sync = 2")
+        "ALTER TABLE security_type_map DELETE WHERE mapping_version > 2 OR value = 'A new category' "
+        "SETTINGS mutations_sync = 2")
     ticker_gate.write_gate(chain["client"])
 
 
@@ -825,14 +828,16 @@ def _gate_readers(client):
 def _built_before_rule_12(client):
     """The baseline as a populate before rule 12 recorded it: gate readers' rows at the old hash.
 
-    The ``db`` fixture loads ``actions`` again for each test, after the baseline's run, so the
-    rows, in the tables too, also take a run that started in the first millisecond the re-key
-    accepts: one second after that load's part time, which is in whole seconds.
+    The ``db`` fixture loads the gate's sources again for each test, after the baseline's run, so
+    the rows, in the tables too, also take a run that started in the first millisecond the re-key
+    accepts: one second after the newest load's part time, which is in whole seconds. Called again,
+    it moves the run past a load made since.
     """
     readers = _gate_readers(client)
     assert set(readers) == set(GATE_READERS), "the gate's readers among this chain's targets"
     started = _one(client, "SELECT toUnixTimestamp(max(modification_time)) FROM system.parts "
-                           "WHERE database = currentDatabase() AND `table` = 'actions' AND active") * 1000 + 1000
+                           "WHERE database = currentDatabase() AND active "
+                           "AND `table` IN ('actions', 'tickers', 'security_type_map')") * 1000 + 1000
     run = f"bitOr(bitShiftLeft(toUInt64({started}), 20), bitAnd(toUInt64(build_id), 1048575))"
     for table, (old, new) in readers.items():
         assert old != new
@@ -843,12 +848,23 @@ def _built_before_rule_12(client):
             f"input_fp, if(build_id = '', '', toString({run.replace('toUInt64(build_id)', 'toUInt64OrZero(build_id)')})), "
             f"greatest(fromUnixTimestamp64Milli(toInt64({started + 1}), 'UTC'), addMilliseconds(built_at, 1)) "
             f"FROM build_state FINAL WHERE `table` = '{table}'")
+    _copy_build_state(client)
     return readers
+
+
+#: The copy of ``build_state`` the Lead takes before the re-key.
+COPY = "build_state_before_rekey"
+
+
+def _copy_build_state(client):
+    client.command(f"DROP TABLE IF EXISTS {COPY}")
+    client.command(f"CREATE TABLE {COPY} AS build_state")
+    client.command(f"INSERT INTO {COPY} SELECT * FROM build_state FINAL")
 
 
 def _rekey(client):
     lines = []
-    return gate_rekey.rekey(_populator(client), log=lines.append), lines
+    return gate_rekey.rekey(_populator(client), copy=COPY, log=lines.append), lines
 
 
 def test_the_rekey_rewrites_only_the_code_hash_of_rows_at_the_old_hash_and_a_second_run_nothing(db):
@@ -871,6 +887,7 @@ def test_the_rekey_rewrites_only_the_code_hash_of_rows_at_the_old_hash_and_a_sec
 
     results, lines = _rekey(client)
     assert {r.table: (r.rewritten, r.already, r.left) for r in results} == {t: (pieces[t], 0, 0) for t in GATE_READERS}
+    assert lines.pop(0).startswith("🔏 Shell days: ")
     assert lines[0] == "Re-key of 4 gate readers (ADR 0135 rule 12):"
     assert sorted(lines[1:]) == sorted(
         f"  {t}: {pieces[t]:,} rewritten, 0 already at the new hash, 0 left at another hash" for t in GATE_READERS)
@@ -979,7 +996,7 @@ def test_the_rekey_refuses_when_a_later_load_of_actions_shrank_a_shell_window(db
 
     populator = _populator(client)
     monkeypatch.setattr("sigmarail.populate.DataPopulator", lambda: populator)
-    assert gate_rekey.main() == 1
+    assert gate_rekey.main(["--copy", COPY]) == 1
     assert "Refused, nothing written: built before the newest load of actions" in capsys.readouterr().err
 
 
@@ -999,6 +1016,7 @@ def test_the_rekey_leaves_pieces_stale_for_another_cause_and_the_next_populate_r
         "ORDER BY period_start LIMIT 1", parameters={"t": ticker})
     _correct_close(client, other, date(last.year, last.month, 1))
     _populator(client).fingerprint_sources(today=TODAY)
+    _copy_build_state(client)  # taken with the orphan row in it
     before = _rows(client, "SELECT ticker, date, close FROM daily_prices FINAL ORDER BY ticker, date")
 
     _, lines = _rekey(client)
@@ -1038,10 +1056,43 @@ def _seed_differs(client, monkeypatch, tmp_path, ticker):
     monkeypatch.setattr(ticker_gate, "GATE_SCHEMA_FILE", edited)
 
 
+@contextmanager
+def _schema_not_loaded(client, monkeypatch, tmp_path, ticker):
+    """The gate's definition is not in the database: the schema of rule 12 was never loaded."""
+    client.command("RENAME TABLE admitted_tickers_definition TO admitted_tickers_definition_away")
+    try:
+        yield
+    finally:
+        client.command("RENAME TABLE admitted_tickers_definition_away TO admitted_tickers_definition")
+
+
+def _no_copy(client, monkeypatch, tmp_path, ticker):
+    """No copy of ``build_state`` was taken."""
+    client.command(f"DROP TABLE {COPY}")
+
+
+def _copy_lacks_rows(client, monkeypatch, tmp_path, ticker):
+    """The copy was taken before ``daily_prices`` was last built: it holds none of its rows as they are."""
+    client.command(f"ALTER TABLE {COPY} DELETE WHERE `table` = 'daily_prices' SETTINGS mutations_sync = 2")
+
+
 def _loaded_since(client, monkeypatch, tmp_path, ticker):
     """``actions`` is loaded after the run that built the pieces."""
     sleep_until_next_second()
     _action(client, ticker, date(2023, 3, 1), "dividend")
+
+
+def _tickers_loaded_since(client, monkeypatch, tmp_path, ticker):
+    """``tickers`` is loaded after the run that built the pieces, and the ticker leaves the gate."""
+    sleep_until_next_second()
+    _to_warrant(client, ticker)
+
+
+def _mapping_written_since(client, monkeypatch, tmp_path, ticker):
+    """A row of the mapping version in force is written by hand: the seed's text stays as it was."""
+    sleep_until_next_second()
+    client.command("INSERT INTO security_type_map (mapping_version, match_on, value, security_type, admitted) "
+                   "SELECT max(mapping_version), 'category', 'A new category', 'other', 1 FROM security_type_map")
 
 
 def _loaded_during_the_run(client, monkeypatch, tmp_path, ticker):
@@ -1052,28 +1103,39 @@ def _loaded_during_the_run(client, monkeypatch, tmp_path, ticker):
         "build_id, built_at) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, "
         "toString(toUInt64(build_id) - bitShiftLeft(toUInt64(1), 20)), addMilliseconds(built_at, 1) "
         "FROM build_state FINAL WHERE `table` = 'daily_prices' AND build_id != ''")
+    _copy_build_state(client)  # so the copy is not what refuses
 
 
 def _stored_gate_not_its_definition(client, monkeypatch, tmp_path, ticker):
     """The write leaves stored rows that are not the definition's."""
     _to_warrant(client, ticker)
+    _built_before_rule_12(client)  # so the load itself is not what refuses
     monkeypatch.setattr(ticker_gate, "write_gate", lambda client: None)
 
 
 def _guard_fails(client, monkeypatch, tmp_path, ticker):
     """A derived table holds a ticker the gate, once written, holds out."""
     _to_warrant(client, ticker)
+    _built_before_rule_12(client)  # so the load itself is not what refuses
 
 
 @pytest.mark.parametrize("fail, error, message", [
     (_held, lineage.PopulateLockHeld, "another populate holds the lock"),
     (_seed_differs, gate_rekey.RekeyRefused, "definition or mapping seed differs from the file at 1c234724"),
+    (_schema_not_loaded, gate_rekey.RekeyRefused, "the schema of the stored gate is not loaded. Run --rebuild of"),
+    (_no_copy, gate_rekey.RekeyRefused, "there is no table build_state_before_rekey. Copy build_state"),
+    (_copy_lacks_rows, gate_rekey.RekeyRefused,
+     r"as it is now: daily_prices \([\d,]+ pieces\)\. Copy build_state again first"),
     (_loaded_since, gate_rekey.RekeyRefused, "built before the newest load of actions"),
+    (_tickers_loaded_since, gate_rekey.RekeyRefused, "built before the newest load of actions, tickers"),
+    (_mapping_written_since, gate_rekey.RekeyRefused, "newest load of actions, tickers or security_type_map"),
     (_loaded_during_the_run, gate_rekey.RekeyRefused, r"changed since: daily_prices \([\d,]+ pieces\)\. Rebuild"),
     (_stored_gate_not_its_definition, gate_rekey.RekeyRefused, "stored gate differs from its definition in 1 rows"),
-    (_guard_fails, gate_rekey.RekeyRefused, "daily_prices"),
-], ids=["lock", "definition_or_seed", "actions_load", "actions_load_in_run", "stored_gate", "guard"])
-def test_the_rekey_writes_nothing_when_a_precondition_fails(db, monkeypatch, tmp_path, fail, error, message):
+    (_guard_fails, gate_rekey.RekeyRefused, r"daily_prices \(1 held-out ticker, 0 rows in a shell window\)"),
+], ids=["lock", "definition_or_seed", "schema_not_loaded", "no_copy", "copy_lacks_rows", "actions_load",
+        "tickers_load", "mapping_write", "actions_load_in_run", "stored_gate", "guard"])
+def test_the_rekey_writes_nothing_when_a_precondition_fails(
+        db, mapping_version_2, monkeypatch, tmp_path, fail, error, message):
     """Rule 12 (i), one case per precondition."""
     client = db["client"]
     _built_before_rule_12(client)

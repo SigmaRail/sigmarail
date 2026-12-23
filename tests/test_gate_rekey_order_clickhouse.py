@@ -7,8 +7,9 @@ hash, no shell-day entry, and ``admitted_tickers`` still a view. Then, from the 
 
 * the re-key refuses, and the guard names those two tables and no other;
 * ``--rebuild`` of the two works before the re-key has written the stored gate;
-* the re-key moves the other tables' hashes, and a populate rebuilds only what is stale,
-  the readers of the two rebuilt tables included, and ends with nothing stale.
+* the re-key moves the other tables' hashes and records their shell days, and a populate rebuilds
+  only the readers of the two rebuilt tables and what another change reaches;
+* the tables then hold the rows, and the shell-day entries, of a build from nothing by the code as it is.
 
 Four companies share a sector and an industry, so each rank is a percent rank over them. SHEL is
 listed 2021-03-01 and merges 2022-06-15. It files its 2021 annual period and its March 2022
@@ -22,7 +23,7 @@ import dataclasses
 import os
 import re
 import subprocess
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from time import sleep
 from types import SimpleNamespace
@@ -30,7 +31,7 @@ from types import SimpleNamespace
 import pytest
 
 from sigmarail import database, gate_rekey, lineage, ticker_gate
-from sigmarail.sql_script import split_sql_statements
+from sigmarail.sql_script import normalise_sql, split_sql_statements
 from sigmarail.transform_sql import discover_transform_specs
 from tests.support.ticker_gate import gate_statements
 
@@ -39,13 +40,29 @@ pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "src" / "sigmarail" / "sql" / "schema"
 DB = "t1327_rekey_order"
+FRESH = "t1327_rekey_order_fresh"
 TODAY = date(2023, 3, 31)
 RESTATED = ("ary_derived_restated", "art_derived_restated")
-TARGETS = ("daily_prices", *RESTATED, "daily_fundamentals_restated")
+SCREENER = "screener_price_tech_daily"
+TARGETS = ("daily_prices", *RESTATED, "daily_fundamentals_restated", SCREENER)
 SOURCES = ("sep", "sfp", "tickers", "ary", "art", "daily_metrics",
-           "mrt", "mrt_derived", "mrq", "mrq_derived", "mry", "mry_derived")
+           "mrt", "mrt_derived", "mrq", "mrq_derived", "mry", "mry_derived",
+           "ema_daily", "daily_metrics_derived", "daily", "ticker_classification_daily", "relative_strength",
+           "industry_group_strength", "minervini_trend_template", "daily_price_sequence")
+#: Gate readers whose SQL reads shell days: a 20-day average, a membership list, a dated consensus.
+ESTIMATES = "ext_analyst_estimates_screener_estimates_daily"
+READ_SHELL_DAYS = ("broad_market_constituents", "sp500_membership_periods", ESTIMATES)
+EXTENSION = ["analyst_estimates"]
+CONSENSUS, ACTUALS = "ext_analyst_estimates_analyst_consensus_asof", "ext_analyst_estimates_analyst_actuals"
 FILES = {"ary_derived_restated": SCHEMA / "172-schema-ary_derived_restated.sql",
-         "art_derived_restated": SCHEMA / "173-schema-art_derived_restated.sql"}
+         "art_derived_restated": SCHEMA / "173-schema-art_derived_restated.sql",
+         SCREENER: SCHEMA / "176-schema-screener_price_tech_daily.sql",
+         "broad_market_constituents": SCHEMA / "20-schema-broad_market_constituents.sql",
+         "sp500_membership_periods": SCHEMA / "21-schema-sp500_membership_periods.sql",
+         ESTIMATES: SCHEMA.parent / "extensions" / "analyst_estimates" / "197-schema-screener_estimates_daily.sql"}
+
+#: The copy of ``build_state`` the Lead takes before the first step.
+COPY = "build_state_before_rekey"
 
 LISTED, MERGER = date(2021, 3, 1), date(2022, 6, 15)
 BEFORE_SHELL = date(2021, 2, 1)
@@ -65,6 +82,20 @@ _ADDED = re.compile(
                 "      AND calendardate BETWEEN"))
 
 
+#: What 0135 rule 6 changed in the screener view's SELECT.
+_TYPE_NOW = """multiIf(
+        c.category = '', 'unknown',
+        stc.admitted = 1, stc.security_type,
+        t.security_type
+    ) AS security_type"""
+_TYPE_THEN = "if(stc.admitted = 1, stc.security_type, t.security_type) AS security_type"
+
+
+def _screener_as_at_1c234724(text):
+    assert text.count(_TYPE_NOW) == 1
+    return text.replace(_TYPE_NOW, _TYPE_THEN)
+
+
 def _as_at_1c234724(text):
     text, replaced = _ADDED.subn("\n    WHERE calendardate BETWEEN", text)
     assert replaced == 1
@@ -81,9 +112,10 @@ def _connect(name=None):
     )
 
 
-def _specs():
-    specs = {s.target: s for s in discover_transform_specs() if s.target in TARGETS and s.shape == "view"}
-    assert set(specs) == set(TARGETS)
+def _specs(targets=TARGETS, modules=None):
+    specs = {s.target: s for s in discover_transform_specs(modules=modules)
+             if s.target in targets and s.shape == "view"}
+    assert set(specs) == set(targets)
     return specs
 
 
@@ -96,10 +128,10 @@ class Recorder:
             self.targets.add(node.target)
 
 
-def _populator(client, bodies=None):
+def _populator(client, bodies=None, modules=None):
     from sigmarail.populate import DataPopulator
 
-    pop = DataPopulator()
+    pop = DataPopulator(modules)
     pop.client = client
     pop._refresh_client = lambda: None
     pop._refresh_screens = lambda: None  # no stored screens in this database
@@ -124,7 +156,7 @@ def _values(columns, rows):
     return f"({columns}) VALUES {text}"
 
 
-def _load_sources(client):
+def _load_sources(client, unclassified=()):
     # The ranks are dated by period end, and a piece is a date something was filed: as in the
     # vendor's data, some filing (AAA's late one for 2020) falls on each period end.
     client.command("INSERT INTO tickers " + _values(
@@ -133,12 +165,17 @@ def _load_sources(client):
          for k, t in enumerate(VALUES)]))
     client.command("INSERT INTO actions " + _values(
         "date, action, ticker, name", [(LISTED, "listed", "SHEL", "x"), (MERGER, "spacmerger", "SHEL", "x")]))
+    client.command("INSERT INTO daily_price_sequence " + _values(
+        "date, trade_day_num", [(d, k) for k, d in enumerate(DAYS, 1)]))
     client.command("INSERT INTO sep " + _values(
         "ticker, date, open, high, low, close, volume, closeadj, closeunadj",
         [(t, d, 10, 10, 10, 10, 100, 10, 10) for t in VALUES for d in DAYS]))
     # daily_metrics is built through the gate, so it has no SHEL row in the shell window.
     client.command("INSERT INTO daily_metrics " + _values(
         "ticker, date", [(t, d) for t in VALUES for d in DAYS if (t, d) != ("SHEL", IN_SHELL)]))
+    client.command("INSERT INTO ticker_classification_daily " + _values(
+        "ticker, date, sector, industry, category",
+        [(t, "1970-01-01", "Technology", "Software", "Domestic Common Stock") for t in VALUES if t not in unclassified]))
     client.command("INSERT INTO ary " + _values(
         "ticker, date, reportperiod, calendardate, revenue, netmargin, ebitdamargin",
         [(t, filed, period, period, 100, v, v) for t, v in VALUES.items()
@@ -151,35 +188,29 @@ def _load_sources(client):
         + [("AAA", day, LATE, LATE, 10, 100) for day in (date(2022, 3, 31), date(2022, 12, 31))]))
 
 
-@pytest.fixture
-def staged(sigmarail_clickhouse_service, tmp_path, monkeypatch):
-    """The tables as 1c234724 built and recorded them, with ``admitted_tickers`` still a view."""
-    if sigmarail_clickhouse_service is None:
-        pytest.skip("needs --sigmarail-clickhouse")
-    monkeypatch.setenv("SIGMARAIL_REFRESH_STATE_DIR", str(tmp_path))
+def _create(name, tables, ddl):
+    """An empty database with the tables, ``build_state`` and the gate as the code now has it."""
     admin = _connect()
-    admin.command(f"DROP DATABASE IF EXISTS {DB}")
-    admin.command(f"CREATE DATABASE {DB}")
-    client = _connect(DB)
-    for table in SOURCES + TARGETS:
-        client.command(database.declared_create_table(table))
-    for name in ("000-schema-lineage_work.sql", "211-schema-build_state.sql"):
-        for statement in split_sql_statements((SCHEMA / name).read_text(encoding="utf-8")):
+    admin.command(f"DROP DATABASE IF EXISTS {name}")
+    admin.command(f"CREATE DATABASE {name}")
+    client = _connect(name)
+    for table in tables:
+        client.command(ddl(table))
+    for path in ("000-schema-lineage_work.sql", "211-schema-build_state.sql"):
+        for statement in split_sql_statements((SCHEMA / path).read_text(encoding="utf-8")):
             client.command(statement)
     for statement in gate_statements():
         client.command(statement)
-    _load_sources(client)
-    sleep(1.1)  # a part's time is in whole seconds: the build starts after the load's second
+    return client
 
-    specs = _specs()
-    old = {t: dataclasses.replace(s, body=_as_at_1c234724(s.body), create_ddl=_as_at_1c234724(s.create_ddl))
-           if t in RESTATED else s for t, s in specs.items()}
+
+def _build_as_1c234724(client, old, modules=None):
+    """Build ``old``'s targets from its SQL, recorded as 1c234724 recorded them, the gate its view."""
     for spec in old.values():
         client.command(spec.create_ddl)
-    bodies = {s.view_name: s.body for s in old.values()}
-    pop = _populator(client, bodies)
+    pop = _populator(client, {s.view_name: s.body for s in old.values()}, modules)
     pop._check_ticker_gate = lambda: None  # the build this repairs passed no guard for the two tables
-    assert pop.populate_metrics(end_date=str(TODAY), lineage=True, metrics_to_process=list(TARGETS))
+    assert pop.populate_metrics(end_date=str(TODAY), lineage=True, metrics_to_process=list(old))
 
     # Recorded as 1c234724 recorded it: the hash with the whole gate file, and no shell days.
     for target, spec in old.items():
@@ -189,23 +220,51 @@ def staged(sigmarail_clickhouse_service, tmp_path, monkeypatch):
             f"{gate_rekey.old_code_fingerprint(spec.body)}, mapFilter((k, v) -> k != 'admitted_tickers', input_fp), "
             f"build_id, addMilliseconds(built_at, 1) FROM build_state FINAL WHERE `table` = '{target}'")
     client.command("ALTER TABLE build_state DELETE WHERE `table` = 'admitted_tickers' SETTINGS mutations_sync = 2")
+    client.command(f"CREATE TABLE {COPY} AS build_state")
+    client.command(f"INSERT INTO {COPY} SELECT * FROM build_state FINAL")
     client.command("DROP TABLE admitted_tickers")
     client.command("DROP VIEW admitted_tickers_definition")
     (view,) = [s for s in split_sql_statements(gate_rekey.OLD_GATE_FILE) if "CREATE VIEW" in s]
     client.command(view)
+
+
+@pytest.fixture
+def service(sigmarail_clickhouse_service, tmp_path, monkeypatch):
+    if sigmarail_clickhouse_service is None:
+        pytest.skip("needs --sigmarail-clickhouse")
+    monkeypatch.setenv("SIGMARAIL_REFRESH_STATE_DIR", str(tmp_path))
+    yield
+    for name in (DB, FRESH):
+        _connect().command(f"DROP DATABASE IF EXISTS {name}")
+
+
+@pytest.fixture
+def staged(request, service):
+    """The tables as 1c234724 built and recorded them, with ``admitted_tickers`` still a view.
+
+    A parameter names the tickers with no dated classification.
+    """
+    client = _create(DB, SOURCES + TARGETS, database.declared_create_table)
+    _load_sources(client, getattr(request, "param", ()))
+    sleep(1.1)  # a part's time is in whole seconds: the build starts after the load's second
+    old = {t: dataclasses.replace(s, body=_as_at_1c234724(s.body), create_ddl=_as_at_1c234724(s.create_ddl))
+           if t in RESTATED else s for t, s in _specs().items()}
+    old[SCREENER] = dataclasses.replace(
+        old[SCREENER], body=_screener_as_at_1c234724(old[SCREENER].body),
+        create_ddl=_screener_as_at_1c234724(old[SCREENER].create_ddl))
+    _build_as_1c234724(client, old)
     # A price correction loaded since: one piece is stale by its input.
     client.command("INSERT INTO sep " + _values(
         "ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated",
         [("AAA", AFTER, 10, 12, 10, 12, 100, 12, 12, "2099-01-01 00:00:00")]))
-    yield client
-    admin.command(f"DROP DATABASE IF EXISTS {DB}")
+    return client
 
 
 @pytest.fixture
 def schema(monkeypatch):
     """The schema load a run does first, on this database: the gate's file and the two tables'."""
     names = {"security_type_map", *RESTATED}
-    files = [ticker_gate.GATE_SCHEMA_FILE, *FILES.values()]
+    files = [ticker_gate.GATE_SCHEMA_FILE, *(FILES[t] for t in RESTATED)]
     contract = [table for table in database.get_schema_contract() if table["name"] in names]
     config = SimpleNamespace(**vars(database.get_database_config()))
     config.database = DB
@@ -232,14 +291,44 @@ def _builds(client):
                 f"WHERE `table` IN {TARGETS} ORDER BY ALL")}
 
 
-def _stale(client):
+def _stale(client, modules=None):
     """Each stale piece as (table, ticker, period_start), and its cause."""
-    pop = _populator(client)
+    pop = _populator(client, modules=modules)
     specs = pop._get_transform_specs(None)
     driver = lineage.Driver(pop, specs, specs, lineage.effective_today(client, TODAY), TODAY,
                             bodies=pop._view_bodies(), log=lambda line: None)
     return {(node.target, ticker, start): cause for node in driver.nodes
             for ticker, start, _, cause, _ in lineage.query_staleness(client, node, driver._inputs(node))}
+
+
+def _from_nothing(client, sources, targets, modules=None):
+    """The targets built from nothing by the code as it is, from the same source rows."""
+    fresh = _create(FRESH, sources + targets, lambda table: f"CREATE TABLE {table} AS {DB}.{table}")
+    for table in sources + ("actions",):
+        fresh.command(f"INSERT INTO {table} SELECT * FROM {DB}.{table}")
+    for spec in _specs(targets, modules).values():
+        fresh.command(spec.create_ddl)
+    assert _populator(fresh, modules=modules).populate_metrics(
+        end_date=str(TODAY), lineage=True, metrics_to_process=list(targets))
+    return fresh
+
+
+def _table(client, table, where="1", source=None):
+    """A table's rows (or ``source``'s, in its columns), without when and by which run each was written."""
+    skip = {"lastupdated", "build_id", "last_populated"}
+    columns = [name for (name,) in _rows(client, "SELECT name FROM system.columns WHERE database = currentDatabase() "
+                                                 f"AND `table` = '{table}' ORDER BY position") if name not in skip]
+    source = source or (table if table == "broad_market_constituents" else f"{table} FINAL")
+    return _rows(client, f"SELECT {', '.join(f'toString({c})' for c in columns)} FROM {source} "
+                         f"WHERE {where} ORDER BY ALL")
+
+
+def _shell_entries(client, targets):
+    """Each recorded piece's shell-day entry, None when it has none."""
+    return {row[:3]: row[3] for row in _rows(
+        client, "SELECT `table`, ticker, period_start, if(mapContains(input_fp, 'admitted_tickers'), "
+                "toNullable(input_fp['admitted_tickers']), NULL) FROM build_state FINAL "
+                f"WHERE `table` IN {tuple(targets)} ORDER BY ALL")}
 
 
 def _hashes(client):
@@ -251,21 +340,56 @@ WITH_SHELL = {"AAA": 0.0, "SHEL": 33.3333, "BBB": 66.6667, "CCC": 100.0}
 WITHOUT_SHELL = {"AAA": 0.0, "BBB": 50.0, "CCC": 100.0}
 
 
-@pytest.mark.parametrize("target", RESTATED)
-def test_the_old_sql_is_the_file_at_1c234724(target):
+def _shown_at_1c234724(target):
     path = FILES[target]
     shown = subprocess.run(["git", "show", f"1c234724:{path.relative_to(ROOT)}"], cwd=ROOT,
                            capture_output=True, text=True)
     if shown.returncode:
         pytest.skip("a shallow checkout does not hold the commit")
-    assert _as_at_1c234724(path.read_text(encoding="utf-8")) == shown.stdout
+    return path.read_text(encoding="utf-8"), shown.stdout
+
+
+def test_the_type_case_is_the_only_change_to_the_screener_views_sql_since_1c234724():
+    now, then = (normalise_sql(text[text.index("CREATE VIEW"):]) for text in _shown_at_1c234724(SCREENER))
+    assert normalise_sql(_TYPE_NOW) in now
+    assert now.replace(normalise_sql(_TYPE_NOW), _TYPE_THEN) == then
+
+
+def test_the_rekeys_old_screener_sql_is_the_one_at_1c234724():
+    spec = _specs()[SCREENER]
+    assert gate_rekey.old_screener_body(spec.body) is not None
+    assert normalise_sql(gate_rekey.old_screener_body(spec.body)) == normalise_sql(_screener_as_at_1c234724(spec.body))
+    assert gate_rekey.old_screener_body(spec.body.replace("dp.closeunadj", "dp.close")) is None, "another edit"
+
+
+@pytest.mark.parametrize("target", READ_SHELL_DAYS)
+def test_the_sql_of_the_tables_that_read_shell_days_is_the_file_at_1c234724(target):
+    now, then = _shown_at_1c234724(target)
+    assert now == then
+
+
+@pytest.mark.parametrize("target", RESTATED)
+def test_the_old_sql_is_the_file_at_1c234724(target):
+    now, then = _shown_at_1c234724(target)
+    assert _as_at_1c234724(now) == then
+
+
+def test_before_the_schema_is_loaded_the_rekey_refuses_and_names_the_rebuild_that_loads_it(staged):
+    """The re-key run first, on the database as 1c234724 left it: the gate is still its view."""
+    before = _hashes(staged)
+    with pytest.raises(gate_rekey.RekeyRefused, match="the schema of the stored gate is not loaded. Run --rebuild of "
+                                                      "ary_derived_restated and art_derived_restated first"):
+        gate_rekey.rekey(_populator(staged), copy=COPY, log=lambda line: None)
+    assert _hashes(staged) == before, "nothing written"
+    assert _rows(staged, "SELECT name, engine FROM system.tables WHERE database = currentDatabase() "
+                         "AND name LIKE 'admitted_tickers%'") == [("admitted_tickers", "View")], "nor the gate"
 
 
 def test_before_the_two_tables_are_rebuilt_the_guard_refuses_the_rekey_and_names_only_them(staged, schema):
     assert schema()
     before = _hashes(staged)
     with pytest.raises(gate_rekey.RekeyRefused) as refused:
-        gate_rekey.rekey(_populator(staged), log=lambda line: None)
+        gate_rekey.rekey(_populator(staged), copy=COPY, log=lambda line: None)
     named = {table for table in TARGETS if table in str(refused.value)}
     assert named == set(RESTATED), str(refused.value)
     assert _hashes(staged) == before, "nothing written"
@@ -294,34 +418,48 @@ def test_rebuild_then_rekey_then_populate_ends_right_with_only_the_named_and_sta
     assert {k: v for k, v in rebuilt.items() if k[0] not in RESTATED} == {
         k: v for k, v in first.items() if k[0] not in RESTATED}, "the other tables are as they were"
 
-    # 2. The re-key moves the other two, and reports what it leaves.
+    # A populate now, before the re-key, would rebuild every piece of the other three: each is stale
+    # by its hash, and no piece of the two just rebuilt is stale.
+    assert _stale(staged) == {k: "code" for k in rebuilt if k[0] not in RESTATED}
+
+    # 2. The re-key moves the other three, and reports what it leaves.
     lines = []
-    results = {r.table: r for r in gate_rekey.rekey(_populator(staged), log=lines.append)}
+    results = {r.table: r for r in gate_rekey.rekey(_populator(staged), copy=COPY, log=lines.append)}
     count = {t: sum(k[0] == t for k in rebuilt) for t in TARGETS}
     assert {t: (r.rewritten, r.already, r.left) for t, r in results.items()} == {
         "daily_prices": (count["daily_prices"], 0, 0),
         "daily_fundamentals_restated": (count["daily_fundamentals_restated"], 0, 0),
+        SCREENER: (count[SCREENER], 0, 0),
         "ary_derived_restated": (0, count["ary_derived_restated"], 0),
         "art_derived_restated": (0, count["art_derived_restated"], 0),
     }
     rekeyed, stale = _builds(staged), _stale(staged)
-    assert {t for t, _, _ in stale} == {"daily_prices", "daily_fundamentals_restated"}
-    # daily_prices: AAA's corrected month, and SHEL's pieces that hold shell days.
-    prices = {k[1:]: cause for k, cause in stale.items() if k[0] == "daily_prices"}
-    assert {t for t, _ in prices} == {"AAA", "SHEL"}
-    assert {cause for (t, _), cause in prices.items() if t == "SHEL"} == {"input:admitted_tickers"}
-    assert {cause for (t, _), cause in prices.items() if t == "AAA"} == {"input:sep"}
-    # The restated fundamentals: every date from the shell window's start on, by the rebuilt ranks.
+    # Two causes, neither the shell days: AAA's corrected price, and the rebuilt ranks from the first
+    # rebuilt period, 2021-12-31, on.
+    assert {k[:2]: cause for k, cause in stale.items() if k[0] != "daily_fundamentals_restated"} == {
+        ("daily_prices", "AAA"): "input:sep"}
     dates = {k[2] for k in rekeyed if k[0] == "daily_fundamentals_restated"}
-    assert BEFORE_SHELL in dates and LISTED in dates
-    assert {k[2] for k in stale if k[0] == "daily_fundamentals_restated"} == dates - {BEFORE_SHELL}
+    assert {k[2]: cause for k, cause in stale.items() if k[0] == "daily_fundamentals_restated"} == {
+        day: "input:ary_derived_restated" if day < date(2022, 3, 31) else "input:art_derived_restated"
+        for day in dates if day >= date(2021, 12, 31)}
+    # What the re-key moved is what the code as it is builds from nothing, and is recorded so.
+    fresh = _from_nothing(staged, SOURCES, TARGETS)
+    entries, fresh_entries = _shell_entries(staged, TARGETS), _shell_entries(fresh, TARGETS)
+    assert entries == fresh_entries and None not in entries.values()
+    assert {k[0] for k, entry in entries.items() if k[1] == "SHEL" and entry} == {"daily_prices", SCREENER}
+    for table in ("daily_prices", SCREENER):
+        rows = _table(staged, table, "ticker != 'AAA'")
+        assert len(rows) == 11 and rows == _table(fresh, table, "ticker != 'AAA'")
     assert [line for line in lines if "left for the next populate" in line and "daily_prices" in line]
     assert [line for line in lines if "left for the next populate" in line and "daily_fundamentals_restated" in line]
 
     # 3. The populate, whose guard passes, rebuilds those pieces and no other.
-    assert _populate(staged) == {"daily_prices", "daily_fundamentals_restated"}
+    assert _populate(staged) == {"daily_prices", "daily_fundamentals_restated", SCREENER}
     last = _builds(staged)
-    assert {k for k in last if last[k] != rekeyed.get(k)} == set(stale)
+    # AAA's corrected price reaches its screener piece once daily_prices is rebuilt.
+    corrected = {(SCREENER, t, start) for table, t, start in stale if table == "daily_prices" and t == "AAA"}
+    assert len(corrected) == 1 and corrected <= set(last)
+    assert {k for k in last if last[k] != rekeyed.get(k)} == set(stale) | corrected
     assert _stale(staged) == {}
     rank = "ary_netmargin_sector_rank"
     assert _ranks(staged, "daily_fundamentals_restated", rank, MERGER) == {**WITHOUT_SHELL, "SHEL": None}
@@ -332,3 +470,139 @@ def test_rebuild_then_rekey_then_populate_ends_right_with_only_the_named_and_sta
         (t, d, 12.0 if (t, d) == ("AAA", AFTER) else 10.0)
         for t in sorted(VALUES) for d in DAYS if (t, d) != ("SHEL", IN_SHELL)]
     assert _populate(staged) == set(), "a second populate finds nothing"
+    for table in TARGETS:
+        rows = _table(staged, table)
+        assert rows and rows == _table(fresh, table), table
+
+
+@pytest.mark.parametrize("gone, loaded, window, prices, moved", [
+    ("spacmerger", (date(2023, 3, 1), "spacmerger"), (LISTED, date(2023, 3, 1)), [BEFORE_SHELL], AFTER),
+    (None, (date(2021, 6, 1), "spacmerger"), (LISTED, date(2021, 6, 1)), list(DAYS), IN_SHELL),
+    ("listed", None, (None, None), list(DAYS), IN_SHELL),
+], ids=["the merger moves later", "an earlier merger", "the listing is withdrawn"])
+def test_after_the_rekey_a_load_of_actions_that_moves_a_window_rebuilds_the_pieces_it_reaches(
+        staged, schema, gone, loaded, window, prices, moved):
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    gate_rekey.rekey(_populator(staged), copy=COPY, log=lambda line: None)
+    assert not [k for k in _stale(staged) if k[:2] == ("daily_prices", "SHEL")], "nothing stale before the load"
+    shel = "SELECT date FROM {} FINAL WHERE ticker = 'SHEL' ORDER BY date"
+    for table in ("daily_prices", SCREENER):
+        assert _rows(staged, shel.format(table)) == [(d,) for d in (BEFORE_SHELL, MERGER, AFTER)], table
+
+    if gone:
+        staged.command(f"ALTER TABLE actions DELETE WHERE action = '{gone}' SETTINGS mutations_sync = 2")
+    if loaded:
+        staged.command("INSERT INTO actions " + _values("date, action, ticker, name", [(*loaded, "SHEL", "x")]))
+    _populator(staged).fingerprint_sources(TODAY, write_gate=True)
+    assert _rows(staged, "SELECT shell_from, admitted_from FROM admitted_tickers WHERE ticker = 'SHEL'") == [window]
+    pieces = _rows(staged, "SELECT period_start, period_end FROM build_state FINAL WHERE `table` = 'daily_prices' "
+                           "AND kind = 'ticker_period' AND ticker = 'SHEL'")
+    causes = {start: cause for (table, ticker, start), cause in _stale(staged).items()
+              if (table, ticker) == ("daily_prices", "SHEL")}
+    # Its piece holds no changed row of actions, so only the shell-day entry shows it.
+    (start,) = [start for start, end in pieces if start <= moved <= end]
+    assert causes[start] == "input:admitted_tickers", causes
+
+    if window[0]:  # these three are loaded by hand here; a full populate rebuilds them through the gate too
+        for table in ("ary", "art", "daily_metrics"):
+            staged.command(f"ALTER TABLE {table} DELETE WHERE ticker = 'SHEL' AND date >= '{window[0]}' "
+                           f"AND date < '{window[1]}' SETTINGS mutations_sync = 2")
+    _populate(staged)
+    assert _rows(staged, shel.format("daily_prices")) == [(d,) for d in prices]
+    assert _stale(staged) == {}
+
+
+#: SHEL trades 25 sessions as a shell with no volume, then 15 at 4,000,000 shares a session.
+SESSIONS = [d for d in (date(2022, 5, 11) + timedelta(days=n) for n in range(56)) if d.weekday() < 5]
+SHELL_SESSIONS = [d for d in SESSIONS if d < MERGER]
+MERGED_SESSIONS = [d for d in SESSIONS if d >= MERGER]
+SHELL_SOURCES = ("sep", "sfp", "tickers", "sp500", CONSENSUS, ACTUALS, SCREENER)
+
+
+def _load_shell_day_sources(client):
+    assert (len(SHELL_SESSIONS), len(MERGED_SESSIONS)) == (25, 15)
+    client.command("INSERT INTO tickers " + _values(
+        "`table`, permaticker, ticker, name, category, siccode, exchange, currency, firstpricedate, lastpricedate",
+        [("SEP", str(k), t, t, "Domestic Common Stock", "7372", "NYSE", "USD", SESSIONS[0], SESSIONS[-1])
+         for k, t in ((1, "AAA"), (2, "SHEL"))]))
+    client.command("INSERT INTO actions " + _values(
+        "date, action, ticker, name", [(LISTED, "listed", "SHEL", "x"), (MERGER, "spacmerger", "SHEL", "x")]))
+    client.command("INSERT INTO sep " + _values(
+        "ticker, date, open, high, low, close, volume, closeadj, closeunadj",
+        [(t, d, 20, 20, 20, 20, 0 if t == "SHEL" and d < MERGER else 4_000_000, 20, 20)
+         for t in ("AAA", "SHEL") for d in SESSIONS]))
+    client.command("INSERT INTO sp500 " + _values(
+        "date, action, ticker, name",
+        [(date(2022, 3, 31), "historical", "AAA", "AAA"), (date(2022, 6, 1), "added", "SHEL", "SHEL")]))
+    client.command(f"INSERT INTO {CONSENSUS} " + _values(
+        "ticker, asof_date, available_at, vendor, metric, periodicity, relative_period, period_end_date, mean",
+        [("SHEL", date(2022, 6, 1), "2022-06-01 09:00:00", "v", "eps", "Q", 0, date(2022, 6, 30), 1.5)]))
+    client.command(f"INSERT INTO {ACTUALS} " + _values(
+        "ticker, period_end_date, available_at, metric, vendor, reported, estimate_at_print, surprise_pct",
+        [("SHEL", date(2022, 3, 31), "2022-06-02 09:00:00", "eps", "v", 1.25, 1.0, 0.25)]))
+    client.command(f"INSERT INTO {SCREENER} " + _values(
+        "ticker, date", [("AAA", d) for d in SESSIONS] + [("SHEL", d) for d in MERGED_SESSIONS]))
+
+
+def test_tables_that_read_shell_days_hold_equal_rows_from_the_old_code_and_the_new(service):
+    """Each reads SHEL's days as a shell, so its rows follow them: the entry the re-key records says
+    which shell days a row was built with, not that its SQL drops them."""
+    client = _create(DB, SHELL_SOURCES + READ_SHELL_DAYS,
+                     lambda table: database.declared_create_table(table, EXTENSION))
+    _load_shell_day_sources(client)
+    sleep(1.1)
+    _build_as_1c234724(client, _specs(READ_SHELL_DAYS, EXTENSION), EXTENSION)
+    built = {t: _table(client, t) for t in READ_SHELL_DAYS}
+    # The rows by hand. SHEL's 20-day dollar volume passes 20,000,000 on its fifth merged session:
+    # 5 sessions of 80,000,000 over 20, the other 15 its shell days.
+    assert MERGED_SESSIONS[4] == date(2022, 6, 21)
+    assert _rows(client, "SELECT ticker, date FROM broad_market_constituents ORDER BY ALL") == (
+        [("AAA", d) for d in SESSIONS] + [("SHEL", d) for d in MERGED_SESSIONS[4:]])
+    assert _rows(client, "SELECT ticker, member_start_date, member_end_date FROM sp500_membership_periods FINAL "
+                         "ORDER BY ALL") == [("AAA", date(2022, 3, 31), None), ("SHEL", date(2022, 6, 1), None)]
+    assert _rows(client, f"SELECT ticker, date, eps_cq_mean, eps_last_reported FROM {ESTIMATES} FINAL ORDER BY ALL"
+                 ) == [("SHEL", d, 1.5, 1.25) for d in MERGED_SESSIONS]
+    # The old view gives the stored rows too: they were built through the stored gate.
+    assert _rows(client, "SELECT ticker, date FROM xform_broad_market_constituents ORDER BY ALL") == _rows(
+        client, "SELECT ticker, date FROM broad_market_constituents ORDER BY ALL")
+    assert _rows(client, "SELECT * FROM xform_sp500_membership_periods ORDER BY ALL") == _rows(
+        client, "SELECT * EXCEPT (build_id) FROM sp500_membership_periods FINAL ORDER BY ALL")
+    view = _specs([ESTIMATES], EXTENSION)[ESTIMATES].view_name
+    assert _table(client, ESTIMATES, source=(
+        f"{view}(chunk_start_date = '{SESSIONS[0]}', chunk_end_date = '{SESSIONS[-1]}')")) == built[ESTIMATES]
+
+    client.command("DROP VIEW admitted_tickers")
+    for statement in gate_statements():
+        client.command(statement)
+    results = gate_rekey.rekey(_populator(client, modules=EXTENSION), copy=COPY, log=lambda line: None)
+    assert {r.table for r in results if r.rewritten and not r.left} == set(READ_SHELL_DAYS)
+    assert _stale(client, EXTENSION) == {}, "nothing for a populate to rebuild"
+    assert {t: _table(client, t) for t in READ_SHELL_DAYS} == built
+
+    fresh = _from_nothing(client, SHELL_SOURCES, READ_SHELL_DAYS, EXTENSION)
+    assert {t: _table(fresh, t) for t in READ_SHELL_DAYS} == built
+    entries = _shell_entries(client, READ_SHELL_DAYS)
+    assert entries == _shell_entries(fresh, READ_SHELL_DAYS)
+    assert {k[0] for k, entry in entries.items() if entry} == set(READ_SHELL_DAYS)
+
+
+@pytest.mark.parametrize("staged", [("BBB",)], indirect=True, ids=["BBB has no dated classification"])
+def test_a_screener_row_that_would_change_type_leaves_the_table_stale_and_is_counted(staged, schema):
+    types = f"SELECT ticker, date, category, security_type FROM {SCREENER} FINAL WHERE ticker = 'BBB' ORDER BY date"
+    assert _rows(staged, types) == [("BBB", d, "", "common_stock") for d in DAYS]
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    before = [row for row in _hashes(staged) if row[0] == SCREENER]
+    assert before
+
+    lines = []
+    results = {r.table: r for r in gate_rekey.rekey(_populator(staged), copy=COPY, log=lines.append)}
+    assert (results[SCREENER].rewritten, results[SCREENER].already, results[SCREENER].left) == (0, 0, len(before))
+    assert [line for line in lines if SCREENER in line and "4 rows" in line], lines
+    assert results["daily_prices"].left == 0, "the other tables are moved"
+    assert [row for row in _hashes(staged) if row[0] == SCREENER] == before
+    stale = {k: cause for k, cause in _stale(staged).items() if k[0] == SCREENER}
+    assert len(stale) == len(before) and set(stale.values()) == {"code"}
+
+    _populate(staged)
+    assert _rows(staged, types) == [("BBB", d, "", "unknown") for d in DAYS]
+    assert _stale(staged) == {}
