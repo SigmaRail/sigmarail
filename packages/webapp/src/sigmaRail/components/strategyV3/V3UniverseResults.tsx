@@ -53,7 +53,7 @@ import {
 } from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
-import { hasEmptySortKey, placeShows, type PlaceShows, type QueryPlace } from "./LookBackProblems";
+import { hasEmptySortKey, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
@@ -105,8 +105,6 @@ export function V3UniverseResults({
   stockReview = false,
   sectorTable = true,
 }: {
-  /** Check reports a look-back problem on this query (#1385); a page with no Check leaves it out. */
-  lookBackProblem?: boolean;
   /** The sector table for the session; the Screener shows the sector mix in membership history instead. */
   sectorTable?: boolean;
   /**
@@ -146,8 +144,13 @@ export function V3UniverseResults({
   // The funnel counts what `countKey` names only: a column edit doesn't rerun its scan (#834 review).
   const query = doc.universe.query;
   const funnelKey = useDebouncedValue(countKey(doc), 500);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const funnelDoc = useMemo(() => doc, [funnelKey]);
+  // The count is asked for the query without its empty sort keys, which its key leaves out too:
+  // removing an empty key then leaves a target that can be asked (#1409).
+  const funnelDoc = useMemo(
+    () => (doc.universe.query ? { ...doc, universe: { ...doc.universe, query: withoutEmptySortKeys(doc.universe.query) } } : doc),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [funnelKey],
+  );
   const hasQuery = Boolean(doc.universe.query);
 
   const datesQuery = useQuery({
@@ -244,7 +247,8 @@ export function V3UniverseResults({
   const previewQuery = useQuery({
     queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, previewAsOf],
     queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, previewAsOf),
-    enabled: showAfterRules && hasQuery && Boolean(chartWindow),
+    // An empty sort key is refused whole, so the preview isn't asked while the query has one.
+    enabled: showAfterRules && hasQuery && Boolean(chartWindow) && !hasEmptySortKey(previewDoc.universe.query) && !hasEmptySortKey(query),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,

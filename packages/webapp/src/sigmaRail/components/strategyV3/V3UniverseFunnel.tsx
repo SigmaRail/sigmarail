@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
 import { formatNumber } from "../../lib/format";
-import { hasEmptySortKey, placeShows, type PlaceShows, type QueryCheck } from "./LookBackProblems";
+import { hasEmptySortKey, isEmptySortKey, placeShows, type PlaceShows, type QueryCheck } from "./LookBackProblems";
 import type { V3Document } from "./v3Document";
 import type { FunnelDatePicker, QueryCounts } from "./V3QueryEditor";
 
@@ -22,22 +22,26 @@ export function describeMatched(funnel: Pick<UniverseFunnel, "matched" | "limit"
 /** What the funnel counts: the document as of `docKey`, on the results' session. */
 export type FunnelTarget = { doc: V3Document; docKey: string; asOf: string };
 
-/** A funnel with what it counted: the filter, the limit and the session (#1091). */
-type CountedFunnel = UniverseFunnel & { counted: CountedQuery & { asOf: string } };
+/** A funnel with what it counted: the filter, the limit, the session (#1091) and its whole count key. */
+type CountedFunnel = UniverseFunnel & { counted: CountedQuery & { asOf: string; key: string } };
 
-function useFunnelQuery(target: FunnelTarget) {
+/** `paused`: a sort key of the query on screen is empty, so nothing is asked, whatever the target. */
+function useFunnelQuery(target: FunnelTarget, paused: boolean) {
   return useQuery({
     queryKey: ["v3-universe-funnel", target.docKey, target.asOf],
     // A newer date or edit cancels the scan for the old one.
     queryFn: async ({ signal }): Promise<CountedFunnel> => ({
       ...(await fetchUniverseFunnel(target.doc, target.asOf, signal)),
-      counted: { ...counted(target.doc), asOf: target.asOf },
+      counted: { ...counted(target.doc), asOf: target.asOf, key: countKey(target.doc) },
     }),
     // The editor's counts and the table's line share the request: a second reader arriving must
     // not rerun a scan that failed (it may have hit the time limit); Try again does.
-    // An empty sort key is refused whole, so nothing is asked while the target has one.
+    // A query with an empty sort key is refused whole, so nothing is asked while it has one.
     enabled: (query) =>
-      Boolean(target.doc.universe.query && target.asOf) && !hasEmptySortKey(target.doc.universe.query) && query.state.status !== "error",
+      Boolean(target.doc.universe.query && target.asOf) &&
+      !paused &&
+      !hasEmptySortKey(target.doc.universe.query) &&
+      query.state.status !== "error",
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     retry: false,
@@ -56,8 +60,9 @@ const counted = (doc: Pick<V3Document, "universe"> | null | undefined): CountedQ
  * What a count is asked for, as one key (#1409): the source, the filter, the limit, what each sort
  * key reads, the parameters and the definitions. A sort key that looks back makes the count read
  * more past sessions, so what a key reads is part of it; its direction changes no count, and a
- * key still empty reads nothing. The results publish their target under this key, settled; the
- * provider compares it with the query on screen.
+ * key still empty reads nothing. The returned columns are left out on purpose: the server's count
+ * reads them (#1415), but a column edit must not run the scan again (#834 review). The results
+ * publish their target under this key, settled; the provider compares it with the query on screen.
  */
 export function countKey(doc: Pick<V3Document, "universe" | "params" | "defs">): string {
   const query = doc.universe.query;
@@ -65,7 +70,7 @@ export function countKey(doc: Pick<V3Document, "universe" | "params" | "defs">):
     from: query?.from,
     where: query?.where,
     limit: query?.limit,
-    order: (query?.order_by ?? []).filter((key) => key.expr != null).map((key) => key.expr),
+    order: (query?.order_by ?? []).filter((key) => !isEmptySortKey(key)).map((key) => key.expr),
     params: doc.params,
     defs: doc.defs,
   });
@@ -132,15 +137,23 @@ export function UniverseFunnelProvider({
   return (
     <Context.Provider value={value}>
       {/* The request exists only once the results name a session: the editor alone makes none (#833). */}
-      {target ? <FunnelReader target={target} onRead={setRead} /> : null}
+      {target ? <FunnelReader target={target} paused={hasEmptySortKey(query)} onRead={setRead} /> : null}
       {children}
     </Context.Provider>
   );
 }
 
 /** Reads the funnel of `target` for the provider; renders nothing. */
-function FunnelReader({ target, onRead }: { target: FunnelTarget; onRead: (read: FunnelRead | null) => void }) {
-  const { data, error, isError, isFetching, refetch } = useFunnelQuery(target);
+function FunnelReader({
+  target,
+  paused,
+  onRead,
+}: {
+  target: FunnelTarget;
+  paused: boolean;
+  onRead: (read: FunnelRead | null) => void;
+}) {
+  const { data, error, isError, isFetching, refetch } = useFunnelQuery(target, paused);
   const failure = isError ? error : null;
   useEffect(() => {
     onRead({ key: targetKey(target), data: data ?? null, error: failure, fetching: isFetching, retry: () => void refetch() });
@@ -189,7 +202,7 @@ export function useUniverseQueryCounts(): QueryCounts | null {
   // What the shown counts were counted for: the data's own stamp, or the target before any arrive.
   // Compared with the target and the live query here, so an edit or a new date never shows the
   // last counts beside it, even before the reader reports (#834 review, #1091).
-  const stamp = data?.counted ?? { ...counted(target.doc), asOf: target.asOf };
+  const stamp = data?.counted ?? { ...counted(target.doc), asOf: target.asOf, key: countKey(target.doc) };
   const otherSession = stamp.asOf !== target.asOf;
   const whereChanged = stamp.where !== context.live.where || otherSession;
   const limitChanged = whereChanged || stamp.limit !== context.live.limit;
@@ -200,7 +213,9 @@ export function useUniverseQueryCounts(): QueryCounts | null {
     asked,
     error: read?.error ?? null,
     check: context.check,
-    holds: Boolean(data) && !limitChanged,
+    // Everything the count depends on, not only the filter and the limit: a parameter, a definition,
+    // the source or another key's field may have changed while a key is empty.
+    holds: Boolean(data) && !otherSession && stamp.key === context.liveKey,
   });
   return {
     asOf: target.asOf,
@@ -220,15 +235,15 @@ export function useUniverseQueryCounts(): QueryCounts | null {
 function useFunnelLine(target: FunnelTarget): { funnel: CountedFunnel | undefined; shows: PlaceShows } {
   const context = useContext(Context);
   // The same request as the query editor's counts: one cache entry serves both.
-  const query = useFunnelQuery(target);
-  const live = context ? context.live : counted(target.doc);
+  const onScreen = context ? context.query : target.doc.universe.query;
+  const query = useFunnelQuery(target, hasEmptySortKey(onScreen));
   const funnel = query.data;
   const shows = placeShows("count", {
-    query: context ? context.query : target.doc.universe.query,
+    query: onScreen,
     asked: !context || countKey(target.doc) === context.liveKey,
     error: query.isError ? query.error : null,
     check: context?.check ?? "none",
-    holds: Boolean(funnel) && funnel?.counted.where === live.where && funnel?.counted.limit === live.limit,
+    holds: Boolean(funnel) && funnel?.counted.key === (context ? context.liveKey : countKey(target.doc)),
   });
   return { funnel, shows };
 }

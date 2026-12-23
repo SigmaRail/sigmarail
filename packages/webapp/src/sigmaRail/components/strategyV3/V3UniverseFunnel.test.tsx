@@ -84,12 +84,13 @@ function page() {
 }
 
 describe("what the count depends on (#1409)", () => {
-  test("the filter, the limit and what each sort key reads; not a key's direction, nor a key still empty", () => {
+  // Columns are left out on purpose, although the server's count reads them (#1415): a column edit must not run the scan again.
+  test("the filter, the limit and what each sort key reads; not a key's direction, nor a key still empty; columns are left out on purpose", () => {
     expect(countKey(FLIPPED)).toBe(countKey(DOC));
     expect(countKey(EMPTY_KEY)).toBe(countKey(DOC));
     expect(countKey(FILLED_KEY)).not.toBe(countKey(DOC));
     expect(countKey(OTHER_FILTER)).not.toBe(countKey(DOC));
-    expect(countKey(withQuery({ limit: 7 }))).not.toBe(countKey(DOC));
+    expect(countKey(withQuery({ limit: { type: "lit", value: 7 } }))).not.toBe(countKey(DOC));
   });
 
   test("a failed count is still this query's after a sort-only edit: its failure stays, not Counting…", async () => {
@@ -145,6 +146,32 @@ describe("an empty sort key (#1402 decision 5)", () => {
     const edited = withQuery({ where: OTHER_FILTER.universe.query!.where, order_by: EMPTY_KEY.universe.query!.order_by });
     view.rerender(tree(edited, edited));
     await waitFor(() => expect(line()).toBe(EMPTY_SORT_KEY));
+    expect(fetchUniverseFunnel).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["another sort key's field", withQuery({ order_by: [{ expr: CLOSE, direction: "desc" }, { expr: null, direction: "desc" }] })],
+    ["a parameter", { ...EMPTY_KEY, params: { ...EMPTY_KEY.params, floor: { type: "lit", value: 7 } } } as unknown as V3Document],
+    ["the source", withQuery({ from: "other_source", order_by: EMPTY_KEY.universe.query!.order_by } as Partial<V3Query>)],
+  ])("changing %s while the key is empty replaces the count with the sentence", async (_, edited) => {
+    jest.mocked(fetchUniverseFunnel).mockReset().mockResolvedValue(FUNNEL as never);
+    const { tree, line } = page();
+    const view = render(tree(DOC, DOC));
+    await waitFor(() => expect(line()).toBe("counted 412"));
+    view.rerender(tree(edited, edited));
+    await waitFor(() => expect(line()).toBe(EMPTY_SORT_KEY));
+    expect(fetchUniverseFunnel).toHaveBeenCalledTimes(1);
+  });
+
+  test("“A field” with no field picked is empty too: the count stays and nothing is asked", async () => {
+    jest.mocked(fetchUniverseFunnel).mockReset().mockResolvedValue(FUNNEL as never);
+    const { tree, line } = page();
+    const view = render(tree(DOC, DOC));
+    await waitFor(() => expect(line()).toBe("counted 412"));
+    const unpicked = withQuery({ order_by: [...QUERY.order_by, { expr: { type: "ref", ns: null, field: null }, direction: "desc" }] } as unknown as Partial<V3Query>);
+    expect(countKey(unpicked)).toBe(countKey(DOC));
+    view.rerender(tree(unpicked, unpicked));
+    expect(line()).toBe("counted 412");
     expect(fetchUniverseFunnel).toHaveBeenCalledTimes(1);
   });
 });

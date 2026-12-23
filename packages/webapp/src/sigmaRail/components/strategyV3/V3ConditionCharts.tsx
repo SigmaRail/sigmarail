@@ -6,7 +6,7 @@ import { ConditionCountsRefused, fetchConditionCounts, type ConditionCounts, typ
 import { formatDate, formatNumber } from "../../lib/format";
 import { RANGE_PRESETS, clampWindow, presetWindow } from "../../lib/rangePresets";
 import { TryAgainButton } from "../TryAgainButton";
-import { hasEmptySortKey, isLookBack, LOOK_BACK_WAITS, placeShows } from "./LookBackProblems";
+import { hasEmptySortKey, isLookBack, placeShows } from "./LookBackProblems";
 import { V3ConditionChart, type ConditionChartState, type ConditionSeries } from "./V3ConditionChart";
 import { useQueryCheck } from "./V3UniverseFunnel";
 import type { V3Diagnostic, V3Expr, V3Query } from "./v3Document";
@@ -443,16 +443,15 @@ export function useConditionCharts({
   const asks = enabled && problems.every(isLookBack) && !hasEmptySortKey(query);
   const counts = useConditionCounts({ ...settled, period, enabled: asks && settledKey === liveKey });
   const waiting = settledKey !== liveKey && asks;
-  const shows = placeShows("charts", { query, asked: !waiting, error: counts.error, check });
+  // Not asked because of another problem: a look-back problem in the filter would refuse the charts all the same.
+  const unaskedLookBack = !asks && problems.some((p) => isLookBack(p) && p.path.startsWith(`${queryPath}.where`));
+  const shows = placeShows("charts", { query, asked: !waiting, error: counts.error, check, unaskedLookBack });
   const counting = (): ChartsStatus => ({ kind: "counting", sessions: period ? sessionsIn(datesDesc, period) : null });
   let status: ChartsStatus;
   if (!enabled) status = counts.status;
   else if (shows.kind === "waits") status = shows;
-  // Not asked because of another problem: a look-back problem in the filter would refuse the charts all the same.
-  else if (!asks) {
-    const lookBackInFilter = problems.some((p) => isLookBack(p) && p.path.startsWith(`${queryPath}.where`));
-    status = lookBackInFilter ? { kind: "waits", message: LOOK_BACK_WAITS.charts } : counts.status;
-  } else if ((counts.status.kind === "counting" || waiting) && period) status = counting();
+  else if (!asks) status = counts.status;
+  else if ((counts.status.kind === "counting" || waiting) && period) status = counting();
   else if (shows.kind === "loading") status = counting();
   else status = counts.status;
   const conditionChart = useConditionChartSlot({

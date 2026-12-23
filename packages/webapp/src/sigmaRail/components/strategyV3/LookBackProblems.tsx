@@ -34,9 +34,32 @@ export const EMPTY_SORT_KEY_WAITS: Record<QueryPlace, string> = {
   charts: "These charts can't load until the empty sort key is filled in or removed.",
 };
 
+/** Nothing is chosen here yet: null, empty text, a list of blanks, or an expression of only blanks. */
+function isBlank(value: unknown): boolean {
+  if (value == null || value === "") return true;
+  if (Array.isArray(value)) return value.every(isBlank);
+  if (typeof value !== "object") return false;
+  const node = value as Record<string, unknown>;
+  if (typeof node.type !== "string" || node.type === "lit") return false;
+  if (node.type === "ref") return isBlank(node.ns) || isBlank(node.field);
+  return Object.entries(node).every(([name, item]) => name === "type" || isBlank(item));
+}
+
+/**
+ * The one test for "this sort key is empty" (#1402 decision 5): no field or formula is fully
+ * chosen yet. That is what "+ add sort key" writes (a null `expr`), a key with no `expr`, "A field"
+ * before one is picked, and a formula before anything is typed into it. A formula the author has
+ * begun is not empty; its own problems show. The Spec's Check says the same of the same shapes.
+ */
+export const isEmptySortKey = (key: { expr?: unknown } | null | undefined): boolean => isBlank(key?.expr);
+
 /** A sort key of the query itself is empty. Portfolio's own order stops none of these requests. */
 export const hasEmptySortKey = (query: Pick<V3Query, "order_by"> | null | undefined) =>
-  Boolean(query?.order_by?.some((key) => key.expr == null));
+  Boolean(query?.order_by?.some(isEmptySortKey));
+
+/** The query without its empty sort keys: what a count is asked for, since an empty key reads nothing. */
+export const withoutEmptySortKeys = <Q extends Pick<V3Query, "order_by">>(query: Q): Q =>
+  hasEmptySortKey(query) ? { ...query, order_by: query.order_by.filter((key) => !isEmptySortKey(key)) } : query;
 
 /**
  * What Check says of the query on screen. `pending`: it hasn't answered for this query yet.
@@ -65,11 +88,17 @@ export function placeShows(
     /** That request's failure, if it failed. */
     error: unknown;
     check: QueryCheck;
-    /** The place already shows an answer that still holds for the query on screen (the count: same filter and limit). */
+    /** The place already shows an answer that still holds for the query on screen (the count: all it depends on is the same). */
     holds?: boolean;
+    /**
+     * The place sends no request because Check reports another problem, and Check also reports a
+     * look-back problem the request would be refused for all the same (the charts: one in the filter).
+     */
+    unaskedLookBack?: boolean;
   },
 ): PlaceShows {
   if (hasEmptySortKey(known.query)) return known.holds ? { kind: "own" } : { kind: "waits", message: EMPTY_SORT_KEY_WAITS[place] };
+  if (known.unaskedLookBack) return { kind: "waits", message: LOOK_BACK_WAITS[place] };
   if (known.error == null) return { kind: "own" };
   if (!known.asked) return { kind: "loading" };
   if (!isNotCompilable(known.error)) return { kind: "failed" };
@@ -120,7 +149,8 @@ export function placeQueryProblems(
 
   for (const problem of diagnostics) {
     const column = problem.path.startsWith(`${path}.fields.`) ? problem.path.slice(`${path}.fields.`.length) : null;
-    if (problem.code === "schema" && sortKeyOf(problem)?.expr === null) placed.sort.push(problem);
+    const sortKey = sortKeyOf(problem);
+    if (problem.code === "schema" && sortKey && isEmptySortKey(sortKey)) placed.sort.push(problem);
     else if (!isLookBack(problem)) placed.rest.push(problem);
     else if (problem.path === `${path}.where`) {
       const field = named(problem.message);
