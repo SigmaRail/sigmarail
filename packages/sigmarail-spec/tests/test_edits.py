@@ -314,7 +314,8 @@ def test_a_broken_rule_does_not_hide_problems_elsewhere():
     doc = leaders()
     doc["alpha"]["rules"][0]["then"] = []
     doc["execution"]["rules"] = []
-    assert codes(diagnose(doc)) == [("schema", "alpha.rules[id=a1].then"), ("empty_slot", "execution.rules")]
+    assert codes(diagnose(doc)) == [("schema", "alpha.rules[id=a1].then"), ("empty_slot", "execution.rules"),
+                                    ("uncovered_side", "execution.rules"), ("uncovered_side", "execution.rules")]
 
 
 def test_semantic_problems_carry_rule_ids():

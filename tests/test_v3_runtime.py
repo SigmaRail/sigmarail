@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from sigmarail_lab.v3 import runtime
 from sigmarail_lab.v3.decision import Bar, DecisionContext, OrderState, Position
 from sigmarail_lab.v3.runtime import Capture, NotRunnable, StrategyRuntime
+from sigmarail_spec.document import DocumentError, parse_document
 
 ROOT = Path(__file__).resolve().parents[1]
 SPY_DOC = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
@@ -109,12 +111,28 @@ def test_case_2_first_order_rejected():
     assert rt.records[1]["portfolio"][0]["rules"][0]["status"] == "matched"
 
 
-def test_target_without_execution_rule_is_not_runnable():
+# Holding 200 SPY and 1,000 in cash: equity is 200 x 500 + 1,000 = 101,000. Portfolio sizes only what
+# isn't held, so the sell comes from a rule that targets 0.
+@pytest.mark.parametrize("held, side, want", [(0, "buy", 190), (200, "sell", 0)])
+def test_target_without_execution_rule_is_not_runnable(monkeypatch, held, side, want):
+    """Check refuses this document before a run (ADR 0072), so the invariant is reached only without it."""
     doc = json.loads(json.dumps(SPY_DOC))
     doc["execution"]["rules"][0]["when"] = {"type": "lit", "value": False}
+    if held:
+        doc["portfolio"]["rules"] = [{"id": "p1", "label": "Sell", "when": {"type": "lit", "value": True},
+                                      "then": [{"type": "exit"}]}]
+    with pytest.raises(DocumentError):
+        StrategyRuntime(doc, {}, capture_for(DAYS), initial_cash=100_000.0)
+    monkeypatch.setattr(runtime, "load_document", parse_document)
     rt = StrategyRuntime(doc, {}, capture_for(DAYS), initial_cash=100_000.0)
-    with pytest.raises(NotRunnable, match="no Execution rule"):
-        rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
+    broker = Broker(1_000.0 if held else 100_000.0)
+    broker.qty, broker.avg = held, 500.0
+    with pytest.raises(NotRunnable) as stopped:
+        rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95}))
+    assert str(stopped.value) == (
+        f"2024-12-03: no Execution rule matched the {side} order for SPY (holding {held} shares, target {want} "
+        "shares), so the run stopped. Check should have found this before the run. Add an Execution rule with the "
+        f"condition “Order side equals {side}”, save the strategy and run it again.")
 
 
 def test_missing_capture_date_skips_the_session():

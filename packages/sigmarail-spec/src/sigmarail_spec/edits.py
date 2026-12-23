@@ -365,7 +365,8 @@ def _diagnose(document: Any) -> list[Diagnostic]:
         assembled[slot]["rules"] = valid_rules[slot]
     parsed = parse_document(assembled)
     for diag in validate_document(parsed):
-        if diag.code == "empty_slot" and diag.path.split(".")[0] in dropped:
+        # A rule left out for its own problem would make its slot look empty, or a side look uncovered.
+        if diag.code in ("empty_slot", "uncovered_side") and diag.path.split(".")[0] in dropped:
             continue
         if allocation_problems and diag.path.startswith("portfolio.allocation") and not (
                 kept_groups and diag.path.startswith("portfolio.allocation.groups")):

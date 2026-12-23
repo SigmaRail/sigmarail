@@ -3,7 +3,7 @@ import { defaultRunId, failureWords, withoutLocalPaths } from "./runFailureWords
 const TRACEBACK = `Traceback (most recent call last):
   File "/Users/someone/FinanceProjects/sigmarail/src/sigmarail_lab/v3/runtime.py", line 440, in decide
     raise NotRunnable(msg)
-sigmarail_lab.v3.runtime.NotRunnable: 2026-09-02: no Execution rule matched the AAA target of 22 shares`;
+sigmarail_lab.v3.runtime.NotRunnable: 2026-09-02: no Execution rule matched the buy order for AAA (holding 0 shares, target 22 shares), so the run stopped. Check should have found this before the run. Add an Execution rule with the condition “Order side equals buy”, save the strategy and run it again.`;
 
 describe("failed runs in words (#567)", () => {
   it("gives one sentence and a next step, with the traceback for Details and no local path", () => {

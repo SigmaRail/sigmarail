@@ -1052,7 +1052,7 @@
             "id": "every_change_needs_a_rule",
             "title": "Every change needs a rule",
             "summary": "If no Execution rule matches a target, the run stops at that target (\"no Execution rule matched\").",
-            "text": "Check doesn't catch an uncovered buy or sell side before the run yet, so keep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. A gate such as \"don't buy in a weak market\" doesn't go here: Execution must place an order for every change, so put the gate in the Portfolio rule that makes the change.",
+            "text": "Check looks for this before a run. If your rules could miss a buy or a sell, it names the side, and the strategy can't run until you fix it.\n\n**A side is covered only when one rule is sure to match every order on it.** These rules aren't sure to:\n- a rule that also needs something else, such as a volume above a minimum, because that can be false or unknown;\n- a rule limited by Once;\n- a rule that depends on a definition, which Check doesn't look inside here.\n\nKeep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. If you add narrower rules, give them a higher priority, and this one places the orders they don't match.\n\nA gate such as \"don't buy in a weak market\" doesn't go here: Execution must place an order for every change, so put the gate in the Portfolio rule that makes the change.",
             "rules": [
               "e1"
             ],
@@ -1140,7 +1140,7 @@
             "id": "first_order_wins",
             "title": "The first order wins",
             "summary": "When several rules match, only the first order in priority order is placed; the trace lists the rest.",
-            "text": "A matched rule whose price is unknown places nothing, so a lower rule's order can be the one used. A broad rule above a narrow one hides it completely: put narrow rules higher, and keep one always-matching rule at the bottom. Check doesn't yet warn about a rule that a higher one always shadows.",
+            "text": "A matched rule whose price is unknown places nothing, so a lower rule's order can be the one used. Each rule may hold only one order: Check refuses a second, so put a fallback in a rule of its own with a lower priority. A broad rule above a narrow one hides it completely: put narrow rules higher, and keep one always-matching rule at the bottom. Check doesn't yet warn about a rule that a higher one always shadows.",
             "rules": [],
             "records": [
               "0072"
