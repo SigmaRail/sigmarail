@@ -6,6 +6,7 @@ import { ConditionCountsRefused, fetchConditionCounts, type ConditionCounts, typ
 import { isNotCompilable } from "../../api/httpErrors";
 import { formatDate, formatNumber } from "../../lib/format";
 import { RANGE_PRESETS, clampWindow, presetWindow } from "../../lib/rangePresets";
+import { TryAgainButton } from "../TryAgainButton";
 import { LOOK_BACK_WAITS } from "./LookBackProblems";
 import { V3ConditionChart, type ConditionChartState, type ConditionSeries } from "./V3ConditionChart";
 import type { V3Expr, V3Query } from "./v3Document";
@@ -143,9 +144,7 @@ export function ChartPeriodLine({
               Choose a shorter period
             </button>
           ) : status.kind === "failed" ? (
-            <button type="button" data-learn-pass="" className={linkButton} onClick={onRetry}>
-              Retry
-            </button>
+            <TryAgainButton inText data-learn-pass="" className={linkButton} onClick={onRetry} />
           ) : null}
         </span>
       ) : null}

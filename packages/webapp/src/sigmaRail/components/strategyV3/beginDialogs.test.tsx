@@ -20,7 +20,7 @@ function Naming({ onCreate = jest.fn() }: { onCreate?: (name: string) => void })
       <button type="button" onClick={() => setName("Liquid relative-strength leaders")}>
         Copy and edit
       </button>
-      <NameCopyDialog exampleName={name} onCreate={onCreate} onCancel={() => setName(null)} />
+      <NameCopyDialog sourceName={name} onCreate={onCreate} onCancel={() => setName(null)} />
     </>
   );
 }

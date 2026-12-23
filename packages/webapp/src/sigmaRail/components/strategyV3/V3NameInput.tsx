@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from "react";
+import type { FocusHome } from "./focusReturn";
 
 /**
  * The strategy name, edited in place (issue #469).
@@ -18,6 +19,7 @@ export function V3NameInput({
   "aria-label": ariaLabel,
   "data-testid": testId,
   inputRef,
+  "data-focus-home": focusHome,
   ...learnProps
 }: {
   value: string;
@@ -27,6 +29,7 @@ export function V3NameInput({
   "aria-label": string;
   "data-testid"?: string;
   inputRef?: Ref<HTMLInputElement>;
+  "data-focus-home"?: FocusHome;
   /** Learn's target attributes (`data-learn`, `data-learn-id`, `data-learn-value`). */
   [learnAttr: `data-learn${string}`]: string | undefined;
 }) {
@@ -49,6 +52,7 @@ export function V3NameInput({
     <input
       {...learnProps}
       ref={inputRef}
+      data-focus-home={focusHome}
       type="text"
       aria-label={ariaLabel}
       data-testid={testId}

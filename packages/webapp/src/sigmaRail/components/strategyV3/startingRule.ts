@@ -19,7 +19,7 @@ export const STARTING_RULE_WORDS = {
 
 /** The same, when dollar volume is the order's second key: it is named by its served title, never by a word kept here. */
 const orderThen = (title: string) =>
-  `New stocks are bought in order of RS rating, then "${title}", highest first. You can change this under Candidate order in Portfolio.`;
+  `New stocks are bought in order of RS rating, then “${title}”, highest first. You can change this under Candidate order in Portfolio.`;
 
 /** The most columns a query may return (Spec `Query.fields`). */
 const MAX_COLUMNS = 200;

@@ -13,7 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@sb/webapp-core/components/ui/dropdown-menu";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, X } from "lucide-react";
 import { backtestRunPath, strategyRevision } from "../../routes";
 import {
   ApiError,
@@ -38,9 +38,11 @@ import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { Learnable } from "../../learn/Learnable";
 import { StageBar } from "../StageBar";
+import { TryAgainButton } from "../TryAgainButton";
 import { VersionRecords } from "../VersionRecords";
 import { V3NameInput } from "./V3NameInput";
 import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
+import { focusHome } from "./focusReturn";
 import { isLookBack } from "./LookBackProblems";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
@@ -67,6 +69,7 @@ import {
 } from "./v3Merge";
 import { rowFieldTitles } from "./plainFieldNames";
 import { draftFromScreen, startsWithDollarVolume } from "./startingRule";
+import { newStrategyIrId } from "./strategyCopy";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type KeptDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
@@ -78,10 +81,6 @@ function draftContent(draft: V3Draft): string {
 
 const LOADED_NOTICE = "Loaded the other tab's edits";
 const LOADED_INTO_YOURS = `${LOADED_NOTICE} into yours.`;
-
-function newStrategyIrId(): string {
-  return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
 
 const TAB_KEYS = new Set(["universe", "alpha", "portfolio", "risk", "execution", "settings"]);
 
@@ -351,11 +350,20 @@ export function V3StrategyPanel({
   const [editorSession, setEditorSession] = useState(0);
   const [saves, setSaves] = useState(0);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const slotTabsRef = useRef<HTMLDivElement>(null);
+  /** Closing the notice hides that message only; the tab on show takes the focus its button had (#1402). */
+  const closeNotice = () => {
+    setRemoteNotice(null);
+    const tab = slotTabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+    (tab ?? nameInputRef.current)?.focus();
+  };
   /** Counts the times the name should take focus, because the button that asked is gone (#1359). */
   const [nameFocus, setNameFocus] = useState(0);
   useEffect(() => {
     if (nameFocus) nameInputRef.current?.focus();
   }, [nameFocus]);
+  /** The copy just made in the library, until it is open and its name has the focus (#1402). */
+  const openedCopy = useRef<string | null>(null);
 
   const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);
@@ -981,7 +989,7 @@ export function V3StrategyPanel({
       return;
     }
     // The notice names dollar volume by its served title, so a draft that starts with it waits for the titles.
-    // Until they load nothing is made or discarded; a failed load shows the editor's own error and Retry.
+    // Until they load nothing is made or discarded; a failed load shows the editor's own error and Try again.
     if (startsWithDollarVolume(query) && !authoringQuery.data) {
       waitingForTitles.current = true;
       return;
@@ -1092,7 +1100,7 @@ export function V3StrategyPanel({
     : dirty
       ? "Save your edits to run them."
       : validateError
-        ? "The strategy could not be checked; retry the check to run it."
+        ? "The strategy couldn't be checked, so it can't run yet. Press Try again."
         : !diagnostics || validating
           ? "Checking the strategy…"
           : problems
@@ -1170,6 +1178,11 @@ export function V3StrategyPanel({
     startsWithDollarVolume(pendingScreen!.query) &&
     !authoringQuery.data;
   const editable = showBody && !draftOffer && !choosingScreen;
+  useEffect(() => {
+    if (!editable || !openedCopy.current || openedCopy.current !== loaded?.ir_id) return;
+    openedCopy.current = null;
+    nameInputRef.current?.focus();
+  }, [editable, loaded?.ir_id]);
   draftOnScreen.current = editable && isNew && dirty;
 
   return (
@@ -1193,6 +1206,7 @@ export function V3StrategyPanel({
             {doc && editable ? (
               <Learnable topic="glossary:strategy" id={loaded?.ir_id ? `strategy:${loaded.ir_id}` : undefined} value={doc.name || undefined}>
                 <V3NameInput
+                  {...focusHome("page")}
                   aria-label="Name of this strategy"
                   data-testid="strategy-name"
                   inputRef={nameInputRef}
@@ -1203,7 +1217,7 @@ export function V3StrategyPanel({
                 />
               </Learnable>
             ) : isLegacy && showBody && loaded ? (
-              <h2 data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
+              <h2 {...focusHome("page")} tabIndex={-1} data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
                 {loaded.title || loaded.ir_id}
               </h2>
             ) : null}
@@ -1293,15 +1307,12 @@ export function V3StrategyPanel({
               </span>
             ) : null}
             {validateError && doc && showBody ? (
-              <Button
-                type="button"
+              <TryAgainButton
                 variant="ghost"
-                size="sm"
                 className="h-6 px-2 text-[11px]"
                 onClick={() => setValidateAttempt((n) => n + 1)}
-              >
-                Retry check
-              </Button>
+                retrying={validating}
+              />
             ) : null}
             {lastSaved && doc ? (
               // Shrinks before it wraps, so the status stays one line; the full text is on hover.
@@ -1369,7 +1380,7 @@ export function V3StrategyPanel({
           >
             <span>
               You have unsaved changes to {draftOffer.doc.name ? `“${draftOffer.doc.name}”` : "this strategy"} from{" "}
-              {new Date(draftOffer.savedAt).toLocaleString()}. Restore or discard them to go on editing.
+              {formatTime(draftOffer.savedAt)}. Restore or discard them to go on editing.
             </span>
             <span className="flex gap-2">
               <Button type="button" size="sm" onClick={restoreDraft}>
@@ -1459,12 +1470,18 @@ export function V3StrategyPanel({
           </div>
         ) : null}
         {remoteNotice ? (
-          <div
-            role="status"
-            data-testid="remote-notice"
-            className="rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
-          >
-            {remoteNotice}
+          <div className="flex items-start rounded border border-accent/40 bg-accent-soft pl-3 text-[12px] text-ink">
+            <div role="status" data-testid="remote-notice" className="min-w-0 flex-1 py-2">
+              {remoteNotice}
+            </div>
+            <button
+              type="button"
+              aria-label="Close this message"
+              onClick={closeNotice}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
           </div>
         ) : null}
         {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} allocationFields={authoringQuery.data?.allocation.fields} /> : null}
@@ -1506,6 +1523,7 @@ export function V3StrategyPanel({
             lookBackProblem={lookBackProblem}
             activeTab={activeTab}
             onTabChange={setActiveTab}
+            slotTabsRef={slotTabsRef}
             ruleDescriptions={shownRuleDescriptions}
             expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}
@@ -1572,24 +1590,9 @@ export function V3StrategyPanel({
           }
           if (spec.ir_id) onNavigateStrategy?.(spec.ir_id);
         }}
-        onDuplicateSpec={(spec) => {
-          void (async () => {
-            setError(null);
-            try {
-              const detail = spec.ir_id ? await fetchBacktestSpecDetail(spec.ir_id) : null;
-              if (!detail || detail.schema_status !== "v3" || !isV3Document(detail.spec)) {
-                setError("Only version 3 strategies can be copied.");
-                return;
-              }
-              const newId = newStrategyIrId();
-              const copy = { ...(detail.spec as V3Document), name: `Copy of ${(detail.spec as V3Document).name}` };
-              await saveBacktestSpec({ ir_id: newId, title: copy.name, spec: copy as unknown as Record<string, unknown> });
-              onNavigateStrategy?.(newId);
-              void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
-            } catch (err) {
-              setError(`Copy failed: ${errorText(err, "the server did not answer")}`);
-            }
-          })();
+        onCopied={(irId) => {
+          openedCopy.current = irId;
+          onNavigateStrategy?.(irId);
         }}
       />
     </div>

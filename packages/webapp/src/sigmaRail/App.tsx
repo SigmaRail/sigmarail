@@ -509,7 +509,7 @@ function SigmaRailAppContent() {
   // The screen the address named on arrival opens once the saved screens are known.
   useEffect(() => {
     // Held until the saved screens load. If they fail, the address keeps the screen while the
-    // page offers a Retry (#417); choosing another screen lets it go.
+    // page offers Try again (#417); choosing another screen lets it go.
     if (!pendingScreenId || !savedScreensQuery.data) return;
     const found = savedScreensQuery.data.screens.find((s) => String(s.id) === pendingScreenId);
     // A tree the address carries alongside stays the screen; the saved one is its origin (#417).
@@ -665,7 +665,7 @@ function SigmaRailAppContent() {
     setGridVisibleCount(RESULTS_GRID_CHUNK);
   }, [asOf, preset, templateId, savedScreenId, source, debouncedSpecKey]);
 
-  // What the screener couldn't load, said plainly, with a Retry and a way to close it (issue #470).
+  // What the screener couldn't load, said plainly, with Try again and a way to close it (issue #470).
   const bootFailures = [
     { what: "screen presets", query: presetsQuery },
     { what: "trading dates", query: rangeQuery },
@@ -808,7 +808,7 @@ function SigmaRailAppContent() {
 
   const handleDeleteSaved = async (screen: SavedScreen) => {
     if (
-      !window.confirm(`Delete saved screen "${screen.name}"? This cannot be undone.`)
+      !window.confirm(`Delete saved screen “${screen.name}”? This cannot be undone.`)
     ) {
       return;
     }

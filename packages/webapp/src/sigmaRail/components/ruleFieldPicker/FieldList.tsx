@@ -2,6 +2,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { cn } from "@sb/webapp-core/lib/utils";
 import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { TryAgainButton } from "../TryAgainButton";
 import { LINK_IN_LINE } from "./FieldNotice";
 import {
   type FieldCatalog,
@@ -214,21 +215,19 @@ export function FieldList({
         {catalog.status === "failed" ? (
           <Line role="alert">
             The fields didn't load. Your strategy is unchanged.{" "}
-            <Button
-              type="button"
+            <TryAgainButton
               variant="link"
+              size="default"
               className={LINK_IN_LINE}
               onClick={() => {
                 onRetry();
                 searchBox.current?.focus();
               }}
-            >
-              Try again
-            </Button>
+            />
           </Line>
         ) : null}
         {catalog.status === "ready" && options.length === 0 && search.trim() ? (
-          <Line role="status">{`No field matches "${search.trim()}".`}</Line>
+          <Line role="status">{`No field matches “${search.trim()}”.`}</Line>
         ) : null}
         {listing.groups.map((group) => (
           <div key={group.id}>

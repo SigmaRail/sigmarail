@@ -47,22 +47,22 @@ export function CopyIdBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded border border-line bg-surface-sunk/80 px-2 py-0.5 font-mono text-[10.5px] text-ink transition-colors hover:border-accent/40 ${className}`}
+      className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded border border-line bg-surface-sunk/80 px-2 py-0.5 font-mono text-[10.5px] text-ink transition-colors hover:border-accent/40 ${className}`}
       title={`Click to copy full ID: ${id}`}
     >
       {label ? (
-        <span className="text-[9px] uppercase font-bold text-ink-faint tracking-wider">
+        <span className="shrink-0 text-[9px] uppercase font-bold text-ink-faint tracking-wider">
           {label}:
         </span>
       ) : null}
-      <span className="font-semibold select-all">{displayId}</span>
+      <span className="min-w-0 truncate font-semibold select-all">{displayId}</span>
 
       <Button
         type="button"
         onClick={handleCopyId}
         variant="ghost"
         size="sm"
-        className="h-auto min-h-6 rounded px-1 py-0.5 text-[10px] text-ink-muted hover:bg-surface hover:text-accent"
+        className="h-auto min-h-6 shrink-0 rounded px-1 py-0.5 text-[10px] text-ink-muted hover:bg-surface hover:text-accent"
         aria-label={copied ? "ID copied" : "Copy ID to clipboard"}
         title="Copy ID to clipboard"
       >

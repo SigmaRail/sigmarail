@@ -199,34 +199,34 @@ test("a thinly traded stock's average volume never reads as zero", async () => {
   expect(table("Key facts")[1]).toEqual(["Average volume, 50 days", "30k"]);
 });
 
-test("a part that fails says so in its panels, the others stay, and Retry asks again", async () => {
+test("a part that fails says so in its panels, the others stay, and Try again asks again", async () => {
   const failure = { message: "Couldn't load the valuation. It isn't unknown: the read failed. Try again.", path: ["sigmarailStockSummary", "valuation"] };
   server({ first: [() => summary({ valuation: null }, [failure]), summary] });
   open();
   await loaded();
   expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
-    "Couldn't load the key facts for ABCD.Retry",
-    "Couldn't load the valuation figures for ABCD.Retry",
+    "Couldn't load the key facts for ABCD.Try again",
+    "Couldn't load the valuation figures for ABCD.Try again",
   ]);
   expect(table(RATINGS)[0]).toEqual(["Relative strength", "91"]);
-  fireEvent.click(within(screen.getByRole("region", { name: "Valuation" })).getByRole("button", { name: "Retry" }));
+  fireEvent.click(within(screen.getByRole("region", { name: "Valuation" })).getByRole("button", { name: "Try again" }));
   expect((await screen.findByRole("table", { name: "Valuation" })).textContent).toContain("31.2");
   expect(screen.queryAllByRole("alert")).toEqual([]);
   expect(requests.first).toHaveLength(2);
 });
 
-test("bars that fail leave the figures, and the chart offers Retry", async () => {
+test("bars that fail leave the figures, and the chart offers Try again", async () => {
   server({ first: [() => summary({ bars: null }, [{ message: "no", path: ["sigmarailStockSummary", "bars"] }])] });
   open();
   await loaded();
-  expect(chart().getByRole("alert").textContent).toBe("Couldn't load the prices for ABCD.Retry");
+  expect(chart().getByRole("alert").textContent).toBe("Couldn't load the prices for ABCD.Try again");
 });
 
-test("a request that fails as a whole gives the server's reason once, and Retry loads the page", async () => {
+test("a request that fails as a whole gives the server's reason once, and Try again loads the page", async () => {
   server({ first: [() => refused("Stock data can't be read right now."), summary] });
   open();
-  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load ABCD. Stock data can't be read right now.Retry");
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load ABCD. Stock data can't be read right now.Try again");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await loaded();
 });
 
@@ -280,14 +280,14 @@ test("only ALL asks for the whole history: not 5Y, and not a stock with nothing 
   expect(chart().queryByRole("status")).toBeNull();
 });
 
-test("a saved ALL asks as the page opens; a failure keeps the bars, and Retry or ALL again tries again", async () => {
+test("a saved ALL asks as the page opens; a failure keeps the bars, and Try again or ALL again tries again", async () => {
   const fails = () => refused("Couldn't look up the sessions for this stock, so nothing was loaded. Try again.");
   server({ first: [summary], all: [fails, fails, fails, whole], range: "ALL" });
   open();
-  const alert = "Couldn't load the earlier prices for ABCD.Retry";
+  const alert = "Couldn't load the earlier prices for ABCD.Try again";
   await waitFor(() => expect(chart().getByRole("alert").textContent).toBe(alert));
   expect(drawnDays()).toEqual(["2026-12-18", "2026-12-21"]);
-  fireEvent.click(chart().getByRole("button", { name: "Retry" }));
+  fireEvent.click(chart().getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(requests.whole).toHaveLength(2));
   await waitFor(() => expect(chart().getByRole("alert").textContent).toBe(alert));
   await choose("ALL");
@@ -314,12 +314,12 @@ test("a chart closed on ALL asks for nothing more until the next stock's chart g
   expect(requests.whole.map(({ ticker }) => ticker)).toEqual(["ABCD"]);
 });
 
-test("Retry on a page that is taking too long drops the first request and sends another", async () => {
+test("Try again on a page that is taking too long drops the first request and sends another", async () => {
   jest.useFakeTimers();
   server({ first: [() => new Promise<Response>(() => {}), summary] });
   open();
   await act(() => jest.advanceTimersByTimeAsync(30_000));
-  fireEvent.click(within(screen.getByRole("region", { name: RATINGS })).getByRole("button", { name: "Retry" }));
+  fireEvent.click(within(screen.getByRole("region", { name: RATINGS })).getByRole("button", { name: "Try again" }));
   await act(() => jest.advanceTimersByTimeAsync(10));
   expect(table(RATINGS)[0]).toEqual(["Relative strength", "91"]);
   expect(requests.first).toHaveLength(2);

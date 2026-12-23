@@ -150,7 +150,8 @@ export function V3RuleListEditor({
               changedElsewhere && "border-accent ring-1 ring-accent/50",
             )}
           >
-            <div className="flex flex-wrap items-center gap-2">
+            {/* The controls round the sentence stay above the press areas of its links (#1402). */}
+            <div className="relative z-[1] flex flex-wrap items-center gap-2">
               <Input
                 aria-label="Rule id"
                 className="h-7 w-16 font-mono text-[11px]"
@@ -221,14 +222,14 @@ export function V3RuleListEditor({
             {saysStartingSentence(rule, doc.universe.query?.fields ?? {}) ? (
               <StartingRuleSentence />
             ) : description ? (
-              <p className="text-[11px] text-ink-muted" data-testid="rule-description">
+              <p className="isolate text-[11px] text-ink-muted" data-testid="rule-description">
                 <DescribedText text={description} defs={definitionsRead(rule, exprDescriptions)} />
               </p>
             ) : null}
             {changedElsewhere ? <p className="text-[10px] font-semibold text-accent">Changed by another author</p> : null}
 
             <Learnable topic="glossary:condition" id={`rule:${rule.id}.when`} value={exprDescriptions[`${path}[id=${rule.id}].when`]}>
-            <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+            <div className="relative flex flex-wrap items-start gap-x-2 gap-y-1">
               <span className="mt-1.5 w-10 shrink-0 text-[11px] font-semibold text-ink-muted">when</span>
               <V3ExprEditor
                 label="Condition"

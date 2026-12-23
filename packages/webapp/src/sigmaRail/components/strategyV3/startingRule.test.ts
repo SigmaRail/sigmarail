@@ -184,7 +184,7 @@ describe("a draft begun from a screen (#431)", () => {
     const both = screen({ ticker: row("ticker"), rs_rating: row("rs_rating"), adv20_dollar: row("adv20_dollar") });
     expect(startsWithDollarVolume(both)).toBe(true);
     expect(draftFromScreen("A", both, titles).notices).toEqual([
-      "New stocks are bought in order of RS rating, then \"Average daily dollar volume, 20 sessions (USD)\", highest first. You can change this under Candidate order in Portfolio.",
+      "New stocks are bought in order of RS rating, then “Average daily dollar volume, 20 sessions (USD)”, highest first. You can change this under Candidate order in Portfolio.",
       "Still to write before it can run: which of the screen's stocks to keep (Universe), when to buy (Alpha), how much to buy and the limits, such as how many stocks to hold (Portfolio), and how to place the orders (Execution).",
     ]);
     // A column named adv20_dollar that reads something else isn't in the order, so the sentence doesn't name it.

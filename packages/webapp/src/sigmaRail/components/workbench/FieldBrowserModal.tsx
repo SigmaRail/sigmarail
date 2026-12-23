@@ -875,7 +875,7 @@ export function FieldBrowserModal({
                         onClick={() => insertTerm(fieldToken(selectedField))}
                         className="mt-2 h-auto w-full whitespace-normal border-accent/40 bg-accent/10 px-3 py-2 text-[11px] font-bold text-accent hover:bg-accent/20"
                       >
-                        + Insert "{fieldToken(selectedField)}" into expression
+                        + Insert “{fieldToken(selectedField)}” into expression
                       </Button>
                     )}
                   </div>
@@ -1094,7 +1094,7 @@ export function FieldBrowserModal({
                         size="icon"
                         className="h-8 w-8 text-destructive"
                         onClick={async () => {
-                          if (!confirm(`Delete "${r.label}"?`)) return;
+                          if (!confirm(`Delete “${r.label}”?`)) return;
                           try {
                             const res = await authenticatedFetch(`/api/screens/formula-presets/${r.id}`, { method: "DELETE" });
                             if (res.ok) {
