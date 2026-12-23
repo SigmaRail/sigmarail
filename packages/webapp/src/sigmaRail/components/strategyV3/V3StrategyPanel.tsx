@@ -879,10 +879,30 @@ export function V3StrategyPanel({
   useEffect(() => {
     if (!screenHandoff) navigatedForScreen.current = false;
   }, [screenHandoff]);
+  /**
+   * A screen's new draft is waiting for the served titles. Leaving meanwhile drops the screen, and
+   * with it any answer to discard a draft: a later visit asks afresh.
+   */
+  const waitingForTitles = useRef(false);
+  const handoffDone = useRef(onScreenHandoffDone);
+  handoffDone.current = onScreenHandoffDone;
+  useEffect(
+    () => () => {
+      if (waitingForTitles.current) handoffDone.current?.();
+    },
+    [],
+  );
   useEffect(() => {
+    if (!pendingScreen) waitingForTitles.current = false;
     if (!pendingScreen || !base || (loadingId && loadingId !== loaded?.ir_id)) return;
     const { mode, name, query } = pendingScreen;
     if (mode === "ask" || mode === "askDraft") return;
+    if (waitingForTitles.current && routeStrategyIrId) {
+      // The person opened a strategy while the titles were loading.
+      setPendingScreen(null);
+      onScreenHandoffDone?.();
+      return;
+    }
     const finish = (notice: string) => {
       setPendingScreen(null);
       navigatedForScreen.current = false;
@@ -935,7 +955,11 @@ export function V3StrategyPanel({
       return;
     }
     // The notice names dollar volume by its served title, so a draft that starts with it waits for the titles.
-    if (startsWithDollarVolume(query) && authoringQuery.isPending) return;
+    // Until they load nothing is made or discarded; a failed load shows the editor's own error and Retry.
+    if (startsWithDollarVolume(query) && !authoringQuery.data) {
+      waitingForTitles.current = true;
+      return;
+    }
     flushDraftWrite();
     if (mode === "discardDraft") clearDraft(null);
     setDraftOffer(null);
@@ -954,7 +978,6 @@ export function V3StrategyPanel({
     routeStrategyIrId,
     draftOffer,
     dirty,
-    authoringQuery.isPending,
     authoringQuery.data,
     restoreDraft,
     onNavigateStrategy,
@@ -1111,6 +1134,12 @@ export function V3StrategyPanel({
   const showBody = !opening && !loadError;
   const choosingScreen = pendingScreen?.mode === "ask";
   /** Editing waits until the author restores or discards an offered draft, or places a screen. */
+  // A screen's new draft waiting for the served titles: the editor's own loading or error shows, not a draft on offer.
+  const screenWaits =
+    Boolean(pendingScreen) &&
+    !["ask", "askDraft", "useDraft", "replace"].includes(pendingScreen!.mode) &&
+    startsWithDollarVolume(pendingScreen!.query) &&
+    !authoringQuery.data;
   const editable = showBody && !draftOffer && !choosingScreen;
   draftOnScreen.current = editable && isNew && dirty;
 
@@ -1303,7 +1332,7 @@ export function V3StrategyPanel({
             </p>
           </div>
         ) : null}
-        {draftOffer && showBody && !choosingScreen ? (
+        {draftOffer && showBody && !choosingScreen && !screenWaits ? (
           <div
             role="status"
             data-testid="draft-offer"
@@ -1418,7 +1447,7 @@ export function V3StrategyPanel({
 
         {isLegacy && loaded && showBody ? <StoredStrategyReadOnly spec={loaded} /> : null}
 
-        {doc && editable && authoringQuery.isPending ? (
+        {doc && (editable || (showBody && screenWaits)) && authoringQuery.isPending ? (
           <Card className="flex shadow-none">
             <PanelState
               testId="authoring-pending"
@@ -1477,7 +1506,7 @@ export function V3StrategyPanel({
           />
           </ConditionPeriodProvider>
         ) : null}
-        {doc && editable && authoringQuery.isError && !authoringQuery.data ? (
+        {doc && (editable || (showBody && screenWaits)) && authoringQuery.isError && !authoringQuery.data ? (
           <PanelState
             size="inline"
             testId="authoring-error"
