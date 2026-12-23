@@ -436,12 +436,12 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     for (const name of ["Cancel", "Save condition"]) {
       expect(screen.getByRole("button", { name }).className.split(" ")).toContain("min-h-11");
     }
-    // The corner close is the dialog's last child; the dialog makes it 44px square.
+    // The corner close is the dialog's last child; every dialog's is 44px square.
     const corner = screen.getAllByRole("button", { name: "Close" }).at(-1)!;
     expect(corner.parentElement!.lastElementChild).toBe(corner);
-    expect(corner.parentElement!.className.split(" ")).toEqual(
-      expect.arrayContaining(["[&>button:last-child]:h-11", "[&>button:last-child]:w-11"]),
-    );
+    // The shared button in the shared place: this dialog moves nothing (#1402).
+    expect(corner).toHaveClass("right-0.5", "top-0.5", "h-11", "w-11");
+    expect(corner.parentElement!.className).not.toContain("last-child");
   });
 
   test("a new object for the same stored condition keeps what was typed", async () => {

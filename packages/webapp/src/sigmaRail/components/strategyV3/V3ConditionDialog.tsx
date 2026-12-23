@@ -72,10 +72,6 @@ const FAILURE_REASONS: Record<ExpressionFailure, string> = {
   empty: "the check came back empty",
 };
 
-// This dialog's 44px close sits 8px from the corner (designer review, #1095); the shared one sits 2px from it.
-const CORNER_CLOSE =
-  "[&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:flex [&>button:last-child]:h-11 [&>button:last-child]:w-11 [&>button:last-child]:items-center [&>button:last-child]:justify-center";
-
 const RESULT_WORDS: Record<string, string> = {
   bool: "Result: true or false",
   number: "Result: a number",
@@ -387,7 +383,6 @@ function ConditionBody({
     <DialogContent
       size="lg"
       data-testid="v3-condition-dialog"
-      className={CORNER_CLOSE}
       onEscapeKeyDown={(event) => {
         event.preventDefault();
         if (acOpen) setAcClosed(true);
@@ -400,7 +395,7 @@ function ConditionBody({
       }}
       onInteractOutside={(event) => event.preventDefault()}
     >
-      <DialogHeader className="pr-9">
+      <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="sr-only">{title}</DialogDescription>
       </DialogHeader>
