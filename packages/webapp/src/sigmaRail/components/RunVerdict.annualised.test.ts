@@ -43,6 +43,8 @@ describe("annualised metrics on a short run (#550)", () => {
     expect(returnAboveDefinition("SPY", 300)).toBe(
       "Average daily return above SPY, multiplied by 252 sessions to a yearly rate. It is not adjusted for beta or the risk-free rate, so it is not alpha.",
     );
-    expect(returnAboveDefinition("SPY", 67)).toMatch(/so it is not alpha\. Scaled up from 67 sessions/);
+    expect(returnAboveDefinition("SPY", 67)).toBe(
+      "Average daily return above SPY, multiplied by 252 sessions to a yearly rate. It is not adjusted for beta or the risk-free rate, so it is not alpha. It is scaled up from 67 sessions, so it can be large and unstable.",
+    );
   });
 });
