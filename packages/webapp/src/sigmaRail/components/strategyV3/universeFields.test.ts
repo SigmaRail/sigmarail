@@ -1,3 +1,4 @@
+import { listFields } from "../ruleFieldPicker/fieldSearch";
 import {
   MAX_UNIVERSE_FIELDS,
   canUndoAdd,
@@ -10,7 +11,6 @@ import {
   undoAdd,
   universeReaders,
 } from "./universeFields";
-import { listFields } from "../ruleFieldPicker/fieldSearch";
 import { type V3Authoring, type V3Document, type V3Expr, blankV3Document } from "./v3Document";
 
 const row = (field: string): V3Expr => ({ type: "ref", ns: "row", field });
