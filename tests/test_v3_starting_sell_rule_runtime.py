@@ -86,7 +86,7 @@ MISSING = {
     "universe": ["universe.rules"],
     "alpha": ["alpha.rules"],
     "portfolio": [f"portfolio.allocation.{limit}" for limit in LIMITS],
-    "execution": ["execution.rules"],
+    "execution": ["execution.rules"] * 3,  # the empty step, then the buys and the sells it must handle (#635)
 }
 
 
@@ -126,6 +126,7 @@ def test_a_draft_from_a_screen_is_missing_the_four_parts_studio_names():
         ("missing_value", "portfolio.allocation.cash_buffer"),
         ("missing_value", "portfolio.allocation.overflow"),
         ("empty_slot", "execution.rules"),
+        ("uncovered_side", "execution.rules"),  # the starting sell rule's sells (#635)
     ]
 
 
