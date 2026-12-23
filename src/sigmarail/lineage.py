@@ -93,7 +93,7 @@ SELF_REACH_ROUNDS = 400
 
 QUERY_SETTINGS = {"join_use_nulls": 0}
 #: Pieces in one slice of a per-ticker transform's check (ADR 0141 rule 3).
-SLICE_PIECES = 35_000
+SLICE_PIECES = 70_000
 #: Times one slice is cut in two after a memory failure before the failure stands.
 SLICE_SPLITS = 6
 
