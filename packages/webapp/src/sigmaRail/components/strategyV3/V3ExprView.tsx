@@ -202,7 +202,7 @@ export function DescribedText({
         const param = match ? values[match[1]!] : undefined;
         if (!match || !param) return part;
         return (
-          <span key={i} data-testid="param-inline" className="underline decoration-dotted underline-offset-2" title={`${part} = ${String(param.value)}`}>
+          <span key={i} data-testid="param-inline" className="relative z-[1] underline decoration-dotted underline-offset-2" title={`${part} = ${String(param.value)}`}>
             {part} ({paramValueWords(param.value)})
           </span>
         );

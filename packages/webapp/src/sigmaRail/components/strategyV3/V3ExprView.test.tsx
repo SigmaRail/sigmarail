@@ -67,6 +67,12 @@ describe("rules read as sentences (#671)", () => {
     expect(words).toHaveClass("relative", "z-[1]");
   });
 
+  it("a parameter lies above the press area of a definition on the line before it (#1402)", () => {
+    const params = { stop_pct: { type: "number", value: 8 } } as unknown as Parameters<typeof DescribedText>[0]["params"];
+    render(<p><DescribedText text="parameter stop_pct" params={params} /></p>);
+    expect(screen.getByTestId("param-inline")).toHaveClass("relative", "z-[1]");
+  });
+
   it("labels only whole names, and a definition with no formula served has nothing to open", () => {
     render(<p data-testid="s"><DescribedText text="stop is above my_stop_distance and stop" defs={{ stop: "" }} /></p>);
     expect(screen.getByTestId("s")).toHaveTextContent("definition stop is above my_stop_distance and definition stop");
