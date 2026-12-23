@@ -6,7 +6,7 @@ from .accounting import reconcile_accounting
 from ..artifact_codec import ArtifactCodecError, decode as decode_artifact, loads as load_artifact
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
 from .benchmark_statistics import (
-    DEFINITIONS as BENCHMARK_STATISTIC_DEFINITIONS, reason_text, run_benchmark_statistics,
+    DEFINITIONS as BENCHMARK_STATISTIC_DEFINITIONS, reason_text, run_benchmark_statistics, session_equity,
 )
 from .artifact_redaction import safe_artifact_output, sanitize_artifact, sanitize_json_text
 from .report_cache import cached
@@ -204,12 +204,28 @@ def v3_benchmark_metrics(
     return _v3_benchmark(client, v3_sessions, portfolio_return, read_on=read_on)[0]
 
 
+def _v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
+    """What one read of a run's ``v3_sessions`` gives the readers that chart it by session."""
+    v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
+    return {"benchmark": _v3_captured_benchmark(client, v3_sessions), "equity": session_equity(v3_sessions)}
+
+
+def v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
+    """``_v3_run_daily``, built once per run and kept until its inputs change (#882)."""
+    return cached("v3_run_daily", client, run_id, _v3_run_daily, lambda value: True)
+
+
 def v3_captured_benchmark(client: Any, run_id: str) -> dict[str, Any] | None:
-    """``_v3_captured_benchmark``, built once per run and kept until its inputs change (#882)."""
-    return cached("v3_captured_benchmark", client, run_id, _v3_captured_benchmark, lambda value: True)
+    """A version 3 run's captured benchmark; see ``_v3_captured_benchmark``."""
+    return v3_run_daily(client, run_id)["benchmark"]
 
 
-def _v3_captured_benchmark(client: Any, run_id: str) -> dict[str, Any] | None:
+def v3_session_equity(client: Any, run_id: str) -> dict[str, float]:
+    """The equity a run recorded at each session, by ISO date; empty when it recorded none."""
+    return v3_run_daily(client, run_id)["equity"]
+
+
+def _v3_captured_benchmark(client: Any, v3_sessions: Any) -> dict[str, Any] | None:
     """A version 3 run's captured benchmark, for readers that chart it beside the equity curve.
 
     ``None`` when the run has no captured benchmark (no ``v3_sessions``, or one recorded before
@@ -218,7 +234,6 @@ def _v3_captured_benchmark(client: Any, run_id: str) -> dict[str, Any] | None:
     (``value``, 1.0 on the run's first session) with that session's raw ``close``; it is empty
     when the metrics are unavailable.
     """
-    v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
     if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("benchmark"), dict):
         return None
     metrics, index = _v3_benchmark(client, v3_sessions)
@@ -1662,14 +1677,11 @@ def _build_backtest_report(client: Any, run_id: str) -> dict[str, Any]:
             run.get("period_end"),
             run.get("total_return"),
         )
-    # #1379: alpha, beta and information ratio come from the run's daily returns and the benchmark
-    # captured with it, by the calculation Studio's benchmark panel reads. LEAN's own are not used.
-    try:
-        equity_points = evidence["charts"]["Strategy Equity"]["series"]["Equity"]["values"]
-    except (KeyError, TypeError):
-        equity_points = []
+    # #1379: alpha, beta and information ratio come from the equity the run recorded at each
+    # session and the benchmark captured with it, by the calculation Studio's benchmark panel
+    # reads. LEAN's own statistics and its Strategy Equity chart are not used.
     statistics = run_benchmark_statistics(
-        equity_points if isinstance(equity_points, list) else [],
+        session_equity(v3_sessions),
         {day.isoformat(): level for day, level in benchmark_index},
         benchmark_return_known=benchmark["status"] == "available",
     )

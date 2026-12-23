@@ -490,12 +490,13 @@ def _v3_benchmark_run(*, captured: bool = True, ticker: str = "SPY"):
 
     days = ["2026-09-01", "2026-09-02", "2026-09-03"]
     stamp = lambda d: int(datetime.fromisoformat(d).replace(tzinfo=timezone.utc).timestamp())  # noqa: E731
+    # LEAN's stored candles: [time, open, high, low, close].
     equity = {"charts": {"Strategy Equity": {"series": {"Equity": {"values": [
-        [stamp(d), eq] for d, eq in zip(days, (100000.0, 100400.0, 99800.0))
+        [stamp(d), eq, eq, eq, eq] for d, eq in zip(days, (100000.0, 100400.0, 99800.0))
     ]}}}}}
     v3_sessions = {
         "run_spec": {"benchmark": ticker},
-        "sessions": [{"session": d} for d in days],
+        "sessions": [{"session": d, "equity": eq} for d, eq in zip(days, (100000.0, 100400.0, 99800.0))],
     }
     if captured:
         v3_sessions["benchmark"] = {

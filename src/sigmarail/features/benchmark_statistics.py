@@ -16,6 +16,10 @@ Formulas, over the sessions on which both the portfolio and the benchmark have a
   where ``rf`` is the yearly risk-free rate as a fraction.
 
 Variances and covariances are sample ones (n - 1); beta and correlation are the same either way.
+
+The portfolio's level is the equity the run recorded at each session (``v3_sessions.sessions``).
+LEAN's Strategy Equity chart is not used: its points are open, high, low and close candles, they
+are also taken at midnight, and on long runs they span more than a day.
 """
 
 from __future__ import annotations
@@ -31,13 +35,14 @@ VALUES = ("alpha", "beta", "correlation", "annualized_excess_return", "tracking_
 # Text agreed on #1379; change a word only through the issue.
 DEFINITIONS: dict[str, str] = {
     "alpha": (
-        "The yearly return left after the benchmark's effect and the risk-free rate are taken out. "
-        "It is the average daily return times 252, less the yearly risk-free rate, less beta times "
-        "the benchmark's same figure, as a fraction (0.02 = 2% a year)."),
+        "The yearly return left after the benchmark's effect and the risk-free rate are taken out, "
+        "as a fraction (0.02 = 2% a year). It is (the portfolio's yearly return − the risk-free "
+        "rate) − beta × (the benchmark's yearly return − the risk-free rate), where a yearly "
+        "return is the average daily return times 252."),
     "beta": (
-        "How much the portfolio's daily return moved, on average, when the benchmark's moved 1%. "
-        "It is the covariance of the two daily returns divided by the variance of the benchmark's; "
-        "0.5 means half as much."),
+        "How much the portfolio's daily return moved, on average, when the benchmark's moved 1%; "
+        "0.5 means half as much. It is the covariance of the two daily returns divided by the "
+        "variance of the benchmark's."),
     "information_ratio": (
         "The yearly return above the benchmark divided by the tracking error. The first is the "
         "average daily return above the benchmark's times 252; the second is the sample standard "
@@ -49,21 +54,35 @@ DEFINITIONS: dict[str, str] = {
 
 REASONS: dict[str, str] = {
     "too_few_sessions": (
-        "The run and the benchmark share fewer than 3 sessions, so there are too few daily returns "
-        "to calculate this."),
-    "no_risk_free_rate": "SigmaRail holds no risk-free rate series, so alpha can't be calculated.",
-    "benchmark_flat": "The benchmark's daily return was the same every session, so this can't be calculated.",
-    "portfolio_flat": "The portfolio's daily return was the same every session, so this can't be calculated.",
+        "The run and the benchmark share fewer than 3 sessions, which is too few to compare their "
+        "daily returns."),
+    "no_risk_free_rate": "SigmaRail holds no risk-free rate, so alpha can't be calculated.",
+    "benchmark_flat": (
+        "The benchmark's daily return was the same every session, so beta, correlation and alpha "
+        "can't be calculated."),
+    "portfolio_flat": (
+        "The portfolio's daily return was the same every session, so correlation can't be calculated."),
     "no_tracking_error": (
         "The portfolio's daily return differed from the benchmark's by the same amount every "
-        "session, so the tracking error is 0 and the ratio can't be calculated."),
+        "session, so the tracking error is 0 and the information ratio can't be calculated."),
     "no_benchmark_return": (
-        "No benchmark return could be calculated for the run's period, so this can't be calculated."),
+        "The benchmark's return over the run's period couldn't be calculated, so the run can't be "
+        "compared with it."),
     "no_benchmark_series": (
         "The run did not capture its benchmark's daily values, so there are no daily returns to compare."),
     "no_daily_equity": (
         "The run recorded no daily portfolio values, so there are no daily returns to compare."),
+    "no_rising_sessions": (
+        "The benchmark had no rising sessions in the run, so up-market capture can't be calculated."),
+    "no_falling_sessions": (
+        "The benchmark had no falling sessions in the run, so down-market capture can't be calculated."),
 }
+
+# Daily returns whose standard deviation is at or below this fraction of the largest daily return
+# were the same every session: what is left is rounding in the arithmetic (1.01 x 1.01 x ... is
+# not exactly 1% a session in floating point), about 1e-15 of the returns. A real spread is far
+# above it; equity kept to the cent already differs by about 1e-8 of a level.
+SAME_EVERY_SESSION = 1e-9
 
 
 def unknown_statistics(reason: str, sessions: int = 0) -> dict[str, Any]:
@@ -111,21 +130,25 @@ def benchmark_statistics(
     variance_theirs = math.fsum((b - mean_theirs) ** 2 for b in theirs) / (count - 1)
     differences = [a - b for a, b in zip(ours, theirs)]
     mean_difference = math.fsum(differences) / count
-    tracking_error = math.sqrt(
-        math.fsum((d - mean_difference) ** 2 for d in differences) / (count - 1)) * math.sqrt(SESSIONS_PER_YEAR)
+
+    # "The same every session" is judged against the size of the returns, never as exactly 0.
+    floor = SAME_EVERY_SESSION * max(abs(value) for value in (*ours, *theirs))
+    spread_ours, spread_theirs = math.sqrt(variance_ours), math.sqrt(variance_theirs)
+    spread_difference = math.sqrt(math.fsum((d - mean_difference) ** 2 for d in differences) / (count - 1))
 
     result: dict[str, Any] = {name: None for name in VALUES}
     reasons: dict[str, str] = {}
     result["annualized_excess_return"] = mean_difference * SESSIONS_PER_YEAR
-    result["tracking_error"] = tracking_error
-    if tracking_error > 0:
-        result["information_ratio"] = result["annualized_excess_return"] / tracking_error
+    if spread_difference > floor:
+        result["tracking_error"] = spread_difference * math.sqrt(SESSIONS_PER_YEAR)
+        result["information_ratio"] = result["annualized_excess_return"] / result["tracking_error"]
     else:
+        result["tracking_error"] = 0.0
         reasons["information_ratio"] = "no_tracking_error"
-    if variance_theirs > 0:
+    if spread_theirs > floor:
         result["beta"] = covariance / variance_theirs
-        if variance_ours > 0:
-            result["correlation"] = covariance / math.sqrt(variance_ours * variance_theirs)
+        if spread_ours > floor:
+            result["correlation"] = covariance / (spread_ours * spread_theirs)
         else:
             reasons["correlation"] = "portfolio_flat"
     else:
@@ -140,41 +163,36 @@ def benchmark_statistics(
     return {**result, "sessions": len(levels), "reasons": reasons}
 
 
-def equity_by_session(points: Any) -> dict[str, float]:
-    """A run's equity at each session's close, keyed by ISO date, from ``(time, equity)`` points.
+def session_equity(v3_sessions: Any) -> dict[str, float]:
+    """The equity a run recorded at each session, keyed by ISO date (``v3_sessions.sessions``).
 
-    The points are LEAN's Strategy Equity chart: Unix time in seconds, or in milliseconds when
-    above 1e12. A session is the point's UTC date, and the last point of a date is its close.
+    Empty when the run has no such record, or none of its sessions carries an equity above 0.
     """
-    from datetime import datetime, timezone
-
+    sessions = v3_sessions.get("sessions") if isinstance(v3_sessions, Mapping) else None
     by_session: dict[str, float] = {}
-    for point in points or []:
-        try:
-            stamp, equity = float(point[0]), float(point[1])
-            if not math.isfinite(equity):
-                continue
-            seconds = stamp / 1000.0 if stamp > 1e12 else stamp
-            by_session[datetime.fromtimestamp(seconds, tz=timezone.utc).strftime("%Y-%m-%d")] = equity
-        except (TypeError, ValueError, IndexError, KeyError, OverflowError, OSError):
+    for session in sessions if isinstance(sessions, list) else []:
+        if not isinstance(session, Mapping) or not isinstance(session.get("session"), str):
             continue
+        equity = _level(session.get("equity"))
+        if equity is not None:
+            by_session[session["session"][:10]] = equity
     return by_session
 
 
 def run_benchmark_statistics(
-    points: Any, benchmark_levels: Mapping[str, Any] | None, *, benchmark_return_known: bool = True,
+    equity: Mapping[str, Any] | None, benchmark_levels: Mapping[str, Any] | None, *,
+    benchmark_return_known: bool = True,
 ) -> dict[str, Any]:
     """A run's statistics against one benchmark, with the reason when an input is missing.
 
-    ``points`` are the run's Strategy Equity chart points (``equity_by_session``) and
+    ``equity`` is the run's recorded equity by session (``session_equity``) and
     ``benchmark_levels`` the benchmark's daily level by ISO date. The platform holds no risk-free
-    rate series, so none is passed on and alpha is unknown with that reason.
+    rate, so none is passed on and alpha is unknown with that reason.
     """
     if not benchmark_return_known:
         return unknown_statistics("no_benchmark_return")
     if not benchmark_levels:
         return unknown_statistics("no_benchmark_series")
-    equity = equity_by_session(points)
     if not equity:
         return unknown_statistics("no_daily_equity")
     return benchmark_statistics(equity, benchmark_levels)
