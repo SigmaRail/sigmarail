@@ -69,6 +69,16 @@ export function refusalOf(error: unknown, fallback: string = READ_REFUSAL_FALLBA
   return { message: said?.trim() ?? fallback, ...(next ? { next } : {}), code };
 }
 
+/**
+ * True when the server refused a request because its query doesn't compile. Its code is in the
+ * answer's `diagnostics`: on the error itself for a GraphQL refusal, in the body for an HTTP one.
+ */
+export function isNotCompilable(error: unknown): boolean {
+  const diagnostics =
+    error instanceof ApiError ? error.body?.diagnostics : (error as { diagnostics?: unknown } | null | undefined)?.diagnostics;
+  return Array.isArray(diagnostics) && diagnostics.some((d: { code?: unknown } | null) => d?.code === "not_compilable");
+}
+
 /** True for the server being slow or down: worth a Retry, not a silent automatic one. */
 export function isServerUnavailable(error: unknown): boolean {
   return error instanceof ApiError && [0, 408, 502, 503, 504].includes(error.status);

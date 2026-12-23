@@ -47,6 +47,8 @@ export class UniverseFunnelError extends Error {
   constructor(
     message: string,
     readonly code: string,
+    /** What was wrong with the query, each with its own code. */
+    readonly diagnostics?: unknown,
   ) {
     super(message);
     this.name = "UniverseFunnelError";
@@ -70,8 +72,8 @@ export async function fetchUniverseFunnel(document: unknown, asOf: string, signa
   if (payload?.errors?.length) {
     throw new Error(payload.errors.map((error) => error.message || "The funnel request failed").join("; "));
   }
-  const funnel = payload?.data?.sigmarailScreenPreview as (UniverseFunnel & { error?: string; code?: string }) | undefined;
+  const funnel = payload?.data?.sigmarailScreenPreview as (UniverseFunnel & { error?: string; code?: string; diagnostics?: unknown }) | undefined;
   if (!funnel) throw new Error("The server returned no funnel");
-  if (funnel.code) throw new UniverseFunnelError(funnel.error || funnel.code, funnel.code);
+  if (funnel.code) throw new UniverseFunnelError(funnel.error || funnel.code, funnel.code, funnel.diagnostics);
   return funnel;
 }

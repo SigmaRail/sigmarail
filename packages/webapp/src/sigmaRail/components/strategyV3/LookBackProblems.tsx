@@ -8,6 +8,17 @@ const LOOK_BACK = "unsupported_look_back";
 
 export const isLookBack = (problem: V3Diagnostic) => problem.code === LOOK_BACK;
 
+/**
+ * What each part of Universe says when its own request was refused as not compilable while Check
+ * reports a look-back problem (#1385): trying again can't help until the problem is fixed.
+ */
+export const LOOK_BACK_WAITS = {
+  count: "The count can't run until the problem with looking back over past sessions is fixed.",
+  membership: "This chart can't load until the problem with looking back over past sessions is fixed.",
+  rows: "These rows can't load until the problem with looking back over past sessions is fixed.",
+  charts: "These charts can't load until the problem with looking back over past sessions is fixed.",
+};
+
 export type PlacedProblems = {
   /** By condition: its place in a top-level `all`, or 0 for any other filter. */
   conditions: Map<number, V3Diagnostic[]>;

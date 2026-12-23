@@ -17,6 +17,7 @@ import { cn } from "../../lib/utils";
 import type { ChartOrigin } from "../../routes";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { fetchV3UniverseHistory, fetchV3UniverseMembers } from "../../api/strategyV3";
+import { isNotCompilable } from "../../api/httpErrors";
 import { fetchConditionCounts, membershipFromCounts } from "../../api/conditionCounts";
 import { paramValues, useConditionPeriod } from "./V3ConditionCharts";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
@@ -46,6 +47,7 @@ import { V3TickerQuickLook } from "./V3TickerQuickLook";
 import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
+import { LOOK_BACK_WAITS } from "./LookBackProblems";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
@@ -96,7 +98,10 @@ export function V3UniverseResults({
   emptyText = null,
   stockReview = false,
   sectorTable = true,
+  lookBackProblem = false,
 }: {
+  /** Check reports a look-back problem on this query (#1385); a page with no Check leaves it out. */
+  lookBackProblem?: boolean;
   /** The sector table for the session; the Screener shows the sector mix in membership history instead. */
   sectorTable?: boolean;
   /**
@@ -171,9 +176,11 @@ export function V3UniverseResults({
   const members = membersQuery.data;
   // The rows' first-load state (#1000). A failed load shows the failure, never the last date's rows.
   const membersStatus: PanelStatus =
-    hasQuery && asOf
-      ? panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" })
-      : { kind: "ready" };
+    lookBackProblem && membersQuery.isError && isNotCompilable(membersQuery.error)
+      ? { kind: "refused", message: LOOK_BACK_WAITS.rows }
+      : hasQuery && asOf
+        ? panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" })
+        : { kind: "ready" };
 
   // The funnel counts the session the rows are for: a picked date with no session (a weekend,
   // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
@@ -378,6 +385,7 @@ export function V3UniverseResults({
             onPickDate={(date) => setPinnedDate(date)}
             markDate={members?.as_of ?? null}
             memberLabel="Query rows"
+            waitsFor={(error) => (lookBackProblem && isNotCompilable(error) ? LOOK_BACK_WAITS.membership : null)}
             afterRules={afterRules}
             onWindowChange={setChartWindow}
             priceTicker={stockReview ? (selectedTicker ?? null) : undefined}
