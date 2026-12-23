@@ -135,6 +135,50 @@ def test_report_statistics_are_unknown_with_a_reason_when_they_cannot_be_calcula
         "The run did not capture its benchmark's daily values, so there are no daily returns to compare.")
 
 
+def test_the_benchmark_panel_and_the_report_show_one_value_for_each_name():
+    """#1379: the panel called the yearly return above the benchmark "alpha" while the report's
+    alpha meant another measure. Both now read one calculation, and that figure has its own name."""
+    import math
+
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    client = _benchmark_statistics_client(
+        ["2025-06-02", "2025-06-03", "2025-06-04", "2025-06-05"],
+        [100000.0, 110000.0, 99000.0, 108900.0], [100.0, 105.0, 99.75, 104.7375])
+
+    report = get_backtest_report(client, RUN_ID)
+    panel = get_run_benchmark_comparison(client, RUN_ID, benchmark="SPY")["metrics"]
+
+    statistics = report["metric_metadata"]["benchmark_statistics"]
+    assert panel["beta"] == report["metrics"]["beta"] == pytest.approx(2.0)
+    assert panel["information_ratio"] == report["metrics"]["information_ratio"] == pytest.approx(math.sqrt(21))
+    assert panel["alpha"] is None and report["metrics"]["alpha"] is None
+    assert panel["unknown"] == statistics["unknown"] == {
+        "alpha": "SigmaRail holds no risk-free rate series, so alpha can't be calculated."}
+    assert panel["annualized_excess_return"] == statistics["annualized_excess_return"] == pytest.approx(4.2)
+    assert panel["tracking_error"] == statistics["tracking_error"] == pytest.approx(math.sqrt(0.84))
+    assert panel["correlation"] == pytest.approx(1.0)
+    assert "alpha_annualized" not in panel
+    # Up days: mean +10% over mean +5%. The one down day: -10% over -5%.
+    assert (panel["up_market_capture"], panel["down_market_capture"]) == (200.0, 200.0)
+
+
+def test_the_benchmark_panel_shows_unknown_not_a_stand_in_on_fewer_than_three_sessions():
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    client = _benchmark_statistics_client(["2025-06-02", "2025-06-03"], [100000.0, 110000.0], [100.0, 105.0])
+
+    panel = get_run_benchmark_comparison(client, RUN_ID, benchmark="SPY")["metrics"]
+
+    reason = ("The run and the benchmark share fewer than 3 sessions, so there are too few daily returns "
+              "to calculate this.")
+    for name in ("alpha", "beta", "correlation", "annualized_excess_return", "tracking_error",
+                 "information_ratio", "up_market_capture", "down_market_capture", "var_95", "cvar_95"):
+        assert panel[name] is None, name
+        assert panel["unknown"][name] == reason
+    assert (panel["strategy_total_return"], panel["benchmark_total_return"]) == (0.1, 0.05)
+
+
 class _Rows:
     def __init__(self, columns, rows):
         self.column_names = columns
@@ -150,7 +194,7 @@ class _Client:
         self.benchmark_queries = []
 
     def query(self, sql, parameters=None):
-        artifact_type = (parameters or {}).get("artifact_type")
+        artifact_type = (parameters or {}).get("artifact_type") or (parameters or {}).get("atype")
         if "FROM daily_prices" in sql:
             self.benchmark_queries.append(parameters)
             rows = [(day, close) for day, close in sorted(self.benchmark_closes.items())

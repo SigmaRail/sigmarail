@@ -297,6 +297,29 @@ def test_compare_runs_logic() -> None:
     assert out["runs"][1]["run_id"] == "r2"
     assert out["runs"][0]["metrics"]["total_return"] == 0.05
     assert out["runs"][1]["metrics"]["total_return"] == 0.10
+    assert out["runs"][0]["metrics"]["profit_factor"] == 1.8
+
+
+def test_compare_runs_shows_no_profit_factor_when_none_is_stored() -> None:
+    """#1379: with no stored profit factor, Compare showed LEAN's average win over average loss
+    under that name. It now shows none."""
+    from screens.run_artifacts import compare_runs
+
+    columns = ["run_id", "ir_id", "total_return", "annual_return", "sharpe_ratio", "sortino_ratio", "max_drawdown", "win_rate", "profit_factor", "total_orders", "total_fees", "start_equity", "end_equity", "period_start", "period_end", "trigger", "run_timestamp", "git_commit", "git_branch"]
+    runs_res = MagicMock()
+    runs_res.column_names = columns
+    runs_res.result_rows = [
+        ("r1", "ir-1", 0.05, 0.05, 1.2, 1.5, 0.04, 0.65, None, 20, 50.0, 100000.0, 105000.0, "2025-01-01", "2025-12-31", "manual", None, None, None),
+    ]
+    payload = {**_equity_payload(), "totalPerformance": {"portfolioStatistics": {"profitLossRatio": "3.0"}}}
+    artifact = MagicMock()
+    artifact.result_rows = [(json.dumps(payload),)]
+    client = MagicMock()
+    client.query.side_effect = [runs_res, artifact, artifact, artifact, artifact]
+
+    out = compare_runs(client, ["r1"])
+
+    assert out["runs"][0]["metrics"]["profit_factor"] is None
 
 
 @pytest.mark.django_db
