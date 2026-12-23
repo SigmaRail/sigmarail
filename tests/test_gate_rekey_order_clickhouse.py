@@ -487,12 +487,31 @@ def test_the_rekey_refuses_a_copy_whose_row_differs_in_any_column_it_keeps(stage
     assert _hashes(staged) == before, "nothing written"
 
 
+def test_one_insert_into_a_table_the_gate_reads_refuses_as_a_load(staged, schema):
+    """The insert drops replaced rows itself, so its part is at level 1 and no merge wrote it."""
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    sleep(1.1)
+    staged.command("SYSTEM STOP MERGES actions")
+    try:
+        staged.command("INSERT INTO actions SELECT * REPLACE (ticker || 'X' AS ticker) FROM actions LIMIT 1")
+        assert _rows(staged, "SELECT level, min_block_number = max_block_number FROM system.parts WHERE database = "
+                             "currentDatabase() AND `table` = 'actions' AND active "
+                             "ORDER BY modification_time DESC LIMIT 1") == [(1, 1)]
+        before = _hashes(staged)
+        with pytest.raises(gate_rekey.RekeyRefused, match=(
+                r"That part is a load \(actions at .*Rebuild these tables with --rebuild first")):
+            gate_rekey.rekey(_populator(staged), copy=COPY, log=lambda line: None)
+        assert _hashes(staged) == before, "nothing written"
+    finally:
+        staged.command("SYSTEM START MERGES actions")
+
+
 def test_a_merge_of_a_table_the_gate_reads_refuses_and_says_a_rebuild_is_not_the_first_step(staged, schema):
     """A merge writes a new part and no row: the part's time moves, and no load can be ruled out."""
     assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
     sleep(1.1)
     staged.command("OPTIMIZE TABLE actions FINAL")
-    assert _rows(staged, "SELECT min(level) > 0 FROM system.parts WHERE database = currentDatabase() "
+    assert _rows(staged, "SELECT min(level) > 1 FROM system.parts WHERE database = currentDatabase() "
                          "AND `table` = 'actions' AND active") == [(1,)]
     before = _hashes(staged)
     with pytest.raises(gate_rekey.RekeyRefused) as refused:

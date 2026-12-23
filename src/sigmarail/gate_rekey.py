@@ -335,21 +335,24 @@ def _load_limit(client) -> tuple:
     when a run fingerprints the table: a load since then does not show. A part's time is in whole
     seconds, so the load's own second is excluded.
 
-    The second value says, for each table whose newest part sets the limit, when that part was
-    written and whether a merge wrote it (its level is above 0). A merged part hides the times of
-    the loads it holds, so a merge cannot be told from a load followed by a merge: the refusal
-    stands, and its message says which it saw.
+    The other two values name the tables whose newest part sets the limit, with its time: those a
+    merge wrote, and those a load wrote. A load's part holds one block at level 0, or at level 1
+    where the insert itself dropped replaced rows (``optimize_on_insert``, ReplacingMergeTree). A
+    merged part holds several blocks or a higher level. It hides the times of the loads it holds,
+    so a merge cannot be told from a load followed by a merge: the refusal stands, and its message
+    says which it saw. When both were written in the newest second, the load is the one named.
     """
-    newest = {table: (int(seconds), int(level), str(when)) for table, seconds, level, when in client.query(
-        "SELECT `table`, toUnixTimestamp(max(modification_time)), argMax(level, modification_time), "
+    newest = {table: (int(seconds), bool(load), str(when)) for table, seconds, load, when in client.query(
+        "SELECT `table`, toUnixTimestamp(max(modification_time)) AS newest, "
+        "maxIf(toUnixTimestamp(modification_time), min_block_number = max_block_number AND level <= 1) = newest, "
         "toString(max(modification_time)) FROM system.parts "
         f"WHERE database = currentDatabase() AND `table` IN {GATE_SOURCES} AND active GROUP BY `table`").result_rows}
     for table in GATE_SOURCES:
         if table not in newest:
             raise RekeyRefused(f"{table} has no rows, so the time of its newest load is not known")
     last = max(seconds for seconds, _, _ in newest.values())
-    merged = [f"{table} at {when}" for table, (seconds, level, when) in newest.items() if seconds == last and level]
-    loaded = [f"{table} at {when}" for table, (seconds, level, when) in newest.items() if seconds == last and not level]
+    merged = [f"{table} at {when}" for table, (seconds, load, when) in newest.items() if seconds == last and not load]
+    loaded = [f"{table} at {when}" for table, (seconds, load, when) in newest.items() if seconds == last and load]
     return (last + 1) * 1000, merged, loaded
 
 

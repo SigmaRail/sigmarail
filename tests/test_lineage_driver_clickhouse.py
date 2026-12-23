@@ -889,7 +889,10 @@ def test_the_rekey_rewrites_only_the_code_hash_of_rows_at_the_old_hash_and_a_sec
     assert {r.table: (r.rewritten, r.already, r.left) for r in results} == {t: (pieces[t], 0, 0) for t in GATE_READERS}
     assert lines.pop(0).startswith("🔏 Shell days: ")
     assert lines[0] == "Re-key of 4 gate readers (ADR 0135 rule 12):"
-    assert sorted(lines[1:]) == sorted(
+    undo = f"To undo it, replace build_state's contents with the copy's: {gate_rekey.restore_sql(COPY)}. "
+    assert lines[1].startswith(f"The move starts. If it stops partway, run the re-key again to finish it. {undo}")
+    assert lines[-1].startswith(f"The move is finished. {undo}"), "and no piece is reported left"
+    assert sorted(lines[2:-1]) == sorted(
         f"  {t}: {pieces[t]:,} rewritten, 0 already at the new hash, 0 left at another hash" for t in GATE_READERS)
     assert _rows(client, _STATE) == state, "fp, fp_cols, input_fp and build_id are as they were"
     assert client.query(others, parameters={"t": list(GATE_READERS)}).result_rows == untouched
@@ -1076,6 +1079,18 @@ def _copy_lacks_rows(client, monkeypatch, tmp_path, ticker):
     client.command(f"ALTER TABLE {COPY} DELETE WHERE `table` = 'daily_prices' SETTINGS mutations_sync = 2")
 
 
+@contextmanager
+def _no_background_merges(client):
+    """No background merge of a table the ticker gate reads."""
+    for table in gate_rekey.GATE_SOURCES:
+        client.command(f"SYSTEM STOP MERGES {table}")
+    try:
+        yield
+    finally:
+        for table in gate_rekey.GATE_SOURCES:
+            client.command(f"SYSTEM START MERGES {table}")
+
+
 def _loaded_since(client, monkeypatch, tmp_path, ticker):
     """``actions`` is loaded after the run that built the pieces."""
     sleep_until_next_second()
@@ -1141,6 +1156,11 @@ def test_the_rekey_writes_nothing_when_a_precondition_fails(
     client = db["client"]
     _built_before_rule_12(client)
     ticker, _, _ = _restated_ticker(client)
+    with _no_background_merges(client):  # one would hide the load the message names
+        _refuses_and_writes_nothing(client, monkeypatch, tmp_path, ticker, fail, error, message)
+
+
+def _refuses_and_writes_nothing(client, monkeypatch, tmp_path, ticker, fail, error, message):
     held = fail(client, monkeypatch, tmp_path, ticker)
     written = _rows(client, _STATE_WRITTEN)
     hashes = _rows(client, _HASHES)
