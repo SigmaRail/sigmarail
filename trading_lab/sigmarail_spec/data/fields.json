@@ -10801,7 +10801,7 @@
     },
     {
       "column": "stage_code",
-      "description": "Detailed daily stage token from the frozen OHLCV transition replay (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until sufficient daily moving-average history is available.",
+      "description": "Daily position code, 1A to 4B: the daily close against its 50-, 150- and 200-session averages. Not the market stage, which is weekly. Unknown until all three averages are available and a rule first matches.",
       "id": "sigmarail.field.daily_metrics_derived.stage_code.stage_code",
       "lineage_roots": [
         "actions",
@@ -10812,10 +10812,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Exact daily stage token from the clean-room replay of the observed chart transition rules using daily close and SMA(50/150/200): 1A, 1B, 2A, 2B, 3A, 3B, 4A, or 4B. The 3A weekly-close criterion uses the session close available as of this daily observation; earlier rows are not rewritten with a later week close. Values are NULL until all three daily averages are available. Evidence and limitations: SigmaRail stage-calculation documentation and SigmaRail stage-calculation documentation.",
+        "definition": "Where the daily close sits against its 50-, 150- and 200-session averages, written 1A to 4B. This is a daily position code, not the market stage. The codes look the same, but the market stage is weekly and comes from the 30-week average and its direction. This code doesn't test the slope of an average. Unknown until all three averages are available and a code's rule first matches.",
         "id": "sigmarail.mart.daily_metrics_derived.stage_code",
         "kind": "concept",
-        "title": "daily stage code"
+        "title": "Daily position code, such as 2A (code)"
       },
       "name": "stage_code",
       "sql": "daily_metrics_derived.stage_code",
@@ -10824,7 +10824,7 @@
     },
     {
       "column": "stage_duration",
-      "description": "Consecutive valid daily observations in the current detailed stage_code.",
+      "description": "Sessions in a row in the current daily position code. Not the weeks in the market stage.",
       "id": "sigmarail.field.daily_metrics_derived.stage_duration.stage_duration",
       "lineage_roots": [
         "actions",
@@ -10835,10 +10835,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Consecutive valid daily observations in the current detailed stage_code, counted from the full symbol history so populate chunk boundaries do not reset the duration.",
+        "definition": "How many sessions in a row the stock has held its current daily position code, counting this one. It isn't the weeks in the market stage. Unknown when the code is unknown.",
         "id": "sigmarail.mart.daily_metrics_derived.stage_duration",
         "kind": "concept",
-        "title": "daily stage duration"
+        "title": "Sessions in the current daily position code (sessions)"
       },
       "name": "stage_duration",
       "sql": "daily_metrics_derived.stage_duration",
@@ -20483,7 +20483,7 @@
     },
     {
       "column": "s_stage_self",
-      "description": "Normalized [0,1]: Weinstein stage-implied allocation (pass-through)",
+      "description": "Allocation the weekly market stage of the stock implies, averaged over 5 sessions, 0 to 1. The scale is ours, not one from Weinstein. Unknown when any of the five sessions is unknown.",
       "id": "sigmarail.field.regime_signals_canonical.s_stage_self.s_stage_self",
       "lineage_roots": [
         "actions",
@@ -20497,11 +20497,11 @@
       "name": "s_stage_self",
       "sql": "regime_signals_canonical.s_stage_self",
       "table": "regime_signals_canonical",
-      "type": "Float32"
+      "type": "Nullable(Float32)"
     },
     {
       "column": "s_stage_self_raw",
-      "description": "Raw: stage_analysis.smoothed_allocation (0..1) for ticker",
+      "description": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.",
       "id": "sigmarail.field.regime_signals_canonical.s_stage_self_raw.s_stage_self_raw",
       "lineage_roots": [
         "actions",
@@ -29612,7 +29612,7 @@
     },
     {
       "column": "stage_code",
-      "description": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available.",
+      "description": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
       "id": "sigmarail.field.screener_price_tech_daily.stage_code.stage_code",
       "lineage_roots": [
         "actions",
@@ -29624,7 +29624,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The chart stage on the data date with its substage (1A-4B), read from where the close sits against its 50-, 150- and 200-session averages. A/B means a stage's start versus 10 or more sessions in, only for stages 1 and 2; 3B and 4B describe positions. There's no moving-average slope check, so it isn't Weinstein's stage analysis. Unknown until a stage's rule first matches.",
+        "definition": "The weekly market stage with a letter for how far along it is, read from completed weeks only. The number is the stage: 1 base, 2 advance, 3 top, 4 decline. \"Broad stage\" gives the rule for the number. Every stage starts at A: 2A is the early advance and 4A the start of the decline. 2B is an advance getting old: the 30-week average rises at less than half its fastest 8-week rate in the stage. 4B is late in the decline and too early to buy: the average falls at less than half its steepest rate. A new fastest or steepest rate returns either to A. 1B is late in the base: from the 5th week, the close is above the average and in the top third of the stage's range of weekly closes. 3B is a top more and more evident: from the 5th week, the close is at or below the average and in the bottom third of that range. 1B and 3B keep the B until the stage ends. The code is unknown when the average or its 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, the four stages and the meaning of the letters are Stan Weinstein's. The meanings come from his newsletter's scale as others reproduce it: we haven't read his book, and we found no numeric test of his. The 8 weeks, the 1% that makes a rise or fall count, the half, the thirds, the 5th week and the return to A are our choices. His scale also has a plain number and a 4B-, which these codes leave out.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_code",
         "kind": "concept",
         "title": "Market stage with substage, such as 2A (code)",
@@ -29637,7 +29637,7 @@
     },
     {
       "column": "stage_duration",
-      "description": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.",
+      "description": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
       "id": "sigmarail.field.screener_price_tech_daily.stage_duration.stage_duration",
       "lineage_roots": [
         "actions",
@@ -29649,11 +29649,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many sessions in a row the stock has been in its current stage code, including the data date. Unknown when the stage is unknown.",
+        "definition": "How many completed weeks the stock has been in its current stage, counting the first. A change of letter, such as 2A to 2B, doesn't restart the count. Unknown when the stage is unknown, or when the stock's history doesn't show the stage begin.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_duration",
         "kind": "concept",
-        "title": "Sessions in the current stage (sessions)",
-        "unit": "sessions"
+        "title": "Weeks in the current stage (weeks)",
+        "unit": "count"
       },
       "name": "stage_duration",
       "sql": "screener_price_tech_daily.stage_duration",
@@ -29674,7 +29674,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Rise of the 150-day average over the last 30 sessions, divided by the 14-session ATR times the square root of 30. Positive is a rising long-term line, a slope check stage_code doesn't make.",
+        "definition": "Rise of the 150-day average over the last 30 sessions, divided by the 14-session ATR times the square root of 30. Positive is a rising long-term line. The market stage doesn't use it.",
         "id": "sigmarail.mart.screener_price_tech_daily.stage_slope30_atr",
         "kind": "concept",
         "title": "150-day average 30-session change, scaled by ATR (ratio)",
@@ -30323,7 +30323,7 @@
     },
     {
       "column": "is_stage_2_advancing",
-      "description": "In Weinstein Stage 2 [Stan Weinstein]",
+      "description": "True when the weekly market stage is 2, with either letter. Reads completed weeks only. Unknown when the stage is unknown.",
       "id": "sigmarail.field.screener_ratings.is_stage_2_advancing.is_stage_2_advancing",
       "lineage_roots": [
         "actions",
@@ -30336,7 +30336,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "In Weinstein Stage 2 [Stan Weinstein]",
+        "definition": "True when the stock's weekly market stage is 2, with either letter, in the latest completed week. It can stay true while the price is below a 30-week average that is still rising. Unknown when the stage is unknown.",
         "id": "sigmarail.mart.screener_ratings.is_stage_2_advancing",
         "kind": "concept",
         "title": "is stage 2 advancing"
@@ -30690,7 +30690,7 @@
     },
     {
       "column": "weinstein_score",
-      "description": "Weinstein Stage Analysis quality (0-100) - Stage 2 advancing strength [Stan Weinstein 1988]",
+      "description": "Stage quality rescaled so that 90 reads 100, on our own scale. Unknown when the weekly market stage is unknown.",
       "id": "sigmarail.field.screener_ratings.weinstein_score.weinstein_score",
       "lineage_roots": [
         "actions",
@@ -30703,7 +30703,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Weinstein Stage Analysis quality (0-100) - Stage 2 advancing strength [Stan Weinstein 1988]",
+        "definition": "\"Stage quality\" rescaled so that 90 reads 100. The stage it scores is weekly and reads completed weeks only. The scale is ours, not Weinstein's. Unknown when the stage is unknown.",
         "id": "sigmarail.mart.screener_ratings.weinstein_score",
         "kind": "concept",
         "title": "weinstein score"
@@ -31071,7 +31071,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "True when the stock's weekly stage analysis puts it in stage 2 for the session.",
+        "definition": "True when the stock's weekly market stage is 2, with either letter, in the latest completed week. It can stay true while the price is below a 30-week average that is still rising. Unknown when the stage is unknown.",
         "id": "sigmarail.mart.screener_ratings_daily.is_stage_2_advancing",
         "kind": "concept",
         "title": "Stage 2 advancing (yes/no)",
@@ -31656,7 +31656,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The stock's stage quality from its weekly stage analysis, scaled so 90 or more scores 100. Unknown without a stage analysis for the session.",
+        "definition": "\"Stage quality\" rescaled so that 90 reads 100. The stage it scores is weekly and reads completed weeks only. The scale is ours, not Weinstein's. Unknown when the stage is unknown.",
         "id": "sigmarail.mart.screener_ratings_daily.weinstein_score",
         "kind": "concept",
         "title": "Weinstein stage analysis score (score 0-100)",
@@ -31669,7 +31669,7 @@
     },
     {
       "column": "allocation_fraction",
-      "description": "Stage allocation fraction",
+      "description": "Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.",
       "id": "sigmarail.field.screener_stage_weekly_daily.allocation_fraction.allocation_fraction",
       "lineage_roots": [
         "actions",
@@ -31680,7 +31680,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Legacy allocation fraction projected from stage_analysis for existing consumers. This compatibility surface does not change allocation behavior. See the SigmaRail core compatibility contract.",
+        "definition": "The share of a full position the weekly market stage implies, from 0 to 1, on our own scale and not Weinstein's. Stage 2 gives 1.0 when the 50-week average rose more than 0.2% in its latest completed week, 0.3 when it fell more than 0.2%, and 0.7 in between. Stage 3 gives 0.2, 0 and 0.1 on the same test. Stages 1 and 4 give 0. The letter doesn't change it. Unknown when the stage is unknown, or when Stage 2 or 3 has no 50-week change to test.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.allocation_fraction",
         "kind": "concept",
         "title": "Allocation implied by the stage (fraction)",
@@ -31689,7 +31689,7 @@
       "name": "allocation_fraction",
       "sql": "screener_stage_weekly_daily.allocation_fraction",
       "table": "screener_stage_weekly_daily",
-      "type": "Float32"
+      "type": "Nullable(Float32)"
     },
     {
       "column": "breakout_strength",
@@ -31759,7 +31759,7 @@
     },
     {
       "column": "days_in_stage",
-      "description": "Days in current stage",
+      "description": "Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.",
       "id": "sigmarail.field.screener_stage_weekly_daily.days_in_stage.days_in_stage",
       "lineage_roots": [
         "actions",
@@ -31770,20 +31770,20 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.",
+        "definition": "Deprecated copy of \"Weeks in the current stage\". It counts completed weeks, although its exact name says days. Unknown when that field is unknown.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.days_in_stage",
         "kind": "concept",
-        "title": "Sessions in the current stage (sessions)",
-        "unit": "sessions"
+        "title": "Weeks in the current stage, older field (weeks)",
+        "unit": "count"
       },
       "name": "days_in_stage",
       "sql": "screener_stage_weekly_daily.days_in_stage",
       "table": "screener_stage_weekly_daily",
-      "type": "UInt16"
+      "type": "Nullable(UInt16)"
     },
     {
       "column": "days_in_substage",
-      "description": "Days in current substage",
+      "description": "Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.",
       "id": "sigmarail.field.screener_stage_weekly_daily.days_in_substage.days_in_substage",
       "lineage_roots": [
         "actions",
@@ -31794,16 +31794,16 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.",
+        "definition": "How many completed weeks the stock has held its current stage code, such as 2B, counting the first. A new stage or a change of letter restarts the count. Unknown when the stage is unknown, or until the stock's history shows the stage begin or its letter change. Deprecated. It counts weeks, although its exact name says days.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.days_in_substage",
         "kind": "concept",
-        "title": "Sessions in the current substage (sessions)",
-        "unit": "sessions"
+        "title": "Weeks in the current stage code (weeks)",
+        "unit": "count"
       },
       "name": "days_in_substage",
       "sql": "screener_stage_weekly_daily.days_in_substage",
       "table": "screener_stage_weekly_daily",
-      "type": "UInt16"
+      "type": "Nullable(UInt16)"
     },
     {
       "column": "lastupdated",
@@ -32137,7 +32137,7 @@
     },
     {
       "column": "stage_primary",
-      "description": "Deprecated broad-stage compatibility projection from stage_analysis.stage_code.",
+      "description": "Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.",
       "id": "sigmarail.field.screener_stage_weekly_daily.stage_primary.stage_primary",
       "lineage_roots": [
         "actions",
@@ -32148,7 +32148,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Legacy broad-stage value projected from stage_analysis for existing daily-keyed allocation/screen consumers. This compatibility field is not the canonical detailed daily or completed-week stage output; weekly stage_code and stage_duration remain on weekly_metrics_derived at weekly grain. See the SigmaRail core compatibility contract.",
+        "definition": "The stock's market stage: 1 base, 2 advance, 3 top, 4 decline. It is weekly. A date reads the latest week whose Friday is on or before it, and a week still trading is never read. Stage 2 is a rising 30-week average with the weekly close above it. Stage 4 is a falling average with the close at or below it. When the average stops rising after Stage 2, the stage is 3. When it stops falling after Stage 4, the stage is 1. In any other week the last stage holds, so a dip below a rising average stays Stage 2. Rising means the average is more than 1% above its value 8 weeks earlier, and falling means more than 1% below. The stage is unknown when the average or that 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, its direction, the price's side of it and the four stages are Stan Weinstein's. The 8 weeks, the 1%, the simple average and leaving out his volume and breakout tests are our choices.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_primary",
         "kind": "concept",
         "title": "Broad stage (stage 1-4)",
@@ -32161,7 +32161,7 @@
     },
     {
       "column": "stage_quality",
-      "description": "Stage quality 0-100",
+      "description": "Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.",
       "id": "sigmarail.field.screener_stage_weekly_daily.stage_quality.stage_quality",
       "lineage_roots": [
         "actions",
@@ -32172,7 +32172,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Stage quality 0-100",
+        "definition": "A score for the weekly stage code, on our own scale and not Weinstein's. 2A scores 80, or 90 when the session's volume is more than 1.5 times its 20-day average. 1B scores 70, 2B 60, 1A 50, 3A and 3B 40, and 4A and 4B 20. Unknown when the stage is unknown.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_quality",
         "kind": "concept",
         "title": "Stage quality (score 0-100)",
@@ -32181,11 +32181,11 @@
       "name": "stage_quality",
       "sql": "screener_stage_weekly_daily.stage_quality",
       "table": "screener_stage_weekly_daily",
-      "type": "Float32"
+      "type": "Nullable(Float32)"
     },
     {
       "column": "stage_transition",
-      "description": "Stage transition label",
+      "description": "NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.",
       "id": "sigmarail.field.screener_stage_weekly_daily.stage_transition.stage_transition",
       "lineage_roots": [
         "actions",
@@ -32196,7 +32196,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Stage transition label",
+        "definition": "NEW on every date that reads a stage's first completed week. CONTINUING in its later weeks, a change of letter included. UNKNOWN when the number of weeks in the stage is unknown.",
         "id": "sigmarail.mart.screener_stage_weekly_daily.stage_transition",
         "kind": "concept",
         "title": "Stage transition, new or continuing (category)",
@@ -36584,7 +36584,7 @@
     },
     {
       "column": "allocation_fraction",
-      "description": "Allocation fraction (0..1) implied by stage_primary",
+      "description": "Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.",
       "id": "sigmarail.field.stage_analysis.allocation_fraction.allocation_fraction",
       "lineage_roots": [
         "actions",
@@ -36595,7 +36595,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Allocation fraction (0..1) implied by stage_primary",
+        "definition": "The share of a full position the weekly market stage implies, from 0 to 1, on our own scale and not Weinstein's. Stage 2 gives 1.0 when the 50-week average rose more than 0.2% in its latest completed week, 0.3 when it fell more than 0.2%, and 0.7 in between. Stage 3 gives 0.2, 0 and 0.1 on the same test. Stages 1 and 4 give 0. The letter doesn't change it. Unknown when the stage is unknown, or when Stage 2 or 3 has no 50-week change to test.",
         "id": "sigmarail.mart.stage_analysis.allocation_fraction",
         "kind": "concept",
         "title": "allocation fraction"
@@ -36603,7 +36603,7 @@
       "name": "allocation_fraction",
       "sql": "stage_analysis.allocation_fraction",
       "table": "stage_analysis",
-      "type": "Float32"
+      "type": "Nullable(Float32)"
     },
     {
       "column": "breakout_strength",
@@ -36687,7 +36687,7 @@
     },
     {
       "column": "days_in_stage",
-      "description": "Days in the current primary stage",
+      "description": "Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.",
       "id": "sigmarail.field.stage_analysis.days_in_stage.days_in_stage",
       "lineage_roots": [
         "actions",
@@ -36698,19 +36698,19 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Days in the current primary stage",
+        "definition": "Deprecated copy of \"Weeks in the current stage\". It counts completed weeks, although its exact name says days. Unknown when that field is unknown.",
         "id": "sigmarail.mart.stage_analysis.days_in_stage",
         "kind": "concept",
-        "title": "days in stage"
+        "title": "Weeks in the current stage, older field (weeks)"
       },
       "name": "days_in_stage",
       "sql": "stage_analysis.days_in_stage",
       "table": "stage_analysis",
-      "type": "UInt16"
+      "type": "Nullable(UInt16)"
     },
     {
       "column": "days_in_substage",
-      "description": "Days in the current substage",
+      "description": "Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.",
       "id": "sigmarail.field.stage_analysis.days_in_substage.days_in_substage",
       "lineage_roots": [
         "actions",
@@ -36721,15 +36721,15 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Days in the current substage",
+        "definition": "How many completed weeks the stock has held its current stage code, such as 2B, counting the first. A new stage or a change of letter restarts the count. Unknown when the stage is unknown, or until the stock's history shows the stage begin or its letter change. Deprecated. It counts weeks, although its exact name says days.",
         "id": "sigmarail.mart.stage_analysis.days_in_substage",
         "kind": "concept",
-        "title": "days in substage"
+        "title": "Weeks in the current stage code (weeks)"
       },
       "name": "days_in_substage",
       "sql": "stage_analysis.days_in_substage",
       "table": "stage_analysis",
-      "type": "UInt16"
+      "type": "Nullable(UInt16)"
     },
     {
       "column": "high",
@@ -37302,7 +37302,7 @@
     },
     {
       "column": "smoothed_allocation",
-      "description": "Smoothed allocation fraction (0..1) for stability",
+      "description": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.",
       "id": "sigmarail.field.stage_analysis.smoothed_allocation.smoothed_allocation",
       "lineage_roots": [
         "actions",
@@ -37313,7 +37313,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Smoothed allocation fraction (0..1) for stability",
+        "definition": "The average of \"Allocation implied by the stage\" over the last 5 sessions, from 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.",
         "id": "sigmarail.mart.stage_analysis.smoothed_allocation",
         "kind": "concept",
         "title": "smoothed allocation"
@@ -37321,11 +37321,11 @@
       "name": "smoothed_allocation",
       "sql": "stage_analysis.smoothed_allocation",
       "table": "stage_analysis",
-      "type": "Float32"
+      "type": "Nullable(Float32)"
     },
     {
       "column": "stage_code",
-      "description": "Canonical daily stage token, including substage when available (for example 2B); projected from daily_metrics_derived.stage_code.",
+      "description": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
       "id": "sigmarail.field.stage_analysis.stage_code.stage_code",
       "lineage_roots": [
         "actions",
@@ -37336,10 +37336,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Canonical detailed daily stage token, including the observed substage (for example 2B), projected from daily_metrics_derived.stage_code. The weekly stage remains owned at weekly_metrics_derived grain.",
+        "definition": "The weekly market stage with a letter for how far along it is, read from completed weeks only. The number is the stage: 1 base, 2 advance, 3 top, 4 decline. \"Broad stage\" gives the rule for the number. Every stage starts at A: 2A is the early advance and 4A the start of the decline. 2B is an advance getting old: the 30-week average rises at less than half its fastest 8-week rate in the stage. 4B is late in the decline and too early to buy: the average falls at less than half its steepest rate. A new fastest or steepest rate returns either to A. 1B is late in the base: from the 5th week, the close is above the average and in the top third of the stage's range of weekly closes. 3B is a top more and more evident: from the 5th week, the close is at or below the average and in the bottom third of that range. 1B and 3B keep the B until the stage ends. The code is unknown when the average or its 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, the four stages and the meaning of the letters are Stan Weinstein's. The meanings come from his newsletter's scale as others reproduce it: we haven't read his book, and we found no numeric test of his. The 8 weeks, the 1% that makes a rise or fall count, the half, the thirds, the 5th week and the return to A are our choices. His scale also has a plain number and a 4B-, which these codes leave out.",
         "id": "sigmarail.mart.stage_analysis.stage_code",
         "kind": "concept",
-        "title": "canonical daily stage code"
+        "title": "Market stage with substage, such as 2A (code)"
       },
       "name": "stage_code",
       "sql": "stage_analysis.stage_code",
@@ -37348,7 +37348,7 @@
     },
     {
       "column": "stage_duration",
-      "description": "Consecutive valid daily observations in the current detailed stage_code; projected from daily_metrics_derived.stage_duration.",
+      "description": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
       "id": "sigmarail.field.stage_analysis.stage_duration.stage_duration",
       "lineage_roots": [
         "actions",
@@ -37359,10 +37359,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.",
+        "definition": "How many completed weeks the stock has been in its current stage, counting the first. A change of letter, such as 2A to 2B, doesn't restart the count. Unknown when the stage is unknown, or when the stock's history doesn't show the stage begin.",
         "id": "sigmarail.mart.stage_analysis.stage_duration",
         "kind": "concept",
-        "title": "canonical daily stage duration"
+        "title": "Weeks in the current stage (weeks)"
       },
       "name": "stage_duration",
       "sql": "stage_analysis.stage_duration",
@@ -37371,7 +37371,7 @@
     },
     {
       "column": "stage_primary",
-      "description": "Temporary broad-stage compatibility alias derived from the canonical daily stage_code.",
+      "description": "Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.",
       "id": "sigmarail.field.stage_analysis.stage_primary.stage_primary",
       "lineage_roots": [
         "actions",
@@ -37382,10 +37382,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Temporary broad-stage compatibility alias derived from the leading character of the canonical daily stage_code. Allocation-policy migration is separate.",
+        "definition": "The stock's market stage: 1 base, 2 advance, 3 top, 4 decline. It is weekly. A date reads the latest week whose Friday is on or before it, and a week still trading is never read. Stage 2 is a rising 30-week average with the weekly close above it. Stage 4 is a falling average with the close at or below it. When the average stops rising after Stage 2, the stage is 3. When it stops falling after Stage 4, the stage is 1. In any other week the last stage holds, so a dip below a rising average stays Stage 2. Rising means the average is more than 1% above its value 8 weeks earlier, and falling means more than 1% below. The stage is unknown when the average or that 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, its direction, the price's side of it and the four stages are Stan Weinstein's. The 8 weeks, the 1%, the simple average and leaving out his volume and breakout tests are our choices.",
         "id": "sigmarail.mart.stage_analysis.stage_primary",
         "kind": "concept",
-        "title": "deprecated primary-stage alias"
+        "title": "Broad stage (stage 1-4)"
       },
       "name": "stage_primary",
       "sql": "stage_analysis.stage_primary",
@@ -37394,7 +37394,7 @@
     },
     {
       "column": "stage_quality",
-      "description": "Quality score for current stage (0-100)",
+      "description": "Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.",
       "id": "sigmarail.field.stage_analysis.stage_quality.stage_quality",
       "lineage_roots": [
         "actions",
@@ -37405,7 +37405,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Quality score for current stage (0-100)",
+        "definition": "A score for the weekly stage code, on our own scale and not Weinstein's. 2A scores 80, or 90 when the session's volume is more than 1.5 times its 20-day average. 1B scores 70, 2B 60, 1A 50, 3A and 3B 40, and 4A and 4B 20. Unknown when the stage is unknown.",
         "id": "sigmarail.mart.stage_analysis.stage_quality",
         "kind": "concept",
         "title": "stage quality"
@@ -37413,11 +37413,11 @@
       "name": "stage_quality",
       "sql": "stage_analysis.stage_quality",
       "table": "stage_analysis",
-      "type": "Float32"
+      "type": "Nullable(Float32)"
     },
     {
       "column": "stage_transition",
-      "description": "Transition type (NEW, CONTINUING, CHANGING)",
+      "description": "NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.",
       "id": "sigmarail.field.stage_analysis.stage_transition.stage_transition",
       "lineage_roots": [
         "actions",
@@ -37428,7 +37428,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Transition type (NEW, CONTINUING, CHANGING)",
+        "definition": "NEW on every date that reads a stage's first completed week. CONTINUING in its later weeks, a change of letter included. UNKNOWN when the number of weeks in the stage is unknown.",
         "id": "sigmarail.mart.stage_analysis.stage_transition",
         "kind": "concept",
         "title": "stage transition"
@@ -40880,7 +40880,7 @@
     },
     {
       "column": "stage_code",
-      "description": "Completed-week stage token, including substage when available",
+      "description": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
       "id": "sigmarail.field.weekly_metrics_derived.stage_code.stage_code",
       "lineage_roots": [
         "actions",
@@ -40891,10 +40891,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Completed-week stage token, including the observed substage when available; NULL until the moving-average inputs are ready or a state is established.",
+        "definition": "The weekly market stage with a letter for how far along it is, read from completed weeks only. The number is the stage: 1 base, 2 advance, 3 top, 4 decline. \"Broad stage\" gives the rule for the number. Every stage starts at A: 2A is the early advance and 4A the start of the decline. 2B is an advance getting old: the 30-week average rises at less than half its fastest 8-week rate in the stage. 4B is late in the decline and too early to buy: the average falls at less than half its steepest rate. A new fastest or steepest rate returns either to A. 1B is late in the base: from the 5th week, the close is above the average and in the top third of the stage's range of weekly closes. 3B is a top more and more evident: from the 5th week, the close is at or below the average and in the bottom third of that range. 1B and 3B keep the B until the stage ends. The code is unknown when the average or its 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, the four stages and the meaning of the letters are Stan Weinstein's. The meanings come from his newsletter's scale as others reproduce it: we haven't read his book, and we found no numeric test of his. The 8 weeks, the 1% that makes a rise or fall count, the half, the thirds, the 5th week and the return to A are our choices. His scale also has a plain number and a 4B-, which these codes leave out.",
         "id": "sigmarail.mart.weekly_metrics_derived.stage_code",
         "kind": "concept",
-        "title": "stage code"
+        "title": "Market stage with substage, such as 2A (code)"
       },
       "name": "stage_code",
       "sql": "weekly_metrics_derived.stage_code",
@@ -40903,7 +40903,7 @@
     },
     {
       "column": "stage_duration",
-      "description": "Consecutive completed weekly observations in the current stage token",
+      "description": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
       "id": "sigmarail.field.weekly_metrics_derived.stage_duration.stage_duration",
       "lineage_roots": [
         "actions",
@@ -40914,10 +40914,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Number of consecutive completed weekly observations with the current stage code.",
+        "definition": "How many completed weeks the stock has been in its current stage, counting the first. A change of letter, such as 2A to 2B, doesn't restart the count. Unknown when the stage is unknown, or when the stock's history doesn't show the stage begin.",
         "id": "sigmarail.mart.weekly_metrics_derived.stage_duration",
         "kind": "concept",
-        "title": "stage duration"
+        "title": "Weeks in the current stage (weeks)"
       },
       "name": "stage_duration",
       "sql": "weekly_metrics_derived.stage_duration",
@@ -40926,7 +40926,7 @@
     },
     {
       "column": "stage_transition_state",
-      "description": "Internal completed-week transition checkpoint: stage id, eight transition counters, stage-4A low watermark, current-stage duration, and initialized marker.",
+      "description": "Internal state the next weekly chunk resumes from: stage number, letter, weeks in the stage and in the code (0 while unknown), steepest slope, highest and lowest close of the stage, and whether the week has an average and a slope.",
       "id": "sigmarail.field.weekly_metrics_derived.stage_transition_state.stage_transition_state",
       "lineage_roots": [
         "actions",
@@ -40945,7 +40945,7 @@
       "name": "stage_transition_state",
       "sql": "weekly_metrics_derived.stage_transition_state",
       "table": "weekly_metrics_derived",
-      "type": "Tuple(\n        UInt8,\n        Array(UInt32),\n        Float64,\n        UInt32,\n        UInt8)"
+      "type": "Tuple(\n        UInt8,\n        UInt8,\n        UInt16,\n        UInt16,\n        Float64,\n        Float64,\n        Float64,\n        UInt8)"
     },
     {
       "column": "stoch_d_14w",

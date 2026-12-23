@@ -363,28 +363,26 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.weekly_metrics_derived.stage_code
   kind: concept
-  title: stage code
-  definition: Completed-week stage token, including the observed substage when available; NULL until the moving-average inputs are ready or a state is established.
+  title: "Market stage with substage, such as 2A (code)"
+  definition: "The weekly market stage with a letter for how far along it is, read from completed weeks only. The number is the stage: 1 base, 2 advance, 3 top, 4 decline. \"Broad stage\" gives the rule for the number. Every stage starts at A: 2A is the early advance and 4A the start of the decline. 2B is an advance getting old: the 30-week average rises at less than half its fastest 8-week rate in the stage. 4B is late in the decline and too early to buy: the average falls at less than half its steepest rate. A new fastest or steepest rate returns either to A. 1B is late in the base: from the 5th week, the close is above the average and in the top third of the stage's range of weekly closes. 3B is a top more and more evident: from the 5th week, the close is at or below the average and in the bottom third of that range. 1B and 3B keep the B until the stage ends. The code is unknown when the average or its 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, the four stages and the meaning of the letters are Stan Weinstein's. The meanings come from his newsletter's scale as others reproduce it: we haven't read his book, and we found no numeric test of his. The 8 weeks, the 1% that makes a rise or fall count, the half, the thirds, the 5th week and the return to A are our choices. His scale also has a plain number and a 4B-, which these codes leave out."
   binds:
     column: stage_code
     table: weekly_metrics_derived
     role: canonical
-  narrative: Computed from completed weekly close and the 10-, 30-, and 40-week simple averages in weekly_metrics. The ordered state transitions are a clean-room reconstruction from completed weekly bars. The transform SQL is the executable definition of the state transitions and their time boundary.
+  narrative: "Computed from the completed weekly close, its 30-week simple average and that average's 8-week change. The transform SQL is the executable definition."
   related:
     - sigmarail.mart.weekly_metrics.close
-    - sigmarail.mart.weekly_metrics.sma10w
     - sigmarail.mart.weekly_metrics.sma30w
-    - sigmarail.mart.weekly_metrics.sma40w
   computability: sigmarail_native
 - id: sigmarail.mart.weekly_metrics_derived.stage_duration
   kind: concept
-  title: stage duration
-  definition: Number of consecutive completed weekly observations with the current stage code.
+  title: "Weeks in the current stage (weeks)"
+  definition: "How many completed weeks the stock has been in its current stage, counting the first. A change of letter, such as 2A to 2B, doesn't restart the count. Unknown when the stage is unknown, or when the stock's history doesn't show the stage begin."
   binds:
     column: stage_duration
     table: weekly_metrics_derived
     role: canonical
-  narrative: Counted across completed-week observations and continued from the prior chunk checkpoint, so the value is independent of populate chunk boundaries. NULL when stage_code is NULL.
+  narrative: "Counted from the stage's first completed week and carried across populate chunks, so chunk boundaries don't change it. NULL when stage_code is NULL or the stage's start isn't in the history."
   related:
     - sigmarail.mart.weekly_metrics_derived.stage_code
   computability: sigmarail_native
@@ -395,7 +393,7 @@ entities:
   binds:
     column: stage_transition_state
     table: weekly_metrics_derived
-  narrative: Stores the current numeric stage id, eight transition counters, the stage-4A low watermark, consecutive duration, and an initialized marker. It is an implementation checkpoint, not a separate user-facing metric. The first refresh after adding the column must rebuild stage history from the earliest available weekly bar; subsequent chunks resume from the latest initialized row before the chunk boundary.
+  narrative: "Stores the stage number, its letter, the weeks in the stage and in the code (0 while unknown), the stage's steepest slope, and its highest and lowest close. A chunk resumes from the last stored week, known or not. A ticker with no stored state is folded from its first week."
   related:
     - sigmarail.mart.weekly_metrics_derived.stage_code
     - sigmarail.mart.weekly_metrics_derived.stage_duration

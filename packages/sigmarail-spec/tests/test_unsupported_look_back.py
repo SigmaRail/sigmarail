@@ -19,7 +19,7 @@ FIELDS = {
     "arq_de": ("screener_fundamentals_daily", "Debt to equity, quarter as reported (ratio)"),
     "accumulation_distribution_rating": (
         "screener_ratings_daily", "Accumulation/distribution rating (score 1-99)"),
-    "days_in_stage": ("screener_stage_weekly_daily", "Sessions in the current stage (sessions)"),
+    "days_in_stage": ("screener_stage_weekly_daily", "Weeks in the current stage, older field (weeks)"),
     "insider_net_buy_value_90d": (
         "screener_ownership_daily", "Insider open-market buying minus selling, last 90 days (USD)"),
 }

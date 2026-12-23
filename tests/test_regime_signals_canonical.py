@@ -3,7 +3,8 @@ Unit tests for `regime_signals_canonical` (Layer 1 canonical signals).
 
 These tests are intentionally light-weight and focus on invariants:
 - Table exists + expected columns present
-- Normalized signals are in [0,1] and non-null over the populated test window
+- Normalized signals are in [0,1] and non-null over the populated test window; `s_stage_self`
+  is NULL exactly where its raw average is
 - Query determinism (same query -> same result)
 
 More event-anchored tests can be added once we pin a stable fixture window and
@@ -121,10 +122,16 @@ def test_normalized_signals_in_unit_interval(
     assert not df.empty, "No rows found in regime_signals_canonical after populate"
 
     for c in NORMALIZED_COLS:
-        assert df[c].notna().all(), f"{c} contains NULLs (should be non-null Float32)."
+        known = df[c].notna()
+        if c == "s_stage_self":
+            # Unknown exactly where the 5-session average is, never 0 (ADR 0138 rule 6).
+            raw_known = df["s_stage_self_raw"].notna()
+            assert (known == raw_known).all(), f"{c} is not unknown exactly where s_stage_self_raw is"
+        else:
+            assert known.all(), f"{c} contains NULLs (should be non-null Float32)."
         # allow tiny numeric drift (Float32) but enforce bounds
-        assert (df[c] >= -1e-6).all(), f"{c} has values < 0"
-        assert (df[c] <= 1.0 + 1e-6).all(), f"{c} has values > 1"
+        assert (df.loc[known, c] >= -1e-6).all(), f"{c} has values < 0"
+        assert (df.loc[known, c] <= 1.0 + 1e-6).all(), f"{c} has values > 1"
 
 
 def test_breadth_and_stage_are_clamped(
