@@ -102,7 +102,9 @@ async function openList(user: User, path = WHEN, root = path) {
 const options = () => screen.getAllByRole("option").filter((option) => option.tagName !== "OPTION");
 const titleOf = (option: HTMLElement) => option.querySelector("span span")!.textContent;
 async function choose(user: User, title: string, search = title) {
-  await user.type(screen.getByRole("combobox", { name: "Find a field" }), search);
+  await user.click(screen.getByRole("combobox", { name: "Find a field" }));
+  // Pasted, not typed: each key redraws the whole list, which on CI ran past the test's time limit.
+  await user.paste(search);
   await user.click(options().find((option) => titleOf(option) === title)!);
 }
 async function pick(user: User, title: string, path = WHEN, root = path) {
