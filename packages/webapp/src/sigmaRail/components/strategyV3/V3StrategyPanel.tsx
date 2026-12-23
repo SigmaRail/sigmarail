@@ -13,7 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@sb/webapp-core/components/ui/dropdown-menu";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, X } from "lucide-react";
 import { backtestRunPath, strategyRevision } from "../../routes";
 import {
   ApiError,
@@ -352,6 +352,13 @@ export function V3StrategyPanel({
   const [editorSession, setEditorSession] = useState(0);
   const [saves, setSaves] = useState(0);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const slotTabsRef = useRef<HTMLDivElement>(null);
+  /** Closing the notice hides that message only; the tab on show takes the focus its button had (#1402). */
+  const closeNotice = () => {
+    setRemoteNotice(null);
+    const tab = slotTabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
+    (tab ?? nameInputRef.current)?.focus();
+  };
   /** Counts the times the name should take focus, because the button that asked is gone (#1359). */
   const [nameFocus, setNameFocus] = useState(0);
   useEffect(() => {
@@ -1367,7 +1374,7 @@ export function V3StrategyPanel({
           >
             <span>
               You have unsaved changes to {draftOffer.doc.name ? `“${draftOffer.doc.name}”` : "this strategy"} from{" "}
-              {new Date(draftOffer.savedAt).toLocaleString()}. Restore or discard them to go on editing.
+              {formatTime(draftOffer.savedAt)}. Restore or discard them to go on editing.
             </span>
             <span className="flex gap-2">
               <Button type="button" size="sm" onClick={restoreDraft}>
@@ -1457,12 +1464,18 @@ export function V3StrategyPanel({
           </div>
         ) : null}
         {remoteNotice ? (
-          <div
-            role="status"
-            data-testid="remote-notice"
-            className="rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
-          >
-            {remoteNotice}
+          <div className="flex items-start rounded border border-accent/40 bg-accent-soft pl-3 text-[12px] text-ink">
+            <div role="status" data-testid="remote-notice" className="min-w-0 flex-1 py-2">
+              {remoteNotice}
+            </div>
+            <button
+              type="button"
+              aria-label="Close this message"
+              onClick={closeNotice}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
           </div>
         ) : null}
         {pending ? <V3ConflictPanel conflicts={pending.conflicts} onResolve={resolve} allocationFields={authoringQuery.data?.allocation.fields} /> : null}
@@ -1504,6 +1517,7 @@ export function V3StrategyPanel({
             lookBackProblem={lookBackProblem}
             activeTab={activeTab}
             onTabChange={setActiveTab}
+            slotTabsRef={slotTabsRef}
             ruleDescriptions={shownRuleDescriptions}
             expressionDescriptions={shownExpressionDescriptions}
             highlighted={changed}

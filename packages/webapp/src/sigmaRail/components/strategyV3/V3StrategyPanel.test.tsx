@@ -165,7 +165,9 @@ describe("V3StrategyPanel drafts (issue #419)", () => {
     });
     renderPanel();
     const offer = await screen.findByTestId("draft-offer");
-    expect(offer.textContent).toMatch(/Before the reload/);
+    expect(offer.querySelector("span")!.textContent).toBe(
+      `You have unsaved changes to “Before the reload” from ${formatTime("2026-12-07T10:00:00Z")}. Restore or discard them to go on editing.`,
+    );
     // The offered draft is not overwritten while the author decides.
     expect(readDraft(null)?.doc.name).toBe("Before the reload");
     fireEvent.click(within(offer).getByRole("button", { name: "Restore" }));
@@ -894,6 +896,50 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     rerender(ui(null));
     await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
     expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
+  });
+
+  describe("closing the notice (#1402)", () => {
+    const CLOSE = "Close this message";
+    const tabTexts = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
+
+    it("hides that message only, leaves the tabs as they were, and focuses the tab on show", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      expect(screen.getByTestId("remote-notice").textContent).toMatch(/^New draft from the screen “High Relative Strength”/);
+      const before = tabTexts();
+      await userEvent.click(screen.getByRole("tab", { name: /Alpha/ }));
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      expect(screen.queryByRole("button", { name: CLOSE })).toBeNull();
+      expect(screen.getByRole("tab", { name: /Alpha/ })).toHaveFocus();
+      expect(tabTexts()).toEqual(before);
+      await userEvent.click(screen.getByRole("tab", { name: /Portfolio/ }));
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+    });
+
+    it("doesn't come back on a reload, and a later message shows as usual", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      await waitFor(() => expect(readDraft(null)?.doc.name).toBe("High Relative Strength"), { timeout: DRAFT_WRITE_MS + 1_000 });
+      cleanup();
+      renderPanel();
+      const offer = await screen.findByTestId("draft-offer");
+      expect(screen.queryByTestId("remote-notice")).toBeNull();
+      await userEvent.click(within(offer).getByRole("button", { name: "Restore" }));
+      expect(screen.getByTestId("remote-notice").textContent).toMatch(/^Restored your unsaved changes from \d/);
+      expect(screen.getByRole("button", { name: CLOSE })).toBeTruthy();
+    });
+
+    it("another draft from a screen shows its own notice", async () => {
+      renderWithScreen(HIGH_RS);
+      await screen.findByRole("tab", { name: /Alpha/ });
+      await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+      cleanup();
+      window.localStorage.clear();
+      renderWithScreen({ ...HIGH_RS, id: 2, name: "Second screen" });
+      await waitFor(() => expect(screen.getByTestId("remote-notice").textContent).toMatch(/^New draft from the screen “Second screen”/));
+    });
   });
 
   it("can start a new draft from the screen instead", async () => {
