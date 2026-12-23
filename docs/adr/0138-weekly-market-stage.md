@@ -1,6 +1,6 @@
 # 0138. The market stage is Weinstein's stage: weekly, from the 30-week average and its slope
 
-- **Status:** Proposed. Rules 4 to 6 wait for the owner's yes (see "For the owner")
+- **Status:** Accepted (2026-12-22), [the owner's decision](https://github.com/SigmaRail/sigmarail/issues/1382#issuecomment-7972780794)
 - **Date:** 2026-12-22
 - **Context doc:** [technical-facts.md](../architecture/technical-facts.md) (stage rows and section 6). Uses [0003](0003-three-valued-logic.md), [0060](0060-folds-and-confirmed-facts.md) and [0096](0096-decide-and-trade-at-the-close.md) rule 3 unchanged; amends [0059](0059-technical-fact-tables.md) rule 4's source for stage counts, and the `stage_code` line of technical-facts section 6
 - **Need:** owner request, 2026-12-22, [#1382](https://github.com/SigmaRail/sigmarail/issues/1382): "the market stage a rule reads should be Weinstein's stage: weekly, from the 30-week average and its slope"
@@ -36,13 +36,11 @@
 6. **Scores.** `stage_quality` is unknown when the stage is, not 50, so `weinstein_score` is too. 3B scores as 3A (40) and 4B as 4A (20), not 50: a more evident top, or a decline too early to buy, can't score above the A before it. The other scores stand with the letters' new meaning: 1A 50, 1B 70, 2A 80 (90 on high volume), 2B 60. Allocation reads the digit only, so the letters don't change it. `allocation_fraction` is unknown for an unknown stage, not 0 (0003); `smoothed_allocation` is unknown when any of its five sessions is, and `s_stage_self` follows it.
 7. **One computation, one as-of rule.** `weekly_metrics_derived` computes the stage, replacing its fold. Its state holds the stage number, the letter, the weeks in the stage and in the code (0 in the state while unknown, stored as unknown in the fields), the stage's steepest slope and its highest and lowest close, and a chunk seeds from the last stored week, known or not; a ticker with no stored state is folded from its first week. Tests hold it to a plain Python reference, across a chunk boundary, a split restatement and a seeded resume (0060 rules 1 and 6). `stage_analysis` applies rule 3 and takes every stage value from it. `screener_price_tech_daily` reads `stage_analysis` on (ticker, date). Rebuild in this order: `weekly_metrics_derived` from the full-history start (its stored fold state is incompatible), `stage_analysis`, `screener_ratings`, `regime_signals_canonical`, `screener_price_tech_daily`, `screener_ratings_daily`, `screener_stage_weekly_daily`.
 
-## For the owner
+## The owner's decision
 
-The request covers the stage itself (rules 1 to 3, the digit in rule 4). The staging rebuild is [approved](https://github.com/SigmaRail/sigmarail/issues/1382#issuecomment-7966302823). On 2026-12-22 the owner turned down a letter that only shows age: "I would prefer to retain the sub-stages in the stage letter combo, and the duration should be different" (relayed by the Lead; the link to it is still to be added). Three redefinitions still need a yes (0066):
-- **The letter** (rule 4): eight codes, with B earned by evidence. If no, this record goes back for another letter rule.
-  - **A contract change if chosen instead:** the plain middle numbers (1, 2, 3, 4) or 4B-. They are new values. A screen testing "2A or 2B" would miss a plain 2, and the Watchlists stage cell would show a dash. Not recommended (see Why).
-- **`stage_duration` as weeks in the whole stage** (rule 5), with `days_in_substage` as weeks in the code. Today both count the detailed code, in sessions. If no: `stage_duration` counts weeks in the current code. Either way `days_in_stage` and `days_in_substage` read unknown instead of 0.
-- **Scores and allocation** (rule 6). If no: 3B scores 50, above 3A at 40, 4B scores 50, above 4A at 20, and about 14% of tickers show a score of 50 and an allocation of 0 for a stage nobody knows.
+The owner accepted rules 4 to 6 as written on 2026-12-22 ([comment](https://github.com/SigmaRail/sigmarail/issues/1382#issuecomment-7972780794)); the request itself covers rules 1 to 3 and the digit. Earlier that day the owner turned down a letter that only shows age: "I would prefer to retain the sub-stages in the stage letter combo, and the duration should be different". The staging rebuild is [approved](https://github.com/SigmaRail/sigmarail/issues/1382#issuecomment-7966302823), for this change only.
+
+**Not chosen:** the plain middle numbers (1, 2, 3, 4) or 4B-. They are new values, so a contract change: a screen testing "2A or 2B" would miss a plain 2, and the Watchlists stage cell would show a dash.
 
 ## Why
 
