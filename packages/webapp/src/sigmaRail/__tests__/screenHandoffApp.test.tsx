@@ -13,6 +13,7 @@ import { fetchV3Authoring, validateV3Document } from "../api/strategyV3";
 import SigmaRailApplication from "../App";
 import { writeLastStrategy } from "../lib/lastStrategy";
 import { fetchBacktestSpecDetail } from "../api/backtests";
+import { startingSellRule } from "../components/strategyV3/startingRule";
 import { readDraft, writeDraft } from "../components/strategyV3/v3Draft";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path.replace(/^\/+/, "")}` }));
@@ -127,6 +128,8 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     expect((await nameField()).value).toBe("My idea");
     await waitFor(() => expect(readDraft(null)?.doc.universe.query).toMatchObject({ limit: { type: "lit", value: 50 } }));
     expect(readDraft(null)?.doc.alpha).toEqual(EXAMPLE.alpha);
+    // #431: a screen put into a draft that exists adds no rule and changes no buying order.
+    expect(readDraft(null)?.doc.portfolio).toEqual(EXAMPLE.portfolio);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   }, 20_000);
 
@@ -136,6 +139,16 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     expect((await nameField()).value).toBe("High Relative Strength");
     await waitFor(() => expect(readDraft(null)?.doc.name).toBe("High Relative Strength"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    // #431: the screen is the Universe with RS rating added to its columns and nothing else changed,
+    // and the one Portfolio rule is the starting sell rule.
+    const doc = readDraft(null)!.doc;
+    expect(doc.universe.query).toEqual({ ...HIGH_RS, fields: { ...HIGH_RS.fields, rs_rating: { type: "ref", ns: "row", field: "rs_rating" } } });
+    expect(doc.portfolio.rules).toEqual([startingSellRule("p1")]);
+    expect([doc.universe.rules ?? [], doc.alpha.rules ?? [], doc.execution.rules ?? []]).toEqual([[], [], []]);
+    expect(doc.portfolio.allocation.order_by).toEqual([{ expr: { type: "ref", ns: "row", field: "rs_rating" }, direction: "desc" }]);
+    expect(screen.getByText(/New draft from the screen/).textContent).toBe(
+      "New draft from the screen “High Relative Strength”: its filters, sort and limit are the Universe query. RS rating was added to the Universe's columns because the sell rule reads it. Still to choose: when to buy, how much to buy, and how many stocks to hold.",
+    );
   }, 20_000);
 
   it("a letter typed just before leaving for Screens is in the draft the question keeps", async () => {

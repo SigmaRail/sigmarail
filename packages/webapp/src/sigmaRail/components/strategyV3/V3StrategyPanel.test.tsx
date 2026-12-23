@@ -57,18 +57,18 @@ const validate = validateV3Document as jest.Mock;
 
 const SAVED = { ir_id: "strat-1", title: example.name, schema_status: "v3", spec: example, ir_content_hash: "h1" };
 
-function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null, entry = "/") {
+function renderPanel(routeStrategyIrId: string | null = null, draftFrom: string | null = null, entry = "/", host = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onNavigateStrategy = jest.fn();
-  const onStartFromExample = jest.fn();
+  const onNewStrategy = jest.fn();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} onStartFromExample={onStartFromExample} />
+        <V3StrategyPanel routeStrategyIrId={routeStrategyIrId} draftFrom={draftFrom} onNavigateStrategy={onNavigateStrategy} onNewStrategy={host ? onNewStrategy : undefined} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onNavigateStrategy, onStartFromExample };
+  return { onNavigateStrategy, onNewStrategy };
 }
 
 const nameInput = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
@@ -104,7 +104,7 @@ describe("V3StrategyPanel: opening Strategies (#715 C1)", () => {
     expect(screen.getByText("Draft")).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
     expect(readLastStrategy()).toBeNull();
-    // Untouched, it keeps no draft, so a later New blank strategy offers nothing to restore.
+    // Untouched, it keeps no draft, so a later blank strategy offers nothing to restore.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, DRAFT_WRITE_MS + 50));
     });
@@ -431,18 +431,34 @@ describe("V3StrategyPanel: run from the strategy (issue #436)", () => {
     expect(within(header()).getByRole("button", { name: "Run backtest" })).toBeTruthy();
     expect(within(header()).getByRole("button", { name: "Save" })).toBeTruthy();
     const start = screen.getByTestId("strategy-start-actions");
-    expect(within(start).getByRole("button", { name: "New blank strategy" })).toBeTruthy();
+    expect(within(start).getByRole("button", { name: "New strategy" })).toBeTruthy();
+    expect(within(start).getAllByRole("button").map((button) => button.textContent)).toEqual(["New strategy", "Strategy library"]);
     expect(within(start).getByRole("button", { name: "Strategy library" })).toBeTruthy();
     noRerun();
   });
 
-  it("starts a blank strategy or the worked example from the visible buttons (#867)", async () => {
-    const { onNavigateStrategy, onStartFromExample } = renderPanel("strat-1");
+  it("New strategy hands the choice to the host, with nothing unsaved to carry from a saved strategy (#431)", async () => {
+    const { onNavigateStrategy, onNewStrategy } = renderPanel("strat-1");
     await nameInput();
-    const start = screen.getByTestId("strategy-start-actions");
-    fireEvent.click(within(start).getByRole("button", { name: "Start from the worked example" }));
-    expect(onStartFromExample).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(start).getByRole("button", { name: "New blank strategy" }));
+    fireEvent.click(within(screen.getByTestId("strategy-start-actions")).getByRole("button", { name: "New strategy" }));
+    expect(onNewStrategy).toHaveBeenCalledTimes(1);
+    expect(onNewStrategy).toHaveBeenCalledWith(null);
+    expect(onNavigateStrategy).not.toHaveBeenCalled();
+  });
+
+  it("New strategy stores a never-saved draft's edits at once, letters just typed included (#431)", async () => {
+    const { onNewStrategy } = renderPanel(null);
+    fireEvent.change(await nameInput(), { target: { value: "Typed just now" } });
+    fireEvent.click(within(screen.getByTestId("strategy-start-actions")).getByRole("button", { name: "New strategy" }));
+    // Stored, the draft is read from the browser by the host: nothing more is handed over.
+    expect(onNewStrategy).toHaveBeenCalledWith(null);
+    expect(readDraft(null)?.doc.name).toBe("Typed just now");
+  });
+
+  it("without a host to ask, New strategy starts a blank strategy", async () => {
+    const { onNavigateStrategy } = renderPanel("strat-1", null, "/", false);
+    await nameInput();
+    fireEvent.click(within(screen.getByTestId("strategy-start-actions")).getByRole("button", { name: "New strategy" }));
     expect(onNavigateStrategy).toHaveBeenCalledWith(null);
   });
 

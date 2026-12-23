@@ -984,6 +984,25 @@ function SigmaRailAppContent() {
     navigate(withLocalePath(generateLocalePath, TAB_PATHS[next]));
   };
 
+  /** A screen becomes the Universe of a strategy draft: from Screens, or chosen on "How do you want to begin?" (#431). */
+  const sendToStrategy = (query: V3Query, name: string) => {
+    // The screen's query goes unchanged into the draft's Universe (ADR 0113 rule 3, #1015).
+    const screenName = name || "Screen";
+    const send = (draft?: ScreenHandoff["draft"]) => {
+      setScreenHandoff({ id: Date.now(), query, name: screenName, draft });
+      handleTabChange("compose");
+    };
+    // Asked here, before the page changes, so keeping the draft stays on the screen (#1359).
+    const unsaved = readDraft(null);
+    if (!unsaved) send();
+    else
+      askAboutDraft({
+        question: { from: "screen", screenName, draftName: unsaved.doc.name },
+        onUseScreen: () => send("use"),
+        onDiscard: () => send("discard"),
+      });
+  };
+
   // Keep StudioAgentBridge state in sync with active React state
   useEffect(() => {
     studioAgentBridge.updateState({
@@ -1195,23 +1214,7 @@ function SigmaRailAppContent() {
             setScreenEdited(Boolean(query));
           }}
           onAsOfChange={(date) => setAsOf(date ?? defaultAsOf ?? "")}
-          onSendToStrategy={(query, name) => {
-            // The screen's query goes unchanged into the draft's Universe (ADR 0113 rule 3, #1015).
-            const screenName = name || "Screen";
-            const send = (draft?: ScreenHandoff["draft"]) => {
-              setScreenHandoff({ id: Date.now(), query, name: screenName, draft });
-              handleTabChange("compose");
-            };
-            // Asked here, before the page changes, so keeping the draft stays on the screen (#1359).
-            const unsaved = readDraft(null);
-            if (!unsaved) send();
-            else
-              askAboutDraft({
-                question: { from: "screen", screenName, draftName: unsaved.doc.name },
-                onUseScreen: () => send("use"),
-                onDiscard: () => send("discard"),
-              });
-          }}
+          onSendToStrategy={sendToStrategy}
         />
       ) : activeTab === "charts" ? (
         <StockPage
@@ -1250,6 +1253,7 @@ function SigmaRailAppContent() {
           routeStrategyIrId={routeStrategyIrId}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={() => setScreenHandoff(null)}
+          onStartFromScreen={sendToStrategy}
         />
       )}
       </Suspense>

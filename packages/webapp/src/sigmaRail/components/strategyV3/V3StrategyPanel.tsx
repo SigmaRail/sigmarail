@@ -63,6 +63,7 @@ import {
   type V3MergeConflict,
   type V3Resolution,
 } from "./v3Merge";
+import { draftFromScreen } from "./startingRule";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type KeptDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
@@ -123,8 +124,11 @@ export type V3StrategyPanelProps = {
   draftFrom?: string | null;
   /** Update the address bar when opening or saving a strategy; `null` starts a new draft. */
   onNavigateStrategy?: (irId: string | null, options?: { replace?: boolean }) => void;
-  /** Start a new unsaved draft from the worked example (#867). */
-  onStartFromExample?: () => void;
+  /**
+   * "New strategy": open "How do you want to begin?" (#431). It is given this page's never-saved
+   * draft when the browser couldn't store it, so the draft still waits there.
+   */
+  onNewStrategy?: (unstored: KeptDraft | null) => void;
   /** Changes with each press of the worked example's button, so a second press starts a fresh copy. */
   exampleStart?: number | null;
   /**
@@ -169,7 +173,7 @@ export function V3StrategyPanel({
   routeStrategyIrId,
   draftFrom,
   onNavigateStrategy,
-  onStartFromExample,
+  onNewStrategy,
   exampleStart,
   discardForExample,
   draftToOpen,
@@ -301,6 +305,7 @@ export function V3StrategyPanel({
 
   /** This page's never-saved edits, in case the browser couldn't store them. */
   const unsavedNewRef = useRef<V3Document | null>(null);
+  const unsavedNewAt = useRef<string | null>(null);
   /** Whether the author is looking at never-saved edits, so keeping the draft changes nothing. */
   const draftOnScreen = useRef(false);
   /**
@@ -489,6 +494,11 @@ export function V3StrategyPanel({
   }, [loaded?.ir_id]);
   const dirty = Boolean(savedDoc && base && canonical(savedDoc) !== canonical(base.doc));
   unsavedNewRef.current = isNew && dirty ? savedDoc : null;
+  // When those edits last changed: the time a draft the browser couldn't store is shown with (#431).
+  const unsavedNewText = isNew && dirty && savedDoc ? canonical(savedDoc) : null;
+  useEffect(() => {
+    unsavedNewAt.current = unsavedNewText ? new Date().toISOString() : null;
+  }, [unsavedNewText]);
   // Only descriptions of items unchanged since the check that made them (issue #513).
   const shownRuleDescriptions = useMemo(
     () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc, validating ? markUpdating : undefined),
@@ -928,10 +938,11 @@ export function V3StrategyPanel({
     setDraftOffer(null);
     setPending(null);
     setLoaded(null);
-    const fresh = blankV3Document(name);
-    setDoc(documentForEditing({ ...fresh, universe: { ...fresh.universe, query } }));
-    setBase({ doc: documentForSave(fresh), hash: null });
-    finish(`New draft from the screen “${name}”: its filters, sort and limit are the Universe query.`);
+    // The screen is the Universe, unchanged, with the starting rule that sells where it can be added (#431).
+    const start = draftFromScreen(name, query);
+    setDoc(start.doc);
+    setBase({ doc: documentForSave(blankV3Document(name)), hash: null });
+    finish([`New draft from the screen “${name}”: its filters, sort and limit are the Universe query.`, ...start.notices].join(" "));
   }, [
     pendingScreen,
     base,
@@ -1000,11 +1011,19 @@ export function V3StrategyPanel({
       // while the new one's load (#871).
       setEditorSession((n) => n + 1);
     });
-  const startFromExample = () =>
-    startOver("example", (discarded) => {
-      discardAnswer.current = discarded && canonical(discarded.doc);
-      onStartFromExample?.();
-    });
+  /** Nothing is replaced by asking how to begin, so nothing is asked here; the draft waits on that page. */
+  const newStrategy = () => {
+    if (!onNewStrategy) {
+      startNew();
+      return;
+    }
+    flushDraftWrite();
+    discardAnswer.current = null;
+    opensWith.current = null;
+    const draft = neverSavedDraft();
+    // A draft the browser couldn't store goes along, with the time this page last saw it change.
+    onNewStrategy(draft && draft.savedAt === null ? { ...draft, savedAt: unsavedNewAt.current } : null);
+  };
 
   // Whether the problems shown were found in the document now open (#852).
   const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
@@ -1099,14 +1118,9 @@ export function V3StrategyPanel({
             name and status into a thin column. */}
         {/* Starting another strategy and the library are always in view, not only in a menu (#867). */}
         <div className="flex flex-wrap items-center gap-1.5" data-testid="strategy-start-actions">
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={startNew}>
-            New blank strategy
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={newStrategy}>
+            New strategy
           </Button>
-          {onStartFromExample ? (
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={startFromExample}>
-              Start from the worked example
-            </Button>
-          ) : null}
           <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setLibraryOpen(true)}>
             Strategy library
           </Button>
