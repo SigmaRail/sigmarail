@@ -35,7 +35,7 @@ import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { useUnsavedDraftQuestion, type DraftAnswer } from "./strategyV3/useUnsavedDraftQuestion";
-import { clearDraft, readDraft, type KeptDraft } from "./strategyV3/v3Draft";
+import { clearDraft, neverSavedDraftInHand, type KeptDraft } from "./strategyV3/v3Draft";
 import type { V3Query } from "./strategyV3/v3Document";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -1749,6 +1749,14 @@ export function BacktestView({
    * again or the person agrees to discard it. Leaving for Screens or Monitor still loses it (#1399).
    */
   const [heldDraft, setHeldDraft] = useState<KeptDraft | null>(null);
+  // Read as the page is drawn: another tab, or an answer just given, may have changed what is stored.
+  /** The never-saved draft in hand, chosen in one place: the held one unless this tab has stored since. */
+  const draftInHand = neverSavedDraftInHand(heldDraft);
+  // This tab stored a newer draft: the held one is out of date and is dropped.
+  const heldIsOld = Boolean(heldDraft) && draftInHand !== heldDraft;
+  useEffect(() => {
+    if (heldIsOld) setHeldDraft(null);
+  }, [heldIsOld]);
   /** The held draft has waited with the editor gone: until then the editor that handed it over is still open. */
   const heldWaited = useRef(false);
   if (!heldDraft) heldWaited.current = false;
@@ -1761,7 +1769,7 @@ export function BacktestView({
   // Back at the new draft's address (the browser's Back or Forward, or the Strategies tab): the editor
   // opens the held draft as it was. Set as the page is drawn, because the editor reads it as it mounts.
   const backToHeldDraft =
-    heldWaited.current && activeTab === "compose" && newDraft === "blank" && !routeStrategyIrId && !screenHandoff;
+    heldWaited.current && !heldIsOld && activeTab === "compose" && newDraft === "blank" && !routeStrategyIrId && !screenHandoff;
   if (backToHeldDraft && !draftToOpen.current) draftToOpen.current = heldDraft;
   useEffect(() => {
     // The editor has it now, and hands it back when it next leaves the page.
@@ -1774,10 +1782,7 @@ export function BacktestView({
     if (unstored) setHeldDraft(unstored);
     navigate(choosePath());
   };
-  // Read as the page is drawn: another tab, or an answer just given, may have changed it.
-  /** The never-saved draft in hand: the stored one, else the one the browser couldn't store. */
-  const draftInHand = () => readDraft(null) ?? heldDraft;
-  const waitingDraft = showLanding ? draftInHand() : null;
+  const waitingDraft = showLanding ? draftInHand : null;
   /** Opens `kept` as the new draft at `?new=blank`, in place of any that waited. */
   const openAsDraft = (kept: KeptDraft) => {
     setHeldDraft(null);
@@ -1786,12 +1791,12 @@ export function BacktestView({
   };
   /** Runs `then` at once, or when the person agrees to discard the waiting draft (#1359); keeping it changes nothing. */
   const beforeReplacingDraft = (from: "copy" | "blank", then: () => void) =>
-    beforeReplacing(draftInHand(), { from }, () => then());
+    beforeReplacing(draftInHand, { from }, () => then());
   /** A screen chosen on the page: asked about the same draft in hand, and sent on with the answer. */
   const startFromScreen = (query: V3Query, name: string) =>
-    beforeReplacing(draftInHand(), { from: "screen", screenName: name || "Screen" }, (answer) => {
+    beforeReplacing(draftInHand, { from: "screen", screenName: name || "Screen" }, (answer) => {
       // "Use the screen in this draft" for a draft the browser couldn't store: the editor opens it, then takes the screen.
-      if (answer === "use" && heldDraft && !readDraft(null)) draftToOpen.current = heldDraft;
+      if (answer === "use" && heldDraft && draftInHand === heldDraft) draftToOpen.current = heldDraft;
       setHeldDraft(null);
       onStartFromScreen?.(query, name, answer);
     });

@@ -332,15 +332,17 @@ export function V3StrategyPanel({
     left.current = false;
     return () => {
       left.current = true;
-      const draft = neverSavedDraft();
-      if (!draft || draft.savedAt !== null) return;
-      const unstored = { ...draft, savedAt: unsavedNewAt.current };
+      // Unstored also when what is stored is another tab's draft, not these edits.
+      const mine = unsavedNewRef.current;
+      const stored = readDraft(null);
+      if (!mine || (stored && canonical(stored.doc) === canonical(mine))) return;
+      const unstored = { doc: mine, savedAt: unsavedNewAt.current };
       // Only once the editor is really gone: in development React runs this once with it still there.
       queueMicrotask(() => {
         if (left.current) leaveWithUnstored.current?.(unstored);
       });
     };
-  }, [neverSavedDraft]);
+  }, []);
 
   // Opening another saved strategy starts with every expression collapsed again (issue #152);
   // saving a new strategy, which gives it an id, keeps what the author has open.

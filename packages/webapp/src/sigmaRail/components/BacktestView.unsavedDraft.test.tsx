@@ -641,6 +641,68 @@ describe("the draft open on the page (#1359, #431)", () => {
     }
   });
 
+  describe("an older stored draft and a newer one the browser couldn't store", () => {
+    let full: jest.SpyInstance | null = null;
+    const storageFails = () => {
+      full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+    };
+    const storageWorks = () => {
+      full?.mockRestore();
+      full = null;
+    };
+    afterEach(storageWorks);
+    const rename = async (name: string) => {
+      fireEvent.change(await nameField(), { target: { value: name } });
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+    };
+
+    it("the card and Continue have the newer one", async () => {
+      await typed("First");
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+      expect(readDraft(null)?.doc.name).toBe("First");
+      storageFails();
+      await rename("Second");
+      expect(readDraft(null)?.doc.name).toBe("First");
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Second" was last changed at');
+      await press("Continue");
+      await waitFor(async () => expect((await nameField()).value).toBe("Second"));
+    });
+
+    it("once storing works again and a newer draft is stored, that one is offered", async () => {
+      storageFails();
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      go(SAVED);
+      await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
+      storageWorks();
+      // This tab stores a newer never-saved draft while the first is still held.
+      writeDraft(null, { doc: { ...EXAMPLE, name: "Stored later" }, base: null, baseHash: null, savedAt: new Date(Date.now() + 60_000).toISOString() } as never);
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Stored later" was last changed at');
+      await press("Continue");
+      await waitFor(async () => expect((await nameField()).value).toBe("Stored later"));
+    });
+
+    it("another tab stores a draft while this one's isn't stored: Runs and back opens this tab's", async () => {
+      storageFails();
+      await typed("Mine");
+      storageWorks();
+      store("Theirs");
+      storageFails();
+      go("/en/backtests");
+      await waitFor(() => expect(address()).toBe("/en/backtests"));
+      goBack();
+      await waitFor(() => expect(address()).toBe(BLANK));
+      await waitFor(async () => expect((await nameField()).value).toBe("Mine"));
+    });
+  });
+
   it("Back to the example with a draft the browser couldn't store: Keep still has it", async () => {
     const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError");
