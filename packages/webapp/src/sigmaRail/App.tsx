@@ -38,7 +38,7 @@ import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { isScreenQuery } from "./components/strategyV3/screenDocument";
-import { useUnsavedDraftQuestion } from "./components/strategyV3/useUnsavedDraftQuestion";
+import { useUnsavedDraftQuestion, type DraftAnswer } from "./components/strategyV3/useUnsavedDraftQuestion";
 import { readDraft } from "./components/strategyV3/v3Draft";
 import type { V3Query } from "./components/strategyV3/v3Document";
 import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
@@ -336,7 +336,7 @@ function SigmaRailAppContent() {
     null,
   );
   const [screenHandoff, setScreenHandoff] = useState<ScreenHandoff | null>(null);
-  const { askAboutDraft, draftQuestion } = useUnsavedDraftQuestion();
+  const { beforeReplacing, draftQuestion } = useUnsavedDraftQuestion();
   // A screen sent to Strategies is for that visit only: leaving Strategies drops it (#429).
   const previousTab = useRef<WorkbenchTab | null>(null);
   useEffect(() => {
@@ -984,8 +984,12 @@ function SigmaRailAppContent() {
     navigate(withLocalePath(generateLocalePath, TAB_PATHS[next]));
   };
 
-  /** A screen becomes the Universe of a strategy draft: from Screens, or chosen on "How do you want to begin?" (#431). */
-  const sendToStrategy = (query: V3Query, name: string) => {
+  /**
+   * A screen becomes the Universe of a strategy draft: from Screens, or chosen on "How do you want
+   * to begin?" (#431). That page knows a draft the browser couldn't store, so it asks and gives
+   * the answer as `answered`; nothing asks twice.
+   */
+  const sendToStrategy = (query: V3Query, name: string, answered?: DraftAnswer) => {
     // The screen's query goes unchanged into the draft's Universe (ADR 0113 rule 3, #1015).
     const screenName = name || "Screen";
     const send = (draft?: ScreenHandoff["draft"]) => {
@@ -993,14 +997,9 @@ function SigmaRailAppContent() {
       handleTabChange("compose");
     };
     // Asked here, before the page changes, so keeping the draft stays on the screen (#1359).
-    const unsaved = readDraft(null);
-    if (!unsaved) send();
-    else
-      askAboutDraft({
-        question: { from: "screen", screenName, draftName: unsaved.doc.name },
-        onUseScreen: () => send("use"),
-        onDiscard: () => send("discard"),
-      });
+    const go = (answer: DraftAnswer) => send(answer === "none" ? undefined : answer);
+    if (answered) go(answered);
+    else beforeReplacing(readDraft(null), { from: "screen", screenName }, go);
   };
 
   // Keep StudioAgentBridge state in sync with active React state

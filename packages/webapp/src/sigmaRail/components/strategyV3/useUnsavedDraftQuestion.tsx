@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import { UnsavedDraftDialog, type UnsavedDraftQuestion } from "./UnsavedDraftDialog";
+import type { V3Document } from "./v3Document";
+
+/** What the person said about the draft in the way: "none" when there was no draft to ask about. */
+export type DraftAnswer = "none" | "discard" | "use";
+/** What would take the draft's place. */
+type Beginning = { from: "copy" | "blank" } | { from: "screen"; screenName: string };
 
 type Asked = {
   question: UnsavedDraftQuestion;
@@ -17,6 +23,12 @@ type Asked = {
  */
 export function useUnsavedDraftQuestion(): {
   askAboutDraft: (asked: Asked) => void;
+  /**
+   * The one check every way of beginning goes through (#431): `then` runs at once when no draft is
+   * in hand, or with the person's answer when they agree to discard it or, for a screen, to put the
+   * screen in it. "Keep my draft" runs nothing. `draft` is the draft in hand, stored or not.
+   */
+  beforeReplacing: (draft: { doc: V3Document } | null, by: Beginning, then: (answer: DraftAnswer) => void) => void;
   dropDraftQuestion: () => void;
   draftQuestion: ReactNode;
 } {
@@ -47,5 +59,17 @@ export function useUnsavedDraftQuestion(): {
       onUseScreen={answer(asked.onUseScreen)}
     />
   ) : null;
-  return { askAboutDraft: setAsked, dropDraftQuestion, draftQuestion };
+  const beforeReplacing = useCallback(
+    (draft: { doc: V3Document } | null, by: Beginning, then: (answer: DraftAnswer) => void) => {
+      if (!draft) then("none");
+      else
+        setAsked({
+          question: { ...by, draftName: draft.doc.name },
+          onDiscard: () => then("discard"),
+          ...(by.from === "screen" ? { onUseScreen: () => then("use") } : {}),
+        });
+    },
+    [],
+  );
+  return { askAboutDraft: setAsked, beforeReplacing, dropDraftQuestion, draftQuestion };
 }

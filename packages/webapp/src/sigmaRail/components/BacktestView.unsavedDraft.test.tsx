@@ -211,7 +211,8 @@ describe("Strategies with nothing to reopen (#431)", () => {
     await userEvent.click(await within(dialog).findByRole("radio", { name: "Leaders above 80" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Use this screen" }));
     expect(startFromScreen).toHaveBeenCalledTimes(1);
-    expect(startFromScreen).toHaveBeenCalledWith(EXAMPLE.universe.query, "Leaders above 80");
+    // No draft was in the way, and the page says so, so nothing asks a second time.
+    expect(startFromScreen).toHaveBeenCalledWith(EXAMPLE.universe.query, "Leaders above 80", "none");
 
     (fetchSavedScreens as jest.Mock).mockResolvedValue({ screens: [], unlisted: [], shared_catalog_available: true });
     cleanup();
@@ -503,6 +504,77 @@ describe("the draft open on the page (#1359, #431)", () => {
       await press("Continue");
       await waitFor(() => expect(address()).toBe(BLANK));
       expect((await nameField()).value).toBe("Not stored");
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  const chooseScreen = async () => {
+    await press("Choose a screen");
+    const dialog = await screen.findByRole("dialog", { name: "Choose a screen" });
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "Leaders above 80" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this screen" }));
+  };
+  const SCREEN_QUESTION =
+    '"Not stored" isn\'t saved. You can put the screen "Leaders above 80" in its Universe, or discard the draft and start a new one.';
+
+  it("a screen chosen over a draft the browser couldn't store asks first, and Keep leaves it waiting", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      await chooseScreen();
+      expect((await question()).textContent).toContain(SCREEN_QUESTION);
+      expect(startFromScreen).not.toHaveBeenCalled();
+      await press(KEEP);
+      await waitFor(noQuestion);
+      expect(startFromScreen).not.toHaveBeenCalled();
+      expect(address()).toBe(CHOOSE);
+      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+      // Asked again, Discard hands the screen on with the answer, so nothing asks twice.
+      await chooseScreen();
+      await question();
+      await press("Discard it and start a new one");
+      expect(startFromScreen).toHaveBeenCalledTimes(1);
+      expect(startFromScreen).toHaveBeenCalledWith(EXAMPLE.universe.query, "Leaders above 80", "discard");
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("a screen chosen over a stored draft asks on the page, and hands on the answer", async () => {
+    store("Other tab's idea");
+    const before = stored();
+    open(CHOOSE);
+    await beginPage();
+    await chooseScreen();
+    expect((await question()).textContent).toContain(
+      '"Other tab\'s idea" isn\'t saved. You can put the screen "Leaders above 80" in its Universe, or discard the draft and start a new one.',
+    );
+    expect(startFromScreen).not.toHaveBeenCalled();
+    await press("Use the screen in this draft");
+    expect(startFromScreen).toHaveBeenCalledWith(EXAMPLE.universe.query, "Leaders above 80", "use");
+    expect(stored()).toBe(before);
+  });
+
+  it("the browser's Back from how to begin opens a draft the browser couldn't store, as it was", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      goBack();
+      await waitFor(() => expect(address()).toBe(BLANK));
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+      // It is still the draft in hand: New strategy shows it waiting again.
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
     } finally {
       full.mockRestore();
     }

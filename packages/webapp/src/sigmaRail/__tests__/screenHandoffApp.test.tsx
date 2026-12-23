@@ -8,7 +8,7 @@ import { join } from "path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
 
-import { fetchTemplate } from "../api/screens";
+import { fetchSavedScreens, fetchTemplate } from "../api/screens";
 import { fetchV3Authoring, validateV3Document } from "../api/strategyV3";
 import SigmaRailApplication from "../App";
 import { writeLastStrategy } from "../lib/lastStrategy";
@@ -183,6 +183,71 @@ describe("Use in strategy with a never-saved draft stored (#1359)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use in strategy" }));
     expect((await screen.findByRole("alertdialog")).textContent).toContain('"Typed just now" isn\'t saved.');
     expect(readDraft(null)?.doc.name).toBe("Typed just now");
+  }, 20_000);
+});
+
+describe("a screen chosen on How do you want to begin? over a draft the browser couldn't store (#431)", () => {
+  const nameField = async () =>
+    (await screen.findByRole("textbox", { name: "Name of this strategy" }, { timeout: 5_000 })) as HTMLInputElement;
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  /** A new strategy typed with storage failing, then New strategy, Choose a screen, Use this screen: the question, asked once. */
+  async function asked() {
+    (fetchSavedScreens as jest.Mock).mockResolvedValue({
+      screens: [{ id: 7, name: "Leaders above 90", spec: HIGH_RS, is_system: false }],
+      unlisted: [],
+      shared_catalog_available: true,
+    });
+    window.history.replaceState(null, "", "/en/strategies?new=blank");
+    render(
+      <BrowserRouter>
+        <SigmaRailApplication />
+      </BrowserRouter>,
+    );
+    fireEvent.change(await nameField(), { target: { value: "Not stored" } });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(readDraft(null)).toBeNull();
+    press("New strategy");
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a screen" }, { timeout: 5_000 }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Leaders above 90" }));
+    press("Use this screen");
+    const dialog = await screen.findByRole("alertdialog", { name: "You have an unsaved draft" });
+    expect(dialog.textContent).toContain(
+      '"Not stored" isn\'t saved. You can put the screen "Leaders above 90" in its Universe, or discard the draft and start a new one.',
+    );
+  }
+  let full: jest.SpyInstance;
+  beforeEach(() => {
+    full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+  });
+  afterEach(() => full.mockRestore());
+
+  it("Use the screen in this draft opens that draft with the screen as its Universe", async () => {
+    await asked();
+    press("Use the screen in this draft");
+    expect((await nameField()).value).toBe("Not stored");
+    expect(
+      (await screen.findByText(/The Universe query now comes from the screen/, {}, { timeout: 5_000 })).textContent,
+    ).toContain("The Universe query now comes from the screen “Leaders above 90”. Nothing else in the draft changed.");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  }, 20_000);
+
+  it("Discard starts a new draft named after the screen", async () => {
+    await asked();
+    press("Discard it and start a new one");
+    await waitFor(async () => expect((await nameField()).value).toBe("Leaders above 90"), { timeout: 5_000 });
+    expect(screen.getByText(/New draft from the screen “Leaders above 90”/)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  }, 20_000);
+
+  it("Keep my draft leaves it waiting on the page", async () => {
+    await asked();
+    press("Keep my draft");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/en/strategies?new=choose");
+    expect(screen.getByTestId("begin-draft").textContent).toContain('"Not stored" was last changed at');
   }, 20_000);
 });
 
