@@ -176,19 +176,42 @@ def _error_path(prefix: str, loc: Sequence[Any], raw: Any) -> str:
     return path or "$"
 
 
-#: A Universe sort key whose expression is null: what Studio's "+ add sort key" writes until a
-#: field or a formula is chosen. Portfolio's own order is not covered (#434).
-_UNIVERSE_SORT_KEY_EXPR = re.compile(r"^universe\.query\.order_by\[\d+\]\.expr$")
 EMPTY_SORT_KEY_MESSAGE = "This sort key is empty. Choose a field or a formula, or remove it."
+
+
+def _blank(value: Any) -> bool:
+    """Nothing is chosen here yet: null, empty text, a list of blanks, or an expression of only blanks."""
+    if value is None or value == "":
+        return True
+    if isinstance(value, list):
+        return all(_blank(item) for item in value)
+    if not isinstance(value, dict) or not isinstance(value.get("type"), str) or value["type"] == "lit":
+        return False
+    if value["type"] == "ref":
+        return _blank(value.get("ns")) or _blank(value.get("field"))
+    return all(_blank(item) for name, item in value.items() if name != "type")
+
+
+def _empty_sort_keys(prefix: str, raw: Any) -> list[str]:
+    """The `expr` paths of the Universe sort keys with no field or formula chosen yet: what Studio's
+    "+ add sort key" writes, and each choice in it before a field is picked or anything is typed
+    (#1402 decision 5). Portfolio's own order is not covered (#434)."""
+    keys = raw.get("order_by") if prefix == "universe.query" and isinstance(raw, dict) else None
+    if not isinstance(keys, list):
+        return []
+    return [f"{prefix}.order_by[{i}].expr" for i, key in enumerate(keys) if isinstance(key, dict) and _blank(key.get("expr"))]
 
 
 def _schema_errors(exc: ValidationError, prefix: str, raw: Any, rule_id: str | None = None) -> list[Diagnostic]:
     out, seen = [], set()
+    empty = _empty_sort_keys(prefix, raw)
     for err in exc.errors(include_url=False):
         path = _error_path(prefix, err["loc"], raw)
         message = err["msg"].removeprefix("Value error, ")
-        if err["input"] is None and _UNIVERSE_SORT_KEY_EXPR.match(path):
-            message = EMPTY_SORT_KEY_MESSAGE
+        # An empty sort key is said once, at the key, in place of each schema message beneath it.
+        key = next((at for at in empty if path == at or path.startswith((at + ".", at + "["))), None)
+        if key:
+            path, message = key, EMPTY_SORT_KEY_MESSAGE
         if (path, message) in seen:
             continue
         seen.add((path, message))

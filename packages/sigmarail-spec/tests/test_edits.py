@@ -208,14 +208,60 @@ def test_an_empty_universe_sort_key_is_named_in_plain_words():
     ]
 
 
-def test_only_a_null_universe_sort_key_gets_the_empty_key_message():
-    """A key with no `expr` at all, or one that isn't an expression, keeps the schema's own message."""
+REF = {"type": "ref", "ns": "row", "field": "ticker"}
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        pytest.param("missing", id="no expr at all"),
+        pytest.param({"type": "ref", "ns": None, "field": None}, id="A field, none picked"),
+        pytest.param({"type": "ref", "ns": "row", "field": None}, id="a namespace, no field"),
+        pytest.param({"type": "ref", "ns": "row", "field": ""}, id="an empty field name"),
+        pytest.param({"type": "add", "left": None, "right": None}, id="a formula, nothing typed"),
+        pytest.param({"type": "max", "args": [None, None]}, id="a formula over a list, nothing typed"),
+        pytest.param({"type": "add", "left": {"type": "ref", "ns": None, "field": None}, "right": None}, id="a formula of unpicked fields"),
+        pytest.param({"type": "rank", "of": None, "direction": None, "within": None}, id="a rank, nothing chosen"),
+    ],
+)
+def test_a_sort_key_with_nothing_chosen_yet_is_said_once_as_empty(expr):
+    """What each choice in Studio's sort key writes before a field is picked or anything is typed:
+    one message at the key, not the schema's messages beneath it."""
     doc = example("etf-momentum-rotation")
-    doc["universe"]["query"]["order_by"] = [{"direction": "desc"}, {"expr": {}, "direction": "desc"}]
+    key = {"direction": "desc"} if expr == "missing" else {"expr": expr, "direction": "desc"}
+    doc["universe"]["query"]["order_by"] = [{"expr": REF, "direction": "asc"}, key]
+    assert [(d.code, d.path, d.message) for d in diagnose(doc)] == [("schema", "universe.query.order_by[1].expr", EMPTY_SORT_KEY)]
+
+
+def test_a_half_written_sort_key_keeps_its_own_problems():
+    """A formula the author has begun, and a value that isn't an expression, are not empty keys."""
+    doc = example("etf-momentum-rotation")
+    doc["universe"]["query"]["order_by"] = [
+        {"expr": {"type": "add", "left": REF, "right": None}, "direction": "desc"},
+        {"expr": {}, "direction": "desc"},
+    ]
     assert [(d.code, d.path, d.message) for d in diagnose(doc)] == [
-        ("schema", "universe.query.order_by[0].expr", "Field required"),
+        ("schema", "universe.query.order_by[0].expr.right", "Input should be a valid dictionary or object to extract fields from"),
         ("schema", "universe.query.order_by[1].expr", "Unable to extract tag using discriminator 'type'"),
     ]
+
+
+def test_an_empty_sort_key_hides_no_other_problem_of_the_key_or_the_query():
+    doc = example("etf-momentum-rotation")
+    doc["universe"]["query"]["order_by"] = [{"expr": {"type": "ref", "ns": None, "field": None}, "direction": "sideways"}]
+    doc["universe"]["query"]["limit"] = "ten"
+    found = [(d.path, d.message) for d in diagnose(doc)]
+    assert ("universe.query.order_by[0].expr", EMPTY_SORT_KEY) in found
+    assert [path for path, _ in found] == ["universe.query.order_by[0].expr", "universe.query.order_by[0].direction", "universe.query.limit"]
+
+
+def test_an_empty_portfolio_sort_key_keeps_its_own_message():
+    """Only the Universe query's sort keys are covered (#434 holds Portfolio's own order)."""
+    doc = leaders()
+    doc["portfolio"]["allocation"]["order_by"] = [{"expr": None, "direction": "desc"}]
+    found = diagnose(doc)
+    assert [(d.code, d.path) for d in found] == [("invalid_expression", "portfolio.allocation.order_by[0].expr")]
+    assert found[0].message.startswith("1 validation error for tagged-union")
 
 
 def test_schema_errors_carry_rule_id_paths():
