@@ -69,6 +69,8 @@ OLD_ROWS_CHANGED = "old_rows_changed"
 NEW_ROWS_MISSING = "new_rows_missing"
 NEW_ROWS_DIFFER = "new_rows_differ"
 OLD_ROWS_HELD = "old_rows_held"
+# No run finishes these by itself, and rows can still be under both symbols.
+UNFINISHED = frozenset({STARTED_UNFINISHED, OLD_ROWS_CHANGED, NEW_ROWS_MISSING, NEW_ROWS_DIFFER, OLD_ROWS_HELD})
 
 EPOCH = date(1970, 1, 1)
 # A company's rows can still arrive under its old symbol for about a quarter after it left.
@@ -248,7 +250,8 @@ def approval_gap(
     """
     then = approved or Approved({}, {}, {}, ())
     begun = set(started)
-    untouched = not moving and not begun and set(tables) == set(then.moved)
+    # The approved dates cover every table the list has rows in, so all of those must still be to do.
+    untouched = not moving and not begun and (then.moved.keys() | then.superseded.keys()) <= set(tables)
     parts = []
     for table in tables:
         now = result.moved.get(table, 0), result.superseded.get(table, 0)
@@ -451,6 +454,34 @@ INNER JOIN exits AS leavers ON leavers.s = w.o
 WHERE NOT has(symbols, o){only}"""
 
 
+# What the counts need of each rename (``candidates_sql``), and its type as a parameter.
+FACTS = {
+    "o": "String", "n": "String", "d": "Date", "since": "Date", "first": "Date", "recorded": "Date",
+    "left_on": "Date", "quiet_to": "Date", "explained_from": "Date", "problem": "String", "symbols": "Array(String)",
+}
+
+
+def facts_sql() -> str:
+    """The facts of a batch's renames, as rows from the parameters ``facts_params`` gives.
+
+    ClickHouse works them out once for the batch. Inside a statement it would do so again
+    for each use: four times in each table's counts.
+    """
+    arrays = ", ".join(f"{{fact_{name}:Array({kind})}}" for name, kind in FACTS.items())
+    names = ", ".join(f"x.{i} AS {name}" for i, name in enumerate(FACTS, 1))
+    return f"SELECT {names} FROM (SELECT arrayJoin(arrayZip({arrays})) AS x)"
+
+
+def facts_params(rows: Sequence[Sequence[Any]]) -> Dict[str, Any]:
+    """``rows`` of a batch's facts, in the order of ``FACTS``, as the parameters of ``facts_sql``."""
+    def value(name: str, stored: Any) -> Any:
+        if FACTS[name] == "Date":
+            return _as_date(stored).isoformat()
+        return [str(s) for s in stored] if name == "symbols" else str(stored)
+
+    return {f"fact_{name}": [value(name, row[i]) for row in rows] for i, name in enumerate(FACTS)}
+
+
 def evidence_sql(batch: bool = False) -> str:
     """Per rename, the ``sf1`` periods both symbols hold and how many carry the same values.
 
@@ -458,13 +489,14 @@ def evidence_sql(batch: bool = False) -> str:
     with the same revenue, assets and net income. Unknown equals unknown, but a
     filing with none of the three known shows nothing, and 0 is how the table
     stores an unknown: a period with only such filings on both sides is not counted.
+    ``batch`` takes the renames from the parameters of ``facts_sql``.
     """
     period = "toString(dimension), toString(calendardate), toString(reportperiod)"
     values = (
         "groupUniqArrayIf((ifNull(toString(revenue), '-'), ifNull(toString(assets), '-'), "
         "ifNull(toString(netinc), '-')), ifNull(revenue, 0) != 0 OR ifNull(assets, 0) != 0 OR ifNull(netinc, 0) != 0)"
     )
-    found = f"SELECT o, n, d, since, symbols FROM ({candidates_sql(batch, 'sf1')})"
+    found = f"SELECT o, n, d, since, symbols FROM ({facts_sql() if batch else candidates_sql(stored_in='sf1')})"
     later = f"SELECT o, n, d, arrayJoin(symbols) AS s FROM ({found})"
     return f"""
 SELECT a.o, a.n, a.d, countIf(notEmpty(a.v) OR notEmpty(b.v)) AS shared, countIf(hasAny(a.v, b.v)) AS agreed
@@ -491,11 +523,12 @@ def counts_sql(table: CoveredTable, batch: bool = False) -> str:
 
     A key is unexplained when it is dated before the company started and after the
     earlier holder's rows end, when it could be either's, or when it is dated after
-    the company left and before any other holder started.
+    the company left and before any other holder started. ``batch`` takes the renames
+    from the parameters of ``facts_sql``.
     """
     key = ", ".join(f"t.{c}" for c in table.key)
     names = ", ".join(table.key)
-    found = candidates_sql(batch, table.name)
+    found = facts_sql() if batch else candidates_sql(stored_in=table.name)
     return f"""
 SELECT a.o, a.n, a.d, countIf(a.own AND b.held = 0) AS moved, countIf(a.own AND b.held = 1) AS superseded,
        countIf(a.unexplained) AS unexplained, minIf(a.day, a.own) AS first_day, maxIf(a.day, a.own) AS last_day,
@@ -927,7 +960,10 @@ class FundamentalsRenamer:
         batch = len(items) <= RENAMES_PER_BATCH
         params = {"today": self.today.isoformat()}
         if batch:
-            params.update({k: v for k, v in rename_params(items).items() if k != "f"})
+            named = {k: v for k, v in rename_params(items).items() if k != "f"}
+            params = facts_params(self._query(
+                f"SELECT {', '.join(FACTS)} FROM ({candidates_sql(batch=True)})", {**params, **named},
+            ))
         accepted = self.logged()
         evidence = {
             (_as_date(d), str(o), str(n)): (int(shared), int(agreed))
@@ -1259,7 +1295,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         help=(
             "Write: back up, move, log and remove, holding the daily update's lock (as sigmarail-price-renames "
             "does), after downloading the renamed companies' latest data. Needs --approved. The first apply that "
-            "leaves nothing for a new approval also lets the daily load apply later renames"
+            "leaves nothing for a new approval and nothing unfinished also lets the daily load apply later renames"
         ),
     )
     parser.add_argument(
@@ -1313,14 +1349,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         renamer = FundamentalsRenamer(client, apply=args.apply)
         results = renamer.run(tickers=tickers or None, approved=approved)
         left = sum(bool(r.left) for r in results)
-        # The record lets the daily load move whatever passes its checks, so it waits for renames nobody approved.
-        if args.apply and not tickers and not left:
+        unfinished = len({_key(r.rename) for r in results if r.check in UNFINISHED})
+        # The record lets the daily load move whatever passes its checks, so it waits for renames nobody
+        # approved and for the ones a person has to finish or undo.
+        if args.apply and not tickers and not left and not unfinished:
             renamer.record_run(results)
         print(report(results, applied=args.apply, limit=args.limit), flush=True)
         if args.apply and left:
             print(
                 f"Renames left: {left}. This run is not recorded as complete. To move them, write a new list "
                 "with --report, have it approved, and run again with it.", flush=True,
+            )
+        if args.apply and unfinished:
+            print(
+                f"Renames not finished: {unfinished}. This run is not recorded as complete until a person has "
+                "finished or undone them. The report above gives each reason.", flush=True,
             )
         if args.report:
             args.report.write_text("".join(json.dumps(r.summary()) + "\n" for r in results), encoding="utf-8")

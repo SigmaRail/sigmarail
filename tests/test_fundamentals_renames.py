@@ -1,20 +1,23 @@
 """Renames applied to stored fundamentals (ADR 0132, rules 1 to 5), on synthetic data.
 
-The database tests run the renamer itself. ``_LocalClient`` gives it a database kept in a
-temporary folder by the ``clickhouse`` binary; one test repeats the whole run on the CI server.
+The database tests run the renamer itself, each on a database of its own on one private server that the
+``clickhouse`` binary runs for this module; one test repeats the whole run on the CI server.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
 import time
+import uuid
+from collections import Counter
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
+import sigmarail.ch_deletes as ch_deletes
 import sigmarail.fundamentals_renames as fr
 import sigmarail.load as load
 from sigmarail.fundamentals_renames import (
@@ -45,6 +48,7 @@ from sigmarail.fundamentals_renames import (
     waves,
 )
 from sigmarail.price_renames import Rename
+from tests.support.clickhouse_server import own_database, private_server
 from tests.support.fundamentals_local import needs_local
 from tests.support.ticker_gate import raw_table_ddl
 
@@ -223,46 +227,35 @@ def test_a_run_that_leaves_a_rename_for_approval_is_not_recorded(monkeypatch, tm
     assert "C -> D: not on the approved list" in out and "not recorded as complete" in out
 
 
+@pytest.mark.parametrize("check", [
+    STARTED_UNFINISHED, OLD_ROWS_CHANGED, NEW_ROWS_MISSING, fr.NEW_ROWS_DIFFER, fr.OLD_ROWS_HELD])
+def test_a_run_with_an_unfinished_rename_is_not_recorded(monkeypatch, tmp_path, capsys, check):
+    rows = {"moved": {"daily": 1}} if check == STARTED_UNFINISHED else {"superseded": {"daily": 1}}
+    open_one = FundamentalsResult(_rename("2020-01-02", "C", "D"), REFUSED, check, **rows)
+    done = _main(monkeypatch, tmp_path, _apply_ab(tmp_path), backfilled=False, lock=MagicMock(), results=[open_one])
+    assert done == (0, ["fetched", (True, None, [_key(AB)])])
+    out = capsys.readouterr().out
+    assert "Renames not finished: 1. This run is not recorded as complete" in out and "Renames left" not in out
+
+
 # --- the renamer on a real database ---------------------------------------------------------------
 
 
-class _LocalClient:
-    """The client calls the renamer makes, each one ``clickhouse local`` on the same folder."""
+class _Client:
+    """The test database's client, keeping a list of the writes sent through it."""
 
-    def __init__(self, folder):
-        self.folder = folder
+    def __init__(self, client):
+        self.client = client
+        self.query = client.query
         self.writes = []
 
-    def _run(self, sql, parameters=None):
-        def literal(value):
-            if isinstance(value, (list, tuple)):
-                return "[" + ",".join(f"'{v}'" for v in value) + "]"
-            return str(value)
-
-        out = subprocess.run(
-            ["clickhouse", "local", "--path", str(self.folder), "--output-format", "JSONCompactEachRow",
-             *(f"--param_{k}={literal(v)}" for k, v in (parameters or {}).items()), "--query", sql],
-            capture_output=True, text=True, timeout=120, check=False,
-        )
-        assert out.returncode == 0, f"{out.stderr[-3000:]}\n{sql}"
-        return [json.loads(line) for line in out.stdout.splitlines()]
-
-    def query(self, sql, parameters=None, settings=None):
-        return SimpleNamespace(result_rows=self._run(sql, parameters))
-
     def command(self, sql, parameters=None, settings=None):
-        # Each call is its own process, so a DELETE runs to its end here instead of being polled.
         self.writes.append(sql)
-        self._run(sql, parameters)
+        return self.client.command(sql, parameters=parameters, settings=settings)
 
     def insert(self, table, rows, column_names):
         self.writes.append(f"INSERT INTO {table}")
-
-        def literal(v):
-            return str(v) if isinstance(v, (int, float)) else "'" + str(v).replace("\\", "\\\\").replace("'", "\\'") + "'"
-
-        values = ", ".join("(" + ", ".join(map(literal, row)) + ")" for row in rows)
-        self._run(f"INSERT INTO {table} ({', '.join(column_names)}) VALUES {values}")
+        self.client.insert(table, rows, column_names=column_names)
 
 
 STORED = "2024-01-05 06:07:08"
@@ -324,9 +317,18 @@ class _World:
 DATES = {"date", "calendardate", "reportperiod"}
 
 
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    with private_server(tmp_path_factory.mktemp("clickhouse")) as port:
+        yield port
+
+
 @pytest.fixture
-def world(tmp_path):
-    return _World(_LocalClient(tmp_path / "db"))
+def world(server, monkeypatch):
+    """A new, empty database for each test on the module's server."""
+    monkeypatch.setattr(ch_deletes, "DELETE_POLL_SECONDS", 0.02)  # five seconds suits a real table, not one row
+    with own_database(server, f"t_{uuid.uuid4().hex}") as client:
+        yield _World(_Client(client))
 
 
 @needs_local
@@ -444,6 +446,40 @@ def _check_a_rename_moves_once(world):
 @needs_local
 def test_a_rename_moves_once_and_leaves_the_next_holders_rows(world):
     _check_a_rename_moves_once(world)
+
+
+@needs_local
+def test_a_batch_and_the_whole_plan_give_the_same_verdicts_and_counts(world, monkeypatch):
+    """A batch is counted from its renames' facts; the whole plan works them out inside each statement."""
+    _renamed_company(world)
+    world.renames(("2015-01-02", "A", "B"), ("2019-06-03", "B", "C"),  # a chain
+                  ("2012-03-01", "S", "S1"), ("2019-06-03", "S", "T"),  # a symbol given up twice
+                  ("2018-02-01", "U", "U1"), ("2018-02-01", "V", "V1"), ("2018-02-01", "W", "W1"))
+    for ticker, company, first in (("C", "1", "2005-01-03"), ("S1", "2", "2005-01-03"), ("T", "3", "2015-01-02"),
+                                   ("U1", "4", "2010-01-04"), ("V1", "5", "2005-01-03")):
+        world.listed(ticker, company, first)
+    for ticker in ("A", "B", "C", "S", "S1", "U", "U1", "W", "W1"):
+        world.filing(ticker, "2010-12-31", "2011-02-15")
+    for ticker in ("S", "T"):
+        world.filing(ticker, "2015-12-31", "2016-02-15")
+    world.filing("V", "2010-12-31", "2011-02-15", revenue=1.0)
+    world.filing("V1", "2010-12-31", "2011-02-15", revenue=2.0)
+    for ticker, day in (("A", "2010-01-04"), ("B", "2018-01-02"), ("S", "2010-01-04"), ("S", "2016-01-04"),
+                        ("U", "2009-06-01"), ("U", "2018-09-03"), ("W", "2017-01-03")):
+        world.cap(ticker, day)
+
+    batch = world.results(tables=COVERED_TABLES)
+    monkeypatch.setattr(fr, "RENAMES_PER_BATCH", 0)
+    whole = world.results(tables=COVERED_TABLES)
+
+    def told(results):
+        return [replace(r, moved=+Counter(r.moved), superseded=+Counter(r.superseded)) for r in results]
+
+    assert told(batch) == told(whole)
+    assert {(r.rename.old, r.rename.new): r.check for r in batch} == {
+        ("OLD", "NEW"): "", ("A", "B"): "", ("B", "C"): "", ("S", "S1"): "", ("S", "T"): "",
+        ("U", "U1"): OLD_ROWS_UNEXPLAINED, ("V", "V1"): VALUES_DISAGREE, ("W", "W1"): COMPANY_NOT_LISTED}
+    assert {r.rename.old: r.in_start_margin for r in batch}["U"] == 1
 
 
 @needs_local
@@ -692,17 +728,22 @@ def test_a_next_holders_row_equal_to_a_backup_is_kept(world):
     assert world.rows("SELECT count() FROM sf1 FINAL WHERE ticker = 'OLD'") == [("1",)]
 
 
-@needs_local
-def test_a_stopped_first_hand_run_does_not_let_the_daily_load_apply(world, monkeypatch, tmp_path):
-    _renamed_company(world)
-    # The list from before the first run also finishes it: the rows a stopped run moved are still the approved ones.
-    apply = ["--apply", "--approved", str(_approved_file(tmp_path, *world.results(tables=COVERED_TABLES)))]
+def _command_on(world, monkeypatch, folder):
+    """Point the command at this database, without downloads, and return an apply of the list written now."""
     monkeypatch.setattr(load, "DataLoader", MagicMock())
     monkeypatch.setattr(load, "fetch_for_fundamentals_renames", MagicMock())
     monkeypatch.setattr("sigmarail.database.get_client", lambda: world.client)
     monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
-    monkeypatch.setattr(fr, "daily_update_lock_path", lambda: tmp_path / "lock")
+    monkeypatch.setattr(fr, "daily_update_lock_path", lambda: folder / "lock")
     monkeypatch.setattr(fr, "hold_daily_update_lock", lambda path: MagicMock())
+    return ["--apply", "--approved", str(_approved_file(folder, *world.results(tables=COVERED_TABLES)))]
+
+
+@needs_local
+def test_a_stopped_first_hand_run_does_not_let_the_daily_load_apply(world, monkeypatch, tmp_path):
+    _renamed_company(world)
+    # The list from before the first run also finishes it: the rows a stopped run moved are still the approved ones.
+    apply = _command_on(world, monkeypatch, tmp_path)
     with monkeypatch.context() as m:
         m.setattr(FundamentalsRenamer, "_delete", MagicMock(side_effect=RuntimeError("stopped")))
         with pytest.raises(RuntimeError, match="stopped"):
@@ -712,6 +753,23 @@ def test_a_stopped_first_hand_run_does_not_let_the_daily_load_apply(world, monke
     assert fr.main(apply) == 0
     assert world.backfilled()
     assert world.rows("SELECT renames_checked, renames_applied FROM fundamentals_rename_runs") == [("1", "1")]
+
+
+@needs_local
+def test_a_first_hand_run_that_leaves_rows_under_both_symbols_is_not_recorded(world, monkeypatch, tmp_path):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"), ("2023-05-01", "SAME", "SAME2"))
+    for symbol in ("OLD", "SAME"):
+        world.cap(symbol, "2020-06-01")
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, "_missing", MagicMock(side_effect=RuntimeError("stopped")))
+        with pytest.raises(RuntimeError, match="stopped"):
+            world.run(apply=True, tables=COVERED_TABLES[1:2])
+    world.listed("OLD", "Y", "2014-01-02")
+    # A list written after that leaves OLD out, so nothing in the run waits for an approval.
+    assert fr.main(_command_on(world, monkeypatch, tmp_path)) == 0
+    assert world.daily("OLD", "NEW", "SAME", "SAME2") == [
+        ("NEW", "2020-06-01", 1.0), ("OLD", "2020-06-01", 1.0), ("SAME2", "2020-06-01", 1.0)]
+    assert not world.backfilled()
 
 
 def _agreeing(world, *renames):
@@ -755,6 +813,20 @@ def test_only_renames_with_the_approved_rows_move(world, tmp_path):
     assert world.daily("SAME", "SAME2") == [("SAME2", "2020-06-01", 1.0)]
     assert world.daily(*stay) == before
     assert world.rows("SELECT DISTINCT old_ticker FROM fundamentals_rename_log") == [("SAME",)]
+
+
+@needs_local
+def test_approved_dates_are_compared_when_only_some_tables_have_rows(world, tmp_path):
+    _agreeing(world, ("2023-05-01", "OTHER", "OTHER2"))
+    world.cap("OTHER", "2020-06-01")
+    approved = fr.read_approved(_approved_file(tmp_path, *world.results(tables=COVERED_TABLES)))
+    (entry,) = approved.values()
+    assert len(entry.moved) < len(COVERED_TABLES)
+    world.client.command("DELETE FROM daily WHERE ticker = 'OTHER'")
+    world.cap("OTHER", "2019-03-04", 42.0)
+    (result,) = world.results(apply=True, approved=approved, tables=COVERED_TABLES)
+    assert result.check == CHANGED_SINCE_APPROVAL and "other dates" in result.left
+    assert world.daily("OTHER", "OTHER2") == [("OTHER", "2019-03-04", 42.0)]
 
 
 @needs_local
