@@ -20,6 +20,7 @@ The SQL runs on a real ClickHouse: ``pytest --sigmarail-clickhouse`` starts the 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import os
 import re
 import subprocess
@@ -340,19 +341,55 @@ WITH_SHELL = {"AAA": 0.0, "SHEL": 33.3333, "BBB": 66.6667, "CCC": 100.0}
 WITHOUT_SHELL = {"AAA": 0.0, "BBB": 50.0, "CCC": 100.0}
 
 
-def _shown_at_1c234724(target):
-    path = FILES[target]
-    shown = subprocess.run(["git", "show", f"1c234724:{path.relative_to(ROOT)}"], cwd=ROOT,
+#: Each file as it was at 1c234724: its size in bytes and its SHA-256. A checkout without history
+#: (CI's) does not hold the commit, so the tests below assert against these.
+AT_1C234724 = {
+    "ary_derived_restated": (6202, "e2fbf797ddfac742b3b6ed5c7d36189ad4034d0cf42b16cd4cc9343a3388e6c0"),
+    "art_derived_restated": (4792, "3d929d699ca3ad2a7fc23a86fe593839f32dbcf777aa6f8befe2be1d2973bd5a"),
+    SCREENER: (29556, "b11512eac0738f8b94ef83beb05b84e2fcec926d56eefe4bf26ba6194c80a050"),
+    "broad_market_constituents": (3265, "dfc068ead8008f3513294b83a138be5636b480e76826671625a2d6465cb536ca"),
+    "sp500_membership_periods": (12613, "d7a24fc38e288754740caeb82ea5c80ea53f65852e4dbd74dff2836ed099e816"),
+    ESTIMATES: (18642, "fc98c81e5d270229c8137d74ce5ad64d1bb47a58e0b3b28e201d93c5de6bdf8c"),
+}
+#: The screener file's view at that commit, normalised: what the type-case test compares.
+SCREENER_VIEW_AT_1C234724 = (13290, "a369965326a7129ee2c3dddd1cfe04d6d16902396313f3234deea06c5e575cce")
+
+
+def _digest(text):
+    return len(text.encode("utf-8")), hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _now(target):
+    return FILES[target].read_text(encoding="utf-8")
+
+
+def _view(text):
+    return normalise_sql(text[text.index("CREATE VIEW"):])
+
+
+def _at_1c234724(target):
+    """The target's file in that commit, or None in a checkout that does not hold it."""
+    shown = subprocess.run(["git", "show", f"1c234724:{FILES[target].relative_to(ROOT)}"], cwd=ROOT,
                            capture_output=True, text=True)
-    if shown.returncode:
-        pytest.skip("a shallow checkout does not hold the commit")
-    return path.read_text(encoding="utf-8"), shown.stdout
+    return None if shown.returncode else shown.stdout
+
+
+def _assert_is_file_at_1c234724(target, text):
+    """``text`` is the target's file at the commit: by its digest, and by the commit where it is held."""
+    assert _digest(text) == AT_1C234724[target]
+    then = _at_1c234724(target)
+    if then is not None:  # a shallow checkout does not hold the commit; the digest above does
+        assert then == text
 
 
 def test_the_type_case_is_the_only_change_to_the_screener_views_sql_since_1c234724():
-    now, then = (normalise_sql(text[text.index("CREATE VIEW"):]) for text in _shown_at_1c234724(SCREENER))
-    assert normalise_sql(_TYPE_NOW) in now
-    assert now.replace(normalise_sql(_TYPE_NOW), _TYPE_THEN) == then
+    now = _view(_now(SCREENER))
+    assert now.count(normalise_sql(_TYPE_NOW)) == 1
+    assert _digest(now.replace(normalise_sql(_TYPE_NOW), _TYPE_THEN)) == SCREENER_VIEW_AT_1C234724
+    then = _at_1c234724(SCREENER)
+    if then is not None:  # the digests are that commit's
+        assert _digest(then) == AT_1C234724[SCREENER]
+        assert _digest(_view(then)) == SCREENER_VIEW_AT_1C234724
 
 
 def test_the_rekeys_old_screener_sql_is_the_one_at_1c234724():
@@ -364,14 +401,12 @@ def test_the_rekeys_old_screener_sql_is_the_one_at_1c234724():
 
 @pytest.mark.parametrize("target", READ_SHELL_DAYS)
 def test_the_sql_of_the_tables_that_read_shell_days_is_the_file_at_1c234724(target):
-    now, then = _shown_at_1c234724(target)
-    assert now == then
+    _assert_is_file_at_1c234724(target, _now(target))
 
 
 @pytest.mark.parametrize("target", RESTATED)
 def test_the_old_sql_is_the_file_at_1c234724(target):
-    now, then = _shown_at_1c234724(target)
-    assert _as_at_1c234724(now) == then
+    _assert_is_file_at_1c234724(target, _as_at_1c234724(_now(target)))
 
 
 def test_before_the_schema_is_loaded_the_rekey_refuses_and_names_the_rebuild_that_loads_it(staged):
@@ -409,7 +444,14 @@ def _copy_as(client, statement):
     (COPY, f"CREATE TABLE {COPY} ENGINE = MergeTree ORDER BY (`table`, kind, ticker, period_start, period_end) "
            "AS SELECT * FROM build_state FINAL",
      r"build_state_before_rekey \(MergeTree\) is not a stored table with build_state's engine"),
-], ids=["build_state itself", "a bad name", "no table", "a view", "another engine"])
+    (COPY, f"CREATE TABLE {COPY} ENGINE = ReplacingMergeTree(built_at) ORDER BY (`table`, kind, ticker, period_start) "
+           "AS SELECT * FROM build_state FINAL",
+     r"build_state_before_rekey \(ReplacingMergeTree\) is not a stored table with build_state's engine, keys"),
+    (COPY, f"CREATE TABLE {COPY} ENGINE = ReplacingMergeTree(built_at) "
+           "ORDER BY (`table`, kind, ticker, period_start, period_end) "
+           "AS SELECT * EXCEPT (fp_cols) FROM build_state FINAL",
+     r"build_state_before_rekey \(ReplacingMergeTree\) is not a stored table with build_state's engine, keys"),
+], ids=["build_state itself", "a bad name", "no table", "a view", "another engine", "other keys", "other columns"])
 def test_the_rekey_refuses_a_copy_that_could_not_put_build_state_back(staged, schema, copy, made, message):
     """A view over build_state holds every row and keeps none; another engine cannot be put back."""
     assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
@@ -471,8 +513,11 @@ def test_restoring_the_copy_brings_the_old_hashes_back_and_every_piece_reads_sta
     lines = []
     gate_rekey.rekey(_populator(staged), copy=COPY, log=lines.append)
     assert not any(cause == "code" for cause in _stale(staged).values())
-    (undo,) = [line for line in lines if line.startswith("The move is finished. To undo it")]
-    assert f"ALTER TABLE build_state REPLACE PARTITION tuple() FROM {COPY}. " in undo
+    undo = f"replace build_state's contents with the copy's: ALTER TABLE build_state REPLACE PARTITION tuple() FROM {COPY}. "
+    said = [i for i, line in enumerate(lines) if undo in line]
+    first_move = min(i for i, line in enumerate(lines) if line.startswith("  ") and " rewritten" in line)
+    assert len(said) == 2 and said[0] < first_move < said[1], "before the first move, and when the move is finished"
+    assert lines[said[1]].startswith("The move is finished. To undo it")
 
     staged.command(gate_rekey.restore_sql(COPY))
     assert _rows(staged, "SELECT * FROM build_state FINAL ORDER BY ALL") == at_copy

@@ -997,7 +997,7 @@ def test_the_rekey_refuses_when_a_later_load_of_actions_shrank_a_shell_window(db
     populator = _populator(client)
     monkeypatch.setattr("sigmarail.populate.DataPopulator", lambda: populator)
     assert gate_rekey.main(["--copy", COPY]) == 1
-    assert "Refused, nothing written: These pieces were built by a run that started before the newest part" in capsys.readouterr().err
+    assert "Refused, nothing written to build_state: These pieces were built by a run that started before the newest part" in capsys.readouterr().err
 
 
 def test_the_rekey_leaves_pieces_stale_for_another_cause_and_the_next_populate_rebuilds_only_those(db):

@@ -463,6 +463,10 @@ def rekey(populator, *, copy: str, log: Optional[Callable[[str], None]] = None) 
         fingerprints.record_shell_days(client, specs, today, settings=settings, log=log)
         kinds = lineage.table_kinds(client)
         log(f"Re-key of {len(nodes)} gate readers (ADR 0135 rule 12):")
+        undo = (f"To undo it, replace build_state's contents with the copy's: {restore_sql(copy)}. "
+                "Inserting the copy's rows back does nothing, as the moved rows are newer. After it every gated "
+                "piece is stale by its hash, and the next populate rebuilds it.")
+        log(f"The move starts. If it stops partway, run the re-key again to finish it. {undo}")
         results = []
         for node in nodes:
             was, now = old[node.target], node.code_fp
@@ -478,9 +482,7 @@ def rekey(populator, *, copy: str, log: Optional[Callable[[str], None]] = None) 
             result = TableCount(node.target, rewritten, already, left)
             log("  " + result.line())
             results.append(result)
-        log(f"The move is finished. To undo it, replace build_state's contents with the copy's: {restore_sql(copy)}. "
-            "Inserting the copy's rows back does nothing, as the moved rows are newer. After it every gated piece "
-            "is stale by its hash, and the next populate rebuilds it.")
+        log(f"The move is finished. {undo}")
         try:
             for node in nodes:
                 stale = lineage.stale_counts(client, node, lineage.source_inputs(client, node, kinds), settings)
@@ -507,7 +509,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"Not run: {error}", file=sys.stderr)
         return 75
     except RekeyRefused as error:
-        print(f"Refused, nothing written: {error}", file=sys.stderr)
+        print(f"Refused, nothing written to build_state: {error}", file=sys.stderr)
         return 1
     return 0
 
