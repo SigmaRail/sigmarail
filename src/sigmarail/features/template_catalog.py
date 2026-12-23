@@ -70,7 +70,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
         "Minervini Trend Template",
         tags=["minervini", "trend-template", "stage-2"],
         description="Price above the 50-, 150- and 200-day averages, stacked in that order, with the 200-day rising over 30 days; price within 25% of the 52-week high and at least 25% above the 52-week low; relative strength rating at least 70; average volume at least 100,000 shares.",
-        why="Primary Stage-2 gate. Most SEPA work should start here, not the 1m/5m forks.",
+        why="The full daily trend template, and the place to start. It is a different test from the weekly market stage, so a stock can pass one and not the other.",
         how="Sorted by technical rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "vcp_triad_coiling": _meta(
@@ -127,8 +127,8 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
     "weinstein_stage_2_breakout": _meta(
         "Weinstein Stage 2",
         tags=["weinstein", "stage-2"],
-        description="Stage 2A or 2B, price above the 50-day average and the 50-day above the 200-day, 200-day rising over 30 days, relative strength rating at least 70, average volume at least 200,000 shares.",
-        why="Stage-2 is the advancing phase; this is the weekly-stage companion to daily TT.",
+        description="Weekly market stage 2A or 2B, price above the 50-day average and the 50-day above the 200-day, 200-day rising over 30 days, relative strength rating at least 70, average volume at least 200,000 shares.",
+        why="Stage 2 is the advance. The stage reads completed weeks only, and the other conditions are daily.",
         how="Sorted by relative strength rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
     ),
     "leaders": _meta(
@@ -221,7 +221,7 @@ _SCREENER_META: dict[str, dict[str, Any]] = {
     "minervini_vcp_breakout": _meta(
         "Stage 2 setups, older version",
         tags=["vcp", "deprecated"],
-        description="Stage 2A or 2B, setup quality rating at least 70, relative strength rating at least 70, above the 50- and 200-day averages, average volume at least 100,000 shares. Use Volatility Contraction (VCP) Coiling or Weinstein Stage 2 instead.",
+        description="Weekly market stage 2A or 2B, setup quality rating at least 70, relative strength rating at least 70, above the 50- and 200-day averages, average volume at least 100,000 shares. Use Volatility Contraction (VCP) Coiling or Weinstein Stage 2 instead.",
         why="Consol-day / stage mix without the continuous triad.",
         how="Sorted by setup quality rating, highest first; ties by ticker, A to Z. At most 50 stocks.",
         status=_DEPRECATED,
