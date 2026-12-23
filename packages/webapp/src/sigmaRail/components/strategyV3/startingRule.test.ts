@@ -1,5 +1,14 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+
 import { blankV3Document, type V3Expr, type V3Query } from "./v3Document";
 import { draftFromScreen, isStartingSellRule, saysStartingSentence, startingSellRule, STARTING_RULE_WORDS, startsWithDollarVolume } from "./startingRule";
+
+const ROOT = join(__dirname, "../../../../../..");
+const json = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "utf-8"));
+/** The rule and the column limit the runtime's test reads too (tests/test_v3_starting_sell_rule_runtime.py). */
+const SHARED = json("tests/fixtures/starting_sell_rule.json");
+const AUTHORING = json("packages/sigmarail-spec/tests/fixtures/editing/authoring.json");
 
 const row = (field: string): V3Expr => ({ type: "ref", ns: "row", field });
 
@@ -126,6 +135,28 @@ describe("a draft begun from a screen (#431)", () => {
     const room = draftFromScreen("Wide", screen(columns(199)));
     expect(room.rule).toBe(true);
     expect(Object.keys(room.doc.universe.query!.fields)).toHaveLength(200);
+  });
+
+  it("builds exactly the rule the runtime's test runs", () => {
+    expect(startingSellRule("p1")).toEqual(SHARED.rule);
+  });
+
+  it("stops adding the column at the limit the runtime's test checks against the Spec", () => {
+    expect(SHARED.max_columns).toBe(200);
+    const columns = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i}`, row("close")]));
+    expect(draftFromScreen("Wide", screen(columns(SHARED.max_columns))).rule).toBe(false);
+    expect(draftFromScreen("Wide", screen(columns(SHARED.max_columns - 1))).rule).toBe(true);
+  });
+
+  it("calls the field RS rating, the Spec's own word for it where it describes the buying order", () => {
+    const order = AUTHORING.allocation.fields.find((field: { name: string }) => field.name === "order_by");
+    expect(order.summary).toBe("Who gets the money first when there are more candidates than room, such as RS rating, highest first.");
+    expect(AUTHORING.fields.find((field: { name: string }) => field.name === "rs_rating").title).toBe(
+      "Relative strength rating (percentile 0-100)",
+    );
+    const { note, left, ...naming } = STARTING_RULE_WORDS;
+    expect(Object.values(naming).filter((text) => !text.includes("RS rating"))).toEqual([]);
+    expect(STARTING_RULE_WORDS.order).toContain("RS rating, highest first");
   });
 
   it("gives a screen that looks back over past sessions the rule like any other", () => {
