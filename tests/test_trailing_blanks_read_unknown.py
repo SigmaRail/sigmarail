@@ -120,9 +120,14 @@ CASES: dict[str, tuple[dict[str, float | None], tuple[str, ...]]] = {
     "EPFACT": ({"epsdil": 0.0, "netinccmn": 1_000.0, "netinccmnusd": 1_000.0, "sharefactor": 10.0}, ()),
     # A share factor of 0.1 makes 100 on 100,000 shares a cent: the 0 is a blank.
     "EPFAC2": ({"epsdil": 0.0, "netinccmn": 100.0, "netinccmnusd": 100.0, "sharefactor": 0.1}, ("epsdil",)),
+    # A share factor of 0 is a blank factor, so the shares are unknown. No factor is assumed: at 1,
+    # 100 on 100,000 shares would keep the 0. A profit of 0 is no exception.
+    "EPNOFC": ({"epsdil": 0.0, "netinccmn": 100.0, "netinccmnusd": 100.0, "sharefactor": 0.0}, ("epsdil",)),
+    "EPNOF0": ({"epsdil": 0.0, "netinccmn": 0.0, "netinccmnusd": 0.0, "netmargin": 0.0, "roe": 0.0, "roa": 0.0,
+                "sharefactor": 0.0}, ("epsdil",)),
     # Every value non-zero beside every blank marker: all served as stored.
     "NOUSD": ({"revenueusd": None, "netinccmnusd": None, "ebitusd": None, "ebitdausd": None, "equityusd": None,
-               "equity": 0.0, "cor": 0.0, "shareswadil": 0.0, "shareswa": 0.0, "ncfi": 0.0, "ncff": 0.0,
+               "equity": 0.0, "cor": 0.0, "shareswadil": 0.0, "shareswa": 0.0, "sharefactor": 0.0, "ncfi": 0.0, "ncff": 0.0,
                "fcf": 5.0, "ebitda": 900_000.0}, ()),
     "CFONLY": ({"ncfo": 0.0, "ncfi": 0.0, "ncff": 0.0, "fcf": 7.0}, ("ncfo",)),
 }

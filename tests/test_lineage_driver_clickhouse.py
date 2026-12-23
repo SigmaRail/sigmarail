@@ -762,11 +762,11 @@ def _add_mapping_version(client, ticker, first):
 
 @pytest.fixture
 def mapping_version_2(chain):
-    """Removes a mapping version or row a test added, so the next test's gate is version 2's again:
+    """Removes a mapping version a test added, so the next test's gate is version 2's again:
     ``db`` does not load the mapping table again."""
     yield
     chain["client"].command(
-        "ALTER TABLE security_type_map DELETE WHERE mapping_version > 2 OR value = 'A new category' "
+        "ALTER TABLE security_type_map DELETE WHERE mapping_version > 2 "
         "SETTINGS mutations_sync = 2")
     ticker_gate.write_gate(chain["client"])
 
@@ -777,13 +777,14 @@ def test_a_run_writes_the_gate_from_its_sources_before_it_reads_it(db, mapping_v
     """Rule 12 (b): the stored rows are built, a source of the gate changes, and the next run's
     rows follow the change. A run that read the rows stored before it would leave them here."""
     client = db["client"]
-    ticker, first, _ = _restated_ticker(client)
+    ticker, first, last = _restated_ticker(client)
     built = _gate_rows(client)
     admitted = built[0]
     assert built == (admitted, admitted, 0, 0) and admitted > 1, "the baseline's stored gate is its definition"
     assert _stored(client, ticker) == [("common_stock", None, None)]
     assert _one(client, "SELECT engine FROM system.tables WHERE database = currentDatabase() "
                         "AND name = 'admitted_tickers'") == "MergeTree"
+    assert all(_rows_in(client, t, ticker, first, last + timedelta(days=1)) > 0 for t in GATED), "built with rows"
 
     leaving, after = change(client, ticker, first)
     assert leaving >= 1 or after, "the change moves the gate"
@@ -791,9 +792,16 @@ def test_a_run_writes_the_gate_from_its_sources_before_it_reads_it(db, mapping_v
     stale = _gate_rows(client)
     assert stale[:2] == (admitted, admitted - leaving) and stale[2] >= 1, "the definition moved, the stored rows did not"
 
-    _run(client)
+    recorder = _run(client)
     assert _gate_rows(client) == (admitted - leaving, admitted - leaving, 0, 0)
     assert _stored(client, ticker) == after
+    assert set(TICKER_TARGETS) <= recorder.targets(), "the change reaches every per-ticker gated table"
+    if after:
+        _assert_no_shell_rows(client, ticker, first, after[0][2], last)
+    else:
+        for table in GATED:
+            assert _rows_in(client, table, ticker, first, last + timedelta(days=1)) == 0, table
+    assert _stale(client) == {}
 
 
 def test_a_failed_gate_write_stops_the_run_before_any_transform_and_records_no_piece(db):
