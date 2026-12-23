@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { DescribedText, V3ExprViewProvider, fallbackDescription, nodeWordsOf, paramValueWords } from "./V3ExprView";
+import userEvent from "@testing-library/user-event";
+import { DescribedText, definitionsRead, V3ExprViewProvider, fallbackDescription, nodeWordsOf, paramValueWords } from "./V3ExprView";
 
 describe("rules read as sentences (#671)", () => {
   it("shows each parameter's value beside its name, which stays as written", () => {
@@ -31,6 +32,44 @@ describe("rules read as sentences (#671)", () => {
     render(<p data-testid="s"><DescribedText text="when parameter missing is true" params={{}} /></p>);
     expect(screen.getByTestId("s")).toHaveTextContent("when parameter missing is true");
     expect(screen.queryByTestId("param-inline")).toBeNull();
+  });
+
+  it("labels a definition the sentence reads, and shows its formula when asked", async () => {
+    const defs = { stop_distance: "position entry price * parameter stop_pct / 100" };
+    render(
+      <p data-testid="s">
+        <DescribedText text="when Close is below position entry price - stop_distance: sell everything" defs={defs} params={{ stop_pct: { type: "number", value: 8 } }} />
+      </p>,
+    );
+    expect(screen.getByTestId("s")).toHaveTextContent("when Close is below position entry price - definition stop_distance: sell everything");
+    const label = screen.getByRole("button", { name: "definition stop_distance" });
+    expect(label).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(label);
+    expect(label).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("s")).toHaveTextContent(
+      "when Close is below position entry price - definition stop_distance (position entry price * parameter stop_pct (8) / 100): sell everything",
+    );
+    await userEvent.click(label);
+    expect(screen.getByTestId("s")).toHaveTextContent("when Close is below position entry price - definition stop_distance: sell everything");
+  });
+
+  it("labels only whole names, and a definition with no formula served has nothing to open", () => {
+    render(<p data-testid="s"><DescribedText text="stop is above my_stop_distance and stop" defs={{ stop: "" }} /></p>);
+    expect(screen.getByTestId("s")).toHaveTextContent("definition stop is above my_stop_distance and definition stop");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("finds the definitions an expression reads, each once, with the formula served for it", () => {
+    const ref = (ns: string, field: string) => ({ type: "ref", ns, field });
+    const rule = {
+      when: { type: "lt", left: ref("row", "close"), right: { type: "sub", left: ref("pos", "entry_price"), right: ref("def", "stop_distance") } },
+      then: [{ type: "stop", price: ref("def", "stop_distance") }, { type: "exit", fraction: ref("def", "third") }],
+    };
+    expect(definitionsRead(rule, { "defs.stop_distance": "position entry price * 0.08", "portfolio.rules[id=p1].when": "x" })).toEqual({
+      stop_distance: "position entry price * 0.08",
+      third: "",
+    });
+    expect(definitionsRead({ type: "lit", value: 1 }, {})).toEqual({});
   });
 
   it("before the description arrives, a number reads as the description will: a whole number grouped (#1142)", () => {

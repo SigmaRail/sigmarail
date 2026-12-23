@@ -1,56 +1,146 @@
 import { useEffect, useState } from "react";
-import { Button } from "@sb/webapp-core/components/ui/button";
-import { Card } from "@sb/webapp-core/components/ui/card";
+import { useQuery } from "@tanstack/react-query";
+import { fetchSavedScreens } from "../../api/screens";
+import { fetchStrategyExamples, type StrategyExample } from "../../api/strategyExamples";
+import { validateV3Document } from "../../api/strategyV3";
 import { readLastStrategy } from "../../lib/lastStrategy";
+import { formatDateTime } from "../../lib/format";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
+import { ChooseScreenDialog, type ScreenChoices } from "./ChooseScreenDialog";
+import { ExampleReadView, type ExampleSentences } from "./ExampleReadView";
+import { HowToBegin, type ExamplesState } from "./HowToBegin";
+import { NameCopyDialog } from "./NameCopyDialog";
+import { isScreenQuery } from "./screenDocument";
+import type { V3Document, V3Query } from "./v3Document";
+import type { KeptDraft } from "./v3Draft";
 
 export type StrategiesLandingProps = {
   /** Open a saved strategy; `replace` when Strategies reopens the last one, so Back skips this page. */
   onOpen: (irId: string, options?: { replace?: boolean }) => void;
-  /** Start a new unsaved draft from the worked example. */
-  onStartFromExample: () => void;
-  /** Start a new blank draft. */
-  onNewBlank: () => void;
+  /** "New strategy" asked for this page: it is shown even when there is a last strategy to reopen. */
+  choosing?: boolean;
+  /** The example the address asks to read, by id. */
+  readingId?: string | null;
+  /** Read an example, or with null go back to all the ways to begin. */
+  onRead: (exampleId: string | null) => void;
+  /** The never-saved draft waiting, read as the page is drawn. */
+  draft: KeptDraft | null;
+  /** Open the waiting draft in the editor. */
+  onContinue: () => void;
+  /** Runs `then` once nothing stands in its way: at once, or when the person agrees to discard the waiting draft. */
+  beforeReplacingDraft: (from: "copy" | "blank", then: () => void) => void;
+  /** Open this document as a new, never-saved draft, in place of any that waited. */
+  onOpenCopy: (doc: V3Document) => void;
+  /** Start a new draft from a saved screen: its query and its name. */
+  onUseScreen: (query: V3Query, name: string) => void;
+  onOpenScreener: () => void;
+  /** Start a new blank draft, in place of any that waited. */
+  onStartBlank: () => void;
 };
 
 /**
- * Strategies with no strategy in the address (#715 C1): it reopens the strategy last opened in
- * this browser. With none, it offers the worked example or a blank strategy, instead of opening
- * a blank draft that starts out not runnable.
+ * Strategies with no strategy in the address (#715 C1) reopens the strategy last opened in this
+ * browser. With none, or when "New strategy" asked, it is "How do you want to begin?" (#431):
+ * the served examples (#671), a saved screen, or blank. Nothing is created until one is chosen.
  */
-export function StrategiesLanding({ onOpen, onStartFromExample, onNewBlank }: StrategiesLandingProps) {
+export function StrategiesLanding({
+  onOpen,
+  choosing = false,
+  readingId = null,
+  onRead,
+  draft,
+  onContinue,
+  beforeReplacingDraft,
+  onOpenCopy,
+  onUseScreen,
+  onOpenScreener,
+  onStartBlank,
+}: StrategiesLandingProps) {
   const [last] = useState(readLastStrategy);
+  const reopening = Boolean(last) && !choosing;
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [copying, setCopying] = useState<StrategyExample | null>(null);
+  const [screensOpen, setScreensOpen] = useState(false);
 
   useEffect(() => {
-    if (last) onOpen(last, { replace: true });
-  }, [last, onOpen]);
+    if (reopening && last) onOpen(last, { replace: true });
+  }, [reopening, last, onOpen]);
 
-  if (last) return null;
+  const examplesQuery = useQuery({ queryKey: ["strategy-examples"], queryFn: fetchStrategyExamples, enabled: !reopening, retry: false });
+  const examples: ExamplesState = examplesQuery.data
+    ? { state: "ready", examples: examplesQuery.data }
+    : examplesQuery.isError
+      ? { state: "failed", onRetry: () => void examplesQuery.refetch() }
+      : { state: "loading" };
+  const reading = (readingId && examplesQuery.data?.find((example) => example.id === readingId)) || null;
+
+  const sentencesQuery = useQuery({
+    queryKey: ["strategy-example-sentences", reading?.id],
+    queryFn: () => validateV3Document(reading!.document),
+    enabled: Boolean(reading),
+    retry: false,
+  });
+  const sentences: ExampleSentences = sentencesQuery.data
+    ? { state: "ready", described: sentencesQuery.data }
+    : sentencesQuery.isError
+      ? { state: "failed", onRetry: () => void sentencesQuery.refetch() }
+      : { state: "loading" };
+
+  // Asked for when the dialog first opens, and again each time it opens after a failure.
+  const screensQuery = useQuery({ queryKey: ["begin-saved-screens"], queryFn: fetchSavedScreens, enabled: screensOpen, retry: false });
+  const screens: ScreenChoices = screensQuery.data
+    ? {
+        state: "ready",
+        screens: screensQuery.data.screens.flatMap((screen) =>
+          !screen.is_system && isScreenQuery(screen.spec) ? [{ id: String(screen.id), name: screen.name, query: screen.spec }] : [],
+        ),
+      }
+    : screensQuery.isError && !screensQuery.isFetching
+      ? { state: "failed", onRetry: () => void screensQuery.refetch() }
+      : { state: "loading" };
+
+  if (reopening) return null;
+  const copy = (example: StrategyExample) => beforeReplacingDraft("copy", () => setCopying(example));
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface-raised">
-      <div className="mx-auto w-full max-w-xl px-3 py-10 sm:px-6">
-        <Card className="space-y-4 px-5 py-6 shadow-none" data-testid="strategies-empty">
-          <div className="space-y-1">
-            <h2 className="text-[15px] font-semibold text-ink">No strategy open</h2>
-            <p className="text-[13px] text-ink-muted">
-              The worked example buys stocks that pass the trend template and break out, sizes each from account
-              risk, and protects it with a five-rule risk ladder. Start from it and take the tour, or start blank.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" onClick={onStartFromExample}>
-              Start from the worked example
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={onNewBlank}>
-              New blank strategy
-            </Button>
-          </div>
-          <Button type="button" variant="link" size="sm" className="h-auto px-0 text-[12px]" onClick={() => setLibraryOpen(true)}>
-            Open a saved strategy from the library
-          </Button>
-        </Card>
-      </div>
+    <>
+      {reading ? (
+        <ExampleReadView example={reading} sentences={sentences} onBack={() => onRead(null)} onCopy={() => copy(reading)} />
+      ) : (
+        <HowToBegin
+          // An example the address names is read once the examples arrive; until then the page says they are loading.
+          examples={examples}
+          draft={draft ? { name: draft.doc.name?.trim() || "Untitled strategy", lastChanged: formatDateTime(draft.savedAt ?? "") } : null}
+          onContinue={onContinue}
+          onOpenSaved={() => setLibraryOpen(true)}
+          onRead={(example) => onRead(example.id)}
+          onCopy={copy}
+          onChooseScreen={() => setScreensOpen(true)}
+          onStartBlank={() => beforeReplacingDraft("blank", onStartBlank)}
+        />
+      )}
+      <NameCopyDialog
+        exampleName={copying?.name ?? null}
+        onCancel={() => setCopying(null)}
+        onCreate={(name) => {
+          const example = copying!;
+          setCopying(null);
+          // The example's own document, renamed: the same rules and settings, nothing added.
+          onOpenCopy({ ...example.document, name });
+        }}
+      />
+      <ChooseScreenDialog
+        open={screensOpen}
+        choices={screens}
+        onCancel={() => setScreensOpen(false)}
+        onOpenScreener={() => {
+          setScreensOpen(false);
+          onOpenScreener();
+        }}
+        onUse={(screen) => {
+          setScreensOpen(false);
+          onUseScreen(screen.query, screen.name);
+        }}
+      />
       <SpecLibraryModal
         isOpen={libraryOpen}
         onClose={() => setLibraryOpen(false)}
@@ -58,6 +148,6 @@ export function StrategiesLanding({ onOpen, onStartFromExample, onNewBlank }: St
           if (spec.ir_id && spec.schema_status === "v3" && !spec.catalog_template_id) onOpen(spec.ir_id);
         }}
       />
-    </div>
+    </>
   );
 }

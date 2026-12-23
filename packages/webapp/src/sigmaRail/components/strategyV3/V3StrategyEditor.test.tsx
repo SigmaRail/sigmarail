@@ -10,6 +10,8 @@ import { nodeChoiceLabel, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { blankV3Document, documentForEditing, documentForSave, problemCount, type V3Authoring, type V3Document } from "./v3Document";
 import { V3DiagnosticList } from "./V3DiagnosticList";
+import { draftFromScreen } from "./startingRule";
+import { forgetStartingRuleNote } from "./V3RuleListEditor";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const EXAMPLES = join(SPEC, "examples/v3");
@@ -85,6 +87,68 @@ describe("V3StrategyEditor (design section 6.5)", () => {
     expect(within(card).getByTestId("rule-description").textContent).toBe(
       descriptions["liquid-rs-leaders"]!["portfolio.rule.p1"]!.replace("parameter exit_rs", "parameter exit_rs (70)"),
     );
+  });
+
+  it("labels a definition in a rule's sentence, and its formula can be read there (#671)", async () => {
+    renderEditor(example("trend-template-breakout"), {
+      activeTab: "risk",
+      ruleDescriptions: descriptions["trend-template-breakout"],
+      expressionDescriptions: exprDescriptions["trend-template-breakout"],
+    });
+    const sentence = within(screen.getByRole("article", { name: "Rule r1" })).getByTestId("rule-description");
+    expect(sentence.textContent).toBe("when not (Current stop is known): set the stop at Average entry price - definition stop_distance");
+    await userEvent.click(within(sentence).getByRole("button", { name: "definition stop_distance" }));
+    expect(sentence.textContent).toBe(
+      "when not (Current stop is known): set the stop at Average entry price - definition stop_distance (Average entry price × ((Average true range, 14 days, as a percent of close (percent) × parameter stop_atr (2)) / 100))",
+    );
+    // A rule that reads no definition has none labelled.
+    expect(within(screen.getByRole("article", { name: "Rule r2" })).queryByTestId("def-inline")).toBeNull();
+  });
+
+  describe("the starting sell rule (#431)", () => {
+    const started = () => draftFromScreen("New highs", example("liquid-rs-leaders").universe.query!).doc;
+    beforeEach(() => {
+      window.localStorage.clear();
+      forgetStartingRuleNote();
+    });
+
+    it("reads as the agreed sentence, with the note that it is a starting rule, and can be deleted", async () => {
+      const { onChange } = renderEditor(started(), {
+        activeTab: "portfolio",
+        // The served sentence, which the agreed one stands in for.
+        ruleDescriptions: { "portfolio.rule.p1": "when Position open and …: sell all of the position" },
+      });
+      const card = screen.getByRole("article", { name: "Rule p1" });
+      expect(within(card).getByTestId("rule-description").textContent).toBe(
+        "Sell when the stock has left the Universe, or its RS rating is below 70. A day with no RS rating never sells it.",
+      );
+      expect(within(card).getByTestId("starting-rule-note").textContent).toBe("This is a starting rule. You can delete it or write your own.");
+      await userEvent.click(within(card).getByRole("button", { name: "Delete rule" }));
+      expect(lastChange(onChange).portfolio.rules).toEqual([]);
+    });
+
+    it("keeps the note behind a question mark once it has been shown in this browser", async () => {
+      window.localStorage.setItem("sigmarail.starting-rule-note-shown", "1");
+      forgetStartingRuleNote();
+      renderEditor(started(), { activeTab: "portfolio" });
+      const card = screen.getByRole("article", { name: "Rule p1" });
+      expect(within(card).queryByTestId("starting-rule-note")).toBeNull();
+      const about = within(card).getByRole("button", { name: "About this starting rule" });
+      expect(about).toHaveTextContent("?");
+      expect(about).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(about);
+      expect(within(card).getByTestId("starting-rule-note").textContent).toBe("This is a starting rule. You can delete it or write your own.");
+    });
+
+    it("reads an edited rule by the served sentence, with no note", () => {
+      const doc = started();
+      doc.portfolio.rules[0]!.then = [{ type: "exit" }, { type: "cooldown", sessions: 5 }] as never;
+      renderEditor(doc, { activeTab: "portfolio", ruleDescriptions: { "portfolio.rule.p1": "the served sentence" } });
+      const card = screen.getByRole("article", { name: "Rule p1" });
+      expect(within(card).getByTestId("rule-description").textContent).toBe("the served sentence");
+      expect(within(card).queryByTestId("starting-rule-note")).toBeNull();
+      expect(within(card).queryByRole("button", { name: "About this starting rule" })).toBeNull();
+    });
   });
 
   it("shows diagnostics on the rule they name by id", () => {

@@ -1,11 +1,12 @@
 /**
- * #1359: Strategies never replaces a never-saved draft without asking. The real landing and strategy
- * page behind the real addresses; only the network is mocked.
+ * #1359: Strategies never replaces a never-saved draft without asking. #431: "New strategy" and
+ * Strategies with nothing to reopen show "How do you want to begin?", where a draft waits and the
+ * question is asked. The real pages behind the real addresses; only the network is mocked.
  */
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 
@@ -16,6 +17,8 @@ import {
   fetchBacktestSpecHead,
   saveBacktestSpec,
 } from "../api/backtests";
+import { fetchSavedScreens } from "../api/screens";
+import { fetchStrategyExamples } from "../api/strategyExamples";
 import { fetchV3Authoring, validateV3Document } from "../api/strategyV3";
 import { strategyIrIdFromPath } from "../routes";
 import { BacktestView } from "./BacktestView";
@@ -26,8 +29,11 @@ jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: 
 jest.mock("../api/backtests");
 jest.mock("../api/live");
 jest.mock("../api/evidence");
+jest.mock("../api/screens", () => ({ fetchSavedScreens: jest.fn() }));
+jest.mock("../api/strategyExamples", () => ({ fetchStrategyExamples: jest.fn() }));
 jest.mock("../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(), validateV3Document: jest.fn() }));
 jest.mock("../lib/tenantRequest", () => ({ getActiveTenantId: () => "tenant-1" }));
+jest.mock("./RunFilterBar", () => ({ ...jest.requireActual("./RunFilterBar"), RunFilterBar: () => null }));
 jest.mock("./strategyV3/V3UniverseResults", () => ({ V3UniverseResults: () => null }));
 jest.mock("./workbench/SpecLibraryModal", () => ({ SpecLibraryModal: () => null }));
 
@@ -37,11 +43,14 @@ const EXAMPLE = JSON.parse(readFileSync(join(SPEC, "examples/v3/trend-template-b
 
 const LANDING = "/en/strategies";
 const BLANK = "/en/strategies?new=blank";
+const CHOOSE = "/en/strategies?new=choose";
 const FROM_EXAMPLE = "/en/strategies?new=example";
 const SAVED = "/en/strategies/strat-1";
 const TITLE = "You have an unsaved draft";
 
 const detail = fetchBacktestSpecDetail as jest.Mock;
+const startFromScreen = jest.fn();
+const tabChange = jest.fn();
 
 function Page() {
   const location = useLocation();
@@ -50,15 +59,20 @@ function Page() {
     <>
       <BacktestView
         activeTab={location.pathname.startsWith("/en/backtests") ? "runs" : "compose"}
-        onTabChange={jest.fn()}
+        onTabChange={tabChange}
         savedScreenId={null}
         liveSpec={null}
         routeStrategyIrId={strategyIrIdFromPath(location.pathname)}
+        onStartFromScreen={startFromScreen}
       />
       <div data-testid="address">{location.pathname + location.search}</div>
       <button type="button" onClick={() => navigate(-1)}>
         Browser back
       </button>
+      <button type="button" onClick={() => navigate(1)}>
+        Browser forward
+      </button>
+      <input aria-label="Go to address" onChange={(event) => navigate(event.target.value)} />
     </>
   );
 }
@@ -75,7 +89,7 @@ function open(...entries: string[]) {
 
 /** A never-saved draft already in the browser, written by another tab unless said otherwise. */
 function store(name: string) {
-  writeDraft(null, { doc: documentForSave(blankV3Document(name)), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+  writeDraft(null, { doc: documentForSave(blankV3Document(name)), base: null, baseHash: null, savedAt: new Date(2026, 11, 7, 10, 5).toISOString() });
   const raw = JSON.parse(window.localStorage.getItem(draftKey(null))!);
   window.localStorage.setItem(draftKey(null), JSON.stringify({ ...raw, tab: "another-tab" }));
 }
@@ -86,12 +100,16 @@ const question = () => screen.findByRole("alertdialog", { name: TITLE });
 const noQuestion = () => expect(screen.queryByRole("alertdialog")).toBeNull();
 const nameField = () => screen.findByRole("textbox", { name: "Name of this strategy" }) as Promise<HTMLInputElement>;
 const goBack = () => fireEvent.click(screen.getByRole("button", { name: "Browser back", hidden: true }));
+const goForward = () => fireEvent.click(screen.getByRole("button", { name: "Browser forward", hidden: true }));
+const go = (to: string) => fireEvent.change(screen.getByRole("textbox", { name: "Go to address", hidden: true }), { target: { value: to } });
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 
-const EXAMPLE_BUTTON = "Start from the worked example";
-const BLANK_BUTTON = "New blank strategy";
+const NEW = "New strategy";
+const BLANK_BUTTON = "Start blank";
+const COPY_BUTTON = `Copy and edit: ${EXAMPLE.name}`;
 const KEEP = "Keep my draft";
 const OPEN_EXAMPLE = "Discard it and open the example";
+const COPY_EXAMPLE = "Discard it and copy the example";
 const START_BLANK = "Discard it and start blank";
 
 beforeEach(() => {
@@ -100,6 +118,14 @@ beforeEach(() => {
   (fetchV3Authoring as jest.Mock).mockResolvedValue(AUTHORING);
   (validateV3Document as jest.Mock).mockResolvedValue({ valid: true, diagnostics: [] });
   (fetchBacktestSpecHead as jest.Mock).mockResolvedValue({ ir_id: "strat-1", ir_content_hash: "h1" });
+  (fetchStrategyExamples as jest.Mock).mockResolvedValue([
+    { id: "trend-template-breakout", name: EXAMPLE.name, description: "Buys breakouts and sells down a ladder.", document: EXAMPLE },
+  ]);
+  (fetchSavedScreens as jest.Mock).mockResolvedValue({
+    screens: [{ id: 7, name: "Leaders above 80", spec: EXAMPLE.universe.query, is_system: false }],
+    unlisted: [],
+    shared_catalog_available: true,
+  });
   detail.mockImplementation(async (id: string) => ({
     ir_id: id,
     title: EXAMPLE.name,
@@ -109,57 +135,195 @@ beforeEach(() => {
   }));
 });
 
+/** "How do you want to begin?", with the examples arrived. */
+const beginPage = async () => {
+  await screen.findByRole("heading", { name: "How do you want to begin?" });
+  await screen.findByRole("button", { name: COPY_BUTTON });
+};
+const draftCard = () => screen.getByTestId("begin-draft");
+
+describe("Strategies with nothing to reopen (#431)", () => {
+  it("shows how to begin, and creates nothing until the person chooses", async () => {
+    open(LANDING);
+    await beginPage();
+    expect(address()).toBe(LANDING);
+    expect(stored()).toBeNull();
+    expect(saveBacktestSpec).not.toHaveBeenCalled();
+    expect(detail).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
+  });
+
+  it("Start blank opens a strategy with no rules in any slot", async () => {
+    open(LANDING);
+    await beginPage();
+    await press(BLANK_BUTTON);
+    await waitFor(() => expect(address()).toBe(BLANK));
+    expect((await nameField()).value).toBe("Untitled strategy");
+    noQuestion();
+    fireEvent.change(await nameField(), { target: { value: "Mine" } });
+    await waitFor(() => expect(readDraft(null)?.doc.name).toBe("Mine"));
+    const doc = readDraft(null)!.doc;
+    expect([doc.universe.rules, doc.alpha.rules, doc.portfolio.rules, doc.execution.rules].map((rules) => rules ?? [])).toEqual([[], [], [], []]);
+    expect((doc.risk as { rules?: unknown[] }).rules ?? []).toEqual([]);
+  });
+
+  it("Copy and edit asks for a name and opens the example's document under it; saved unedited, it is the example renamed (#671)", async () => {
+    (saveBacktestSpec as jest.Mock).mockImplementation(async (body) => ({ ...body, ir_content_hash: "h2", schema_status: "v3" }));
+    open(LANDING);
+    await beginPage();
+    await press(COPY_BUTTON);
+    const dialog = await screen.findByRole("dialog", { name: "Name your copy" });
+    const name = within(dialog).getByRole("textbox", { name: "Strategy name" });
+    expect(name).toHaveValue(`Copy of ${EXAMPLE.name}`);
+    expect(address()).toBe(LANDING);
+    await userEvent.clear(name);
+    await userEvent.type(name, "My breakout");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create copy" }));
+    await waitFor(() => expect(address()).toBe(BLANK));
+    expect((await nameField()).value).toBe("My breakout");
+    // The example itself was not opened or saved over: the copy is a new strategy.
+    expect(detail).not.toHaveBeenCalled();
+    // The check is asked about the same document: the example under its new name.
+    await waitFor(() => expect(validateV3Document).toHaveBeenCalledWith({ ...EXAMPLE, name: "My breakout" }), { timeout: 2000 });
+    await press("Save");
+    await waitFor(() => expect(saveBacktestSpec).toHaveBeenCalledTimes(1));
+    const sent = (saveBacktestSpec as jest.Mock).mock.calls[0][0];
+    expect(sent.spec).toEqual({ ...EXAMPLE, name: "My breakout" });
+    expect(sent.ir_id).not.toBe("trend-template-breakout");
+  });
+
+  it("Read it opens the example by address, and Back to all the ways to begin returns", async () => {
+    (validateV3Document as jest.Mock).mockResolvedValue({ valid: true, diagnostics: [], rules: { "execution.rule.e1": "when true: place a market order at the open, good for the day" } });
+    open(LANDING);
+    await beginPage();
+    await press(`Read it: ${EXAMPLE.name}`);
+    await waitFor(() => expect(address()).toBe(`${CHOOSE}&example=trend-template-breakout`));
+    const page = await screen.findByTestId("example-read");
+    expect((await within(page).findByTestId("example-slot-execution")).textContent).toBe(
+      "Executionwhen true: place a market order at the open, good for the day",
+    );
+    await press("Back to all the ways to begin");
+    await waitFor(() => expect(address()).toBe(CHOOSE));
+    await beginPage();
+    // The browser's own Back returns to the example.
+    goBack();
+    await screen.findByTestId("example-read");
+  });
+
+  it("a chosen screen starts a draft the way Screens does, and Open the Screener goes there", async () => {
+    open(LANDING);
+    await beginPage();
+    await press("Choose a screen");
+    const dialog = await screen.findByRole("dialog", { name: "Choose a screen" });
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "Leaders above 80" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this screen" }));
+    expect(startFromScreen).toHaveBeenCalledTimes(1);
+    // No draft was in the way, and the page says so, so nothing asks a second time.
+    expect(startFromScreen).toHaveBeenCalledWith(EXAMPLE.universe.query, "Leaders above 80", "none");
+
+    (fetchSavedScreens as jest.Mock).mockResolvedValue({ screens: [], unlisted: [], shared_catalog_available: true });
+    cleanup();
+    open(LANDING);
+    await beginPage();
+    await press("Choose a screen");
+    await userEvent.click(await screen.findByRole("button", { name: "Open the Screener" }));
+    expect(tabChange).toHaveBeenCalledWith("screens");
+  });
+});
+
 describe.each([
-  ["the landing", LANDING],
   ["a blank strategy with the draft on offer", BLANK],
   ["a saved strategy", SAVED],
-])("asked from %s (#1359)", (_place, from) => {
-  const ready = () => (from === SAVED ? nameField() : screen.findByRole("button", { name: EXAMPLE_BUTTON }));
-
-  it.each([
-    [EXAMPLE_BUTTON, "Opening the worked example discards it"],
-    [BLANK_BUTTON, "Starting a blank strategy discards it"],
-  ])("%s names the stored draft, and nothing moves until the answer", async (button, consequence) => {
+])("New strategy from %s (#431)", (_place, from) => {
+  it("opens how to begin and asks nothing: the draft waits there, unchanged", async () => {
     store("Other tab's idea");
     const before = stored();
     open(from);
-    await ready();
-    const calls = detail.mock.calls.length;
-    await press(button);
-    expect((await question()).textContent).toContain(`"Other tab's idea" isn't saved. ${consequence}`);
-    expect(address()).toBe(from);
+    // With a draft on offer the page's own name isn't there yet; the button is.
+    await userEvent.click(await screen.findByRole("button", { name: NEW }));
+    await waitFor(() => expect(address()).toBe(CHOOSE));
+    await beginPage();
+    noQuestion();
     expect(stored()).toBe(before);
-    expect(detail).toHaveBeenCalledTimes(calls);
+    expect(draftCard().textContent).toBe(
+      `Continue your unsaved strategy"Other tab's idea" was last changed at 7 Dec 2026, 10:05 and hasn't been saved.Continue`,
+    );
+  });
+
+  it("the browser's Back returns to the strategy that was open", async () => {
+    open(from);
+    await nameField();
+    await press(NEW);
+    await beginPage();
+    goBack();
+    await waitFor(() => expect(address()).toBe(from));
+    expect((await nameField()).value).toBe(from === SAVED ? "Saved one" : "Untitled strategy");
+  });
+});
+
+describe.each([
+  ["Strategies with nothing to reopen", LANDING],
+  ["New strategy on a blank strategy", BLANK],
+  ["New strategy on a saved strategy", SAVED],
+])("a draft waits on how to begin, reached by %s (#431, #1359)", (_place, from) => {
+  const here = from === LANDING ? LANDING : CHOOSE;
+  const begin = async () => {
+    open(from);
+    if (from !== LANDING) await userEvent.click(await screen.findByRole("button", { name: NEW }));
+    await beginPage();
+  };
+
+  it("Continue opens it in the editor, as it was", async () => {
+    store("Other tab's idea");
+    const kept = readDraft(null)!.doc;
+    await begin();
+    await press("Continue");
+    await waitFor(() => expect(address()).toBe(BLANK));
+    await waitFor(async () => expect((await nameField()).value).toBe("Other tab's idea"));
+    expect(screen.queryByTestId("draft-offer")).toBeNull();
+    expect(readDraft(null)?.doc).toEqual(kept);
+    // The button that opened it is gone, so its name takes focus.
+    await waitFor(async () => expect(await nameField()).toHaveFocus());
   });
 
   it.each([
-    ["Escape", EXAMPLE_BUTTON],
-    ["Escape", BLANK_BUTTON],
-    [KEEP, EXAMPLE_BUTTON],
-    [KEEP, BLANK_BUTTON],
-  ])("%s after %s opens the draft in the editor, with nothing left to restore", async (answer, button) => {
+    [BLANK_BUTTON, "Starting a blank strategy discards it"],
+    [COPY_BUTTON, "Copying this example discards it"],
+  ])("%s names the draft, and nothing moves until the answer", async (button, consequence) => {
     store("Other tab's idea");
-    const kept = readDraft(null)!.doc;
-    open(from);
-    await ready();
+    const before = stored();
+    await begin();
+    await press(button);
+    expect((await question()).textContent).toContain(`"Other tab's idea" isn't saved. ${consequence}, and it can't be brought back.`);
+    expect(address()).toBe(here);
+    expect(stored()).toBe(before);
+    expect(screen.queryByRole("dialog", { name: "Name your copy" })).toBeNull();
+  });
+
+  it.each([
+    ["Escape", BLANK_BUTTON],
+    ["Escape", COPY_BUTTON],
+    [KEEP, BLANK_BUTTON],
+    [KEEP, COPY_BUTTON],
+  ])("%s after %s leaves the draft unchanged and still waiting on the page", async (answer, button) => {
+    store("Other tab's idea");
+    const before = stored();
+    await begin();
     await press(button);
     await question();
     if (answer === "Escape") await userEvent.keyboard("{Escape}");
     else await press(KEEP);
-    await waitFor(() => expect(address()).toBe(BLANK));
-    await waitFor(async () => expect((await nameField()).value).toBe("Other tab's idea"));
-    noQuestion();
-    expect(screen.queryByTestId("draft-offer")).toBeNull();
-    expect(readDraft(null)?.doc).toEqual(kept);
-    // Back to the button that asked; the landing's is gone, so to the draft's name.
-    const focused = from === LANDING ? await nameField() : screen.getByRole("button", { name: button });
-    await waitFor(() => expect(focused).toHaveFocus());
+    await waitFor(noQuestion);
+    expect(address()).toBe(here);
+    expect(stored()).toBe(before);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(draftCard().textContent).toContain(`"Other tab's idea" was last changed at 7 Dec 2026, 10:05`);
+    await waitFor(() => expect(screen.getByRole("button", { name: button })).toHaveFocus());
   });
 
   it("Discard starts blank with the draft gone", async () => {
     store("Other tab's idea");
-    open(from);
-    await ready();
+    await begin();
     await press(BLANK_BUTTON);
     await question();
     await press(START_BLANK);
@@ -169,57 +333,46 @@ describe.each([
     expect(stored()).toBeNull();
   });
 
-  it("Discard keeps the draft until the example arrives, and asks once", async () => {
+  it("Discard for a copy keeps the draft until the copy is made", async () => {
     store("Other tab's idea");
     const before = stored();
-    open(from);
-    await ready();
-    let arrive = (_: unknown) => {};
-    detail.mockImplementation(() => new Promise((resolve) => (arrive = resolve)));
-    await press(EXAMPLE_BUTTON);
+    await begin();
+    await press(COPY_BUTTON);
     await question();
-    await press(OPEN_EXAMPLE);
-    await waitFor(() => expect(address()).toBe(FROM_EXAMPLE));
-    await waitFor(() => expect(detail).toHaveBeenLastCalledWith("trend-template-breakout"));
-    noQuestion();
+    await press(COPY_EXAMPLE);
+    const dialog = await screen.findByRole("dialog", { name: "Name your copy" });
     expect(stored()).toBe(before);
-    arrive({ ir_id: "trend-template-breakout", schema_status: "v3", spec: EXAMPLE });
-    expect((await nameField()).value).toBe(`Copy of ${EXAMPLE.name}`);
-    noQuestion();
-    expect(stored()).toBeNull();
-  });
+    // Cancelling the name is not an answer to lose the draft by.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(stored()).toBe(before);
+    expect(address()).toBe(here);
 
-  it("an example that fails to load leaves the draft, and Retry goes on with the answer given", async () => {
-    store("Other tab's idea");
-    const before = stored();
-    open(from);
-    await ready();
-    detail.mockRejectedValueOnce(new Error("boom"));
-    await press(EXAMPLE_BUTTON);
+    await press(COPY_BUTTON);
     await question();
-    await press(OPEN_EXAMPLE);
-    const failed = await screen.findByTestId("strategy-load-error");
-    expect(stored()).toBe(before);
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    await press(COPY_EXAMPLE);
+    await userEvent.click(within(await screen.findByRole("dialog", { name: "Name your copy" })).getByRole("button", { name: "Create copy" }));
+    await waitFor(() => expect(address()).toBe(BLANK));
     expect((await nameField()).value).toBe(`Copy of ${EXAMPLE.name}`);
     noQuestion();
-    expect(stored()).toBeNull();
+    expect(screen.queryByTestId("draft-offer")).toBeNull();
+    // The copy is now the never-saved draft; the one discarded is gone.
+    await waitFor(() => expect(readDraft(null)?.doc).toEqual({ ...EXAMPLE, name: `Copy of ${EXAMPLE.name}` }));
   });
 });
 
-it.each([EXAMPLE_BUTTON, BLANK_BUTTON])("Keep after %s leaves a saved strategy with its own unsaved edits kept (#1359)", async (button) => {
+it("New strategy leaves a saved strategy's own unsaved edits kept, and Continue opens the other draft (#1359)", async () => {
   store("Other tab's idea");
   open(SAVED);
   fireEvent.change(await nameField(), { target: { value: "Edited just now" } });
-  fireEvent.click(screen.getByRole("button", { name: button }));
-  await question();
-  await press(KEEP);
+  await press(NEW);
+  await beginPage();
+  await press("Continue");
   await waitFor(async () => expect((await nameField()).value).toBe("Other tab's idea"));
   expect(readDraft("strat-1")?.doc.name).toBe("Edited just now");
 });
 
-it("edits held back from another tab's are written when Keep leaves the strategy, not when it is asked (#476, #1359)", async () => {
-  store("Other tab's idea");
+it("edits held back from another tab's are written when New strategy leaves the strategy (#476, #1359)", async () => {
   open(SAVED);
   fireEvent.change(await nameField(), { target: { value: "Mine" } });
   const key = draftKey("strat-1");
@@ -227,11 +380,9 @@ it("edits held back from another tab's are written when Keep leaves the strategy
   window.localStorage.setItem(key, theirs);
   act(() => void window.dispatchEvent(new StorageEvent("storage", { key, newValue: theirs })));
   await screen.findByTestId("other-tab");
-  await press(BLANK_BUTTON);
-  await question();
   expect(readDraft("strat-1")?.doc.name).toBe("Theirs");
-  await press(KEEP);
-  await waitFor(async () => expect((await nameField()).value).toBe("Other tab's idea"));
+  await press(NEW);
+  await beginPage();
   expect(readDraft("strat-1")?.doc.name).toBe("Mine");
 });
 
@@ -251,11 +402,9 @@ it("typing while a new strategy is being saved leaves no never-saved draft behin
 });
 
 describe("Discard answers one question, about the draft it named (#1359)", () => {
-  /** On a blank page, "Discard it and open the example" is chosen and the example is still loading. */
+  /** At the example's address, "Discard it and open the example" is chosen and the example is still loading. */
   async function discardedAndLoading() {
     store("Left behind");
-    open(BLANK);
-    await screen.findByTestId("draft-offer");
     let settle!: { arrive: () => void; fail: () => void };
     detail.mockImplementationOnce(
       () =>
@@ -266,46 +415,12 @@ describe("Discard answers one question, about the draft it named (#1359)", () =>
           };
         }),
     );
-    await press(EXAMPLE_BUTTON);
+    open(FROM_EXAMPLE);
     await question();
     await press(OPEN_EXAMPLE);
     await waitFor(() => expect(detail).toHaveBeenCalledTimes(1));
     return settle;
   }
-  const draftOpen = async () => {
-    await waitFor(async () => expect((await nameField()).value).toBe("Left behind"));
-    expect(address()).toBe(BLANK);
-    expect(readDraft(null)?.doc.name).toBe("Left behind");
-  };
-
-  it("the example failed, was asked for again, and the draft was kept", async () => {
-    (await discardedAndLoading()).fail();
-    await screen.findByTestId("strategy-load-error");
-    await press(EXAMPLE_BUTTON);
-    await question();
-    await press(KEEP);
-    await draftOpen();
-    expect(screen.queryByTestId("strategy-load-error")).toBeNull();
-  });
-
-  it("the example arrives behind the blank strategy's question, and the draft is kept", async () => {
-    const settle = await discardedAndLoading();
-    await press(BLANK_BUTTON);
-    await question();
-    settle.arrive();
-    await waitFor(() => expect(document.querySelector('[data-testid="strategy-name"]')).toHaveValue(`Copy of ${EXAMPLE.name}`));
-    expect(readDraft(null)?.doc.name).toBe("Left behind");
-    await press(KEEP);
-    await draftOpen();
-  });
-
-  it("the draft is kept from the blank strategy's question while the example still loads", async () => {
-    await discardedAndLoading();
-    await press(BLANK_BUTTON);
-    await question();
-    await press(KEEP);
-    await draftOpen();
-  });
 
   it("the example failed and the draft was edited since: Retry asks again", async () => {
     (await discardedAndLoading()).fail();
@@ -317,6 +432,16 @@ describe("Discard answers one question, about the draft it named (#1359)", () =>
     expect(readDraft(null)?.doc.name).toBe("Edited since");
   });
 
+  it("the example failed and the draft is as it was: Retry goes on with the answer given", async () => {
+    (await discardedAndLoading()).fail();
+    const failed = await screen.findByTestId("strategy-load-error");
+    expect(readDraft(null)?.doc.name).toBe("Left behind");
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect((await nameField()).value).toBe(`Copy of ${EXAMPLE.name}`);
+    noQuestion();
+    expect(stored()).toBeNull();
+  });
+
   it("the draft was edited while the example loaded: it asks again instead of deleting the edits", async () => {
     const settle = await discardedAndLoading();
     store("Edited since");
@@ -326,7 +451,7 @@ describe("Discard answers one question, about the draft it named (#1359)", () =>
   });
 });
 
-describe("the draft open on the page (#1359)", () => {
+describe("the draft open on the page (#1359, #431)", () => {
   async function typed(name: string, from = BLANK) {
     const view = open(from);
     const field = await nameField();
@@ -334,13 +459,13 @@ describe("the draft open on the page (#1359)", () => {
     return view;
   }
 
-  it.each([EXAMPLE_BUTTON, BLANK_BUTTON])("%s right after typing: Keep has every letter, here and after a reload", async (button) => {
+  it("New strategy right after typing: the draft that waits has every letter, here and after a reload", async () => {
     const { unmount } = await typed("Typed just now");
-    fireEvent.click(screen.getByRole("button", { name: button }));
-    expect((await question()).textContent).toContain('"Typed just now" isn\'t saved.');
+    fireEvent.click(screen.getByRole("button", { name: NEW }));
+    await beginPage();
+    expect(draftCard().textContent).toContain('"Typed just now" was last changed at');
     expect(readDraft(null)?.doc.name).toBe("Typed just now");
-    await press(KEEP);
-    await waitFor(noQuestion);
+    await press("Continue");
     expect((await nameField()).value).toBe("Typed just now");
     unmount();
     open(BLANK);
@@ -350,37 +475,232 @@ describe("the draft open on the page (#1359)", () => {
 
   it("a click outside the question changes nothing", async () => {
     await typed("Mine");
-    await press(EXAMPLE_BUTTON);
+    await press(NEW);
+    await beginPage();
+    await press(BLANK_BUTTON);
     const dialog = await question();
     fireEvent.pointerDown(document.querySelector('[data-state="open"][aria-hidden="true"]') ?? document.body);
     fireEvent.click(document.body);
     expect(dialog).toBeInTheDocument();
-    expect(address()).toBe(BLANK);
+    expect(address()).toBe(CHOOSE);
     expect(readDraft(null)?.doc.name).toBe("Mine");
   });
 
-  it("an edited copy of the example is a draft too: starting again asks, then opens a fresh copy", async () => {
+  it("an edited copy of the example is a draft too: it waits, and copying again asks first", async () => {
     await typed("My version", FROM_EXAMPLE);
-    await press(EXAMPLE_BUTTON);
-    expect((await question()).textContent).toContain('"My version" isn\'t saved.');
-    await press(OPEN_EXAMPLE);
-    await waitFor(async () => expect((await nameField()).value).toBe(`Copy of ${EXAMPLE.name}`));
-    expect(stored()).toBeNull();
+    await press(NEW);
+    await beginPage();
+    expect(draftCard().textContent).toContain('"My version" was last changed at');
+    await press(COPY_BUTTON);
+    expect((await question()).textContent).toContain('"My version" isn\'t saved. Copying this example discards it');
   });
 
-  it("asks even when the browser couldn't store the draft", async () => {
+  it("a draft the browser couldn't store still waits, is asked about, and Continue has it", async () => {
     const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError");
     });
     try {
       await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
       await press(BLANK_BUTTON);
       expect((await question()).textContent).toContain('"Not stored" isn\'t saved.');
       await press(KEEP);
+      await waitFor(noQuestion);
+      await press("Continue");
+      await waitFor(() => expect(address()).toBe(BLANK));
       expect((await nameField()).value).toBe("Not stored");
     } finally {
       full.mockRestore();
     }
+  });
+
+  const chooseScreen = async () => {
+    await press("Choose a screen");
+    const dialog = await screen.findByRole("dialog", { name: "Choose a screen" });
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "Leaders above 80" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this screen" }));
+  };
+  const SCREEN_QUESTION =
+    '"Not stored" isn\'t saved. You can put the screen "Leaders above 80" in its Universe, or discard the draft and start a new one.';
+
+  it("a screen chosen over a draft the browser couldn't store asks first, and Keep leaves it waiting", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      await chooseScreen();
+      expect((await question()).textContent).toContain(SCREEN_QUESTION);
+      expect(startFromScreen).not.toHaveBeenCalled();
+      await press(KEEP);
+      await waitFor(noQuestion);
+      expect(startFromScreen).not.toHaveBeenCalled();
+      expect(address()).toBe(CHOOSE);
+      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+      // Asked again, Discard hands the screen on with the answer, so nothing asks twice.
+      await chooseScreen();
+      await question();
+      await press("Discard it and start a new one");
+      expect(startFromScreen).toHaveBeenCalledTimes(1);
+      expect(startFromScreen).toHaveBeenCalledWith(EXAMPLE.universe.query, "Leaders above 80", "discard");
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("a screen chosen over a stored draft asks on the page, and hands on the answer", async () => {
+    store("Other tab's idea");
+    const before = stored();
+    open(CHOOSE);
+    await beginPage();
+    await chooseScreen();
+    expect((await question()).textContent).toContain(
+      '"Other tab\'s idea" isn\'t saved. You can put the screen "Leaders above 80" in its Universe, or discard the draft and start a new one.',
+    );
+    expect(startFromScreen).not.toHaveBeenCalled();
+    await press("Use the screen in this draft");
+    expect(startFromScreen).toHaveBeenCalledWith(EXAMPLE.universe.query, "Leaders above 80", "use");
+    expect(stored()).toBe(before);
+  });
+
+  it("the browser's Back from how to begin opens a draft the browser couldn't store, as it was", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      goBack();
+      await waitFor(() => expect(address()).toBe(BLANK));
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+      // It is still the draft in hand: New strategy shows it waiting again.
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("Back, then Forward: a draft the browser couldn't store still waits on how to begin", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      goBack();
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+      goForward();
+      await beginPage();
+      await waitFor(() => expect(draftCard().textContent).toContain('"Not stored" was last changed at'));
+      await press("Continue");
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("leaving for Runs and coming back: a draft the browser couldn't store is opened again", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      go("/en/backtests");
+      await waitFor(() => expect(address()).toBe("/en/backtests"));
+      goBack();
+      await waitFor(() => expect(address()).toBe(BLANK));
+      await waitFor(async () => expect((await nameField()).value).toBe("Not stored"));
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  it("a saved strategy opened while a draft the browser couldn't store waits: New strategy still shows the draft", async () => {
+    const full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      go(SAVED);
+      await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Not stored" was last changed at');
+    } finally {
+      full.mockRestore();
+    }
+  });
+
+  describe("an older stored draft and a newer one the browser couldn't store", () => {
+    let full: jest.SpyInstance | null = null;
+    const storageFails = () => {
+      full = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+    };
+    const storageWorks = () => {
+      full?.mockRestore();
+      full = null;
+    };
+    afterEach(storageWorks);
+    const rename = async (name: string) => {
+      fireEvent.change(await nameField(), { target: { value: name } });
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+    };
+
+    it("the card and Continue have the newer one", async () => {
+      await typed("First");
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+      expect(readDraft(null)?.doc.name).toBe("First");
+      storageFails();
+      await rename("Second");
+      expect(readDraft(null)?.doc.name).toBe("First");
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Second" was last changed at');
+      await press("Continue");
+      await waitFor(async () => expect((await nameField()).value).toBe("Second"));
+    });
+
+    it("once storing works again and a newer draft is stored, that one is offered", async () => {
+      storageFails();
+      await typed("Not stored");
+      await press(NEW);
+      await beginPage();
+      go(SAVED);
+      await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
+      storageWorks();
+      // This tab stores a newer never-saved draft while the first is still held.
+      writeDraft(null, { doc: { ...EXAMPLE, name: "Stored later" }, base: null, baseHash: null, savedAt: new Date(Date.now() + 60_000).toISOString() } as never);
+      await press(NEW);
+      await beginPage();
+      expect(draftCard().textContent).toContain('"Stored later" was last changed at');
+      await press("Continue");
+      await waitFor(async () => expect((await nameField()).value).toBe("Stored later"));
+    });
+
+    it("another tab stores a draft while this one's isn't stored: Runs and back opens this tab's", async () => {
+      storageFails();
+      await typed("Mine");
+      storageWorks();
+      store("Theirs");
+      storageFails();
+      go("/en/backtests");
+      await waitFor(() => expect(address()).toBe("/en/backtests"));
+      goBack();
+      await waitFor(() => expect(address()).toBe(BLANK));
+      await waitFor(async () => expect((await nameField()).value).toBe("Mine"));
+    });
   });
 
   it("Back to the example with a draft the browser couldn't store: Keep still has it", async () => {
@@ -419,19 +739,17 @@ describe("a field added to Universe from a rule (#1360)", () => {
     expect(screen.getByRole("button", { name: UNDO })).toBeInTheDocument();
   }
 
-  it("is a draft: starting again asks, and Keep has the rule, the field and its Undo", async () => {
+  it("is a draft: it waits on how to begin with the rule and the field, and Continue opens it", async () => {
     await pickField();
-    await press(BLANK_BUTTON);
-    expect((await question()).textContent).toContain(`"Copy of ${EXAMPLE.name}" isn't saved.`);
+    await press(NEW);
+    await beginPage();
+    expect(draftCard().textContent).toContain(`"Copy of ${EXAMPLE.name}" was last changed at`);
     const kept = readDraft(null)!.doc;
     expect(kept.universe.query!.fields.sma50d).toEqual({ type: "ref", ns: "row", field: "sma50d" });
     expect(kept.alpha.rules![0]!.then[0]!.confidence).toMatchObject({ left: { type: "ref", ns: "row", field: "sma50d" } });
-    await press(KEEP);
-    await waitFor(noQuestion);
-    await press(UNDO);
-    // Back to the example as it opened, so there is nothing left to keep.
-    await waitFor(() => expect(readDraft(null)).toBeNull());
-    expect(screen.queryByRole("button", { name: UNDO })).toBeNull();
+    await press("Continue");
+    await waitFor(async () => expect((await nameField()).value).toBe(`Copy of ${EXAMPLE.name}`));
+    expect(readDraft(null)?.doc).toEqual(kept);
   });
 
   it("can't be undone from its notice after Save", async () => {
@@ -450,7 +768,7 @@ describe("a field added to Universe from a rule (#1360)", () => {
 });
 
 describe("the example by address (#1359)", () => {
-  // A reload is the same: a fresh page at this address.
+  // A reload is the same: a fresh page at this address. The Learn tour opens the example this way.
   it("a direct link asks before loading, and Keep opens the draft", async () => {
     store("Left behind");
     open(FROM_EXAMPLE);
@@ -475,42 +793,24 @@ describe("the example by address (#1359)", () => {
   });
 
   it("Back to the example asks, with an edit made just before", async () => {
-    open(FROM_EXAMPLE);
-    await nameField();
-    await press(BLANK_BUTTON);
-    await waitFor(async () => expect((await nameField()).value).toBe("Untitled strategy"));
+    open(FROM_EXAMPLE, BLANK);
     fireEvent.change(await nameField(), { target: { value: "Typed just now" } });
     goBack();
     expect((await question()).textContent).toContain('"Typed just now" isn\'t saved.');
     expect(readDraft(null)?.doc.name).toBe("Typed just now");
   });
-
-  it("an answer is used once: after a failed load, coming Back to the example asks again", async () => {
-    store("Left behind");
-    detail.mockRejectedValue(new Error("boom"));
-    open(BLANK);
-    await screen.findByTestId("draft-offer");
-    await press(EXAMPLE_BUTTON);
-    await question();
-    await press(OPEN_EXAMPLE);
-    await screen.findByTestId("strategy-load-error");
-    goBack();
-    await waitFor(() => expect(address()).toBe(BLANK));
-    await press(EXAMPLE_BUTTON);
-    await question();
-    expect(readDraft(null)?.doc.name).toBe("Left behind");
-  });
 });
 
 describe("nothing to lose (#1359)", () => {
-  it.each([EXAMPLE_BUTTON, BLANK_BUTTON])("%s from a saved strategy with unsaved edits doesn't ask, and keeps them", async (button) => {
+  it("New strategy from a saved strategy with unsaved edits shows no draft waiting, and Start blank doesn't ask", async () => {
     open(SAVED);
     fireEvent.change(await nameField(), { target: { value: "Edited just now" } });
-    fireEvent.click(screen.getByRole("button", { name: button }));
-    await waitFor(() => expect(address()).toBe(button === BLANK_BUTTON ? BLANK : FROM_EXAMPLE));
-    await waitFor(async () =>
-      expect((await nameField()).value).toBe(button === BLANK_BUTTON ? "Untitled strategy" : `Copy of ${EXAMPLE.name}`),
-    );
+    fireEvent.click(screen.getByRole("button", { name: NEW }));
+    await beginPage();
+    expect(screen.queryByTestId("begin-draft")).toBeNull();
+    await press(BLANK_BUTTON);
+    await waitFor(() => expect(address()).toBe(BLANK));
+    await waitFor(async () => expect((await nameField()).value).toBe("Untitled strategy"));
     noQuestion();
     expect(readDraft("strat-1")?.doc.name).toBe("Edited just now");
   });
@@ -518,6 +818,9 @@ describe("nothing to lose (#1359)", () => {
   it("an untouched copy of the example is replaced without asking", async () => {
     open(FROM_EXAMPLE);
     await nameField();
+    await press(NEW);
+    await beginPage();
+    expect(screen.queryByTestId("begin-draft")).toBeNull();
     await press(BLANK_BUTTON);
     await waitFor(async () => expect((await nameField()).value).toBe("Untitled strategy"));
     noQuestion();
@@ -562,10 +865,7 @@ describe("Back (#1359)", () => {
 });
 
 describe("after a run was opened in the editor (#1359)", () => {
-  it.each([
-    [BLANK_BUTTON, START_BLANK, BLANK, "Untitled strategy"],
-    [EXAMPLE_BUTTON, OPEN_EXAMPLE, FROM_EXAMPLE, `Copy of ${EXAMPLE.name}`],
-  ])("%s replaces the run's strategy", async (button, discard, to, name) => {
+  it("New strategy, then Start blank, replaces the run's strategy", async () => {
     window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() });
     (fetchBacktestRuns as jest.Mock).mockResolvedValue([{ run_id: "run-1", ir_id: "strat-1", spec_title: "Saved one", status: "done" }]);
     (fetchBacktestReport as jest.Mock).mockResolvedValue({ run_id: "run-1", ir_id: "strat-1" });
@@ -573,14 +873,16 @@ describe("after a run was opened in the editor (#1359)", () => {
     open("/en/backtests/run-1/overview");
     await userEvent.click(await screen.findByRole("button", { name: "Open in the editor" }));
     await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
-    await press(button);
+    await press(NEW);
+    await beginPage();
+    await press(BLANK_BUTTON);
     await question();
-    await press(discard);
-    await waitFor(() => expect(address()).toBe(to));
-    await waitFor(async () => expect((await nameField()).value).toBe(name));
+    await press(START_BLANK);
+    await waitFor(() => expect(address()).toBe(BLANK));
+    await waitFor(async () => expect((await nameField()).value).toBe("Untitled strategy"));
     expect(stored()).toBeNull();
     // Still so once the page has settled.
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect((await nameField()).value).toBe(name);
+    expect((await nameField()).value).toBe("Untitled strategy");
   });
 });

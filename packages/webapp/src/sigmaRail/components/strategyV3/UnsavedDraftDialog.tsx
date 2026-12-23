@@ -15,6 +15,7 @@ import { useRef } from "react";
 export type UnsavedDraftQuestion = { draftName?: string | null } & (
   | { from: "example" }
   | { from: "blank" }
+  | { from: "copy" }
   | { from: "screen"; screenName: string }
 );
 
@@ -30,6 +31,7 @@ interface UnsavedDraftDialogProps {
 const DISCARD_LABEL = {
   example: "Discard it and open the example",
   blank: "Discard it and start blank",
+  copy: "Discard it and copy the example",
   screen: "Discard it and start a new one",
 };
 
@@ -39,13 +41,15 @@ function consequence(question: UnsavedDraftQuestion): string {
       return "Opening the worked example discards it, and it can't be brought back.";
     case "blank":
       return "Starting a blank strategy discards it, and it can't be brought back.";
+    case "copy":
+      return "Copying this example discards it, and it can't be brought back.";
     case "screen":
       return `You can put the screen "${question.screenName}" in its Universe, or discard the draft and start a new one.`;
   }
 }
 
-// Long labels wrap rather than widen the question; below 1024px each button is a 44px touch target.
-const CHOICE = "h-auto min-h-11 whitespace-normal lg:min-h-10";
+// Long labels wrap rather than widen the question; each button is a 44px target, as in the other dialogs.
+const CHOICE = "h-auto min-h-11 whitespace-normal";
 
 /**
  * The question before a never-saved draft is replaced (#1359). It is open while it is mounted, and

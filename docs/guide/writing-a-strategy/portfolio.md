@@ -15,6 +15,9 @@ Portfolio rules have three actions:
 A stock no rule matches keeps what it has. Execution places an order only when a target differs
 from what is held.
 
+A strategy begun from a screen already has one exit rule and a candidate order.
+[Start from a screen](README.md#start-from-a-screen) says what they do and what to check.
+
 ## A weight or a share count
 
 - **A weight** makes every position the same number of dollars. It is easy to read and keeps the

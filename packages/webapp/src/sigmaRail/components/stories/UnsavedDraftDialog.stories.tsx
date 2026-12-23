@@ -2,7 +2,7 @@ import "../../index.css";
 import { UnsavedDraftDialog, type UnsavedDraftQuestion } from "../strategyV3/UnsavedDraftDialog";
 
 /*
- * The question before a never-saved draft is replaced (#1359), from each of the three places that
+ * The question before a never-saved draft is replaced (#1359), from each of the places that
  * ask it. The viewport menu holds the sizes it is checked at; the choices do nothing here.
  */
 
@@ -62,6 +62,12 @@ export const BlankStrategyLongName = story({ ...blank, draftName: LONG_NAME });
 export const BlankStrategyLongNameDark = story({ ...blank, draftName: LONG_NAME }, "dark");
 export const BlankStrategyNoName = story({ ...blank, draftName: "" });
 export const BlankStrategyNoNameDark = story({ ...blank, draftName: "" }, "dark");
+
+const copy: UnsavedDraftQuestion = { from: "copy", draftName: "Breakout 50" };
+export const CopyAndEdit = story(copy);
+export const CopyAndEditDark = story(copy, "dark");
+export const CopyAndEditPortrait = story(copy, "light", "portrait");
+export const CopyAndEditLongNameDark = story({ ...copy, draftName: LONG_NAME }, "dark");
 
 export const UseInStrategy = story(screen);
 export const UseInStrategyDark = story(screen, "dark");
