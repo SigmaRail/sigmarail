@@ -1615,7 +1615,7 @@
     },
     {
       "column": "fxusd",
-      "description": "kind=vendor_copy. Foreign currency to USD exchange rate from SF1 ART.",
+      "description": "kind=vendor_copy. Units of the reporting currency per US dollar (ART); 1 for a company that reports in US dollars.",
       "id": "sigmarail.field.art.fxusd.fxusd",
       "lineage_roots": [
         "actions",
@@ -17707,7 +17707,7 @@
     },
     {
       "column": "fxusd",
-      "description": "kind=vendor_copy. Foreign currency to USD exchange rate from SF1 MRT (1.0 for USD reporters).",
+      "description": "kind=vendor_copy. Units of the reporting currency per US dollar (MRT); 1 for a company that reports in US dollars.",
       "id": "sigmarail.field.mrt.fxusd.fxusd",
       "lineage_roots": [
         "actions",

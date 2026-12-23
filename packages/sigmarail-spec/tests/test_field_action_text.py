@@ -6,7 +6,9 @@ action can't be added without text a person can read.
 
 from __future__ import annotations
 
+import json
 import re
+from importlib.resources import files
 
 import pytest
 
@@ -188,3 +190,26 @@ def test_a_dividend_per_share_field_is_in_dollars_and_is_not_converted():
         assert "It is already in US dollars" in meaning, column
         assert "don't divide it by the exchange rate field" in meaning, column
         assert "or divide by" not in meaning, column
+
+
+def test_an_exchange_rate_says_it_is_reporting_currency_per_dollar():
+    # 157.56 for a company that reports in yen: units of its currency per US dollar, not the reverse (#1428).
+    titles = {
+        "art_fxusd": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
+        "mrt_fxusd": "Exchange rate, units of reporting currency per US dollar, trailing 12 months, restated (ratio)",
+    }
+    for column, expected in titles.items():
+        title, unit, meaning = screener_text()[column]
+        assert (title, unit) == (expected, "ratio")
+        assert meaning.endswith(
+            "Divide an amount in the reporting currency by it to get US dollars. "
+            "Don't divide an amount that is already in US dollars, such as dividends per share."), column
+    doc = json.loads(files("sigmarail_spec").joinpath("data/fields.json").read_text(encoding="utf-8"))
+    served = {f["table"]: (f["metadata"]["definition"], f["description"])
+              for f in doc["fields"] if f["column"] == "fxusd" and f["table"] in ("art", "mrt")}
+    # The SQL column comment is served as the description, so it states the direction too.
+    art = ("kind=vendor_copy. Units of the reporting currency per US dollar (ART); "
+           "1 for a company that reports in US dollars.")
+    mrt = ("kind=vendor_copy. Units of the reporting currency per US dollar (MRT); "
+           "1 for a company that reports in US dollars.")
+    assert served == {"art": (art, art), "mrt": (mrt, mrt)}
