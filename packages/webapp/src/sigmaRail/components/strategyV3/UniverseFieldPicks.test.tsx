@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 
@@ -320,6 +320,17 @@ describe("where the notice shows", () => {
   });
 });
 
+describe("Done, under an open expression", () => {
+  // jsdom lays nothing out: this holds the classes that make it 44 px high below 1024 px wide.
+  it("is a 44 px target below 1024 px wide", async () => {
+    const { user } = open(leaders);
+    await user.click(place(`${WHEN}:open`));
+    const done = place(`${WHEN}:close`);
+    expect(done).toHaveTextContent(/^Done$/);
+    expect(done.className.split(" ")).toEqual(expect.arrayContaining(["max-lg:min-h-11", "max-lg:min-w-11"]));
+  });
+});
+
 describe("when a field can't be added", () => {
   it("goes to Universe from the reason", async () => {
     const start = { ...leaders, universe: { ...leaders.universe, query: null } } as unknown as V3Document;
@@ -389,6 +400,64 @@ describe("a screen that looks back over past sessions", () => {
     await user.click(screen.getByRole("button", { name: "Go to Universe" }));
     expect(tabNamed(/^Universe/)).toHaveAttribute("aria-selected", "true");
     expect(screen.getAllByText(problemOf(STAGE_2)).length).toBe(1);
+  });
+
+  it("brings the added field's problem into view after Go to Universe", async () => {
+    const scrolled: { path: string | undefined; text: string | null; how: unknown }[] = [];
+    const scrollIntoView = jest.fn(function (this: HTMLElement, how: unknown) {
+      scrolled.push({ path: this.dataset.diagnosticPath, text: this.textContent, how });
+    });
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      // Debt to equity was there before the pick; its problem is not the one to show.
+      const { user } = open(backwards({ arq_de: row("arq_de") }), { diagnostics: check });
+      await pick(user, STAGE_2);
+      scrolled.length = 0;
+      await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+      await waitFor(() => expect(scrolled).toHaveLength(1));
+      expect(scrolled).toEqual([
+        { path: "universe.query.fields.is_stage_2_advancing", text: problemOf(STAGE_2), how: { block: "center" } },
+      ]);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("unfolds a folded Query to show the problem, without an edit", async () => {
+    const scrolled: (string | undefined)[] = [];
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.diagnosticPath);
+    };
+    try {
+      const { user, edits, showTab } = open(backwards(), { tab: "universe", diagnostics: check });
+      await user.click(place("universe.query:toggle"));
+      expect(place("universe.query:toggle")).toHaveAttribute("aria-expanded", "false");
+      showTab("alpha");
+      await pick(user, STAGE_2);
+      const picked = [...edits];
+      expect(picked.length).toBe(1);
+      await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+      await waitFor(() => expect(scrolled).toEqual(["universe.query.fields.is_stage_2_advancing"]));
+      expect(place("universe.query:toggle")).toHaveAttribute("aria-expanded", "true");
+      expect(screen.queryByTestId("query-summary")).toBeNull();
+      expect(edits).toEqual(picked);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("leaves a folded Query folded when Go to Universe has no problem to show", async () => {
+    const start = { ...leaders, universe: { ...leaders.universe, query: null } } as unknown as V3Document;
+    const { user, edit, showTab } = open(leaders, { tab: "universe" });
+    await user.click(place("universe.query:toggle"));
+    edit(() => start);
+    showTab("alpha");
+    await openList(user);
+    await user.click(screen.getByRole("button", { name: "Go to Universe" }));
+    edit(() => leaders);
+    expect(place("universe.query:toggle")).toHaveAttribute("aria-expanded", "false");
   });
 
   it("leaves out of the notice a problem that was there before the pick", async () => {

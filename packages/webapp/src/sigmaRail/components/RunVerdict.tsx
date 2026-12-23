@@ -40,8 +40,7 @@ const LOCAL_DEFINITIONS: Record<string, string> = {
   total_fees: "Fees charged over the run, in dollars, kept apart from each trade's profit.",
   start_equity: "The portfolio's value in dollars when the run started.",
   end_equity: "The portfolio's value in dollars when the run ended.",
-  alpha:
-    "Return not explained by the benchmark, as LEAN computes it, scaled to a yearly rate. On a run shorter than a year it is an estimate from fewer sessions.",
+  alpha: "The yearly return left after the benchmark's effect and the risk-free rate are taken out.",
   beta: "How much the portfolio moved with the benchmark.",
   information_ratio: "Excess return over the benchmark per unit of tracking error.",
 };
