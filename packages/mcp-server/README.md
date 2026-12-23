@@ -4,7 +4,7 @@ This directory contains the configuration for the Apollo MCP Server, which expos
 
 ## Overview
 
-This server is SigmaRail MCP. It connects AI agents (OpenAI, Claude, etc.) to SigmaRail's GraphQL API, so they can research stocks and write, backtest, and review strategies in the same workspace as the people they work with. Access is authenticated and scoped to the user's tenant.
+This server is SigmaRail MCP. It connects AI agents (OpenAI, Claude, etc.) to SigmaRail's GraphQL API, so they can research stocks and write, backtest, and review strategies in the user's own workspace. Access is authenticated and scoped to the user's tenant.
 
 ## Directory Structure
 
