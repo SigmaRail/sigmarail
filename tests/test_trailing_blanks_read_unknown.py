@@ -69,6 +69,9 @@ CASES: dict[str, tuple[dict[str, float | None], tuple[str, ...]]] = {
                ("grossmargin", "netmargin")),
     "GPZERO": ({"cor": 1_000_000.0, "gp": 0.0, "grossmargin": 0.0}, ()),
     "GPBLNK": ({"cor": 0.0, "gp": 0.0, "grossmargin": 0.0}, ("gp", "grossmargin")),
+    # Gross profit filed and too small to show in a margin of three decimals: 400 on 1,000,000 is
+    # 0.0004. Sales and cost differ, and the margin of 0 is the margin, so it stays 0.
+    "GMRNDZ": ({"cor": 999_600.0, "gp": 400.0, "grossmargin": 0.0}, ()),
     "GPNUSD": ({"revenueusd": None, "cor": 1_000_000.0, "gp": 0.0, "grossmargin": 0.0, "netmargin": 0.0},
                ("gp", "grossmargin", "netmargin")),
     # A return with profit filed and no average to divide by: the average and the return are unknown.

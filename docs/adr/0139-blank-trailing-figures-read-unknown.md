@@ -14,10 +14,10 @@
 |---|---|
 | `revenue` | `revenueusd` is blank |
 | `gp` | `revenueusd` is blank, or `revenue` isn't equal to `cor` (inferred: `gp` is `revenue` less `cor`) |
-| `grossmargin` | `gp`'s test holds, or `revenue` is 0 |
+| `grossmargin` | `revenueusd` is blank, or `revenue` is 0, or `gp` is 0 and `revenue` isn't equal to `cor` |
 | `netinccmn`; `ebit`; `ebitda` | `netinccmnusd`; `ebitusd`; `ebitdausd` is blank |
 | `netmargin` | `netinccmnusd` or `revenueusd` is blank, or `revenue` is 0 |
-| `epsdil` | `netinccmnusd` is blank; or there are no shares; or `netinccmn` isn't 0 and, divided by the shares, comes to 0.005 or more either way (inferred). Shares are `shareswadil`, or `shareswa` when that is 0, times `sharefactor` |
+| `epsdil` | `netinccmnusd` is blank; or there are no shares (a `sharefactor` of 0 is a blank factor: no shares); or `netinccmn` isn't 0 and, divided by the shares, comes to 0.005 or more either way (inferred). Shares are `shareswadil`, or `shareswa` when that is 0, times `sharefactor` |
 | `roe`; `roa`; `roic` | `netinccmnusd` (`roic`: `ebitusd`) is blank, or the average it divides by (`equityavg`; `assetsavg`; `invcapavg`) is 0 |
 | `equityavg`, `assetsavg`, `invcapavg` | always |
 | `de` | `equityusd` is blank or `equity` is 0 |
@@ -37,8 +37,8 @@
 - **Each test was checked against the source's own blanks,** in the 2,165 as-reported and 2,330 restated trailing filings kept from the nightly loads since 2026-11-27. No test misses a blank. `capex`: 387 blanks and 342 written zeros as reported, 337 and 348 restated, none missed and none hidden. Older filings can't be checked this way.
 - **0 alone is not a blank,** and sales can't be the test for profit: 15,020 `art` rows since 2021-09-30 have sales of 0 that the source wrote, and some companies file sales with blank profit lines.
 - **Cash flow at 0 beside a filed profit is still a blank.** A test that also asked for a blank `netinccmnusd` left 11,235 false `capex` zeros in `art` and 10,056 in `mrt`. Of 99,607 stored `capex` zeros in `art`, 65,445 now read unknown and 34,162 are served; in `mrt`, 61,354 of 96,166.
-- **A margin on sales of 0 is the source's blank, not a written 0.** In the checked filings every stored `grossmargin` of 0 was blank at the source (469 and 454), 292 and 283 of them beside written sales of 0; `netmargin` the same (465 of 466 and 457 of 460 blank, the written zeros all beside filed sales, and served). Without the `revenue` is 0 clause about 30,000 false zeros per margin and table would stay.
-- **Three tests hide a written 0, and say so.** `epsdil` hides 5 of 7 written zeros as reported and 10 of 13 restated: each contradicts its own row, whose profit divided by its shares is 0.009 or more either way. A wider limit would serve false zeros instead (the smallest blank it would miss is at 0.0056). `depamor` hides one, where the source wrote 0 but left `ebit` and `ebitda` blank. The three averages hide any written 0; the checked filings have none.
+- **A margin on sales of 0 is the source's blank, not a written 0.** In the checked filings every stored `grossmargin` of 0 was blank at the source (469 and 454), 292 and 283 of them beside written sales of 0; `netmargin` the same (465 of 466 and 457 of 460 blank, the written zeros all beside filed sales, and served). Without the `revenue` is 0 clause about 30,000 false zeros per margin and table would stay. A `grossmargin` of 0 beside a `gp` other than 0 is served: it is the margin to the three decimals the source stores (75 `art` and 96 `mrt` rows, `gp` under 0.0005 of `revenue` in each). None of those rows is in the kept filings, but there the source gives the margin, to at most three decimals, in every row with both `gp` and `revenue` filed and not 0 (1,696 as reported and 1,876 restated), and never leaves it blank.
+- **Three tests hide a written 0, and say so.** `epsdil` hides 5 of 7 written zeros as reported and 10 of 13 restated: each contradicts its own row, whose profit divided by its shares is 0.009 or more either way. A wider limit would serve false zeros instead (the smallest blank it would miss is at 0.0056). `epsdil` beside a blank `sharefactor` reads unknown whatever the source wrote, since no factor is assumed (21 `art` and 563 `mrt` zeros beside a filed profit). `depamor` hides one, where the source wrote 0 but left `ebit` and `ebitda` blank. The three averages hide any written 0; the checked filings have none.
 - **Ratings, 2026-12-18:** 209 of 5,176 companies lose `profitability_rating`, up to 5 lose `high_growth_momentum_rating`, and up to 11 of 1,985 lose the composite, score and classification.
 
 ## Consequences
@@ -55,3 +55,4 @@ Not decided here; each needs its own yes from the owner. #1346 stays open for th
 - Blanks in quarterly, annual and most-recent-quarter fields, their margins on sales of 0, their ranks (which still place an unknown highest), and any reload of `sf1`: the reload design isn't ready, because it must never replace rows the source no longer serves.
 - The two three-year growth fields that are NaN; a P/E or P/S of 0, and the EPS surprise, which don't read `sf1` (#1341).
 - The 8% growth `screener_forecast_models_daily` fills in for a missing `mrt_roe`.
+- Cash-flow fields all 0 beside a filed `ncfi` or `ncff` (203 `art` and 173 `mrt` rows): 84 and 55 of them don't add up to `ncf` and may be blanks; not tested against the source.

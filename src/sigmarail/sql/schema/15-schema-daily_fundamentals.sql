@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals
     `art_cash_posture` Nullable(Int8) COMMENT 'kind=delivery_projection. From art_derived cash_posture.',
     `art_roe` Nullable(Float64) COMMENT 'Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.',
     `art_currentratio` Nullable(Float64) COMMENT 'Current Ratio (ART), from the filing in use (ADR 0106 rule 1).',
-    `art_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.',
+    `art_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.',
     `art_netmargin` Nullable(Float64) COMMENT 'Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )

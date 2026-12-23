@@ -3064,7 +3064,7 @@
     },
     {
       "column": "mrt_grossmargin",
-      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
         "actions",
@@ -3076,7 +3076,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_grossmargin",
         "kind": "concept",
         "title": "Gross margin, trailing 12 months, restated (fraction)",

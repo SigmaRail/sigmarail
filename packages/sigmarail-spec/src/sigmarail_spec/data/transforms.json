@@ -1147,7 +1147,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/13-schema-mrt.sql",
-      "sql_sha256": "50173edb42b12d96aac7070d83304f2530ddb75239d249966d0ca27dcb0e94bc",
+      "sql_sha256": "401f000b725b7f43d1882fac4ae9dc5b6434ce97bf73bbaef37f5ba17ad812ae",
       "target": "mrt",
       "view": "xform_mrt"
     },
@@ -1315,7 +1315,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/174-schema-art.sql",
-      "sql_sha256": "042385d127734108da845237bcaeb66f38949b29de680c1489f27a51d10a17d2",
+      "sql_sha256": "171361ecb4d81cb3d12a76c1cee65d060559408eed90fda8d385133b2388db2d",
       "target": "art",
       "view": "xform_art"
     },
@@ -1997,7 +1997,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals.sql",
-      "sql_sha256": "1fb1a548d622188907c696549729578945c9ebd0cdada0878e342ca19cffa34f",
+      "sql_sha256": "fc1bda5fb8d918ed8ba85d9e61c63e6a8ebbf576a700200b276f675af8608471",
       "target": "daily_fundamentals",
       "view": "xform_daily_fundamentals"
     },
@@ -2244,7 +2244,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals_restated.sql",
-      "sql_sha256": "70e41b3804aff41ff6fd4f7db7bfd6031cc9c9967af82aa5b39cef73ef045be6",
+      "sql_sha256": "172c96472b3522b468a564e1bac3d2c3b8afbb1f393966bff1fe64f181c89547",
       "target": "daily_fundamentals_restated",
       "view": "xform_daily_fundamentals_restated"
     },
@@ -4350,7 +4350,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/177-schema-screener_fundamentals_daily.sql",
-      "sql_sha256": "f8a6e80a96dffbf2bb703ce1eff981df768bd4964695d8f5a4ac35daf43d2bfb",
+      "sql_sha256": "9839c554d56a51fcb0ee2df64b38ed7e862156683429d408945968737d239da4",
       "target": "screener_fundamentals_daily",
       "view": "xform_screener_fundamentals_daily"
     },

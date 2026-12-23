@@ -194,7 +194,7 @@ entities:
   kind: concept
   title: Gross margin, trailing 12 months, restated (fraction)
   unit: fraction
-  definition: Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.
+  definition: Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.
   binds:
     column: mrt_grossmargin
     table: screener_fundamentals_daily

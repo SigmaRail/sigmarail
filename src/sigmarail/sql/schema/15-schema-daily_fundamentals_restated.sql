@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS daily_fundamentals_restated
     `mrt_invcapavg` Nullable(Float64) COMMENT 'Average Invested Capital (TTM context). A value of 0 reads unknown.',
     `mrt_currentratio` Nullable(Float64) COMMENT 'Current Ratio (TTM)',
     `mrt_de` Nullable(Float64) COMMENT 'Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.',
-    `mrt_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.',
+    `mrt_grossmargin` Nullable(Float64) COMMENT 'Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.',
     `mrt_netmargin` Nullable(Float64) COMMENT 'Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.',
     `mrt_roa_yoy_growth` Nullable(Float64) COMMENT 'Year over year ROA growth (TTM vs TTM)',
     `mrt_roe_yoy_growth` Nullable(Float64) COMMENT 'Year over year ROE growth (TTM vs TTM)',

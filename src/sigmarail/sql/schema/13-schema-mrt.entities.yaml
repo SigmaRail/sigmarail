@@ -180,7 +180,7 @@ entities:
 - id: sigmarail.mart.mrt.grossmargin
   kind: concept
   title: grossmargin
-  definition: 'Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.'
+  definition: 'Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.'
   binds:
     column: grossmargin
     table: mrt

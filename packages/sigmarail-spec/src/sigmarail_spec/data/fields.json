@@ -1658,7 +1658,7 @@
     },
     {
       "column": "grossmargin",
-      "description": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+      "description": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
       "id": "sigmarail.field.art.grossmargin.grossmargin",
       "lineage_roots": [
         "actions",
@@ -1668,7 +1668,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+        "definition": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
         "id": "sigmarail.mart.art.grossmargin",
         "kind": "concept",
         "title": "grossmargin"
@@ -5806,7 +5806,7 @@
     },
     {
       "column": "art_grossmargin",
-      "description": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+      "description": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
       "id": "sigmarail.field.daily_fundamentals.art_grossmargin.art_grossmargin",
       "lineage_roots": [
         "actions",
@@ -5818,7 +5818,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+        "definition": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
         "id": "sigmarail.mart.daily_fundamentals.art_grossmargin",
         "kind": "concept",
         "title": "art_grossmargin"
@@ -7854,7 +7854,7 @@
     },
     {
       "column": "mrt_grossmargin",
-      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
       "id": "sigmarail.field.daily_fundamentals_restated.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
         "actions",
@@ -7866,7 +7866,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+        "definition": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
         "id": "sigmarail.mart.daily_fundamentals_restated.mrt_grossmargin",
         "kind": "concept",
         "title": "mrt grossmargin"
@@ -17750,7 +17750,7 @@
     },
     {
       "column": "grossmargin",
-      "description": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+      "description": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
       "id": "sigmarail.field.mrt.grossmargin.grossmargin",
       "lineage_roots": [
         "actions",
@@ -17760,7 +17760,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+        "definition": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
         "id": "sigmarail.mart.mrt.grossmargin",
         "kind": "concept",
         "title": "grossmargin"
@@ -25570,7 +25570,7 @@
     },
     {
       "column": "mrt_grossmargin",
-      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
         "actions",
@@ -25582,7 +25582,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue and cost of revenue differ, or revenue is 0.",
+        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_grossmargin",
         "kind": "concept",
         "title": "Gross margin, trailing 12 months, restated (fraction)",
