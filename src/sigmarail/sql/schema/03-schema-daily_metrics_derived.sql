@@ -67,8 +67,8 @@ CREATE TABLE IF NOT EXISTS daily_metrics_derived
     `price_30pct_above_52w_low` Nullable(UInt8) COMMENT '1 when price is at least 30% above the 52-week low.',
     `price_70pct_above_52w_low` Nullable(UInt8) COMMENT '1 when price is at least 70% above the 52-week low.',
     `price_within_25pct_52w_high` Nullable(UInt8) COMMENT '1 when price is within 25% of the 52-week high.',
-    `stage_code` Nullable(String) COMMENT 'Detailed daily stage token from the frozen OHLCV transition replay (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until sufficient daily moving-average history is available.',
-    `stage_duration` Nullable(UInt32) COMMENT 'Consecutive valid daily observations in the current detailed stage_code.',
+    `stage_code` Nullable(String) COMMENT 'Daily position code, 1A to 4B: the daily close against its 50-, 150- and 200-session averages. Not the market stage, which is weekly. Unknown until all three averages are available and a rule first matches.',
+    `stage_duration` Nullable(UInt32) COMMENT 'Sessions in a row in the current daily position code. Not the weeks in the market stage.',
     `stage_transition_state` Tuple(
         UInt32,
         UInt32,

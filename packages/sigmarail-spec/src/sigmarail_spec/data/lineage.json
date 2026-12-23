@@ -8047,7 +8047,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Detailed daily stage token from the frozen OHLCV transition replay (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until sufficient daily moving-average history is available.",
+          "comment": "Daily position code, 1A to 4B: the daily close against its 50-, 150- and 200-session averages. Not the market stage, which is weekly. Unknown until all three averages are available and a rule first matches.",
           "id": "sigmarail.field.daily_metrics_derived.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -8062,7 +8062,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive valid daily observations in the current detailed stage_code.",
+          "comment": "Sessions in a row in the current daily position code. Not the weeks in the market stage.",
           "id": "sigmarail.field.daily_metrics_derived.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -15218,7 +15218,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Raw: stage_analysis.smoothed_allocation (0..1) for ticker",
+          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown.",
           "id": "sigmarail.field.regime_signals_canonical.s_stage_self_raw.s_stage_self_raw",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -15234,7 +15234,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Normalized [0,1]: Weinstein stage-implied allocation (pass-through)",
+          "comment": "Allocation the weekly market stage of the stock implies, averaged over 5 sessions, 0 to 1. The scale is ours, not one from Weinstein. Unknown when any of the five sessions is unknown.",
           "id": "sigmarail.field.regime_signals_canonical.s_stage_self.s_stage_self",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -15246,7 +15246,7 @@
             "tickers"
           ],
           "name": "s_stage_self",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -21210,7 +21210,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available.",
+          "comment": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
           "id": "sigmarail.field.screener_price_tech_daily.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -21226,7 +21226,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.",
+          "comment": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
           "id": "sigmarail.field.screener_price_tech_daily.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -21790,7 +21790,8 @@
         "ticker_classification_daily",
         "relative_strength",
         "industry_group_strength",
-        "minervini_trend_template"
+        "minervini_trend_template",
+        "stage_analysis"
       ],
       "kind": "derived",
       "name": "screener_price_tech_daily",
@@ -21963,7 +21964,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Weinstein Stage Analysis quality (0-100) - Stage 2 advancing strength [Stan Weinstein 1988]",
+          "comment": "Stage quality rescaled so that 90 reads 100, on our own scale. Unknown when the weekly market stage is unknown.",
           "id": "sigmarail.field.screener_ratings.weinstein_score.weinstein_score",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -22218,7 +22219,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "In Weinstein Stage 2 [Stan Weinstein]",
+          "comment": "True when the weekly market stage is 2, with either letter. Reads completed weeks only. Unknown when the stage is unknown.",
           "id": "sigmarail.field.screener_ratings.is_stage_2_advancing.is_stage_2_advancing",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -22974,7 +22975,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Deprecated broad-stage compatibility projection from stage_analysis.stage_code.",
+          "comment": "Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.stage_primary.stage_primary",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -22989,7 +22990,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Stage quality 0-100",
+          "comment": "Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.stage_quality.stage_quality",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23000,11 +23001,11 @@
             "tickers"
           ],
           "name": "stage_quality",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Stage allocation fraction",
+          "comment": "Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.allocation_fraction.allocation_fraction",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23015,7 +23016,7 @@
             "tickers"
           ],
           "name": "allocation_fraction",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -23274,7 +23275,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in current stage",
+          "comment": "Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.",
           "id": "sigmarail.field.screener_stage_weekly_daily.days_in_stage.days_in_stage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23285,11 +23286,11 @@
             "tickers"
           ],
           "name": "days_in_stage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in current substage",
+          "comment": "Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.",
           "id": "sigmarail.field.screener_stage_weekly_daily.days_in_substage.days_in_substage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23300,11 +23301,11 @@
             "tickers"
           ],
           "name": "days_in_substage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Stage transition label",
+          "comment": "NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.stage_transition.stage_transition",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27156,7 +27157,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Canonical daily stage token, including substage when available (for example 2B); projected from daily_metrics_derived.stage_code.",
+          "comment": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
           "id": "sigmarail.field.stage_analysis.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27171,7 +27172,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive valid daily observations in the current detailed stage_code; projected from daily_metrics_derived.stage_duration.",
+          "comment": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
           "id": "sigmarail.field.stage_analysis.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27186,7 +27187,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Temporary broad-stage compatibility alias derived from the canonical daily stage_code.",
+          "comment": "Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.",
           "id": "sigmarail.field.stage_analysis.stage_primary.stage_primary",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27201,7 +27202,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Allocation fraction (0..1) implied by stage_primary",
+          "comment": "Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.",
           "id": "sigmarail.field.stage_analysis.allocation_fraction.allocation_fraction",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27212,11 +27213,11 @@
             "tickers"
           ],
           "name": "allocation_fraction",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Smoothed allocation fraction (0..1) for stability",
+          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown.",
           "id": "sigmarail.field.stage_analysis.smoothed_allocation.smoothed_allocation",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27227,7 +27228,7 @@
             "tickers"
           ],
           "name": "smoothed_allocation",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -27561,7 +27562,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in the current primary stage",
+          "comment": "Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.",
           "id": "sigmarail.field.stage_analysis.days_in_stage.days_in_stage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27572,11 +27573,11 @@
             "tickers"
           ],
           "name": "days_in_stage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in the current substage",
+          "comment": "Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.",
           "id": "sigmarail.field.stage_analysis.days_in_substage.days_in_substage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27587,11 +27588,11 @@
             "tickers"
           ],
           "name": "days_in_substage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Transition type (NEW, CONTINUING, CHANGING)",
+          "comment": "NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.",
           "id": "sigmarail.field.stage_analysis.stage_transition.stage_transition",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27741,7 +27742,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Quality score for current stage (0-100)",
+          "comment": "Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.",
           "id": "sigmarail.field.stage_analysis.stage_quality.stage_quality",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27752,7 +27753,7 @@
             "tickers"
           ],
           "name": "stage_quality",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -30447,7 +30448,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Completed-week stage token, including substage when available",
+          "comment": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
           "id": "sigmarail.field.weekly_metrics_derived.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -30462,7 +30463,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive completed weekly observations in the current stage token",
+          "comment": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
           "id": "sigmarail.field.weekly_metrics_derived.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -30477,7 +30478,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Internal completed-week transition checkpoint: stage id, eight transition counters, stage-4A low watermark, current-stage duration, and initialized marker.",
+          "comment": "Internal state the next weekly chunk resumes from: stage number, letter, weeks in the stage and in the code (0 while unknown), steepest slope, highest and lowest close of the stage, and whether the week has an average and a slope.",
           "id": "sigmarail.field.weekly_metrics_derived.stage_transition_state.stage_transition_state",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -30488,7 +30489,7 @@
             "tickers"
           ],
           "name": "stage_transition_state",
-          "type": "Tuple(\n        UInt8,\n        Array(UInt32),\n        Float64,\n        UInt32,\n        UInt8)"
+          "type": "Tuple(\n        UInt8,\n        UInt8,\n        UInt16,\n        UInt16,\n        Float64,\n        Float64,\n        Float64,\n        UInt8)"
         },
         {
           "classification": "operational_metadata",

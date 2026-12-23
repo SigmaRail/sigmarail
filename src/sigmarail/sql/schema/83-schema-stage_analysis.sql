@@ -8,11 +8,11 @@ CREATE TABLE IF NOT EXISTS stage_analysis
     `ticker` String COMMENT 'Equity ticker symbol',
     `date` Date COMMENT 'Trading session date',
     `lastupdated` DateTime COMMENT 'Timestamp when this record was calculated and inserted',
-    `stage_code` Nullable(String) COMMENT 'Canonical daily stage token, including substage when available (for example 2B); projected from daily_metrics_derived.stage_code.',
-    `stage_duration` Nullable(UInt32) COMMENT 'Consecutive valid daily observations in the current detailed stage_code; projected from daily_metrics_derived.stage_duration.',
-    `stage_primary` Nullable(Enum8('1' = 1, '2' = 2, '3' = 3, '4' = 4)) COMMENT 'Temporary broad-stage compatibility alias derived from the canonical daily stage_code.',
-    `allocation_fraction` Nullable(Float32) COMMENT 'Allocation fraction (0..1) implied by stage_primary',
-    `smoothed_allocation` Nullable(Float32) COMMENT 'Smoothed allocation fraction (0..1) for stability',
+    `stage_code` Nullable(String) COMMENT 'Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.',
+    `stage_duration` Nullable(UInt32) COMMENT 'Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.',
+    `stage_primary` Nullable(Enum8('1' = 1, '2' = 2, '3' = 3, '4' = 4)) COMMENT 'Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.',
+    `allocation_fraction` Nullable(Float32) COMMENT 'Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.',
+    `smoothed_allocation` Nullable(Float32) COMMENT 'Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown.',
     `sma30w` Float32 COMMENT 'SPY-equivalent 30-week simple moving average (primary trend)',
     `sma50w` Float32 COMMENT '50-week simple moving average (long-term trend filter)',
     `sma50d` Float32 COMMENT '50-day simple moving average',
@@ -35,9 +35,9 @@ CREATE TABLE IF NOT EXISTS stage_analysis
     `volume_breakout_strength` Float32 COMMENT 'Strength of volume breakout confirmation',
     `relative_strength_vs_spy` Float32 COMMENT 'Relative strength vs SPY benchmark',
     `relative_strength_vs_sector` Nullable(Float32) COMMENT 'Percentile rank (0-100) of the tickers 3m performance within its PIT sector (ticker_classification_daily). NULL when unclassified, when fewer than 5 sector members have perf_3m, or when the tickers own perf_3m is NULL.',
-    `days_in_stage` Nullable(UInt16) COMMENT 'Days in the current primary stage',
-    `days_in_substage` Nullable(UInt16) COMMENT 'Days in the current substage',
-    `stage_transition` String COMMENT 'Transition type (NEW, CONTINUING, CHANGING)',
+    `days_in_stage` Nullable(UInt16) COMMENT 'Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.',
+    `days_in_substage` Nullable(UInt16) COMMENT 'Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.',
+    `stage_transition` String COMMENT 'NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.',
     `trend_duration_weeks` UInt16 COMMENT 'Weeks in the current trend direction',
     `ma_alignment_score` Float32 COMMENT 'Moving-average alignment score (0-100)',
     `trend_consistency` Float32 COMMENT 'Trend consistency score',
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS stage_analysis
     `risk_level` Enum8('Low' = 0, 'Medium' = 1, 'High' = 2, 'Very High' = 3, 'Unknown' = 4) COMMENT 'Risk level classification (enum; transform-defined mapping)',
     `volatility_regime` Enum8('Low Volatility' = 0, 'Normal Volatility' = 1, 'High Volatility' = 2) COMMENT 'Volatility regime classification (enum; transform-defined mapping)',
     `trend_regime` Enum8('Bull Market' = 0, 'Bear Market' = 1, 'Neutral' = 2) COMMENT 'Trend regime classification (enum; based on long-term trend filter)',
-    `stage_quality` Nullable(Float32) COMMENT 'Quality score for current stage (0-100)',
+    `stage_quality` Nullable(Float32) COMMENT 'Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.',
     `breakout_strength` Float32 COMMENT 'Strength of breakout (if applicable)',
     `closeadj` Float32 COMMENT 'Split-adjusted close',
     `volume` UInt64 COMMENT 'Share volume',
@@ -69,12 +69,13 @@ SETTINGS index_granularity = 8192;
 -- SMOOTHING & CHUNK LOOKBACK:
 --   - smoothed_allocation is a 5-day SMA of allocation_fraction, computed with a
 --     PARTITION BY ticker ORDER BY date ROWS BETWEEN 4 PRECEDING AND CURRENT ROW window.
---   - To avoid chunk-boundary underfill, the source rows are read with a 10-day lookback
+--   - To avoid chunk-boundary underfill, the source rows are read with a 14-day lookback
 --     beyond chunk_start, and the outer query then filters rows back to the real chunk range
---     before INSERT. This guarantees the 5-day window is always fully populated within chunk.
+--     before INSERT. A row with fewer than 5 sessions behind it, or with an unknown
+--     allocation among the five, stores an unknown smoothed_allocation (ADR 0138 rule 6).
 --
--- Detailed daily duration comes from the full-history canonical stage sequence;
--- it is independent of the current populate chunk.
+-- The stage, its letter and both week counts come from weekly_metrics_derived, which folds
+-- the full weekly history; they are independent of the current populate chunk.
 -- Source tables use monthly partitions and replacement keys include date, so
 -- evaluating FINAL one partition at a time preserves results while bounding
 -- memory when the ASOF inputs span the full historical series.
@@ -454,8 +455,8 @@ ASOF LEFT JOIN (
 ) AS weekly_sma ON (stock.ticker = weekly_sma.ticker) AND (stock.date >= weekly_sma.available_date)
 LEFT JOIN relative_strength AS rs FINAL ON (stock.ticker = rs.ticker) AND (stock.date = rs.date)
 LEFT JOIN sector_rank ON (stock.ticker = sector_rank.ticker) AND (stock.date = sector_rank.date)
--- Read 10 trading-day lookback beyond the chunk so the 5-day smoothing window
--- inside the subquery is always fully populated for the rows we actually INSERT.
+-- Read 14 days before the chunk so the 5-session smoothing window inside the
+-- subquery has its earlier sessions for the rows we actually INSERT.
 WHERE stock.date >= addDays(toDate({chunk_start_date:String}), -14)
   AND stock.date <= toDate({chunk_end_date:String})
   AND stock.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))

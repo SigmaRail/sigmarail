@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS weekly_metrics_derived
     `perf_4w_acceleration` Nullable(Float64) COMMENT 'Acceleration of 4-week performance',
     `perf_8w_acceleration` Nullable(Float64) COMMENT 'Acceleration of 8-week performance',
     `perf_12w_acceleration` Nullable(Float64) COMMENT 'Acceleration of 12-week performance',
-    `stage_code` Nullable(String) COMMENT 'Completed-week stage token, including substage when available',
-    `stage_duration` Nullable(UInt16) COMMENT 'Consecutive completed weekly observations in the current stage token',
+    `stage_code` Nullable(String) COMMENT 'Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.',
+    `stage_duration` Nullable(UInt16) COMMENT 'Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.',
     `stage_transition_state` Tuple(
         UInt8,
         UInt8,
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS weekly_metrics_derived
         Float64,
         Float64,
         Float64,
-        UInt8) COMMENT 'Internal stage state the next chunk resumes from (ADR 0138): stage number, letter (1 A, 2 B), weeks in the stage and in the code (0 while unknown), steepest slope, highest and lowest close of the stage, and whether the week has an average and a slope (0 never computed, 1 no, 2 yes)',
+        UInt8) COMMENT 'Internal state the next weekly chunk resumes from: stage number, letter, weeks in the stage and in the code (0 while unknown), steepest slope, highest and lowest close of the stage, and whether the week has an average and a slope.',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)

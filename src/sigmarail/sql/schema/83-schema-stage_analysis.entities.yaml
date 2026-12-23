@@ -27,24 +27,24 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.stage_analysis.stage_code
   kind: concept
-  title: canonical daily stage code
-  definition: 'Canonical detailed daily stage token, including the observed substage (for example 2B), projected from daily_metrics_derived.stage_code. The weekly stage remains owned at weekly_metrics_derived grain.'
+  title: "Market stage with substage, such as 2A (code)"
+  definition: "The weekly market stage with a letter for how far along it is, read from completed weeks only. The number is the stage: 1 base, 2 advance, 3 top, 4 decline. \"Broad stage\" gives the rule for the number. Every stage starts at A: 2A is the early advance and 4A the start of the decline. 2B is an advance getting old: the 30-week average rises at less than half its fastest 8-week rate in the stage. 4B is late in the decline and too early to buy: the average falls at less than half its steepest rate. A new fastest or steepest rate returns either to A. 1B is late in the base: from the 5th week, the close is above the average and in the top third of the stage's range of weekly closes. 3B is a top more and more evident: from the 5th week, the close is at or below the average and in the bottom third of that range. 1B and 3B keep the B until the stage ends. The code is unknown when the average or its 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, the four stages and the meaning of the letters are Stan Weinstein's. The meanings come from his newsletter's scale as others reproduce it: we haven't read his book, and we found no numeric test of his. The 8 weeks, the 1% that makes a rise or fall count, the half, the thirds, the 5th week and the return to A are our choices. His scale also has a plain number and a 4B-, which these codes leave out."
   binds:
     column: stage_code
     table: stage_analysis
   computability: sigmarail_native
 - id: sigmarail.mart.stage_analysis.stage_duration
   kind: concept
-  title: canonical daily stage duration
-  definition: Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.
+  title: "Weeks in the current stage (weeks)"
+  definition: "How many completed weeks the stock has been in its current stage, counting the first. A change of letter, such as 2A to 2B, doesn't restart the count. Unknown when the stage is unknown, or when the stock's history doesn't show the stage begin."
   binds:
     column: stage_duration
     table: stage_analysis
   computability: sigmarail_native
 - id: sigmarail.mart.stage_analysis.stage_primary
   kind: concept
-  title: deprecated primary-stage alias
-  definition: 'Temporary broad-stage compatibility alias derived from the leading character of the canonical daily stage_code. Allocation-policy migration is separate.'
+  title: "Broad stage (stage 1-4)"
+  definition: "The stock's market stage: 1 base, 2 advance, 3 top, 4 decline. It is weekly. A date reads the latest week whose Friday is on or before it, and a week still trading is never read. Stage 2 is a rising 30-week average with the weekly close above it. Stage 4 is a falling average with the close at or below it. When the average stops rising after Stage 2, the stage is 3. When it stops falling after Stage 4, the stage is 1. In any other week the last stage holds, so a dip below a rising average stays Stage 2. Rising means the average is more than 1% above its value 8 weeks earlier, and falling means more than 1% below. The stage is unknown when the average or that 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, its direction, the price's side of it and the four stages are Stan Weinstein's. The 8 weeks, the 1%, the simple average and leaving out his volume and breakout tests are our choices."
   binds:
     column: stage_primary
     table: stage_analysis
@@ -52,7 +52,7 @@ entities:
 - id: sigmarail.mart.stage_analysis.allocation_fraction
   kind: concept
   title: allocation fraction
-  definition: Allocation fraction (0..1) implied by stage_primary
+  definition: "The share of a full position the weekly market stage implies, from 0 to 1, on our own scale and not Weinstein's. Stage 2 gives 1.0 when the 50-week average rose more than 0.2% in its latest completed week, 0.3 when it fell more than 0.2%, and 0.7 in between. Stage 3 gives 0.2, 0 and 0.1 on the same test. Stages 1 and 4 give 0. The letter doesn't change it. Unknown when the stage is unknown, or when Stage 2 or 3 has no 50-week change to test."
   binds:
     column: allocation_fraction
     table: stage_analysis
@@ -60,7 +60,7 @@ entities:
 - id: sigmarail.mart.stage_analysis.smoothed_allocation
   kind: concept
   title: smoothed allocation
-  definition: Smoothed allocation fraction (0..1) for stability
+  definition: "The average of \"Allocation implied by the stage\" over the last 5 sessions, from 0 to 1. Unknown when any of the five is unknown."
   binds:
     column: smoothed_allocation
     table: stage_analysis
@@ -245,16 +245,16 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.stage_analysis.days_in_stage
   kind: concept
-  title: days in stage
-  definition: Days in the current primary stage
+  title: "Weeks in the current stage, older field (weeks)"
+  definition: "Deprecated copy of \"Weeks in the current stage\". It counts completed weeks, although its exact name says days. Unknown when that field is unknown."
   binds:
     column: days_in_stage
     table: stage_analysis
   computability: sigmarail_native
 - id: sigmarail.mart.stage_analysis.days_in_substage
   kind: concept
-  title: days in substage
-  definition: Days in the current substage
+  title: "Weeks in the current stage code (weeks)"
+  definition: "How many completed weeks the stock has held its current stage code, such as 2B, counting the first. A new stage or a change of letter restarts the count. Unknown when the stage is unknown, or until the stock's history shows the stage begin or its letter change. Deprecated. It counts weeks, although its exact name says days."
   binds:
     column: days_in_substage
     table: stage_analysis
@@ -262,7 +262,7 @@ entities:
 - id: sigmarail.mart.stage_analysis.stage_transition
   kind: concept
   title: stage transition
-  definition: Transition type (NEW, CONTINUING, CHANGING)
+  definition: "NEW on every date that reads a stage's first completed week. CONTINUING in its later weeks, a change of letter included. UNKNOWN when the number of weeks in the stage is unknown."
   binds:
     column: stage_transition
     table: stage_analysis
@@ -342,7 +342,7 @@ entities:
 - id: sigmarail.mart.stage_analysis.stage_quality
   kind: concept
   title: stage quality
-  definition: Quality score for current stage (0-100)
+  definition: "A score for the weekly stage code, on our own scale and not Weinstein's. 2A scores 80, or 90 when the session's volume is more than 1.5 times its 20-day average. 1B scores 70, 2B 60, 1A 50, 3A and 3B 40, and 4A and 4B 20. Unknown when the stage is unknown."
   binds:
     column: stage_quality
     table: stage_analysis
