@@ -55,6 +55,12 @@ describe("the question before an unsaved draft is replaced (#1359)", () => {
       ["Keep my draft", "Discard it and start blank"],
     ],
     [
+      "Copy and edit",
+      { from: "copy", draftName: "Breakout 50" },
+      '"Breakout 50" isn\'t saved. Copying this example discards it, and it can\'t be brought back.',
+      ["Keep my draft", "Discard it and copy the example"],
+    ],
+    [
       "a screen",
       { from: "screen", draftName: "Breakout 50", screenName: "New highs" },
       '"Breakout 50" isn\'t saved. You can put the screen "New highs" in its Universe, or discard the draft and start a new one.',
