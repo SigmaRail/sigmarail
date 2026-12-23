@@ -1,11 +1,12 @@
-# SigmaRail — Transparent Strategy Testing and Trading for People and AI Agents
+# SigmaRail — Transparent Strategy Testing and Trading
 
 SigmaRail is an open-source platform for researching U.S. stocks, testing trading
 strategies on historical data, and trading them automatically. It is built to be fully
 transparent: a strategy is a document you can read rule by rule, and every calculation
-SigmaRail makes is in open-source code. People and AI agents are equal users. Both work
-on the same screens, strategies, and results, and both can inspect the calculations
-behind them.
+SigmaRail makes is in open-source code. Its interfaces support both user and agentic
+interaction: you can work directly in SigmaRail Studio, or through an AI agent connected
+to SigmaRail MCP. Both reach the same screens, strategies, and results, and the
+calculations behind them.
 
 The aim is one platform that runs on your own workstation, in the cloud, or scaled up
 to a large cluster, and that takes a strategy from a first idea to live trading.
@@ -88,7 +89,7 @@ and how much of it SigmaRail uses.
 | Approvals: a risk sign-off and an independent validation before a strategy can be deployed | Integration not tested |
 | A daily list of trades for a person to place by hand | Planned |
 
-### For people and agents
+### User and agent interfaces
 
 | Feature | Progress |
 | --- | --- |
