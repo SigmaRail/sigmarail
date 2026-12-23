@@ -4236,7 +4236,7 @@
       "description": "FXUSD (ART)",
       "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
       "unit": "ratio",
-      "meaning": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars."
+      "meaning": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in US dollars. Divide an amount in the reporting currency by it to get US dollars. Don't divide an amount that is already in US dollars, such as dividends per share."
     },
     {
       "ns": "row",
@@ -4314,9 +4314,9 @@
       "type": "number",
       "basis": "none",
       "description": "Dividends Per Share (ARY)",
-      "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
-      "unit": "reporting_currency",
-      "meaning": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "title": "Dividends per share, fiscal year as reported (US dollars per share)",
+      "unit": "dollars",
+      "meaning": "Dividends per share of common stock for the fiscal year. It is already in US dollars, including for a company that reports in another currency, so don't divide it by the exchange rate field. Earnings per share is in the company's reporting currency, so convert the earnings to US dollars before you compare the two."
     },
     {
       "ns": "row",
