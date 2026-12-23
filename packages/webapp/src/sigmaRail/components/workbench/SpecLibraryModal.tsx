@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
@@ -8,7 +8,9 @@ import type { BacktestSpecSummary } from "../../types";
 import { CopyIdBadge } from "../CopyIdBadge";
 import { IdBadge } from "../IdBadge";
 import { PanelState } from "../PanelState";
+import { NameCopyDialog } from "../strategyV3/NameCopyDialog";
 import { useFocusReturn } from "../strategyV3/focusReturn";
+import { startCopy } from "../strategyV3/strategyCopy";
 import { describeSaved, describeTrades, kindLabel } from "./libraryCard";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -54,15 +56,15 @@ interface SpecLibraryModalProps {
   onClose: () => void;
   /** Open: load into compose (navigate to ir_id). */
   onSelectSpec: (spec: BacktestSpecSummary) => void;
-  /** Clone: copy to a new ir_id and open. Without it the library offers no Copy. */
-  onDuplicateSpec?: (spec: BacktestSpecSummary) => void;
+  /** Open the copy just saved, by its new ir_id. Without it the library offers no Copy. */
+  onCopied?: (irId: string) => void;
 }
 
 export function SpecLibraryModal({
   isOpen,
   onClose,
   onSelectSpec,
-  onDuplicateSpec,
+  onCopied,
 }: SpecLibraryModalProps) {
   const navigate = useNavigate();
   const generateLocalePath = useGenerateLocalePath();
@@ -74,6 +76,9 @@ export function SpecLibraryModal({
   ]);
   const [schemaFilters, setSchemaFilters] = useState<Array<"v3" | "legacy">>(DEFAULT_SCHEMA_FILTERS);
   const [inspectingJsonSpec, setInspectingJsonSpec] = useState<BacktestSpecSummary | null>(null);
+  /** The strategy whose copy is being named, and the save each "Create copy" repeats. */
+  const [copying, setCopying] = useState<{ name: string; save: (name: string) => Promise<string> } | null>(null);
+  const queryClient = useQueryClient();
   const focusReturn = useFocusReturn();
   const inspectorFocusReturn = useFocusReturn();
 
@@ -452,18 +457,17 @@ export function SpecLibraryModal({
                           Details
                         </Button>
 
-                        {onDuplicateSpec ? (
+                        {onCopied ? (
                         <Button
                           type="button"
                           onClick={() => {
                             if (blocked) return;
-                            onDuplicateSpec(spec);
-                            onClose();
+                            setCopying({ name: spec.title, save: startCopy(spec.ir_id) });
                           }}
                           disabled={Boolean(blocked)}
                           variant="outline"
                           className="rounded border border-line bg-surface-sunk px-2 py-1 text-[11px] font-medium text-ink hover:bg-surface hover:border-accent/40 transition-colors"
-                          title={blocked ?? "Copy it to a new strategy and open the copy"}
+                          title={blocked ?? "Name a copy and open it"}
                         >
                           Copy
                         </Button>
@@ -507,6 +511,20 @@ export function SpecLibraryModal({
           )}
         </div>
       </DialogContent>
+
+      <NameCopyDialog
+        exampleName={isOpen && copying ? copying.name : null}
+        note="The copy is saved as a new strategy and opens in the editor. The original doesn't change."
+        onCancel={() => setCopying(null)}
+        onCreate={async (name) => {
+          if (!copying) return;
+          const newId = await copying.save(name);
+          void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+          setCopying(null);
+          onClose();
+          onCopied?.(newId);
+        }}
+      />
 
       {/* JSON Inspector Slide-over / Modal */}
       {isOpen && inspectingJsonSpec ? (

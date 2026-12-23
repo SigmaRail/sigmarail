@@ -13,7 +13,7 @@ import { V3NameInput } from "../strategyV3/V3NameInput";
 import { SpecLibraryModal } from "./SpecLibraryModal";
 
 import { ApiError, SERVER_TIMEOUT } from "../../api/httpErrors";
-jest.mock("../../api/backtests", () => ({ fetchBacktestSpecs: jest.fn(), fetchBacktestSpecDetail: jest.fn() }));
+jest.mock("../../api/backtests", () => ({ fetchBacktestSpecs: jest.fn(), fetchBacktestSpecDetail: jest.fn(), saveBacktestSpec: jest.fn() }));
 jest.mock("../../api/strategy", () => ({ fetchCatalogTemplates: jest.fn() }));
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
 
@@ -35,16 +35,16 @@ const LEGACY: BacktestSpecSummary = {
 
 function renderLibrary() {
   const onSelectSpec = jest.fn();
-  const onDuplicateSpec = jest.fn();
+  const onCopied = jest.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <SpecLibraryModal isOpen onClose={() => undefined} onSelectSpec={onSelectSpec} onDuplicateSpec={onDuplicateSpec} />
+        <SpecLibraryModal isOpen onClose={() => undefined} onSelectSpec={onSelectSpec} onCopied={onCopied} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onSelectSpec, onDuplicateSpec };
+  return { onSelectSpec, onCopied };
 }
 
 function openFilters() {
@@ -86,7 +86,7 @@ describe("SpecLibraryModal (issue #419)", () => {
 
   it("blocks opening and copying a legacy row and says why", async () => {
     specs.mockResolvedValue([V3, LEGACY]);
-    const { onSelectSpec, onDuplicateSpec } = renderLibrary();
+    const { onSelectSpec, onCopied } = renderLibrary();
     await screen.findByText("Breakout leaders");
     const menu = openFilters();
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Legacy/ }));
@@ -101,7 +101,8 @@ describe("SpecLibraryModal (issue #419)", () => {
     fireEvent.click(open);
     fireEvent.click(copy);
     expect(onSelectSpec).not.toHaveBeenCalled();
-    expect(onDuplicateSpec).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Name your copy" })).toBeNull();
+    expect(onCopied).not.toHaveBeenCalled();
 
     const v3Row = screen.getByRole("generic", { name: "Breakout leaders" });
     expect(within(v3Row).queryByTestId("legacy-reason")).toBeNull();

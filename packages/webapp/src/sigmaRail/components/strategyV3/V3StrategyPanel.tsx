@@ -69,6 +69,7 @@ import {
 } from "./v3Merge";
 import { rowFieldTitles } from "./plainFieldNames";
 import { draftFromScreen, startsWithDollarVolume } from "./startingRule";
+import { newStrategyIrId } from "./strategyCopy";
 import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type KeptDraft, type V3Draft } from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
@@ -80,10 +81,6 @@ function draftContent(draft: V3Draft): string {
 
 const LOADED_NOTICE = "Loaded the other tab's edits";
 const LOADED_INTO_YOURS = `${LOADED_NOTICE} into yours.`;
-
-function newStrategyIrId(): string {
-  return `strat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
 
 const TAB_KEYS = new Set(["universe", "alpha", "portfolio", "risk", "execution", "settings"]);
 
@@ -1586,25 +1583,7 @@ export function V3StrategyPanel({
           }
           if (spec.ir_id) onNavigateStrategy?.(spec.ir_id);
         }}
-        onDuplicateSpec={(spec) => {
-          void (async () => {
-            setError(null);
-            try {
-              const detail = spec.ir_id ? await fetchBacktestSpecDetail(spec.ir_id) : null;
-              if (!detail || detail.schema_status !== "v3" || !isV3Document(detail.spec)) {
-                setError("Only version 3 strategies can be copied.");
-                return;
-              }
-              const newId = newStrategyIrId();
-              const copy = { ...(detail.spec as V3Document), name: `Copy of ${(detail.spec as V3Document).name}` };
-              await saveBacktestSpec({ ir_id: newId, title: copy.name, spec: copy as unknown as Record<string, unknown> });
-              onNavigateStrategy?.(newId);
-              void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
-            } catch (err) {
-              setError(`Copy failed: ${errorText(err, "the server did not answer")}`);
-            }
-          })();
-        }}
+        onCopied={(irId) => onNavigateStrategy?.(irId)}
       />
     </div>
   );
