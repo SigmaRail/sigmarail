@@ -80,6 +80,45 @@ LOADED.membership = LOADED.charts = {
   },
 };
 
+/** Rows with what is drawn around them: two sectors, more rows than one page, and members after the rules. */
+const MANY = Array.from({ length: 30 }, (_, i) => (i ? `T${String(i).padStart(2, "0")}` : "AAA"));
+const metric = (median: number) => ({ count: 2, mean: median, q1: median - 1, median, q3: median + 1 });
+const manyRows = (asOf: string) => ({
+  as_of: asOf,
+  requested_as_of: asOf,
+  fields: ["ticker"],
+  rows: MANY.map((ticker) => ({ ticker })),
+  count: 30,
+  sql_hash: "x",
+  sectors: {
+    as_of: asOf,
+    count: 30,
+    universe: { count: 30, rs_rating: metric(97), atr_14_pct: metric(4) },
+    sectors: [
+      { sector: "Technology", count: 20, tickers: MANY.slice(0, 20), rs_rating: metric(98), atr_14_pct: metric(5) },
+      { sector: "Energy", count: 10, tickers: MANY.slice(20), rs_rating: metric(95), atr_14_pct: null },
+    ],
+  },
+});
+const MANY_AFTER_RULES = {
+  start_date: "2026-12-09",
+  end_date: SESSION,
+  sessions: 2,
+  bucket: "session",
+  series_label: "Members after the rules",
+  points: [],
+  members: {
+    as_of: SESSION,
+    count: 12,
+    fields: ["ticker"],
+    rows: MANY.map((ticker, i) => ({ ticker, included: i < 12, matched: [], statuses: [] })),
+  },
+  note: "",
+  regime_note: null,
+};
+/** Set by a test that needs them; the others keep the one row and no preview. */
+let many = false;
+
 const LOOK_BACK_IN_FILTER = "universe.query.where";
 const EMPTY_KEY = "This sort key is empty. Choose a field or a formula, or remove it.";
 const EMPTY_KEY_SENTENCES: Record<Exclude<Place, "count">, string> = {
@@ -126,7 +165,8 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
     if (url.includes("/universe/members")) {
       const rows = answers.rows ?? "refused";
       if (rows === "timeout") return answer("rows", json(null, 504));
-      return answer("rows", rows === "loaded" ? json(LOADED.rows) : json({ detail: REFUSAL, diagnostics: diagnosticsFor(rows) }, 400));
+      const { as_of } = JSON.parse(String(init?.body)) as { as_of: string };
+      return answer("rows", rows === "loaded" ? json(many ? manyRows(as_of) : LOADED.rows) : json({ detail: REFUSAL, diagnostics: diagnosticsFor(rows) }, 400));
     }
     if (url.includes("/authoring")) return json(authoring);
     if (url.includes("/as-of-range")) {
@@ -145,7 +185,7 @@ function serve(answers: Partial<Record<Place, Answer>>, check: Check, path: stri
       }
       if (query.includes("PreviewSigmaRailUniverseAfterRules")) {
         const refused = { code: "once_rule", reason: "Run a backtest.", problems: [] };
-        return answer("after-rules preview", json({ data: { sigmarailUniverseAfterRules: { refused } } }));
+        return answer("after-rules preview", json({ data: { sigmarailUniverseAfterRules: many ? MANY_AFTER_RULES : { refused } } }));
       }
     }
     return never();
@@ -160,13 +200,14 @@ const SCREEN = { ...leaders.universe.query!, where: { type: "all", items: [(lead
 
 function Screener() {
   const [query, setQuery] = useState(SCREEN);
+  const [asOf, setAsOf] = useState<string | null>(null);
   return (
     <InlineScreenerPanel
       query={query}
       loaded
       onQueryChange={setQuery}
-      asOf={null}
-      onAsOfChange={() => undefined}
+      asOf={asOf}
+      onAsOfChange={setAsOf}
       presets={[]}
       savedScreens={[]}
       onSelectPreset={() => undefined}
@@ -258,6 +299,7 @@ beforeEach(() => {
   jest.mocked(authenticatedFetch).mockReset();
   answered.clear();
   datesAfter = null;
+  many = false;
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -554,6 +596,91 @@ function emptySortKeyTests(openPage: () => void, afterRules: Asked[]) {
     saysEmptyKey("waits");
   });
 }
+
+/** What is drawn from the rows, around them. `null`: not on screen. */
+const around = () => ({
+  heading: screen.getByTestId("v3-universe-session").textContent,
+  sectors: screen.queryByText(/^Share of /)?.textContent ?? null,
+  members: screen.queryByTestId("v3-universe-run-members")?.textContent ?? null,
+  more: screen.queryByRole("button", { name: /^Show more/ })?.textContent ?? null,
+  tickers: MANY.filter((ticker) => screen.queryAllByText(ticker).length).length,
+});
+const pickSession = (date: string) => fireEvent.change(screen.getByLabelText("Results date"), { target: { value: date } });
+const removeCondition = () => fireEvent.click(screen.getByRole("button", { name: "Remove condition 2" }));
+
+describe("while the rows wait, nothing drawn from the last rows shows as current (#1409)", () => {
+  const SHOWN = { heading: "Query rows on 10 Dec 2026", more: "Show more · 5 remaining", tickers: 25 };
+  const GONE = { sectors: null, members: null, more: null, tickers: 0 };
+
+  test("Universe, an empty sort key: the sectors, the members figure and Show more go, and the heading names the picked session", async () => {
+    many = true;
+    open(ALL_LOADED, "empty sort key");
+    await loaded();
+    await pass(1_000);
+    expect(around()).toEqual({ ...SHOWN, sectors: expect.stringMatching(/^Share of 30 rows/), members: " · 12 members" });
+
+    fireEvent.click(screen.getByText("+ add sort key"));
+    expect(around()).toEqual({ ...GONE, heading: "Query rows on 10 Dec 2026" });
+    removeCondition();
+    pickSession("2026-12-09");
+    await pass(1_000);
+    expect(around()).toEqual({ ...GONE, heading: "Query rows on 9 Dec 2026 (picked)" });
+    saysEmptyKey("waits");
+
+    removeLastKey();
+    await pass(1_000);
+    // The rows for the edited query on the picked session; the preview answered for 10 Dec, so no members figure.
+    expect(around()).toEqual({
+      heading: "Query rows on 9 Dec 2026 (picked)",
+      sectors: expect.stringMatching(/^Share of 30 rows/),
+      members: null,
+      more: "Show more · 5 remaining",
+      tickers: 25,
+    });
+  });
+
+  test("Universe, a look-back problem: the same", async () => {
+    many = true;
+    open(ALL_LOADED, "clean");
+    await loaded();
+    await pass(1_000);
+    expect(around()).toEqual({ ...SHOWN, sectors: expect.stringMatching(/^Share of 30 rows/), members: " · 12 members" });
+
+    serve({}, "look-back", LOOK_BACK_IN_FILTER);
+    removeCondition();
+    pickSession("2026-12-09");
+    await pass(1_000);
+    expect(placeOf("rows").textContent).toBe(SENTENCES.rows);
+    expect(around()).toEqual({ ...GONE, heading: "Query rows on 9 Dec 2026 (picked)" });
+  });
+
+  test("Universe, an ordinary edit to the filter: the last rows stay, marked as updating, until the new ones answer", async () => {
+    many = true;
+    open(ALL_LOADED, "clean");
+    await loaded();
+    await pass(1_000);
+    jest.mocked(authenticatedFetch).mockImplementation(never);
+    removeCondition();
+    await pass(1_000);
+    expect(around()).toEqual({ ...SHOWN, sectors: expect.stringMatching(/^Share of 30 rows/), members: " · 12 members" });
+    expect(screen.getByTestId("v3-universe-results").textContent).toContain("412 matched · 12 membersUpdating…");
+  });
+
+  test("the Screener, an empty sort key: Show more goes, and the heading names the picked session", async () => {
+    many = true;
+    openScreener(ALL_LOADED, "empty sort key");
+    await loaded();
+    await pass(1_000);
+    expect(around()).toEqual({ ...SHOWN, sectors: null, members: null });
+
+    fireEvent.click(screen.getByText("+ add sort key"));
+    expect(around()).toEqual({ ...GONE, heading: "Query rows on 10 Dec 2026" });
+    fireEvent.click(screen.getByRole("button", { name: /^Choose as-of date/ }));
+    fireEvent.change(screen.getByLabelText("Enter a date"), { target: { value: "2026-12-09" } });
+    await pass(1_000);
+    expect(around()).toEqual({ ...GONE, heading: "Query rows on 9 Dec 2026 (picked)" });
+  });
+});
 
 describe("an empty sort key on Universe (#1402 decision 5)", () => {
   emptySortKeyTests(() => open(ALL_LOADED, "empty sort key"), ["after-rules preview"]);

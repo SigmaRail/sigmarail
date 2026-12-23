@@ -180,7 +180,6 @@ export function V3UniverseResults({
     placeholderData: keepPreviousData,
     retry: false,
   });
-  const members = membersQuery.data;
   // The rows' first-load state (#1000). A failed load shows the failure, never the last date's rows.
   const check = useQueryCheck();
   // The requests follow the query on screen once typing settles; until then theirs is a query before the edit.
@@ -197,12 +196,21 @@ export function V3UniverseResults({
   else if (rowsShow.kind === "waits") membersStatus = { kind: "refused", message: rowsShow.message };
   else if (rowsShow.kind === "loading") membersStatus = { kind: "loading", what: "the query's rows" };
   else membersStatus = panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" });
+  // The rows, and all that is drawn from them below: the sectors, the session they are for, the
+  // outcomes and members after the rules, and "Show more". They are the last answer only while the
+  // rows show their own results (an ordinary refetch keeps it, marked as updating). While the rows
+  // are loading, waiting or failed, the last answer is another query's or session's, so none of it shows.
+  const members = membersStatus.kind === "ready" ? membersQuery.data : undefined;
 
   // The funnel counts the session the rows are for: a picked date with no session (a weekend,
   // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
   // the funnel waits; if they fail, it counts the picked date.
-  const membersForDate = members && members.requested_as_of === asOf ? members : null;
-  const funnelDate = membersForDate?.as_of ? membersForDate.as_of : membersQuery.isError ? asOf : null;
+  // Which session a date falls on is the calendar's answer, the same for any query, so it is read
+  // from the last answer for this date even while the rows wait.
+  const answered = membersQuery.data;
+  const membersForDate = answered && answered.requested_as_of === asOf ? answered : null;
+  // Rows that wait send no request, so they won't say which session the picked date falls on either.
+  const funnelDate = membersForDate?.as_of ? membersForDate.as_of : membersQuery.isError || rowsShow.kind === "waits" ? asOf : null;
   // While the rows for a new date load, the funnel keeps showing the last date it counted.
   const lastFunnelDate = useRef<string | null>(null);
   if (funnelDate) lastFunnelDate.current = funnelDate;
@@ -242,8 +250,9 @@ export function V3UniverseResults({
   const [chartWindow, setChartWindow] = useState<{ start_date: string; end_date: string } | null>(null);
   // The rows' outcomes are asked for on the shown session only when it is inside the chart's
   // window, which the preview requires; otherwise the chart's line still shows.
+  const askedSession = answered?.as_of || null;
   const previewAsOf =
-    session && chartWindow && chartWindow.start_date <= session && session <= chartWindow.end_date ? session : null;
+    askedSession && chartWindow && chartWindow.start_date <= askedSession && askedSession <= chartWindow.end_date ? askedSession : null;
   const previewQuery = useQuery({
     queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, previewAsOf],
     queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, previewAsOf),
