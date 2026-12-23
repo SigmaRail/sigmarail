@@ -8,12 +8,15 @@ market cap or filings before the window its new symbol was first loaded with.
 One check per rename decides all seven tables: on every ``sf1`` period both
 symbols hold, revenue, assets and net income must agree, and ACTIONS and TICKERS
 must show the renamed company as the only one the old symbol's rows can belong
-to (``candidates_sql``). An accepted rename's rows are backed up unchanged,
-moved where the new symbol lacks the key, logged, and then removed from the old
-symbol, only while they still equal their backup. ClickHouse selects and copies
-the rows; Python only holds the list of renames.
+to (``candidates_sql``). Where the new symbol already holds a row's key, it must
+hold the same values, on a date no other holder of that symbol can own
+(``conflicts_sql``). An accepted rename's rows are backed up unchanged, moved
+where the new symbol lacks the key, logged, and then removed from the old symbol,
+only while they still equal their backup and the new symbol's rows. ClickHouse
+selects and copies the rows; Python only holds the list of renames.
 
-Without ``--apply`` nothing is written. Rule 6 (numbered keys) is not here.
+Without ``--apply`` nothing is written. ``--apply`` moves only what an approved
+report lists (``read_approved``). Rule 6 (numbered keys) is not here.
 """
 
 from __future__ import annotations
@@ -53,9 +56,18 @@ COMPANY_NOT_LISTED = "company_not_listed"
 OLD_SYMBOL_SHARED = "old_symbol_shared"
 OLD_ROWS_UNEXPLAINED = "old_rows_unexplained"
 LATER_STEP_REFUSED = "later_step_refused"
+ROWS_DIFFER = "rows_differ"
+NEW_SYMBOL_SHARED = "new_symbol_shared"
+# Why a rename that passed its checks was left by a run with an approved list.
+NOT_APPROVED = "not_approved"
+CHANGED_SINCE_APPROVAL = "changed_since_approval"
+WAITS_FOR_STEP = "waits_for_step"
+# A stopped run copied its rows, and it no longer passes, so no run finishes it.
+STARTED_UNFINISHED = "started_unfinished"
 # Why an applied rename's old rows, stored again or still, were not removed.
 OLD_ROWS_CHANGED = "old_rows_changed"
 NEW_ROWS_MISSING = "new_rows_missing"
+NEW_ROWS_DIFFER = "new_rows_differ"
 OLD_ROWS_HELD = "old_rows_held"
 
 EPOCH = date(1970, 1, 1)
@@ -66,6 +78,8 @@ START_MARGIN_YEARS = 2
 # TICKERS' lists of companies and funds, under both of their names. The one left out,
 # holdings_investor, lists investors, whose codes aren't symbols.
 COMPANY_LISTS = "'SEP', 'stocks', 'SFP', 'funds', 'SF1', 'fundamentals', 'insiders'"
+# In SQL: a day after every stored row, and one before.
+NEVER, ALWAYS = "toDate('2149-06-06')", "toDate('1970-01-01')"
 # Renames per statement that names them: they are parameters, of at most 128 KiB each. The
 # plan names none; ClickHouse selects them from ACTIONS.
 RENAMES_PER_BATCH = 200
@@ -129,8 +143,19 @@ class FundamentalsResult:
     # table -> keys, by what happens (or would happen) to them
     moved: Dict[str, int] = field(default_factory=dict)
     superseded: Dict[str, int] = field(default_factory=dict)
+    # table -> keys counted above that an earlier step of the company brought to the old symbol
+    arrived: Dict[str, int] = field(default_factory=dict)
+    # table -> keys the new symbol holds with other values, or that may be another holder's there
+    differing: Dict[str, int] = field(default_factory=dict)
+    shared: Dict[str, int] = field(default_factory=dict)
     # keys under the old symbol that no company the records name explains
     unexplained: int = 0
+    # keys to move or remove dated before the company's first quarter or price in TICKERS
+    in_start_margin: int = 0
+    # the symbol the company has now
+    current: str = ""
+    # why a run with an approved list left it
+    left: str = ""
     first_date: Optional[date] = None
     last_date: Optional[date] = None
 
@@ -151,7 +176,13 @@ class FundamentalsResult:
             "periods_agreed": self.periods_agreed,
             "moved": self.moved,
             "superseded": self.superseded,
+            "arrived": self.arrived,
+            "differing": self.differing,
+            "shared": self.shared,
             "unexplained": self.unexplained,
+            "in_start_margin": self.in_start_margin,
+            "current_ticker": self.current,
+            "left": self.left,
             "first_date": self.first_date.isoformat() if self.first_date else None,
             "last_date": self.last_date.isoformat() if self.last_date else None,
         }
@@ -159,6 +190,82 @@ class FundamentalsResult:
 
 def _key(rename: Rename) -> Key:
     return rename.date, rename.old, rename.new
+
+
+@dataclass(frozen=True)
+class Approved:
+    """What an approved report says one rename moves."""
+
+    moved: Mapping[str, int]
+    superseded: Mapping[str, int]
+    arrived: Mapping[str, int]
+    # The rename's own dates, start margin and current symbol, as the report writes them.
+    span: Tuple[Any, ...]
+
+
+def _span(line: Mapping[str, Any]) -> Tuple[Any, ...]:
+    return tuple(line[name] for name in ("first_date", "last_date", "in_start_margin", "current_ticker"))
+
+
+def read_approved(path: Path) -> Dict[Key, Approved]:
+    """The renames a ``--report`` file says would move. Raises ValueError unless all of it can be read."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"{path} cannot be read: {error}") from error
+    approved: Dict[Key, Approved] = {}
+    for number, raw in enumerate(text.splitlines(), 1):
+        try:
+            line = json.loads(raw)
+            key = (date.fromisoformat(line["rename_date"]), str(line["old_ticker"]), str(line["new_ticker"]))
+            counts = [
+                {str(table): int(count) for table, count in line[name].items()}
+                for name in ("moved", "superseded", "arrived")
+            ]
+            entry, status = Approved(*counts, _span(line)), line["status"]
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise ValueError(f"{path}, line {number}, is not a line this version's --report writes") from error
+        if status != APPLIED:
+            continue
+        if key in approved:
+            raise ValueError(f"{path} lists {key[1]} -> {key[2]} ({key[0]}) twice")
+        approved[key] = entry
+    if not approved:
+        raise ValueError(f"{path} lists no rename to move")
+    return approved
+
+
+def approval_gap(
+    result: FundamentalsResult, approved: Optional[Approved], *, tables: Sequence[str], started: Iterable[str] = (),
+    moving: bool = False,
+) -> str:
+    """How the rows a rename would move now differ from the approved ones; empty when they do not.
+
+    ``tables`` are the ones not yet logged for the rename. Where a stopped run has
+    already copied rows (``started``), an earlier step of the company has brought
+    some, or this run is ``moving`` them, only the number of the old symbol's own
+    rows can be compared.
+    """
+    then = approved or Approved({}, {}, {}, ())
+    begun = set(started)
+    untouched = not moving and not begun and set(tables) == set(then.moved)
+    parts = []
+    for table in tables:
+        now = result.moved.get(table, 0), result.superseded.get(table, 0)
+        was = then.moved.get(table, 0), then.superseded.get(table, 0)
+        brought, before = result.arrived.get(table, 0), then.arrived.get(table, 0)
+        if moving or table in begun or brought != before:
+            untouched = False
+            if sum(now) - brought != sum(was) - before:
+                parts.append(f"{table} has {sum(now) - brought} rows, approved {sum(was) - before}")
+        elif now != was:
+            parts.append(
+                f"{table} has {now[0]} rows to move and {now[1]} already under the new symbol, "
+                f"approved {was[0]} and {was[1]}"
+            )
+    if untouched and approved and not parts and _span(result.summary()) != approved.span:
+        parts.append("as many rows as approved, but other dates or another current symbol")
+    return "; ".join(parts)
 
 
 def waves(items: Sequence[Candidate]) -> List[List[Candidate]]:
@@ -222,35 +329,18 @@ def rename_params(batch: Sequence[Candidate]) -> Dict[str, Any]:
     }
 
 
-def candidates_sql(batch: bool = False, stored_in: str = "") -> str:
-    """Every rename to {today}, with the old-symbol rows ACTIONS and TICKERS show to be its company's.
+IN_RENAMES = " AND (o, n, toString(d)) IN arrayZip({o:Array(String)}, {n:Array(String)}, {d:Array(String)})"
 
-    The vendor files a company's whole history under its current symbol, so a row's
-    date does not say who it belongs to: a symbol's next holder can have rows there
-    from long before it took the symbol. A row is the renamed company's when
 
-    - TICKERS lists exactly one company under the symbol its renames end at (``p``),
-    - every other company known to hold the old symbol on or after the rename
-      (listed there, renamed to it, or renamed away from it later) started after
-      the rename, so it can have no earlier row (``other_first``), and
-    - the row is dated after the last earlier holder left (``left_on``), plus the
-      days in which that holder's rows can still arrive (``quiet_to``), and not
-      before the company itself started (``first``).
+def owners_sql() -> str:
+    """The ``WITH`` clause both rename queries start with: who held which symbol, and when.
 
-    ``since`` is the first day that meets the last test. A company starts two years
-    before its first quarter or price in TICKERS, a fund at its first price; a
-    company whose start is unknown may have started at any time. ``path`` is the
-    rename and the company's later ones; a later departure from the new symbol is
-    the company's only if no other company arrived there in between. A company that
-    later took its old symbol back needs no move, so that rename is left out.
-    ``batch`` keeps only the renames in the parameters o, n and d, ``stored_in`` those
-    whose old symbol has rows in that table.
+    ``owned`` has each rename's path to the company's current symbol, the company
+    (``p``), the day it can have started (``first``) and the first quarter or price
+    TICKERS records for it (``recorded``). ``holders`` has every company known to
+    have held a symbol, from its own start to the day it left.
     """
-    only = (
-        " AND (o, n, toString(d)) IN arrayZip({o:Array(String)}, {n:Array(String)}, {d:Array(String)})"
-        if batch else ""
-    ) + (f" AND o IN (SELECT DISTINCT toString(ticker) FROM {stored_in})" if stored_in else "")
-    never, always = "toDate('2149-06-06')", "toDate('1970-01-01')"
+    never, always = NEVER, ALWAYS
     return f"""
 WITH RECURSIVE
 renames AS (
@@ -279,24 +369,26 @@ ends AS (
     FROM chain GROUP BY o, n, d
 ),
 listed AS (
-    SELECT toString(ticker) AS s, toString(permaticker) AS p, min(if(
-        `table` IN ('SFP', 'funds'), toDateOrNull(toString(firstpricedate)),
-        subtractYears(
-            arrayJoin([toDateOrNull(toString(firstpricedate)), toDateOrNull(toString(firstquarter))]),
-            {START_MARGIN_YEARS}
-        )
-    )) AS first
-    FROM (SELECT * FROM tickers FINAL WHERE `table` IN ({COMPANY_LISTS})) AS t
-    WHERE ticker != '' AND permaticker != '' GROUP BY s, p
+    SELECT s, p, min(if(fund, day, subtractYears(day, {START_MARGIN_YEARS}))) AS first, min(day) AS recorded
+    FROM (
+        SELECT toString(ticker) AS s, toString(permaticker) AS p, `table` IN ('SFP', 'funds') AS fund,
+               arrayJoin(if(
+                   fund, [toDateOrNull(toString(firstpricedate))],
+                   [toDateOrNull(toString(firstpricedate)), toDateOrNull(toString(firstquarter))]
+               )) AS day
+        FROM (SELECT * FROM tickers FINAL WHERE `table` IN ({COMPANY_LISTS})) AS t
+        WHERE ticker != '' AND permaticker != ''
+    ) GROUP BY s, p
 ),
 companies AS (
-    SELECT s, if(count() = 1, any(l.p), '') AS p, min(coalesce(l.first, {always})) AS start
+    SELECT s, if(count() = 1, any(l.p), '') AS p, min(coalesce(l.first, {always})) AS start,
+           min(coalesce(l.recorded, {always})) AS recorded
     FROM listed AS l GROUP BY s
 ),
 owned AS (
     SELECT e.o AS o, e.n AS n, e.d AS d, e.path AS path,
            if(arrayExists(x -> x.1 > e.last_day AND x.2 != e.last.1, a.came), '', c.p) AS p,
-           if(p = '', {always}, c.start) AS first
+           if(p = '', {always}, c.start) AS first, if(p = '', {always}, c.recorded) AS recorded
     FROM ends AS e
     LEFT JOIN companies AS c ON c.s = e.last.2
     LEFT JOIN arrivals AS a ON a.s = e.last.2
@@ -307,11 +399,42 @@ holders AS (
         UNION ALL SELECT n, p, first, if(length(path) > 1, path[2].1, {never}) FROM owned
         UNION ALL SELECT o, p, first, d FROM owned
     ) GROUP BY s
-),
+)"""
+
+
+def candidates_sql(batch: bool = False, stored_in: str = "") -> str:
+    """Every rename to {today}, with the old-symbol rows ACTIONS and TICKERS show to be its company's.
+
+    The vendor files a company's whole history under its current symbol, so a row's
+    date does not say who it belongs to: a symbol's next holder can have rows there
+    from long before it took the symbol. A row is the renamed company's when
+
+    - TICKERS lists exactly one company under the symbol its renames end at (``p``),
+    - every other company known to hold the old symbol on or after the rename
+      (listed there, renamed to it, or renamed away from it later) started after
+      the rename, so it can have no earlier row (``other_first``), and
+    - the row is dated after the last earlier holder left (``left_on``), plus the
+      days in which that holder's rows can still arrive (``quiet_to``), and not
+      before the company itself started (``first``).
+
+    ``since`` is the first day that meets the last test. A company starts two years
+    before its first quarter or price in TICKERS, a fund at its first price; a
+    company whose start is unknown may have started at any time. ``path`` is the
+    rename and the company's later ones; a later departure from the new symbol is
+    the company's only if no other company arrived there in between. A company that
+    later took its old symbol back needs no move, so that rename is left out.
+    ``batch`` keeps only the renames in the parameters o, n and d, ``stored_in`` those
+    whose old symbol has rows in that table.
+    """
+    only = IN_RENAMES if batch else ""
+    if stored_in:
+        only += f" AND o IN (SELECT DISTINCT toString(ticker) FROM {stored_in})"
+    never, always = NEVER, ALWAYS
+    return f"""{owners_sql()},
 exits AS (SELECT o AS s, groupArray((d, p, path)) AS gone FROM owned GROUP BY o)
 SELECT
     w.o AS o, w.n AS n, w.d AS d, r.new_name AS new_name, r.old_name AS old_name, w.path AS path,
-    arrayMap(x -> x.2, w.path) AS symbols, w.first AS first,
+    arrayMap(x -> x.2, w.path) AS symbols, w.first AS first, w.recorded AS recorded,
     arrayMin(arrayPushBack(
         arrayMap(h -> h.2, arrayFilter(h -> h.1 != w.p AND h.3 >= w.d, others.held)), {never}
     )) AS other_first,
@@ -375,9 +498,10 @@ def counts_sql(table: CoveredTable, batch: bool = False) -> str:
     found = candidates_sql(batch, table.name)
     return f"""
 SELECT a.o, a.n, a.d, countIf(a.own AND b.held = 0) AS moved, countIf(a.own AND b.held = 1) AS superseded,
-       countIf(a.unexplained) AS unexplained, minIf(a.day, a.own) AS first_day, maxIf(a.day, a.own) AS last_day
+       countIf(a.unexplained) AS unexplained, minIf(a.day, a.own) AS first_day, maxIf(a.day, a.own) AS last_day,
+       countIf(a.own AND a.day < a.recorded) AS in_start_margin
 FROM (
-    SELECT DISTINCT r.o AS o, r.n AS n, r.d AS d, t.date AS day, ({key},) AS k,
+    SELECT DISTINCT r.o AS o, r.n AS n, r.d AS d, t.date AS day, ({key},) AS k, r.recorded AS recorded,
            t.date >= r.since AND t.date <= r.d AS own,
            r.problem = '' AND (
                (t.date > r.left_on AND (t.date < r.first) != (t.date <= r.quiet_to))
@@ -385,7 +509,7 @@ FROM (
            ) AS unexplained
     FROM (SELECT ticker, {names} FROM {table.name} WHERE ticker IN (SELECT o FROM ({found}))) AS t
     INNER JOIN (
-        SELECT o, n, d, since, first, left_on, quiet_to, explained_from, problem FROM ({found})
+        SELECT o, n, d, since, first, recorded, left_on, quiet_to, explained_from, problem FROM ({found})
     ) AS r ON toString(t.ticker) = r.o
     WHERE own OR unexplained
 ) AS a
@@ -398,6 +522,51 @@ LEFT JOIN (
 ) AS b ON a.o = b.o AND a.n = b.n AND a.d = b.d AND a.k = b.k
 GROUP BY a.o, a.n, a.d
 SETTINGS join_use_nulls = 0"""
+
+
+def _values(columns: Sequence[str]) -> str:
+    """A row's values as one hash, without the symbol and the day the vendor last sent it."""
+    values = ", ".join(c for c in columns if c not in ("ticker", "lastupdated"))
+    return f"sipHash128(toString(tuple({values})))"
+
+
+def conflicts_sql(table: CoveredTable, columns: Sequence[str], backed_up: bool = False) -> str:
+    """Per rename in the batch, the old symbol's keys that a later symbol of the company holds, but
+    with other values, or on a date another holder of that symbol may own.
+
+    Equal values do not show whose row it is: two companies can file the same event
+    on one day. A row a stopped run copied there itself (``backed_up``: the backup
+    table exists) is the company's.
+    """
+    key = ", ".join(table.key)
+    rivals = f"""{owners_sql()}
+SELECT w.o AS o, w.n AS n, w.d AS d, w.s AS s,
+       arrayMap(
+           h -> (h.2, if(h.3 = {NEVER}, h.3, h.3 + {LATE_DAYS})), arrayFilter(h -> h.1 != w.p, others.held)
+       ) AS spans
+FROM (SELECT o, n, d, p, arrayJoin(arrayMap(x -> x.2, path)) AS s FROM owned WHERE 1{IN_RENAMES}) AS w
+INNER JOIN holders AS others ON others.s = w.s"""
+    copied = (
+        f" AND (a.o, a.n, a.d, {', '.join(f'a.k.{i + 1}' for i in range(len(table.key)))}) NOT IN "
+        f"(SELECT toString(ticker), new_ticker, rename_date, {key} FROM {table.backup} WHERE reason = 'moved')"
+    ) if backed_up else ""
+    return f"""
+SELECT a.o, a.n, a.d, uniqExactIf(a.k, a.v != b.v) AS differing,
+       uniqExactIf(a.k, arrayExists(x -> a.day >= x.1 AND a.day <= x.2, b.spans){copied}) AS shared
+FROM (
+    SELECT r.o AS o, r.n AS n, r.d AS d, t.day AS day, t.k AS k, t.v AS v
+    FROM (SELECT toString(ticker) AS s, date AS day, ({key},) AS k, {_values(columns)} AS v
+          FROM {table.name} FINAL WHERE ticker IN {{o:Array(String)}}) AS t
+    INNER JOIN ({RENAMES_SQL}) AS r ON t.s = r.o
+    WHERE t.day >= r.f AND t.day <= r.d
+) AS a
+INNER JOIN (
+    SELECT l.o AS o, l.n AS n, l.d AS d, l.spans AS spans, t.k AS k, t.v AS v
+    FROM (SELECT toString(ticker) AS s, ({key},) AS k, {_values(columns)} AS v
+          FROM {table.name} FINAL WHERE ticker IN {{s:Array(String)}}) AS t
+    INNER JOIN ({rivals}) AS l ON t.s = l.s
+) AS b ON a.o = b.o AND a.n = b.n AND a.d = b.d AND a.k = b.k
+GROUP BY a.o, a.n, a.d"""
 
 
 def backup_ddl(table: CoveredTable) -> str:
@@ -461,26 +630,37 @@ def missing_sql(table: CoveredTable) -> str:
     )
 
 
-def changed_sql(table: CoveredTable, columns: Sequence[str]) -> str:
-    """Per rename, old rows still stored whose values are no longer the backup's.
+def changed_sql(table: CoveredTable, columns: Sequence[str], symbol: str = "ticker") -> str:
+    """Per rename, stored rows whose values are not the backup's: the old symbol's, or
+    with ``symbol`` "new_ticker" the new symbol's rows with the same keys.
 
     The symbol's next holder can store rows on the same dates, so a key in the
     backup does not prove that the stored row is the one that was copied.
     """
     key = ", ".join(table.key)
-    values = ", ".join(c for c in columns if c not in ("ticker", "lastupdated"))
+    names = {"ticker": "o", "new_ticker": "n"}[symbol]
     return f"""
 SELECT b.o, b.n, b.d, count()
 FROM (
-    SELECT toString(ticker) AS o, new_ticker AS n, rename_date AS d, ({key},) AS k, toString(tuple({values})) AS v
+    SELECT toString(ticker) AS o, new_ticker AS n, rename_date AS d, ({key},) AS k, {_values(columns)} AS v
     FROM {table.backup} WHERE {IN_BATCH}
 ) AS b
 INNER JOIN (
-    SELECT toString(ticker) AS o, ({key},) AS k, toString(tuple({values})) AS v
-    FROM {table.name} FINAL WHERE ticker IN {{o:Array(String)}}
-) AS s ON b.o = s.o AND b.k = s.k
+    SELECT toString(ticker) AS s, ({key},) AS k, {_values(columns)} AS v
+    FROM {table.name} FINAL WHERE ticker IN {{{names}:Array(String)}}
+) AS s ON b.{names} = s.s AND b.k = s.k
 WHERE b.v != s.v
 GROUP BY b.o, b.n, b.d"""
+
+
+def filled_sql(table: CoveredTable) -> str:
+    """Per rename, the backed-up keys its new symbol lacked before and holds now."""
+    key = ", ".join(table.key)
+    return (
+        f"SELECT ticker, new_ticker, rename_date, count() FROM {table.backup} WHERE reason = 'moved' "
+        f"AND (new_ticker, {key}) IN (SELECT toString(ticker), {key} FROM {table.name} WHERE ticker IN "
+        f"(SELECT DISTINCT new_ticker FROM {table.backup})) GROUP BY ticker, new_ticker, rename_date"
+    )
 
 
 def leftover_sql(table: CoveredTable) -> str:
@@ -519,6 +699,7 @@ class FundamentalsRenamer:
         self.tables = tables
         self.today = today or date.today()
         self._columns: Dict[str, List[str]] = {}
+        self._found: List[Candidate] = []
 
     def _query(self, sql: str, parameters: Optional[Mapping[str, Any]] = None, settings: Any = None) -> List[Any]:
         return self.client.query(
@@ -542,6 +723,7 @@ class FundamentalsRenamer:
                 tuple(Rename(date=d, old=before, new=s) for (_, before), (d, s) in zip(steps, steps[1:])),
                 str(problem),
             ))
+        self._found = found
         return found
 
     def backfilled(self) -> bool:
@@ -600,28 +782,133 @@ class FundamentalsRenamer:
             if _key(c.rename) not in done and c.rename.old in stored
         ]
 
-    def run(self, *, tickers: Optional[Set[str]] = None) -> List[FundamentalsResult]:
+    def run(
+        self, *, tickers: Optional[Set[str]] = None, approved: Optional[Mapping[Key, Approved]] = None,
+    ) -> List[FundamentalsResult]:
+        """Check every rename and, with ``apply``, move the ones that pass.
+
+        With ``approved`` (``read_approved``) only renames whose rows are the approved ones
+        pass, and each one left says why (``left``). Without it, as in the daily load, the
+        checks alone decide.
+        """
         found = self.candidates()
-        left: List[FundamentalsResult] = []
+        kept: List[FundamentalsResult] = []
         if self.apply:
             self._ensure_tables()
-            left = self._finish(found)
+            kept = self._finish(found)
         items = self.unlogged(found)
+        wanted: Optional[Set[Key]] = None
         if tickers:
-            named = [c for c in items if tickers & {c.rename.old, *c.symbols}]
+            named = [c for c in found if tickers & {c.rename.old, *c.symbols}]
             # A step is decided with the company's later ones, so those are checked too.
             wanted = {_key(r) for c in named for r in (c.rename, *c.later)}
             items = [c for c in items if _key(c.rename) in wanted]
         # A chain is checked against every later symbol, so the plan needs no simulated moves.
         results = {_key(r.rename): r for r in self.check(items)}
         hold_steps(found, results)
+        if approved is not None:
+            self._hold_unapproved(found, results, {
+                key: entry for key, entry in approved.items() if not tickers or key in wanted or tickers & {*key[1:]}
+            })
         if self.apply:
             for batch in waves(self._to_apply(found, results)):
                 # Each step is checked again after the last one, which brought rows to its symbol.
                 checked = self.check(batch)
+                if approved is not None:
+                    self._recheck_approved(checked, approved)
                 self._write([c for c, r in zip(batch, checked) if r.status == APPLIED], checked)
                 results.update((_key(r.rename), r) for r in checked)
-        return left + sorted(results.values(), key=lambda r: (r.rename.date, r.rename.new, r.rename.old))
+        kept += self._unfinished(results, tickers, wanted)
+        return kept + sorted(results.values(), key=lambda r: (r.rename.date, r.rename.new, r.rename.old))
+
+    def _hold_unapproved(
+        self, found: Sequence[Candidate], results: Dict[Key, FundamentalsResult], approved: Mapping[Key, Approved],
+    ) -> None:
+        """Leave every rename whose verdict or rows are not the approved ones, and the rest of its chain."""
+        logged, started = self.logged(), self._started()
+        held: Set[Key] = set()
+
+        def leave(key: Key, check: str, why: str) -> None:
+            day, old, new = key
+            result = results.setdefault(key, FundamentalsResult(Rename(date=day, old=old, new=new), REFUSED, check))
+            if result.status != REFUSED:
+                result.status, result.check = REFUSED, check
+            result.left = why
+            held.add(key)
+
+        for key in sorted(results.keys() | approved.keys()):
+            result, entry = results.get(key), approved.get(key)
+            if entry is None and (result is None or result.status != APPLIED):
+                continue
+            if result and result.status == REFUSED:
+                leave(key, result.check, "approved, and its checks now refuse it")
+                continue
+            tables = [t.name for t in self.tables if t.name not in logged.get(key, {})]
+            now = result or FundamentalsResult(Rename(date=key[0], old=key[1], new=key[2]), NOTHING_TO_MOVE)
+            gap = approval_gap(now, entry, tables=tables, started=started.get(key, ()))
+            # A step with no rows of its own only passes on what an approved step brought it.
+            if gap and entry:
+                leave(key, CHANGED_SINCE_APPROVAL, gap)
+            elif gap:
+                leave(key, NOT_APPROVED, f"not on the approved list, {now.rows} rows")
+        # Moving one step of a chain without the others would leave rows no later run can take on.
+        chains = [{_key(c.rename), *map(_key, c.later)} for c in found if c.later]
+        grown = bool(held)
+        while grown:
+            grown = False
+            for chain in chains:
+                if chain & held and not chain <= held:
+                    held |= chain
+                    grown = True
+        for key in held & results.keys():
+            if results[key].status == APPLIED:
+                leave(key, WAITS_FOR_STEP, "another rename of the same company was left")
+
+    def _recheck_approved(self, checked: Sequence[FundamentalsResult], approved: Mapping[Key, Approved]) -> None:
+        """Hold back a rename whose own rows are not the approved ones once earlier steps have moved."""
+        logged = self.logged()
+        for result in checked:
+            key = _key(result.rename)
+            if result.status == REFUSED:
+                result.left = "its checks refuse it after the company's earlier renames moved"
+                continue
+            tables = [t.name for t in self.tables if t.name not in logged.get(key, {})]
+            gap = approval_gap(result, approved.get(key), tables=tables, moving=True)
+            if gap:
+                result.status, result.check, result.left = REFUSED, CHANGED_SINCE_APPROVAL, gap
+
+    def _backed_up(self, sql: Any) -> Dict[Key, Dict[str, int]]:
+        """``sql(table)``'s keys per rename, for every table that has a backup."""
+        found: Dict[Key, Dict[str, int]] = defaultdict(dict)
+        for table in self.tables:
+            if self._exists(table.backup):
+                for key, count in self._keys_per_rename(sql(table), {}).items():
+                    found[key][table.name] = count
+        return found
+
+    def _started(self) -> Dict[Key, Dict[str, int]]:
+        """The renames with backed-up rows, with their number in each table."""
+        return self._backed_up(lambda table: (
+            f"SELECT ticker, new_ticker, rename_date, count() FROM {table.backup} "
+            "GROUP BY ticker, new_ticker, rename_date"
+        ))
+
+    def _unfinished(
+        self, results: Mapping[Key, FundamentalsResult], tickers: Optional[Set[str]], wanted: Optional[Set[Key]],
+    ) -> List[FundamentalsResult]:
+        """The renames a stopped run copied rows for that no longer pass: those rows are under both symbols."""
+        logged = self.logged()
+        found = []
+        for key, copied in sorted(self._backed_up(filled_sql).items()):
+            day, old, new = key
+            copied = {table: count for table, count in copied.items() if table not in logged.get(key, {})}
+            passes = key in results and results[key].status == APPLIED
+            if not copied or passes or (tickers and key not in (wanted or ()) and not tickers & {old, new}):
+                continue
+            found.append(FundamentalsResult(
+                Rename(date=day, old=old, new=new), REFUSED, STARTED_UNFINISHED, moved=copied,
+            ))
+        return found
 
     def _to_apply(
         self, found: Sequence[Candidate], plan: Mapping[Key, FundamentalsResult],
@@ -650,21 +937,24 @@ class FundamentalsRenamer:
         for c in items:
             shared, agreed = evidence.get(_key(c.rename), (0, 0))
             results[_key(c.rename)] = FundamentalsResult(
-                c.rename, APPLIED, periods_shared=shared, periods_agreed=agreed,
+                c.rename, APPLIED, periods_shared=shared, periods_agreed=agreed, current=c.symbols[-1],
             )
         for table in self.tables:
-            for o, n, d, moved, superseded, unexplained, first, last in self._query(counts_sql(table, batch), params):
+            counted = self._query(counts_sql(table, batch), params)
+            for o, n, d, moved, superseded, unexplained, first, last, in_margin in counted:
                 result = results.get((_as_date(d), str(o), str(n)))
                 if result is None:
                     continue
                 result.moved[table.name] = int(moved)
                 result.superseded[table.name] = int(superseded)
                 result.unexplained += int(unexplained)
+                result.in_start_margin += int(in_margin)
                 if moved or superseded:
                     first, last = _as_date(first), _as_date(last)
                     result.first_date = min(result.first_date or first, first)
                     result.last_date = max(result.last_date or last, last)
             logger.info("%s: %d renames counted", table.name, len(items))
+        self._add_arrived(results)
         for c in items:
             result = results[_key(c.rename)]
             # A rename already logged for one table passed the values check before its rows moved.
@@ -684,7 +974,54 @@ class FundamentalsRenamer:
             elif not before and any(_key(step) in accepted for step in c.later):
                 # The next step is done, so rows moved to the new symbol would stay there.
                 result.status, result.check = REFUSED, LATER_RENAME_APPLIED
+        self._check_values([c for c in items if results[_key(c.rename)].status == APPLIED], results, accepted)
         return [results[_key(c.rename)] for c in items]
+
+    def _add_arrived(self, results: Mapping[Key, FundamentalsResult]) -> None:
+        """Count the keys an earlier step's move brought to each rename's old symbol."""
+        filled = self._backed_up(filled_sql)
+        if not filled:
+            return
+        for c in self._found or self.candidates():
+            into = results.get(_key(c.later[0])) if c.later else None
+            if into is not None:
+                for table, count in filled.get(_key(c.rename), {}).items():
+                    into.arrived[table] = into.arrived.get(table, 0) + count
+
+    def _check_values(
+        self, passed: Sequence[Candidate], results: Mapping[Key, FundamentalsResult],
+        logged: Mapping[Key, Mapping[str, int]],
+    ) -> None:
+        """Refuse a rename where a new symbol's row for the same key differs, or may be another company's.
+
+        The old symbol's row would be removed as a copy, and the other one kept as the company's history.
+        """
+        for table in self.tables:
+            todo = [
+                c for c in passed
+                if results[_key(c.rename)].superseded.get(table.name)
+                and table.name not in logged.get(_key(c.rename), {})
+            ]
+            backed_up = bool(todo) and self._exists(table.backup)
+            for batch in _batches(todo):
+                params = {
+                    **rename_params(batch), "today": self.today.isoformat(),
+                    "s": sorted({symbol for c in batch for symbol in c.symbols}),
+                }
+                for o, n, d, differing, shared in self._query(
+                    conflicts_sql(table, self._stored_columns(table.name), backed_up), params,
+                ):
+                    result = results[(_as_date(d), str(o), str(n))]
+                    if differing:
+                        result.differing[table.name] = int(differing)
+                    if shared:
+                        result.shared[table.name] = int(shared)
+        for c in passed:
+            result = results[_key(c.rename)]
+            if result.shared:
+                result.status, result.check = REFUSED, NEW_SYMBOL_SHARED
+            elif result.differing:
+                result.status, result.check = REFUSED, ROWS_DIFFER
 
     # writes
 
@@ -697,19 +1034,20 @@ class FundamentalsRenamer:
         for table in self.tables:
             self.client.command(backup_ddl(table))
 
+    def _stored_columns(self, name: str) -> List[str]:
+        return [str(r[0]) for r in self._query(
+            "SELECT name FROM system.columns WHERE database = currentDatabase() AND table = {t:String} "
+            "AND default_kind NOT IN ('ALIAS', 'MATERIALIZED') ORDER BY position", {"t": name},
+        )]
+
     def _table_columns(self, table: CoveredTable) -> List[str]:
+        """The table's columns, once its backup is known to have them all."""
         if table.name not in self._columns:
-            stored = {
-                name: [str(r[0]) for r in self._query(
-                    "SELECT name FROM system.columns WHERE database = currentDatabase() AND table = {t:String} "
-                    "AND default_kind NOT IN ('ALIAS', 'MATERIALIZED') ORDER BY position", {"t": name},
-                )]
-                for name in (table.name, table.backup)
-            }
-            missing = set(stored[table.name]) - set(stored[table.backup])
+            stored = self._stored_columns(table.name)
+            missing = set(stored) - set(self._stored_columns(table.backup))
             if missing:
                 raise RuntimeError(f"{table.backup} lacks {', '.join(sorted(missing))}: add them before moving rows")
-            self._columns[table.name] = stored[table.name]
+            self._columns[table.name] = stored
         return self._columns[table.name]
 
     def _command(self, sql: str, params: Mapping[str, Any]) -> None:
@@ -736,6 +1074,7 @@ class FundamentalsRenamer:
             for keys, problem in (
                 (self._missing(table, params), "backed-up rows are not under the new symbol"),
                 (self._changed(table, params), "stored rows no longer equal their backup"),
+                (self._changed(table, params, "new_ticker"), "the new symbol's rows differ from the backed-up ones"),
             ):
                 if keys:
                     raise RuntimeError(f"{table.name}: {problem}, so nothing was removed: " + ", ".join(
@@ -744,7 +1083,7 @@ class FundamentalsRenamer:
             counts = {
                 (_as_date(d), str(o), str(n)): (int(moved), int(superseded))
                 for o, n, d, moved, superseded in self._query(
-                    f"SELECT ticker, new_ticker, rename_date, countIf(reason = 'moved'), countIf(reason = 'superseded') "
+                    "SELECT ticker, new_ticker, rename_date, countIf(reason = 'moved'), countIf(reason = 'superseded') "
                     f"FROM {table.backup} WHERE {IN_BATCH} GROUP BY ticker, new_ticker, rename_date", params,
                 )
             }
@@ -784,8 +1123,10 @@ class FundamentalsRenamer:
     def _missing(self, table: CoveredTable, params: Mapping[str, Any]) -> Dict[Tuple[date, str, str], int]:
         return self._keys_per_rename(missing_sql(table), params)
 
-    def _changed(self, table: CoveredTable, params: Mapping[str, Any]) -> Dict[Tuple[date, str, str], int]:
-        return self._keys_per_rename(changed_sql(table, self._table_columns(table)), params)
+    def _changed(
+        self, table: CoveredTable, params: Mapping[str, Any], symbol: str = "ticker",
+    ) -> Dict[Tuple[date, str, str], int]:
+        return self._keys_per_rename(changed_sql(table, self._table_columns(table), symbol), params)
 
     def _delete(self, table: CoveredTable, params: Mapping[str, Any]) -> None:
         delete_and_wait(
@@ -805,7 +1146,8 @@ class FundamentalsRenamer:
 
         def keep(key: Key, check: str, table: CoveredTable, count: int) -> None:
             day, old, new = key
-            result = kept.setdefault((*key, check), FundamentalsResult(Rename(date=day, old=old, new=new), REFUSED, check))
+            fresh = FundamentalsResult(Rename(date=day, old=old, new=new), REFUSED, check)
+            result = kept.setdefault((*key, check), fresh)
             result.superseded[table.name] = count
 
         for table in self.tables:
@@ -819,12 +1161,13 @@ class FundamentalsRenamer:
                 }
                 params = rename_params(batch)
                 changed, missing = self._changed(table, params), self._missing(table, params)
+                differ = self._changed(table, params, "new_ticker")
                 clear = []
                 for c in batch:
                     key = _key(c.rename)
                     check = (
                         OLD_ROWS_HELD if key in unsure else OLD_ROWS_CHANGED if key in changed
-                        else NEW_ROWS_MISSING if key in missing else None
+                        else NEW_ROWS_MISSING if key in missing else NEW_ROWS_DIFFER if key in differ else None
                     )
                     if check:
                         keep(key, check, table, stored[key])
@@ -836,6 +1179,10 @@ class FundamentalsRenamer:
             for key in stored.keys() - by_key.keys():
                 keep(key, OLD_ROWS_HELD, table, stored[key])
         return [kept[key] for key in sorted(kept)]
+
+
+def _named(result: FundamentalsResult) -> str:
+    return f"{result.rename.date} {result.rename.old} -> {result.rename.new}"
 
 
 def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int = 25) -> str:
@@ -860,17 +1207,42 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
         (OLD_ROWS_UNEXPLAINED, "some of the old symbol's rows cannot be matched to a company"),
         (LATER_STEP_REFUSED, "a later rename of the same company cannot be applied to these rows"),
         (LATER_RENAME_APPLIED, "the new symbol's own later rename is already applied"),
+        (ROWS_DIFFER, "the new symbol holds some of these rows with other values"),
+        (NEW_SYMBOL_SHARED, "another company under a later symbol may own some of the rows there"),
+        (STARTED_UNFINISHED, (
+            "started before and not finished: rows are copied to the new symbol and still under the old one, and the "
+            "rename no longer passes. A person decides whether to finish it or undo it from the backup"
+        )),
         (OLD_ROWS_CHANGED, "applied before, and the old symbol's rows now differ from their backup"),
         (NEW_ROWS_MISSING, "applied before, and the new symbol no longer holds the rows"),
+        (NEW_ROWS_DIFFER, "applied before, and the new symbol's rows now differ from the backup"),
         (OLD_ROWS_HELD, "applied before, and the old symbol's rows may now be another company's"),
+        (NOT_APPROVED, "not on the approved list"),
+        (CHANGED_SINCE_APPROVAL, "the rows changed since the list was approved"),
+        (WAITS_FOR_STEP, "another rename of the same company was left"),
     ):
         rows = [r for r in refused if r.check == check]
         lines.append(f"Refused, {words}: {len(rows)}")
         for r in rows[:limit]:
             periods = f"{r.periods_agreed} of {r.periods_shared} periods agree, " if r.periods_shared else ""
-            lines.append(f"  {r.rename.date} {r.rename.old} -> {r.rename.new}: {periods}{r.rows} rows stay")
+            rows_differ = "".join(
+                f", {count} in {table} {words}" for counts, words in (
+                    (r.differing, "differ"), (r.shared, "may be another company's"),
+                ) for table, count in counts.items()
+            )
+            lines.append(f"  {_named(r)}: {periods}{r.rows} rows stay{rows_differ}")
         if len(rows) > limit:
             lines.append(f"  and {len(rows) - limit} more")
+    # These three are never cut short: a person decides on each one.
+    for title, rows, words in (
+        ("Rows dated before the company's first quarter or price in TICKERS, within the two years allowed before it",
+         [r for r in moving if r.in_start_margin], lambda r: f"{r.in_start_margin} of {r.rows} rows"),
+        ("Nothing to move, and the old symbol has rows that cannot be matched to a company",
+         [r for r in results if r.status == NOTHING_TO_MOVE and r.unexplained], lambda r: f"{r.unexplained} rows"),
+        ("Left because of the approved list", [r for r in results if r.left], lambda r: r.left),
+    ):
+        lines.append(f"{title}: {len(rows)}")
+        lines += [f"  {_named(r)}: {words(r)}" for r in rows]
     return "\n".join(lines)
 
 
@@ -886,8 +1258,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--apply", action="store_true",
         help=(
             "Write: back up, move, log and remove, holding the daily update's lock (as sigmarail-price-renames "
-            "does), after downloading the renamed companies' latest data. The first apply that completes also "
-            "lets the daily load apply later renames"
+            "does), after downloading the renamed companies' latest data. Needs --approved. The first apply that "
+            "leaves nothing for a new approval also lets the daily load apply later renames"
+        ),
+    )
+    parser.add_argument(
+        "--approved", type=Path,
+        help=(
+            "The approved list: a file --report wrote. Only the renames it says would move, with the same rows in "
+            "each table, are moved; every other one is printed and left"
         ),
     )
     parser.add_argument("--tickers", nargs="+", help="Only renames involving these symbols")
@@ -896,6 +1275,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     process_shared_args(args)
 
+    approved = None
+    if args.apply and not args.approved:
+        print("--apply needs the approved list: --approved FILE, a file --report wrote.", flush=True)
+        return 2
+    if args.approved:
+        if args.report and args.report.resolve() == args.approved.resolve():
+            print("--report would overwrite the approved list: give it another file.", flush=True)
+            return 2
+        try:
+            approved = read_approved(args.approved)
+        except ValueError as error:
+            print(f"The approved list cannot be used: {error}.", flush=True)
+            return 2
     lock = None
     client = get_client()
     tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
@@ -919,10 +1311,17 @@ def main(argv: Optional[List[str]] = None) -> int:
 
             fetch_for_fundamentals_renames(DataLoader())
         renamer = FundamentalsRenamer(client, apply=args.apply)
-        results = renamer.run(tickers=tickers or None)
-        if args.apply and not tickers:
+        results = renamer.run(tickers=tickers or None, approved=approved)
+        left = sum(bool(r.left) for r in results)
+        # The record lets the daily load move whatever passes its checks, so it waits for renames nobody approved.
+        if args.apply and not tickers and not left:
             renamer.record_run(results)
         print(report(results, applied=args.apply, limit=args.limit), flush=True)
+        if args.apply and left:
+            print(
+                f"Renames left: {left}. This run is not recorded as complete. To move them, write a new list "
+                "with --report, have it approved, and run again with it.", flush=True,
+            )
         if args.report:
             args.report.write_text("".join(json.dumps(r.summary()) + "\n" for r in results), encoding="utf-8")
         return 0

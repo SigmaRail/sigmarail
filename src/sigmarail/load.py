@@ -934,7 +934,7 @@ def apply_fundamentals_renames(
         raise RenameStepError(_redact_sensitive_text(e), inserted=bool(writing)) from e
     if waiting:
         print("Stored fundamentals were not moved: the first move is made by hand with "
-              "sigmarail-fundamentals-renames --apply.", flush=True)
+              "sigmarail-fundamentals-renames --apply --approved FILE.", flush=True)
     print(report(results, applied=apply, limit=5), flush=True)
     return results
 
@@ -1107,7 +1107,7 @@ def main() -> int:
         action='store_true',
         help=(
             'Apply those renames to stored SEP/SFP history: back up, move, log and remove rows. '
-            'Stored fundamentals move too, once sigmarail-fundamentals-renames --apply has been run. '
+            'Stored fundamentals move too, once a hand run of sigmarail-fundamentals-renames --apply has completed. '
             'Without it the rename steps only read and report.'
         ),
     )

@@ -19,19 +19,25 @@ import sigmarail.fundamentals_renames as fr
 import sigmarail.load as load
 from sigmarail.fundamentals_renames import (
     APPLIED,
+    CHANGED_SINCE_APPROVAL,
     COMPANY_NOT_LISTED,
     COVERED_TABLES,
     LATER_RENAME_APPLIED,
     LATER_STEP_REFUSED,
     NEW_ROWS_MISSING,
+    NEW_SYMBOL_SHARED,
     NO_SHARED_PERIOD,
+    NOT_APPROVED,
     NOTHING_TO_MOVE,
     OLD_ROWS_CHANGED,
     OLD_ROWS_HELD,
     OLD_ROWS_UNEXPLAINED,
     OLD_SYMBOL_SHARED,
     REFUSED,
+    ROWS_DIFFER,
+    STARTED_UNFINISHED,
     VALUES_DISAGREE,
+    WAITS_FOR_STEP,
     Candidate,
     FundamentalsRenamer,
     FundamentalsResult,
@@ -98,7 +104,22 @@ def test_the_report_counts_every_result_and_lists_refused_ones_by_reason():
     assert "now differ from their backup: 1" in text and "K -> L: 9 rows stay" in text
 
 
-def _main(monkeypatch, tmp_path, argv, *, backfilled, lock, fetch_error=None):
+def _approved_file(folder, *results):
+    """A report file of these results, as --report writes it."""
+    path = folder / "approved.jsonl"
+    path.write_text("".join(json.dumps(r.summary()) + "\n" for r in results), encoding="utf-8")
+    return path
+
+
+AB = _rename("2020-01-02", "A", "B")
+
+
+def _apply_ab(folder):
+    """The arguments of an apply with a list that says A -> B moves."""
+    return ["--apply", "--approved", str(_approved_file(folder, FundamentalsResult(AB, APPLIED, moved={"sf1": 3})))]
+
+
+def _main(monkeypatch, tmp_path, argv, *, backfilled, lock, fetch_error=None, results=()):
     """The command on a stand-in renamer: its exit code or error, and what it did in order."""
     did = []
 
@@ -109,9 +130,9 @@ def _main(monkeypatch, tmp_path, argv, *, backfilled, lock, fetch_error=None):
         def backfilled(self):
             return backfilled
 
-        def run(self, *, tickers=None):
-            did.append((self.apply, tickers))
-            return []
+        def run(self, *, tickers=None, approved=None):
+            did.append((self.apply, tickers) if approved is None else (self.apply, tickers, sorted(approved)))
+            return results
 
         def record_run(self, results):
             did.append("recorded")
@@ -139,30 +160,67 @@ def test_the_command_reads_unless_told_to_apply(monkeypatch, tmp_path):
 
 
 def test_apply_needs_the_daily_updates_lock(monkeypatch, tmp_path, capsys):
-    assert _main(monkeypatch, tmp_path, ["--apply"], backfilled=True, lock=None) == (2, [])
+    assert _main(monkeypatch, tmp_path, _apply_ab(tmp_path), backfilled=True, lock=None) == (2, [])
     assert "needs the daily update's lock" in capsys.readouterr().out
 
 
 def test_apply_downloads_first_and_records_the_completed_run(monkeypatch, tmp_path):
     lock = MagicMock()
-    done = _main(monkeypatch, tmp_path, ["--apply"], backfilled=False, lock=lock)
-    assert done == (0, ["fetched", (True, None), "recorded"])
+    done = _main(monkeypatch, tmp_path, _apply_ab(tmp_path), backfilled=False, lock=lock)
+    assert done == (0, ["fetched", (True, None, [_key(AB)]), "recorded"])
     lock.close.assert_called_once()
 
 
 def test_apply_moves_nothing_when_the_download_fails(monkeypatch, tmp_path):
     error, lock = RuntimeError("The vendor served no ACTIONS rows"), MagicMock()
-    done = _main(monkeypatch, tmp_path, ["--apply"], backfilled=True, lock=lock, fetch_error=error)
+    done = _main(monkeypatch, tmp_path, _apply_ab(tmp_path), backfilled=True, lock=lock, fetch_error=error)
     assert done == (error, ["fetched"])
     lock.close.assert_called_once()
 
 
 def test_the_first_apply_covers_every_rename(monkeypatch, tmp_path, capsys):
-    argv = ["--apply", "--tickers", "A"]
+    argv = [*_apply_ab(tmp_path), "--tickers", "A"]
     assert _main(monkeypatch, tmp_path, argv, backfilled=False, lock=MagicMock()) == (2, [])
     assert "run it without --tickers" in capsys.readouterr().out
     done = _main(monkeypatch, tmp_path, argv, backfilled=True, lock=MagicMock())
-    assert done == (0, ["fetched", (True, {"A"})]), "a run over some renames is not the first move"
+    assert done == (0, ["fetched", (True, {"A"}, [_key(AB)])]), "a run over some renames is not the first move"
+
+
+def test_apply_without_an_approved_list_it_can_read_does_nothing(monkeypatch, tmp_path, capsys):
+    good = _approved_file(tmp_path, FundamentalsResult(AB, APPLIED, moved={"sf1": 3})).read_text()
+    refused = json.dumps(FundamentalsResult(AB, REFUSED, VALUES_DISAGREE).summary())
+    cases = {
+        "missing.jsonl": (None, "cannot be read"),
+        "empty.jsonl": ("", "lists no rename to move"),
+        "refused.jsonl": (refused, "lists no rename to move"),
+        "printed.txt": (report([], applied=False), "line 1, is not a line"),
+        "cut.jsonl": (good + good[:40], "line 2, is not a line"),
+        "older.jsonl": (good.replace('"arrived"', '"other"'), "line 1, is not a line"),
+        "twice.jsonl": (good * 2, "twice"),
+    }
+    for name, (text, said) in cases.items():
+        path = tmp_path / name
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        done = _main(monkeypatch, tmp_path, ["--apply", "--approved", str(path)], backfilled=True, lock=MagicMock())
+        assert done == (2, []), name
+        assert said in capsys.readouterr().out, name
+    assert _main(monkeypatch, tmp_path, ["--apply"], backfilled=True, lock=MagicMock()) == (2, [])
+    assert "--apply needs the approved list" in capsys.readouterr().out
+
+
+def test_the_report_never_overwrites_the_approved_list(monkeypatch, tmp_path, capsys):
+    argv = _apply_ab(tmp_path)
+    assert _main(monkeypatch, tmp_path, [*argv, "--report", argv[-1]], backfilled=True, lock=MagicMock()) == (2, [])
+    assert "would overwrite the approved list" in capsys.readouterr().out
+
+
+def test_a_run_that_leaves_a_rename_for_approval_is_not_recorded(monkeypatch, tmp_path, capsys):
+    left = FundamentalsResult(_rename("2020-01-02", "C", "D"), REFUSED, NOT_APPROVED, left="not on the approved list")
+    done = _main(monkeypatch, tmp_path, _apply_ab(tmp_path), backfilled=False, lock=MagicMock(), results=[left])
+    assert done == (0, ["fetched", (True, None, [_key(AB)])])
+    out = capsys.readouterr().out
+    assert "C -> D: not on the approved list" in out and "not recorded as complete" in out
 
 
 # --- the renamer on a real database ---------------------------------------------------------------
@@ -357,6 +415,7 @@ def _check_a_rename_moves_once(world):
     assert (plan.status, plan.periods_shared, plan.periods_agreed) == (APPLIED, 1, 1)
     assert (nonzero(plan.moved), nonzero(plan.superseded)) == (nonzero(moved), nonzero(superseded))
     assert (plan.first_date, plan.last_date) == (date(2005, 1, 3), date(2023, 5, 1))
+    assert (plan.current, plan.in_start_margin, plan.differing, plan.shared) == ("NEW", 0, {}, {})
     assert world.daily("OLD", "NEW") == before, "a read-only run writes nothing"
     assert world.rows("EXISTS TABLE fundamentals_rename_log") == [("0",)]
 
@@ -486,19 +545,28 @@ def test_old_rows_that_are_not_safe_copies_are_kept_and_reported(world, monkeypa
 
 
 @needs_local
-def test_a_row_that_no_longer_equals_its_backup_stops_the_run_before_any_delete(world, monkeypatch):
+@pytest.mark.parametrize("ticker, problem", [
+    ("OLD", "stored rows no longer equal their backup"),
+    ("NEW", "the new symbol's rows differ from the backed-up ones"),
+])
+def test_a_row_stored_again_during_the_run_stops_it_before_any_delete(world, monkeypatch, ticker, problem):
     world.renames(("2023-05-01", "OLD", "NEW"))
     world.listed("NEW", "X")
-    for ticker in ("OLD", "NEW"):
-        world.filing(ticker, "2022-03-31", "2022-05-02")
-    # Stopped after the backup, before the log; then the old row is stored again with another value.
+    for symbol in ("OLD", "NEW"):
+        world.filing(symbol, "2022-03-31", "2022-05-02")
+    missing = FundamentalsRenamer._missing
+
+    def store_again(self, table, params):  # after the backup and the fill, before the comparison
+        world.client.command(
+            f"ALTER TABLE sf1 UPDATE sharesbas = 42 WHERE ticker = '{ticker}' SETTINGS mutations_sync = 1")
+        return missing(self, table, params)
+
     with monkeypatch.context() as m:
-        m.setattr(FundamentalsRenamer, "_missing", MagicMock(side_effect=RuntimeError("stopped")))
-        with pytest.raises(RuntimeError, match="stopped"):
+        m.setattr(FundamentalsRenamer, "_missing", store_again)
+        with pytest.raises(RuntimeError, match=rf"sf1: {problem}.*OLD -> NEW \(2023-05-01, 1 keys\)"):
             world.run(apply=True)
-    world.client.command("ALTER TABLE sf1 UPDATE sharesbas = 42 WHERE ticker = 'OLD' SETTINGS mutations_sync = 1")
-    with pytest.raises(RuntimeError, match=r"sf1: stored rows no longer equal their backup.*OLD -> NEW \(2023-05-01, 1 keys\)"):
-        world.run(apply=True)
+    # The next run sees that the two rows differ, and refuses the rename.
+    assert world.run(apply=True)["OLD"].check == ROWS_DIFFER
     assert world.rows("SELECT ticker FROM sf1 FINAL ORDER BY ticker") == [("NEW",), ("OLD",)]
     assert world.rows("SELECT count() FROM fundamentals_rename_log") == [("0",)]
 
@@ -627,6 +695,8 @@ def test_a_next_holders_row_equal_to_a_backup_is_kept(world):
 @needs_local
 def test_a_stopped_first_hand_run_does_not_let_the_daily_load_apply(world, monkeypatch, tmp_path):
     _renamed_company(world)
+    # The list from before the first run also finishes it: the rows a stopped run moved are still the approved ones.
+    apply = ["--apply", "--approved", str(_approved_file(tmp_path, *world.results(tables=COVERED_TABLES)))]
     monkeypatch.setattr(load, "DataLoader", MagicMock())
     monkeypatch.setattr(load, "fetch_for_fundamentals_renames", MagicMock())
     monkeypatch.setattr("sigmarail.database.get_client", lambda: world.client)
@@ -636,12 +706,167 @@ def test_a_stopped_first_hand_run_does_not_let_the_daily_load_apply(world, monke
     with monkeypatch.context() as m:
         m.setattr(FundamentalsRenamer, "_delete", MagicMock(side_effect=RuntimeError("stopped")))
         with pytest.raises(RuntimeError, match="stopped"):
-            fr.main(["--apply"])
+            fr.main(apply)
     assert world.rows("SELECT DISTINCT source_table FROM fundamentals_rename_log") == [("sf1",)]
     assert not world.backfilled()
-    assert fr.main(["--apply"]) == 0
+    assert fr.main(apply) == 0
     assert world.backfilled()
     assert world.rows("SELECT renames_checked, renames_applied FROM fundamentals_rename_runs") == [("1", "1")]
+
+
+def _agreeing(world, *renames):
+    """Renames of listed companies with one filing under every symbol."""
+    world.renames(*renames)
+    for symbol in dict.fromkeys(s for _, old, new in renames for s in (old, new)):
+        world.filing(symbol, "2014-09-30", "2014-11-03")
+    for symbol in {new for _, _, new in renames} - {old for _, old, _ in renames}:
+        world.listed(symbol, f"company of {symbol}")
+
+
+def _approve(world, folder):
+    """The list a read-only run writes now, as ``--approved`` reads it."""
+    return fr.read_approved(_approved_file(folder, *world.results()))
+
+
+@needs_local
+def test_only_renames_with_the_approved_rows_move(world, tmp_path):
+    day = "2023-05-01"
+    _agreeing(world, *((day, name, f"{name}2") for name in ("SAME", "GREW", "OTHER", "NOWBAD")))
+    for name in ("SAME", "GREW", "OTHER", "NOWBAD"):
+        world.cap(name, "2020-06-01")
+    approved = _approve(world, tmp_path)
+    assert len(approved) == 4
+    # The download brings a row, another date for a row, a filing that differs, and a rename.
+    world.cap("GREW", "2020-06-02")
+    world.client.command("DELETE FROM daily WHERE ticker = 'OTHER'")
+    world.cap("OTHER", "2020-06-03")
+    world.filing("NOWBAD", "2015-03-31", "2015-05-04", revenue=1.0)
+    world.filing("NOWBAD2", "2015-03-31", "2015-05-04", revenue=2.0)
+    _agreeing(world, (day, "LATE", "LATE2"))
+    stay = ("GREW", "OTHER", "NOWBAD", "LATE")
+    before = world.daily(*stay)
+    results = world.run(apply=True, approved=approved)
+    assert {old: r.check for old, r in results.items()} == {
+        "SAME": "", "GREW": CHANGED_SINCE_APPROVAL, "OTHER": CHANGED_SINCE_APPROVAL, "NOWBAD": VALUES_DISAGREE,
+        "LATE": NOT_APPROVED}
+    assert results["GREW"].left == "daily has 2 rows to move and 0 already under the new symbol, approved 1 and 0"
+    assert "other dates" in results["OTHER"].left and "now refuse it" in results["NOWBAD"].left
+    assert not results["SAME"].left and "not on the approved list" in results["LATE"].left
+    assert world.daily("SAME", "SAME2") == [("SAME2", "2020-06-01", 1.0)]
+    assert world.daily(*stay) == before
+    assert world.rows("SELECT DISTINCT old_ticker FROM fundamentals_rename_log") == [("SAME",)]
+
+
+@needs_local
+def test_an_approved_chain_moves_whole_or_not_at_all(world, tmp_path):
+    _agreeing(world, ("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"),
+              ("2015-01-02", "X", "Y"), ("2023-05-01", "Y", "Z"))
+    for symbol, day in (("A", "2010-01-04"), ("B", "2018-01-02"), ("X", "2010-01-04"), ("Y", "2018-01-02")):
+        world.cap(symbol, day)
+    approved = _approve(world, tmp_path)
+    world.cap("Y", "2018-01-03")
+    results = world.run(apply=True, approved=approved)
+    assert {old: r.check for old, r in results.items()} == {
+        "A": "", "B": "", "X": WAITS_FOR_STEP, "Y": CHANGED_SINCE_APPROVAL}
+    assert [t for t, _, _ in world.daily("A", "B", "C", "X", "Y", "Z")] == ["C", "C", "X", "Y", "Y"]
+
+
+@needs_local
+@pytest.mark.parametrize("stored", [1.0, 5.0])
+def test_a_row_the_new_symbol_holds_with_another_value_is_never_removed(world, stored):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    world.cap("OLD", "2020-06-01", 1.0)
+    world.cap("NEW", "2020-06-01", stored)
+    result = world.run(apply=True)["OLD"]
+    if stored == 1.0:
+        assert (result.status, result.superseded["daily"]) == (APPLIED, 1)
+        assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 1.0)]
+    else:
+        assert (result.status, result.check, result.differing) == (REFUSED, ROWS_DIFFER, {"daily": 1})
+        assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0), ("OLD", "2020-06-01", 1.0)]
+        assert "1 in daily differ" in report([result], applied=True)
+
+
+@needs_local
+@pytest.mark.parametrize("stored", [1.0, 5.0])
+def test_a_row_another_company_left_at_the_new_symbol_refuses_the_rename(world, stored):
+    # B became Z in 2012 and A took B in 2015: the row at B from 2011 is Z's, with the same value or not.
+    world.renames(("2012-01-04", "B", "Z"), ("2015-01-02", "A", "B"))
+    world.listed("Z", "X")
+    world.listed("B", "Y", "2005-01-03")
+    for symbol in ("A", "B"):
+        world.filing(symbol, "2014-09-30", "2014-11-03")
+    world.cap("A", "2011-06-01", 1.0)
+    world.cap("B", "2011-06-01", stored)
+    before = world.daily("A", "B", "Z")
+    results = world.run(apply=True)
+    assert results["B"].check == NO_SHARED_PERIOD
+    assert (results["A"].status, results["A"].check, results["A"].shared) == (REFUSED, NEW_SYMBOL_SHARED, {"daily": 1})
+    assert world.daily("A", "B", "Z") == before
+
+
+@needs_local
+def test_rows_inside_the_start_margin_are_counted_for_the_approval(world):
+    # A company TICKERS never listed could have held OLD in 2009: rule 2's two years let the row move.
+    world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X", "2010-06-01")
+    for symbol in ("OLD", "NEW"):
+        world.filing(symbol, "2014-09-30", "2014-11-03")
+    world.cap("OLD", "2009-03-02")
+    world.cap("OLD", "2010-06-01")
+    result = world.run()["OLD"]
+    assert (result.status, result.in_start_margin, result.rows) == (APPLIED, 1, 3)
+    assert result.summary()["in_start_margin"] == 1
+    assert "2023-05-01 OLD -> NEW: 1 of 3 rows" in report([result], applied=False, limit=0)
+
+
+@needs_local
+def test_a_rename_that_no_longer_passes_after_its_rows_were_copied_is_reported(world, monkeypatch):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    world.cap("OLD", "2020-06-01")
+    daily = COVERED_TABLES[1:2]
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, "_missing", MagicMock(side_effect=RuntimeError("stopped")))
+        with pytest.raises(RuntimeError, match="stopped"):
+            world.run(apply=True, tables=daily)
+    both = [("NEW", "2020-06-01", 1.0), ("OLD", "2020-06-01", 1.0)]
+    assert world.daily("OLD", "NEW") == both
+    assert [r.status for r in world.results(tables=daily)] == [APPLIED], "the next run would finish it"
+    world.listed("OLD", "Y", "2014-01-02")
+    for apply in (False, True):
+        results = world.results(apply=apply, tables=daily)
+        assert [(r.check, r.moved) for r in results] == [
+            (STARTED_UNFINISHED, {"daily": 1}), (OLD_SYMBOL_SHARED, {"daily": 0})]
+        assert "A person decides whether to finish it or undo it" in report(results, applied=apply)
+    assert world.daily("OLD", "NEW") == both, "neither finished nor undone"
+
+
+@needs_local
+def test_unexplained_rows_are_reported_when_there_is_nothing_to_move(world):
+    world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")
+    world.cap("OLD", "2024-06-03")  # nobody is known to have taken OLD
+    result = world.run()["OLD"]
+    assert (result.status, result.unexplained) == (NOTHING_TO_MOVE, 1)
+    text = report([result], applied=False, limit=0)
+    assert "cannot be matched to a company: 1\n  2023-05-01 OLD -> NEW: 1 rows" in text
+
+
+@needs_local
+def test_a_fund_that_starts_on_the_rename_date_shares_the_old_symbol(world):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    world.listed("OLD", "Y", "2023-05-02", table="funds")
+    assert world.run()["OLD"].status == APPLIED
+    world.listed("OLD", "Z", "2023-05-01", table="funds")
+    assert world.run()["OLD"].check == OLD_SYMBOL_SHARED
+
+
+@needs_local
+def test_a_next_holder_known_only_from_its_own_rename_shares_the_old_symbol(world):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    assert world.run()["OLD"].status == APPLIED
+    world.renames(("2024-01-02", "ZED", "OLD"))  # TICKERS does not list ZED's company, so its start is unknown
+    assert world.run()["OLD"].check == OLD_SYMBOL_SHARED
 
 
 @needs_local
