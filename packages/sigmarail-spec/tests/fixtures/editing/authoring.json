@@ -532,7 +532,7 @@
             "id": "weight_or_shares",
             "title": "A weight or a share count",
             "summary": "`target_weight` fixes the dollars (0.10 = 10% of equity); `target_quantity` fixes the shares, and with a stop, the risk.",
-            "text": "The allocation measures both as weights at the last close. If two rules set a target for the same stock, the later one replaces the earlier, whether it is a weight, a share count or an exit.\n\n**Caps for a share target go inside the size.** Largest position cuts a weight target but doesn't resize a share target. So write the caps into the share count: `min(risk size, 0.25 × equity ÷ price, 0.01 × average volume)`.",
+            "text": "The allocation measures both as weights at the last close. If two rules set a target for the same stock, the later one replaces the earlier, whether it is a weight, a share count or an exit.\n\n**Largest position cuts a share target too**, to whole shares, rounded down. A stock with no close on the data date isn't cut. Write other caps into the share count: `min(risk size, 0.01 × average volume)`.",
             "rules": [],
             "records": [
               "0013",
@@ -611,7 +611,7 @@
             "id": "allocation_skip_or_scale",
             "title": "Allocation: When buys don't fit: skip or scale",
             "summary": null,
-            "text": "With *skip*, candidates are bought in order, and the first that doesn't fit is skipped, along with every one after it. *Scale* shrinks every new buy by one factor, so each position is smaller and, with its stop, risks less than planned. Today scale shrinks a weight target only; a share target, like the example's, is bought in full, so in the example scale changes nothing. Worked numbers: 30% room, targets of 20%, 15% and 5%. Scale gives 15%, 11.25% and 3.75%; skip buys the 20% only.",
+            "text": "With *skip*, candidates are bought in order, and the first that doesn't fit is skipped, along with every one after it. *Scale* shrinks every new buy by one factor, so each position is smaller and, with its stop, risks less than planned. Scale shrinks weight and share targets alike, and a share target is rounded down to whole shares. Worked numbers: 30% room, targets of 20%, 15% and 5%. Scale gives 15%, 11.25% and 3.75%; skip buys the 20% only.",
             "rules": [],
             "records": [
               "0013",
@@ -1065,7 +1065,7 @@
           {
             "id": "whole_shares",
             "title": "Weights become whole shares",
-            "summary": "A share target is placed as it is; a weight target is turned into shares, rounded down: weight × equity ÷ the data date's close.",
+            "summary": "A share target is placed as written unless the allocation or Risk cuts it; a weight target is turned into shares, rounded down: weight × equity ÷ the data date's close.",
             "text": "Either way the order fills at a later price, so a gap at the open changes the cost, and buying power is checked only at that close, so cash can dip below zero.\n\nExample: Portfolio's sizing rule asked for equity × risk ÷ (close × ATR% × stop multiple) = 203.41 RBLX shares. The target is truncated to 203, and Execution placed 203. The weight rounding has no case in this run.",
             "rules": [
               "p1"
@@ -1463,7 +1463,7 @@
       ],
       "terminal": false,
       "title": "Target a share count",
-      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule matches only when no position is open, as the example's p1 does.",
+      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits, and may leave the symbol out or cut it to fewer whole shares. The cut is sized at the data date's close, even for a stop or limit order. A stock with no close on the data date isn't cut. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule matches only when no position is open, as the example's p1 does.",
       "doc": null
     },
     {
@@ -5676,8 +5676,8 @@
         "required": true,
         "title": "Largest position",
         "unit": "fraction",
-        "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past it isn't sold down.",
-        "summary": "The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
+        "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target is cut to it. A share target is cut to whole shares, rounded down, unless the stock has no close on the data date. It limits buying only: a holding that grows past it isn't sold down.",
+        "summary": "The most equity one new target or add may take. It limits buying only: a holding that grows past it isn't sold down.",
         "unit_text": "share of equity: 0.25 = 25%",
         "display": "percent_of_equity",
         "kind": "expr"
@@ -6035,5 +6035,53 @@
       "title": "No Risk rules",
       "meaning": "No Risk rules run: nothing exits, trims, moves a stop or pauses entries. An entry's attached stop still rests at the broker and can fill, and it sets pos.stop and pos.initial_stop."
     }
-  }
+  },
+  "requirements": [
+    {
+      "id": "stop_acted_on",
+      "slot": "risk",
+      "text": "A Risk rule sets a stop, but no rule with an exit, a partial exit or a target written as the number 0 checks the current stop, and no buy has a stop attached. A stop set this way is a recorded price: it places no order, so when the price falls past it, nothing is sold unless a rule sells. To act on it, add a Risk rule that compares the last close with the current stop and sells, or set Attached stop on the buy order in Execution. Once a stop is attached, Set the stop moves it from the next session.",
+      "records": [
+        "0015",
+        "0028"
+      ]
+    },
+    {
+      "id": "cooldown_read",
+      "slot": "risk",
+      "text": "A Risk rule starts a cooldown, but no rule checks whether one is running. A cooldown only counts sessions and blocks nothing by itself, so a Portfolio rule can buy the ticker again while it runs. To hold off new buys, add a condition to the Portfolio rule that buys: Cooldown running is false.",
+      "records": [
+        "0012",
+        "0082"
+      ]
+    },
+    {
+      "id": "holdings_sizing_read",
+      "slot": "portfolio",
+      "text": "A Portfolio rule sets a target without checking the position, so it applies to holdings as well as new candidates. At every decision where its target applies to a holding, the strategy trades back to it: a holding above the target is sold down, and one below is bought up, though the Allocation limits can hold a buy back. If that is what you want, nothing needs to change. To size new positions only, add a condition to that rule in Portfolio: Position open is false.",
+      "records": [
+        "0013",
+        "0081"
+      ]
+    },
+    {
+      "id": "exit_exists",
+      "slot": "risk",
+      "text": "This strategy has no written exit: no rule has an exit, a partial exit, a target written as the number 0 or a stop attached to a buy. Any other Portfolio target can still trim a holding or close it. The strategy places no order for a holding that no rule changes. For buy and hold, nothing needs to change. To add an exit, use a Portfolio rule that exits, a Risk rule that sells, or an attached stop in Execution.",
+      "records": [
+        "0006",
+        "0028",
+        "0072"
+      ]
+    },
+    {
+      "id": "candidate_order_set",
+      "slot": "portfolio",
+      "text": "No candidate order is set. When the limits leave too little room for every buy, adds to holdings are considered first, then new candidates, each A to Z by ticker. To rank them by something else, set Candidate order under Allocation in Portfolio; adds to holdings still come first.",
+      "records": [
+        "0013",
+        "0044"
+      ]
+    }
+  ]
 }

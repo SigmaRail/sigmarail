@@ -12,7 +12,7 @@ from sigmarail_spec import edits
 from sigmarail_spec.edits import EditError, apply, blank_document, canonical, check_outline, diagnose
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json"))
+EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json") if p.stem != "manifest")
 FIXTURES = ROOT / "tests" / "fixtures" / "editing"
 
 
@@ -97,7 +97,7 @@ def test_expression_descriptions_skip_what_does_not_parse():
     described = edits.describe_expressions(doc)
     assert "universe.query.where" not in described
     assert "alpha.rules[id=a1].when" not in described
-    assert described["universe.query.limit"] == "100"
+    assert described["alpha.rules[id=a1].then[0].period_days"] == "1"
 
 
 @pytest.mark.parametrize("name", EXAMPLES)

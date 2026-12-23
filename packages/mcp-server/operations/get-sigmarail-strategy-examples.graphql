@@ -1,0 +1,8 @@
+# List the worked version 3 strategy examples, in display order. Each has its id, name, a one-sentence
+# description, and document: a complete strategy that validates with no diagnostics.
+# To start from one, copy its document, change what you need, check it with ValidateSigmaRailStrategy and save it
+# as a new strategy with SaveSigmaRailStrategy, using an irId and title of your own. The examples themselves can't be edited.
+# They show how a strategy is written. They are not evidence that it makes money: run a backtest for results.
+query GetSigmaRailStrategyExamples($tenantId: ID!) {
+  sigmarailStrategyExamples(tenantId: $tenantId)
+}

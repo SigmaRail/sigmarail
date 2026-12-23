@@ -106,7 +106,7 @@ Every role runs as a background agent the Lead launches. Its final report is the
 
 **Product designer** ([product-designer.md](../../.claude/agents/product-designer.md)). Judges whether a person can use a screen or MCP flow: writes "Done when" in spec mode, clicks through on 4300 in check mode, three viewports. Never builds.
 
-**Learning designer** ([learning-designer.md](../../.claude/agents/learning-designer.md)). Judges how well Learn, the intro and the tours teach: order, one idea per topic, plain words, worked examples. Never edits code. Claims go to the Architect for runtime truth and to the slot's research reviewer for soundness.
+**Documentation writer** ([documentation-writer.md](../../.claude/agents/documentation-writer.md)). Writes the user guide and the teaching content (glossary, Learn, intro, tours) as part of each goal, and keeps both true. Never changes behaviour. Claims go to the Architect for runtime truth and to the slot's research reviewer for soundness.
 - *Mistakes:* worked examples that imply a rule is profitable. A run shows each rule behaved as written; it does not show it works. Say so beside every example that cites a run. Citing a superseded run.
 
 **Architect** ([architect.md](../../.claude/agents/architect.md)). One record at a time, process documents, and domain truth: teaching text says what the runtime really does. Owns `docs/adr/`, `docs/architecture/`, `AGENTS.md`, `.agents/skills/`, `.claude/agents/`.

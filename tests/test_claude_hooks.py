@@ -249,7 +249,8 @@ def generated(path: str, made_from: str, regenerate: str) -> str:
 @pytest.mark.parametrize(("path", "message"), [
     ("packages/sigmarail-spec/src/sigmarail_spec/data/field_catalog.json", generated(
         "packages/sigmarail-spec/src/sigmarail_spec/data/field_catalog.json",
-        "Spec sources, `glossary.json`, SigmaRail SQL and lineage",
+        "Spec sources, `glossary.json`, `examples/v3/manifest.json` and the examples it lists (ADR 0074), "
+        "SigmaRail SQL and lineage",
         "`python packages/sigmarail-spec/tools/build.py`")),
     ("packages/sigmarail-spec/spec/sources.lock.json", generated(
         "packages/sigmarail-spec/spec/sources.lock.json", "hashes of the paths in `SOURCES`",

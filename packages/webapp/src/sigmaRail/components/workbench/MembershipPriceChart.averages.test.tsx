@@ -1,46 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, waitFor } from "@testing-library/react";
 
+import { stubBrowserLayout } from "../../../tests/mocks/browserLayout";
+import { mockSeries } from "../../../tests/mocks/lightweightCharts";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
 import { fetchChartPreferences } from "../../api/preferences";
 import { DEFAULTS } from "../../lib/chartSettings";
 import { setActiveTenantId } from "../../lib/tenantRequest";
 import { MembershipPriceChart } from "./MembershipPriceChart";
 
-type Series = { title?: string; data: Array<{ time: string; value: number }> };
-const mockSeries: Series[] = [];
-
-jest.mock("lightweight-charts", () => {
-  const timeScale = {
-    fitContent: jest.fn(),
-    setVisibleRange: jest.fn(),
-    setVisibleLogicalRange: jest.fn(),
-    subscribeVisibleLogicalRangeChange: jest.fn(),
-    subscribeVisibleTimeRangeChange: jest.fn(),
-  };
-  const pane = { setStretchFactor: jest.fn(), getHeight: () => 100, getStretchFactor: () => 1, getHTMLElement: () => null };
-  return {
-    createChart: () => ({
-      addSeries: (_type: unknown, options: { title?: string }) => {
-        const series: Series = { title: options.title, data: [] };
-        mockSeries.push(series);
-        return { setData: (data: Series["data"]) => (series.data = data), createPriceLine: jest.fn() };
-      },
-      addPane: jest.fn(),
-      panes: () => [pane, pane, pane, pane],
-      priceScale: () => ({ applyOptions: jest.fn() }),
-      timeScale: () => timeScale,
-      subscribeCrosshairMove: jest.fn(),
-      subscribeClick: jest.fn(),
-      applyOptions: jest.fn(),
-      remove: jest.fn(),
-    }),
-    createSeriesMarkers: jest.fn(),
-    ColorType: {},
-    CrosshairMode: {},
-    PriceScaleMode: {},
-  };
-});
+jest.mock("lightweight-charts", () => jest.requireActual("../../../tests/mocks/lightweightCharts"));
 // The network: the candles request and the backend's GraphQL core query.
 jest.mock("../../api/authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
 jest.mock("../../api/preferences", () => ({
@@ -49,18 +18,7 @@ jest.mock("../../api/preferences", () => ({
 }));
 jest.mock("@sb/webapp-core/hooks/useTheme", () => ({ useTheme: () => ({ theme: "light" }) }));
 
-beforeAll(() => {
-  window.matchMedia = jest.fn().mockReturnValue({
-    matches: false,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  });
-  window.ResizeObserver = class {
-    observe = jest.fn();
-    unobserve = jest.fn();
-    disconnect = jest.fn();
-  };
-});
+beforeAll(stubBrowserLayout);
 
 const DAYS = ["2026-12-07", "2026-12-08", "2026-12-09"];
 

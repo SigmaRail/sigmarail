@@ -5,6 +5,8 @@ import { cn } from "../../lib/utils";
 import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
+import { UndoLine } from "../ruleFieldPicker/FieldNotice";
+import { columnNameToShow, isLookBack, LookBackProblems, placeLookBackProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
 import { checkParts, V3ExprEditor } from "./V3ExprEditor";
 import { rowFieldsIn, rowFieldTitles, withPlainFieldNames } from "./plainFieldNames";
@@ -141,6 +143,7 @@ export function V3QueryEditor({
   const paths = queryPaths(path);
   const setQuery = (next: Partial<V3Query>) => onChange({ ...query, ...next });
   const shown = { counts, topic: countsTopic, period: chartPeriod };
+  const problems = placeLookBackProblems(diagnostics, { query, path, doc, authoring });
   return (
     <>
       <ScreenForEditor
@@ -150,6 +153,7 @@ export function V3QueryEditor({
         paths={paths}
         shown={shown}
         conditionChart={conditionChart}
+        problems={problems.conditions}
       />
       <SortRow
         keys={query.order_by}
@@ -157,6 +161,7 @@ export function V3QueryEditor({
         authoring={authoring}
         doc={doc}
         path={paths.order}
+        problems={problems.sort}
       />
       <div className="space-y-0.5">
         <KeepRow
@@ -169,7 +174,12 @@ export function V3QueryEditor({
         />
         {keepNote}
       </div>
-      <V3DiagnosticList diagnostics={diagnostics} />
+      {problems.columns.map(({ name, problems: ofColumn }) => (
+        <LookBackProblems key={name} problems={ofColumn} column={columnNameToShow(query, name)} />
+      ))}
+      {/* A look-back problem looks the same wherever it shows, also where its place can't be told. */}
+      <LookBackProblems problems={problems.rest.filter(isLookBack)} />
+      <V3DiagnosticList diagnostics={problems.rest.filter((problem) => !isLookBack(problem))} />
     </>
   );
 }
@@ -488,6 +498,7 @@ function ScreenForEditor({
   paths,
   shown,
   conditionChart,
+  problems,
 }: {
   where: V3Expr | null;
   onChange: (where: V3Expr | null) => void;
@@ -495,6 +506,8 @@ function ScreenForEditor({
   paths: QueryPaths;
   shown: Shown;
   conditionChart?: (path: string, condition: V3Expr) => ReactNode;
+  /** Look-back problems, by the condition that reads the field. */
+  problems: Map<number, V3Diagnostic[]>;
 }) {
   const sentence = useSentences();
   const view = useExprView();
@@ -513,14 +526,9 @@ function ScreenForEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addAsked]);
   const [dragged, setDragged] = useState<number | null>(null);
-  // A removed condition can be put back for about 8 seconds (#833 review).
-  // It is disarmed by any other edit of the filter, so it never reverts one (#834 review).
+  // A removed condition can be put back until the filter is next edited: any other edit disarms it,
+  // so it never reverts one (#834 review). There is no timer.
   const [undo, setUndo] = useState<{ before: V3Expr; after: V3Expr | null; n: number } | null>(null);
-  useEffect(() => {
-    if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [undo]);
   useEffect(() => {
     if (undo && where !== undo.after) setUndo(null);
   }, [where, undo]);
@@ -558,19 +566,14 @@ function ScreenForEditor({
   };
 
   const undoLine = undo ? (
-    <p role="status" data-testid="condition-undo" className="text-[11px] text-ink-muted">
-      Removed condition {undo.n}.{" "}
-      <button
-        type="button"
-        className="text-accent hover:underline"
-        onClick={() => {
-          onChange(undo.before);
-          setUndo(null);
-        }}
-      >
-        Undo
-      </button>
-    </p>
+    <UndoLine
+      testId="condition-undo"
+      text={`Removed condition ${undo.n}.`}
+      onUndo={() => {
+        onChange(undo.before);
+        setUndo(null);
+      }}
+    />
   ) : null;
 
   return (
@@ -653,6 +656,7 @@ function ScreenForEditor({
                         }
                       />
                     </div>
+                    <LookBackProblems problems={problems.get(i)} className="mb-1 ml-5 mt-2" />
                   </li>
                 );
               })}
@@ -692,6 +696,7 @@ function ScreenForEditor({
                   }
                 />
               </div>
+              <LookBackProblems problems={problems.get(0)} className="mb-1 mt-2" />
             </div>
             {undoLine}
           </>
@@ -793,12 +798,14 @@ function SortRow({
   authoring,
   doc,
   path,
+  problems,
 }: {
   keys: V3OrderKey[];
   onChange: (keys: V3OrderKey[]) => void;
   authoring: V3Authoring;
   doc: V3Document;
   path: string;
+  problems: V3Diagnostic[];
 }) {
   const view = useExprView();
   const sentence = useSentences();
@@ -822,6 +829,7 @@ function SortRow({
         </span>
         <EditButton path={path} label="Edit sort order" />
       </div>
+      <LookBackProblems problems={problems} className="pl-[5.5rem] max-sm:pl-0" />
       {open ? (
         <div className="space-y-1 pl-[5.5rem] max-sm:pl-0">
           <OrderKeysEditor

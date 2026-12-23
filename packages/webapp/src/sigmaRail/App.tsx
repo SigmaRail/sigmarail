@@ -38,6 +38,8 @@ import { useCommonQuery } from "@sb/webapp-api-client/providers";
 import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { isScreenQuery } from "./components/strategyV3/screenDocument";
+import { useUnsavedDraftQuestion } from "./components/strategyV3/useUnsavedDraftQuestion";
+import { readDraft } from "./components/strategyV3/v3Draft";
 import type { V3Query } from "./components/strategyV3/v3Document";
 import { arrivalSelection, selectionAddress } from "./lib/screenerSelection";
 import { asOfDefaultNote, defaultAsOfDate } from "./lib/asOfDefault";
@@ -73,13 +75,13 @@ const BacktestView = lazy(() => loadBacktestView().then(({ BacktestView }) => ({
 /** Views that share one lazy component; switching between them keeps its state. */
 const BACKTEST_VIEW_TABS = new Set<WorkbenchTab>(["compose", "runs", "optimize", "deploy"]);
 // Tabs that open on a market date: with none in the address, the latest loaded session.
-const DATED_TABS = new Set<WorkbenchTab>(["screens", "charts", "market"]);
+const DATED_TABS = new Set<WorkbenchTab>(["screens", "market"]);
 
 const MarketView = lazy(() => import("./components/workbench/MarketView").then(({ MarketView }) => ({ default: MarketView })));
 const MonitorView = lazy(() => import("./components/MonitorView").then(({ MonitorView }) => ({ default: MonitorView })));
 const ScreenerStudioModal = lazy(() => import("./components/workbench/ScreenerStudioModal").then(({ ScreenerStudioModal }) => ({ default: ScreenerStudioModal })));
 const ScreensView = lazy(() => import("./components/workbench/ScreensView").then(({ ScreensView }) => ({ default: ScreensView })));
-const ChartsView = lazy(() => import("./components/workbench/ChartsView").then(({ ChartsView }) => ({ default: ChartsView })));
+const StockPage = lazy(() => import("./components/stockSnapshot/StockPage").then(({ StockPage }) => ({ default: StockPage })));
 const WatchlistsView = lazy(() => import("./components/workbench/WatchlistsView").then(({ WatchlistsView }) => ({ default: WatchlistsView })));
 
 const queryClient = new QueryClient({
@@ -334,6 +336,7 @@ function SigmaRailAppContent() {
     null,
   );
   const [screenHandoff, setScreenHandoff] = useState<ScreenHandoff | null>(null);
+  const { askAboutDraft, draftQuestion } = useUnsavedDraftQuestion();
   // A screen sent to Strategies is for that visit only: leaving Strategies drops it (#429).
   const previousTab = useRef<WorkbenchTab | null>(null);
   useEffect(() => {
@@ -1127,6 +1130,7 @@ function SigmaRailAppContent() {
     <div className={activeTab === "charts" ? "flex min-h-full flex-col" : "flex h-full min-h-0 flex-col"}>
       <LearnSurface>
       <HistoryNavigation />
+      {draftQuestion}
       <NameDialog
         open={nameDialog != null}
         title={
@@ -1193,16 +1197,29 @@ function SigmaRailAppContent() {
           onAsOfChange={(date) => setAsOf(date ?? defaultAsOf ?? "")}
           onSendToStrategy={(query, name) => {
             // The screen's query goes unchanged into the draft's Universe (ADR 0113 rule 3, #1015).
-            setScreenHandoff({ id: Date.now(), query, name: name || "Screen" });
-            handleTabChange("compose");
+            const screenName = name || "Screen";
+            const send = (draft?: ScreenHandoff["draft"]) => {
+              setScreenHandoff({ id: Date.now(), query, name: screenName, draft });
+              handleTabChange("compose");
+            };
+            // Asked here, before the page changes, so keeping the draft stays on the screen (#1359).
+            const unsaved = readDraft(null);
+            if (!unsaved) send();
+            else
+              askAboutDraft({
+                question: { from: "screen", screenName, draftName: unsaved.doc.name },
+                onUseScreen: () => send("use"),
+                onDiscard: () => send("discard"),
+              });
           }}
         />
       ) : activeTab === "charts" ? (
-        <ChartsView
-          initialTicker={selectedChartTicker || "UBER"}
-          initialAsOfDate={asOf}
-          onSelectTicker={(t) => navigate(withLocalePath(generateLocalePath, stockPath(t)))}
-          onSelectDate={(d) => setAsOf(d)}
+        <StockPage
+          ticker={stock.ticker || selectedChartTicker || "UBER"}
+          // A plain address means this stock's own latest session, which can be before the latest loaded one.
+          date={asOf && asOf !== defaultAsOf ? asOf : null}
+          onTicker={(t) => navigate(withLocalePath(generateLocalePath, stockPath(t)))}
+          onDate={(d) => setAsOf(d)}
         />
       ) : activeTab === "watchlists" ? (
         <WatchlistsView

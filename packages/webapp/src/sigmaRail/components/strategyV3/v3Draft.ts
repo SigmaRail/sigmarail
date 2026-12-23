@@ -23,6 +23,9 @@ export type V3Draft = {
   tab?: string;
 };
 
+/** A never-saved draft to open in the editor; `savedAt` is null when the browser couldn't store it. */
+export type KeptDraft = { doc: V3Document; savedAt: string | null; /** The button that asked is gone. */ focusName?: boolean };
+
 /** This tab's id: drafts it writes carry it, so another tab's edits can be told from its own. */
 export const TAB_ID: string =
   typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"

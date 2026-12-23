@@ -204,3 +204,16 @@ def test_a_paper_deployment_reads_its_cost_rows_from_the_date_files(harness):
         "cost_fields": ["avg_vol_20d"], "cost_rows": {"2025-06-02": {"AAA": {"avg_vol_20d": 50_000.0}}}}))
     buy = _fill(algorithm, 1000)
     assert buy.FillQuantity == 500  # 1% of the file's 50,000 shares
+
+
+def test_a_backtest_fills_the_same_from_cost_rows_kept_on_disk(harness):
+    """Issue #1331: a long run's cost rows stay in its package file."""
+    from sigmarail_lab.v3.session_rows import SessionRows
+
+    [cost_rows] = SessionRows.spool(1)
+    cost_rows.add("2025-06-02", {"AAA": {"avg_vol_20d": 50_000.0}})
+    algorithm = _algorithm(harness, V2)
+    algorithm._package.capture["cost_rows"] = cost_rows
+    buy = _fill(algorithm, 1000)
+    assert (buy.FillQuantity, buy.Status, buy.FillPrice) == (500, 4, pytest.approx(100.1))
+    assert algorithm._fee_for(5) == pytest.approx(1.0)

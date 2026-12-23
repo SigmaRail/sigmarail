@@ -12,6 +12,7 @@ import {
   formatNumber,
   formatPercent,
   formatPoints,
+  formatVolume,
   MISSING,
   parseLeanDuration,
   plural,
@@ -258,6 +259,23 @@ describe("formatCompactMoney (#1003 step 7)", () => {
   });
 });
 
+describe("formatVolume (#1344)", () => {
+  it.each([
+    [1_234_500_000, "1,234.5M"],
+    [2_500_000, "2.5M"],
+    [30_000, "30k"],
+    [1_499, "1k"],
+    [812.4, "812"],
+    [0, "0"],
+    [null, "—"],
+  ])("%p shares reads %p", (shares, text) => expect(formatVolume(shares)).toBe(text));
+
+  it("never reads a few shares as none", () => {
+    expect(formatVolume(0.44)).toBe("0.4");
+    expect(formatVolume(0.02)).toBe("0.02");
+  });
+});
+
 describe("a unit is chosen after rounding, so a figure never reads as 1,000 of a smaller unit (#1040 review)", () => {
   it("moves money up a unit at the boundary", () => {
     expect(formatCompactMoney(999_999.4)).toBe("$999,999");
@@ -267,6 +285,13 @@ describe("a unit is chosen after rounding, so a figure never reads as 1,000 of a
     expect(formatCompactMoney(999_949_999_999)).toBe("$999.9B");
     expect(formatCompactMoney(999_950_000_000)).toBe("$1.00T");
     expect(formatCompactMoney(-999_500_000)).toBe("−$1.0B");
+  });
+
+  it("moves a volume up a unit at the boundary", () => {
+    expect(formatVolume(999.4)).toBe("999");
+    expect(formatVolume(999.6)).toBe("1k");
+    expect(formatVolume(999_499)).toBe("999k");
+    expect(formatVolume(999_500)).toBe("1.0M");
   });
 
   it("moves a duration up a unit at the boundary", () => {

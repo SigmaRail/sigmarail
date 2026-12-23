@@ -84,12 +84,14 @@ def build_v3_run_package(
 ) -> dict[str, Any]:
     """Capture the Universe rows and assemble the run package (validates the run spec).
 
-    ``progress`` is passed to ``sigmarail.v3_capture.build_capture``.
+    ``progress`` is passed to ``sigmarail.v3_capture.build_capture``. The captured rows are in a
+    temporary file (issue #1331): call ``close_v3_run_package`` once the package is written.
     """
     from sigmarail_spec.document import load_document, param_values
 
     from sigmarail.v3_capture import build_capture
     from sigmarail_lab.v3.run_package import build_run_package, content_hash
+    from sigmarail_lab.v3.session_rows import close_sessions
 
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
 
@@ -99,8 +101,19 @@ def build_v3_run_package(
     cost_fields = costs.row_fields() if isinstance(costs, ExpressionCosts) else ()
     capture = build_capture(strategy, values, start=stated_run_spec["start"], end=stated_run_spec["end"],
                             client=client, progress=progress, cost_fields=cost_fields)
-    run_spec = {**dict(stated_run_spec), "data_snapshot": data_snapshot(source, content_hash(capture))}
-    return build_run_package(strategy, values, run_spec, capture)
+    try:
+        run_spec = {**dict(stated_run_spec), "data_snapshot": data_snapshot(source, content_hash(capture))}
+        return build_run_package(strategy, values, run_spec, capture)
+    except BaseException:
+        close_sessions(capture)
+        raise
+
+
+def close_v3_run_package(package: Mapping[str, Any]) -> None:
+    """Free the temporary file behind a package's captured rows."""
+    from sigmarail_lab.v3.session_rows import close_sessions
+
+    close_sessions(package["capture"])
 
 
 def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mapping[str, Any]) -> StagedProject:
@@ -158,6 +171,7 @@ __all__ = [
     "V3JobError",
     "build_v3_lean_cmd",
     "build_v3_run_package",
+    "close_v3_run_package",
     "configure_v3_lean_config",
     "data_snapshot",
     "is_v3_job",

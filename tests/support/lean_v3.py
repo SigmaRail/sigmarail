@@ -23,7 +23,7 @@ from typing import Any, Iterable, Mapping
 
 import requests
 
-from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256
+from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, write_run_package
 from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_project
 
 #: Column order of the seeded ``daily_prices`` rows (Sharadar SEP/SFP field names).
@@ -152,7 +152,7 @@ def run_v3_package(
     project_config["algorithm-type-name"] = "SigmaRailV3Algorithm"
     project_config["parameters"] = {}
     project_config_path.write_text(json.dumps(project_config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    (project / "run-package.json").write_text(json.dumps(package, indent=2, sort_keys=True), encoding="utf-8")
+    write_run_package(project / "run-package.json", package)
 
     run_spec = package["run_spec"]
     lean_config = {

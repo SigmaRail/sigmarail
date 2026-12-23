@@ -1,4 +1,4 @@
-import { formatCompactMoney, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
+import { formatCompactMoney, formatMoney, formatNumber, formatPercent, formatVolume, MISSING } from "../../lib/format";
 import { useId } from "react";
 import type { AnnualGrowthPoint, StockIntrospectionData } from "../../types";
 import { cn } from "../../lib/utils";
@@ -21,13 +21,6 @@ function pct(value: number | null): string {
 
 function pctChange(value: number | null): string {
   return formatPercent(value === null ? null : value / 100, { sign: "always" });
-}
-
-function formatVolume(value: number | null): string {
-  if (value === null) return "—";
-  if (Math.abs(value) >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (Math.abs(value) >= 1_000) return `${Math.round(value / 1_000)}k`;
-  return String(Math.round(value));
 }
 
 /** Market cap as the payload carries it: `as_of_kpis.marketcap` is in USD millions (daily_valuation). */
@@ -93,7 +86,7 @@ export function StockOverviewPanel({
     ["ROIC", plainPct(valueOf(kpis, "mrt_roic"))],
     ["Net margin", plainPct(valueOf(kpis, "mrt_netmargin"))],
     ["Gross margin", plainPct(valueOf(kpis, "mrt_grossmargin"))],
-    ["Debt / equity", formatNumber(valueOf(kpis, "mrq_de"), { digits: 2 })],
+    ["Liabilities to equity", formatNumber(valueOf(kpis, "mrq_de"), { digits: 2 })],
     ["P/E", formatNumber(valueOf(kpis, "pe"), { digits: 1 })],
     ["P/S", formatNumber(valueOf(kpis, "ps"), { digits: 1 })],
   ] as const;

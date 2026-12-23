@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchBacktestRuns } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { parseExpression, printExpression } from "../../api/expressionText";
@@ -12,7 +12,7 @@ import { LearnProvider, useLearn } from "../../learn/LearnProvider";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "../../learn/specContent";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { V3UniverseResults } from "./V3UniverseResults";
-import { documentForEditing, type V3Authoring, type V3Document, type V3Expr } from "./v3Document";
+import { documentForEditing, type V3Authoring, type V3Document, type V3Expr, type V3Rule } from "./v3Document";
 
 jest.mock("../../api/screens", () => ({
   fetchAsOfRange: jest.fn(),
@@ -55,6 +55,8 @@ const FUNNEL: UniverseFunnel = {
   members: 50,
 };
 
+const SECTOR: V3Expr = { type: "ref", ns: "row", field: "sector" };
+
 let current: V3Document = doc;
 let opened: string | null = null;
 
@@ -63,8 +65,8 @@ function LearnProbe() {
   return null;
 }
 
-function Harness() {
-  const [d, setD] = useState(doc);
+function Harness({ start }: { start: V3Document }) {
+  const [d, setD] = useState(start);
   current = d;
   return (
     <V3StrategyEditor
@@ -87,13 +89,13 @@ function Harness() {
   );
 }
 
-function renderPage() {
+function renderPage(start = doc) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <LearnProvider content={CONTENT} storage={null}>
         <LearnProbe />
-        <Harness />
+        <Harness start={start} />
       </LearnProvider>
     </QueryClientProvider>,
   );
@@ -220,6 +222,22 @@ describe("funnel counts on each query condition (#833)", () => {
   test("there is no Combine control on the page (#1091)", () => {
     renderPage();
     expect(screen.queryByLabelText("How the conditions combine")).toBeNull();
+  });
+
+  test("a removed condition's Undo stays until another edit: there is no timer", () => {
+    jest.useFakeTimers();
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Remove condition 5" }));
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 5.");
+      fireEvent.click(within(screen.getByTestId("condition-undo")).getByRole("button", { name: "Undo" }));
+      expect(whereItems()).toEqual(docItems);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("another edit disarms a condition's undo (#834 review)", async () => {
@@ -495,14 +513,57 @@ describe("returned fields are the table's columns (#833)", () => {
     await screen.findByTestId("v3-universe-rows");
     fireEvent.click(menu("atr_14_pct"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
-    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(/Read by .+\. Removing it makes/);
-    // The sizing rule reads it: a rule, not a setting (#833 review wording).
-    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(/makes (that rule|those rules) fail Check/);
+    // The sizing rule reads it, and so does the stop's definition, which Check reports only at the rules that use it.
+    expect(screen.getByTestId("column-remove-warning")).toHaveTextContent(
+      "Read by p1, definition stop_distance. Removing it makes that rule, and any other rule or setting that uses that definition, fail Check.",
+    );
     expect(fieldNames()).toContain("atr_14_pct");
     fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
     expect(fieldNames()).not.toContain("atr_14_pct");
     fireEvent.click(within(screen.getByTestId("column-undo")).getByRole("button", { name: "Undo" }));
     expect(fieldNames()).toEqual(Object.keys(doc.universe.query!.fields));
+  });
+
+  const technology: V3Expr = { type: "eq", left: SECTOR, right: { type: "lit", value: "Technology" } };
+  const sectorLimit: V3Document["portfolio"] = {
+    ...doc.portfolio,
+    allocation: { ...doc.portfolio.allocation, groups: [
+      { by: "sector", max_positions: { type: "lit", value: 2 }, max_weight: null, overflow: "skip" },
+    ] },
+  };
+  const riskRules = (doc.risk as { rules: V3Rule[] }).rules;
+  const sectorRules = (...ids: string[]) => ({
+    rules: riskRules.map((rule) => (ids.includes(rule.id ?? "") ? { ...rule, when: technology } : rule)),
+  });
+  const oneDef = { in_tech: technology };
+  const twoDefs = { in_tech: technology, not_tech: { type: "not", item: technology } as V3Expr };
+
+  test.each<[string, string, Partial<V3Document>]>([
+    ["a rule", "Read by r2. Removing it makes that rule fail Check.", { risk: sectorRules("r2") }],
+    ["rules", "Read by r2, r3. Removing it makes those rules fail Check.", { risk: sectorRules("r2", "r3") }],
+    ["a group limit", "Read by portfolio allocation. Removing it makes that setting fail Check.", { portfolio: sectorLimit }],
+    ["a rule and a group limit", "Read by portfolio allocation, r2. Removing it makes those rules and settings fail Check.",
+      { portfolio: sectorLimit, risk: sectorRules("r2") }],
+    ["a definition", "Read by definition in_tech. Removing it makes any rule or setting that uses that definition fail Check.",
+      { defs: oneDef }],
+    ["definitions", "Read by definition in_tech, definition not_tech. Removing it makes any rule or setting that uses those definitions fail Check.",
+      { defs: twoDefs }],
+    ["a rule and definitions", "Read by r2, definition in_tech, definition not_tech. Removing it makes that rule, and any other rule or setting that uses those definitions, fail Check.",
+      { risk: sectorRules("r2"), defs: twoDefs }],
+    ["rules and a definition", "Read by r2, r3, definition in_tech. Removing it makes those rules, and any other rule or setting that uses that definition, fail Check.",
+      { risk: sectorRules("r2", "r3"), defs: oneDef }],
+    ["a group limit and a definition", "Read by portfolio allocation, definition in_tech. Removing it makes that setting, and any other rule or setting that uses that definition, fail Check.",
+      { portfolio: sectorLimit, defs: oneDef }],
+    ["a rule, a group limit and a definition", "Read by portfolio allocation, r2, definition in_tech. Removing it makes those rules and settings, and any other rule or setting that uses that definition, fail Check.",
+      { portfolio: sectorLimit, risk: sectorRules("r2"), defs: oneDef }],
+  ])("removing a column read by %s warns first", async (_, warning, change) => {
+    const query = { ...doc.universe.query!, fields: { ...doc.universe.query!.fields, sector: SECTOR } };
+    renderPage({ ...doc, ...change, universe: { ...doc.universe, query } });
+    await screen.findByTestId("v3-universe-rows");
+    fireEvent.click(menu("sector"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove column" }));
+    expect(fieldNames()).toContain("sector");
+    expect(within(screen.getByTestId("column-remove-warning")).getByText(warning)).toBeInTheDocument();
   });
 
   test("a column's undo puts back only that column, and another column edit disarms it (#834 review)", async () => {

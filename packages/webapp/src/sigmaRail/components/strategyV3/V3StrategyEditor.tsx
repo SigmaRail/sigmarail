@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
 import { paramValues, useConditionCharts } from "./V3ConditionCharts";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
@@ -17,7 +17,8 @@ import { V3DiagnosticList } from "./V3DiagnosticList";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "./V3UniverseFunnel";
 import { OrderKeysEditor, V3QueryEditor, withQuerySentences } from "./V3QueryEditor";
-import { nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions } from "./V3ExprView";
+import { nodeWordsOf, useExprView, V3ExprViewProvider, type V3ExprDescriptions, type V3ExprView } from "./V3ExprView";
+import { UniverseFieldPicksProvider, useFieldPicksState } from "./UniverseFieldPicks";
 import { V3RuleListEditor } from "./V3RuleListEditor";
 import { V3SlotTitle } from "./V3SlotTitle";
 import { problemCount,
@@ -64,12 +65,14 @@ export type V3StrategyEditorProps = {
   highlighted?: ReadonlySet<string>;
   /** Shown under the Universe rules: membership, sectors and rows for one session (#193, #810). */
   universeResults?: ReactNode;
+  /** How many times this draft was saved while open. */
+  saves?: number;
 };
 
 /** Version 3 document editor: five rule slots plus document settings (ADR 0009, 0025). */
 export function V3StrategyEditor({
   doc,
-  onChange,
+  onChange: onDocument,
   authoring,
   diagnostics,
   activeTab,
@@ -78,7 +81,22 @@ export function V3StrategyEditor({
   expressionDescriptions = NO_DESCRIPTIONS,
   highlighted = new Set<string>(),
   universeResults,
+  saves = 0,
 }: V3StrategyEditorProps) {
+  const universeTab = useRef<HTMLButtonElement>(null);
+  const view = useRef<V3ExprView | null>(null);
+  const { picks, onChange } = useFieldPicksState({
+    doc,
+    onChange: onDocument,
+    diagnostics,
+    saves,
+    onGoToUniverse: (problemPath) => {
+      // A folded Query draws no problems, so the one to show needs it open.
+      if (problemPath && isInQuery(problemPath)) view.current?.setOpen(QUERY_HIDDEN, false);
+      onTabChange("universe");
+      universeTab.current?.focus();
+    },
+  });
   const riskModeText =
     (authoring as V3Authoring & { risk_mode_text?: Record<string, { title?: string; meaning?: string }> }).risk_mode_text ?? {};
   const countFor = (tab: string) =>
@@ -118,7 +136,9 @@ export function V3StrategyEditor({
 
   return (
     <UniverseFunnelProvider doc={doc}>
+    <UniverseFieldPicksProvider picks={picks}>
     <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} nodeWords={nodeWords} params={doc.params}>
+    <ViewHandle into={view} />
     <Tabs value={activeTab} onValueChange={onTabChange} className="space-y-3">
       {/* Six tabs in a row, or rows of three when the editor is narrow (the Learn sidecar takes
           part of a tablet's width): at least 84px each, so 1024px wide fits six and 768px three. */}
@@ -128,7 +148,7 @@ export function V3StrategyEditor({
           const count = countFor(key);
           return (
             <Learnable key={key} topic={key === "settings" ? "glossary:document" : `slot:${key}`} value={tabValue(doc, key)}>
-            <TabsTrigger value={key} className="min-h-9 px-1 text-[11px] sm:text-xs">
+            <TabsTrigger ref={key === "universe" ? universeTab : undefined} value={key} className="min-h-9 px-1 text-[11px] sm:text-xs">
               {label}
               {count ? (
                 <span aria-label={`${count} problems`} className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">
@@ -224,6 +244,7 @@ export function V3StrategyEditor({
       </TabsContent>
     </Tabs>
     </V3ExprViewProvider>
+    </UniverseFieldPicksProvider>
     </UniverseFunnelProvider>
   );
 }
@@ -247,6 +268,17 @@ function slotCounts(doc: V3Document): string {
 
 /** Path under which the open/closed state of the whole Universe query is kept. */
 const QUERY_SECTION = "universe.query";
+const QUERY_HIDDEN = `${QUERY_SECTION}:hidden`;
+const isInQuery = (path: string) => path === QUERY_SECTION || path.startsWith(`${QUERY_SECTION}.`);
+
+/** Hands the editor the open and closed state that its own provider holds. */
+function ViewHandle({ into }: { into: MutableRefObject<V3ExprView | null> }) {
+  const view = useExprView();
+  useEffect(() => {
+    into.current = view;
+  }, [into, view]);
+  return null;
+}
 
 /**
  * A query's source in words. No title is served for a source yet (#1004 gap list), so Studio names
@@ -304,7 +336,7 @@ function UniverseQueryEditor({
   }
   // The whole query folds away so the rules below it show (issue #152); it starts open, and
   // its expressions are already one line each.
-  const hidden = view ? view.isOpen(`${QUERY_SECTION}:hidden`) : false;
+  const hidden = view ? view.isOpen(QUERY_HIDDEN) : false;
 
   return (
     <section aria-label="Universe query" className="space-y-3">
@@ -315,7 +347,7 @@ function UniverseQueryEditor({
           aria-expanded={!hidden}
           data-path={`${QUERY_SECTION}:toggle`}
           className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-ink"
-          onClick={() => view?.setOpen(`${QUERY_SECTION}:hidden`, !hidden)}
+          onClick={() => view?.setOpen(QUERY_HIDDEN, !hidden)}
         >
           <span aria-hidden="true">{hidden ? "▸" : "▾"}</span>
           Query

@@ -38,6 +38,7 @@ from .document import (
 from .lang import FieldSpec
 from .lang.nodes import NODE_GROUPS, NODE_TYPES, Expr, Node
 from .lang.screener import screener_catalog
+from .requirements import requirements_json
 from .rules import ACTION_TYPES, NAMESPACE_TEXT, SLOT_RULES, SLOTS, Rule
 from .rules.slot_profiles import profile_json
 
@@ -263,6 +264,8 @@ def v3_authoring() -> dict[str, Any]:
         "risk_modes": ["none", "rules"],
         # ADR 0082 rule 3: each risk mode's plain text.
         "risk_mode_text": {mode: {"title": title, "meaning": meaning} for mode, (title, meaning) in RISK_MODE_TEXT.items()},
+        # ADR 0086 rule 3: the text of each coverage requirement; a document's results name it by id.
+        "requirements": requirements_json(),
     }
 
 

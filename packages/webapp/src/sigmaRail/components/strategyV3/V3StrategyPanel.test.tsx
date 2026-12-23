@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { join } from "path";
+import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -41,7 +42,12 @@ jest.mock("../BacktestRunSetupDialog", () => ({
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const authoring = JSON.parse(readFileSync(join(SPEC, "tests/fixtures/editing/authoring.json"), "utf-8")) as V3Authoring;
-const example = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
+const leaders = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
+/** The example has no limit; the tests of another tab's edit to the query start from one of 100. */
+const example = {
+  ...leaders,
+  universe: { ...leaders.universe, query: { ...leaders.universe.query, limit: { type: "lit", value: 100 } } },
+} as V3Document;
 
 const detail = fetchBacktestSpecDetail as jest.Mock;
 const head = fetchBacktestSpecHead as jest.Mock;
@@ -825,14 +831,16 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
     });
   });
 
+  const question = () => screen.findByRole("alertdialog", { name: "You have an unsaved draft" });
+
   it("asks before touching an unsaved draft, and can replace only its Universe query", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
-    const choice = await screen.findByTestId("screen-handoff-choice");
-    expect(choice.textContent).toMatch(/My draft/);
-    expect(screen.queryByTestId("draft-offer")).toBeNull();
+    const asked = await question();
+    expect(asked.textContent).toContain('"My draft" isn\'t saved. You can put the screen "High Relative Strength" in its Universe');
+    expect(screen.queryByTestId("screen-handoff-choice")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
-    fireEvent.click(within(choice).getByRole("button", { name: "Replace its Universe query" }));
+    fireEvent.click(within(asked).getByRole("button", { name: "Use the screen in this draft" }));
     expect((await nameInput()).value).toBe("My draft");
     const body = await savedQuery();
     expect(body.spec.name).toBe("My draft");
@@ -842,7 +850,7 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
   it("cancels without touching the unsaved draft", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     const { onScreenHandoffDone } = renderWithScreen(HIGH_RS);
-    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(await question()).getByRole("button", { name: "Keep my draft" }));
     expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
     expect(await screen.findByTestId("draft-offer")).toBeTruthy();
     expect(readDraft(null)?.doc.name).toBe("My draft");
@@ -875,10 +883,99 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
   it("can start a new draft from the screen instead", async () => {
     writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
     renderWithScreen(HIGH_RS);
-    fireEvent.click(within(await screen.findByTestId("screen-handoff-choice")).getByRole("button", { name: "Start a new draft and discard the unsaved one" }));
+    fireEvent.click(within(await question()).getByRole("button", { name: "Discard it and start a new one" }));
     await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
     const body = await savedQuery();
     expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
+  });
+
+  it.each([
+    ["use" as const, "My draft"],
+    ["discard" as const, "High Relative Strength"],
+  ])("takes the answer already given on Screens (%s) without asking again (#1359)", async (draft, name) => {
+    writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+    renderWithScreen({ ...HIGH_RS, draft });
+    await waitFor(async () => expect((await nameInput()).value).toBe(name));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const body = await savedQuery();
+    expect(body.title).toBe(name);
+    expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
+  });
+
+  describe("sent while a saved strategy with unsaved edits is open (#1359)", () => {
+    function PanelAtRoute({ onDone }: { onDone: () => void }) {
+      const [route, setRoute] = useState<string | null>("strat-1");
+      const [handoff, setHandoff] = useState<ScreenHandoff | null>(HIGH_RS);
+      return (
+        <>
+          <button type="button" onClick={() => setRoute(null)}>
+            Leave the strategy
+          </button>
+          <V3StrategyPanel
+            routeStrategyIrId={route}
+            onNavigateStrategy={setRoute}
+            screenHandoff={handoff}
+            onScreenHandoffDone={() => {
+              setHandoff(null);
+              onDone();
+            }}
+          />
+        </>
+      );
+    }
+
+    /** The saved strategy's own question first; "Start a new draft" then reaches the never-saved draft. */
+    async function startNewDraft() {
+      writeDraft(null, { doc: documentForSave(blankV3Document("My draft")), base: null, baseHash: null, savedAt: "2026-12-07T10:00:00Z" });
+      const saved = documentForSave(documentForEditing(SAVED.spec as unknown as V3Document));
+      writeDraft("strat-1", { doc: { ...saved, name: "Edited" }, base: saved, baseHash: "h1", savedAt: "2026-12-07T10:00:00Z" });
+      const onDone = jest.fn();
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <PanelAtRoute onDone={onDone} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      const choice = await screen.findByTestId("screen-handoff-choice");
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      fireEvent.click(within(choice).getByRole("button", { name: "Start a new draft" }));
+      expect((await question()).textContent).toContain('"My draft" isn\'t saved.');
+      return onDone;
+    }
+
+    it.each([
+      ["Use the screen in this draft", "My draft"],
+      ["Discard it and start a new one", "High Relative Strength"],
+    ])("%s opens %s with the screen, and the saved strategy's edits stay", async (answer, name) => {
+      const onDone = await startNewDraft();
+      fireEvent.click(screen.getByRole("button", { name: answer }));
+      await waitFor(async () => expect((await nameInput()).value).toBe(name));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(readDraft("strat-1")?.doc.name).toBe("Edited");
+      const body = await savedQuery();
+      expect(body.title).toBe(name);
+      expect(body.spec.universe.query.limit).toEqual({ type: "lit", value: 50 });
+    });
+
+    it("leaving the strategy with the question open drops the screen and keeps both drafts", async () => {
+      const onDone = await startNewDraft();
+      fireEvent.click(screen.getByText("Leave the strategy"));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect((await screen.findByTestId("draft-offer")).textContent).toContain("My draft");
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(readDraft(null)?.doc.name).toBe("My draft");
+      expect(readDraft("strat-1")?.doc.name).toBe("Edited");
+    });
+
+    it("Keep my draft leaves both drafts and the open strategy", async () => {
+      const onDone = await startNewDraft();
+      fireEvent.click(screen.getByRole("button", { name: "Keep my draft" }));
+      expect((await screen.findByTestId("draft-offer")).textContent).toContain("Edited");
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(readDraft(null)?.doc.name).toBe("My draft");
+      expect(readDraft("strat-1")?.doc.name).toBe("Edited");
+    });
   });
 });
 

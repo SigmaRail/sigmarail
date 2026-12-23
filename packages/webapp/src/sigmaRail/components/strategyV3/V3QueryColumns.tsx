@@ -2,9 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { Button } from "@sb/webapp-core/components/ui/button";
 
 import { cn } from "../../lib/utils";
+import { roomBeside } from "../ruleFieldPicker/placeList";
+import { UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { V3ExprEditor } from "./V3ExprEditor";
 import { useExprView } from "./V3ExprView";
 import { servedLabel } from "../../lib/servedTitle";
+import { universeReaders } from "./universeFields";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 
 /**
@@ -19,40 +22,19 @@ const NAME = /^[a-z_][a-z0-9_]*$/;
 const NAMESPACES = ["row", "param", "def"];
 /** The `data-path` of a new computed column's expression, before it has a name. */
 export const NEW_COLUMN_PATH = "universe.query.fields:new";
-const SLOTS = ["universe", "alpha", "portfolio", "risk", "execution"] as const;
 
 /** The table's columns: Ticker first, then the query's other fields in their order. */
 export function queryColumns(fields: QueryFields): string[] {
   return ["ticker", ...Object.keys(fields).filter((name) => name !== "ticker")];
 }
 
-function readsRow(value: unknown, name: string): boolean {
-  if (Array.isArray(value)) return value.some((v) => readsRow(v, name));
-  if (!value || typeof value !== "object") return false;
-  const node = value as Record<string, unknown>;
-  if (node.type === "ref" && node.ns === "row" && node.field === name) return true;
-  return Object.values(node).some((v) => readsRow(v, name));
-}
-
-/** Who reads a returned field after the screen: rule ids, and each slot's other settings by name. */
-export function readersOf(doc: V3Document, name: string): string[] {
-  const readers: string[] = [];
-  const document = doc as unknown as Record<string, Record<string, unknown> | undefined>;
-  for (const slot of SLOTS) {
-    const body = document[slot];
-    if (!body) continue;
-    for (const [key, value] of Object.entries(body)) {
-      if (key === "query") continue;
-      if (key === "rules" && Array.isArray(value)) {
-        for (const rule of value as Array<Record<string, unknown>>) {
-          if (readsRow(rule, name)) readers.push(String(rule.id ?? `${slot} rule`));
-        }
-      } else if (readsRow(value, name)) {
-        readers.push(`${slot} ${key}`);
-      }
-    }
-  }
-  return readers;
+/** Who reads a returned field after the screen: rule ids, and definitions and each slot's other settings by name. */
+function readersOf(doc: V3Document, name: string): string[] {
+  return universeReaders(doc, name).map((path) => {
+    const [, slot, id] = /^(\w+)\.rules\[(?:id=(.*)|\d+)\]$/.exec(path) ?? [];
+    if (slot) return id ?? `${slot} rule`;
+    return path.replace(/^defs\./, "definition ").replace(".", " ");
+  });
 }
 
 /** "that rule", "those settings", "those rules and settings": rule ids are one word, settings two. */
@@ -62,6 +44,15 @@ function readersNoun(readers: string[]): string {
   if (rules && settings) return "those rules and settings";
   if (rules) return rules === 1 ? "that rule" : "those rules";
   return settings === 1 ? "that setting" : "those settings";
+}
+
+/** What fails Check without the column. Check reports a definition's error only where a rule or setting uses it. */
+function whatFails(readers: string[]): string {
+  const direct = readers.filter((r) => !r.startsWith("definition "));
+  const definitions = readers.length - direct.length;
+  if (!definitions) return readersNoun(direct);
+  const uses = `rule or setting that uses ${definitions === 1 ? "that definition" : "those definitions"}`;
+  return direct.length ? `${readersNoun(direct)}, and any other ${uses},` : `any ${uses}`;
 }
 
 function renamed(fields: QueryFields, from: string, to: string): QueryFields {
@@ -87,10 +78,9 @@ type Place = { top?: number; bottom?: number; left: number; maxHeight: number };
  */
 export function placePopover(rect: { top: number; bottom: number; left: number }, viewport: { width: number; height: number }): Place {
   const left = Math.max(EDGE, Math.min(rect.left, viewport.width - 288));
-  const below = viewport.height - rect.bottom - 4 - EDGE;
-  const above = rect.top - 4 - EDGE;
-  if (below >= MIN_ROOM_BELOW || below >= above) return { top: rect.bottom + 4, left, maxHeight: Math.max(below, 120) };
-  return { bottom: viewport.height - rect.top + 4, left, maxHeight: above };
+  const { up, room } = roomBeside(rect, viewport.height, 4 + EDGE, MIN_ROOM_BELOW);
+  if (!up) return { top: rect.bottom + 4, left, maxHeight: Math.max(room, 120) };
+  return { bottom: viewport.height - rect.top + 4, left, maxHeight: room };
 }
 
 /** A small fixed panel by its opener on wider screens; a bottom sheet on a phone. */
@@ -223,7 +213,7 @@ function ColumnMenu({
           {confirm ? (
             <div className="space-y-2 p-1" data-testid="column-remove-warning">
               <p>
-                Read by {readers.join(", ")}. Removing it makes {readersNoun(readers)} fail Check.
+                Read by {readers.join(", ")}. Removing it makes {whatFails(readers)} fail Check.
               </p>
               <div className="flex gap-2">
                 <Button type="button" size="sm" variant="destructive" className="h-7 px-2 text-[11px]" onClick={act(onRemove)}>
@@ -580,19 +570,14 @@ export function useQueryColumns({
           />
         ) : null}
         {undo ? (
-          <p role="status" data-testid="column-undo" className="text-[11px] text-ink-muted">
-            Removed {undo.name}.{" "}
-            <button
-              type="button"
-              className="text-accent hover:underline"
-              onClick={() => {
-                restore(undo);
-                setUndo(null);
-              }}
-            >
-              Undo
-            </button>
-          </p>
+          <UndoLine
+            testId="column-undo"
+            text={`Removed ${undo.name}.`}
+            onUndo={() => {
+              restore(undo);
+              setUndo(null);
+            }}
+          />
         ) : null}
       </>
     ),

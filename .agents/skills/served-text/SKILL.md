@@ -5,7 +5,7 @@ description: Rules for any SigmaRail text a person reads. Use it first whenever 
 
 # Text a person reads
 
-This is the one set of rules for served text: Studio, MCP tool and field descriptions, refusals, alerts, the glossary and Learn. The Product designer writes the text into the issue with these rules before the build; the builder uses that text as written. A word changes only through the issue (the `cycle` skill, section 1, step 5).
+This is the one set of rules for served text: Studio, MCP tool and field descriptions, refusals, alerts, the glossary and Learn. The Product designer writes the text into the issue with these rules before the build; the builder uses that text as written. A word changes only through the issue (the `cycle` skill, section 1, step 5). Glossary, Learn, intro and tour text is the Documentation writer's (`cycle`, section 3), written with these rules and the `write-docs` skill.
 
 ## Before you write
 

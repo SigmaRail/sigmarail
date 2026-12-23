@@ -66,10 +66,11 @@ from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
 from . import universe_step
-from .allocation import AllocationConfig, Desired, allocate
+from .allocation import AllocationConfig, AllocationResult, Desired, allocate, reduced_shares
 from .decision import DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
+from .session_rows import SessionRows
 from .state import ClosedTrade, StateBook
 
 
@@ -79,6 +80,11 @@ class NotRunnable(RuntimeError):
 
 class CaptureFileError(ValueError):
     """A live session's capture file can't be read: missing from the index, or not what it says (ADR 0099 rule 3)."""
+
+
+def _by_date(section: Mapping[str, Any], rows_as: type) -> Mapping[str, Any]:
+    """A copy of ``{as_of: rows}``; rows kept on disk stay there (issue #1331)."""
+    return section if isinstance(section, SessionRows) else {d: rows_as(rows) for d, rows in section.items()}
 
 
 @dataclass(frozen=True)
@@ -91,7 +97,8 @@ class Capture:
 
     A backtest's capture is fixed. A paper deployment's starts with no dates and gains one
     per session from its capture file (ADR 0099 rule 2, :meth:`add_date_file`); a date, once
-    added, never changes.
+    added, never changes. A backtest's rows may stay in its package file, read one date at a
+    time (:class:`~sigmarail_lab.v3.session_rows.SessionRows`).
     """
 
     fields: tuple[str, ...]
@@ -115,19 +122,23 @@ class Capture:
         if data.get("kind") != "sigmarail.universe_capture" or data.get("version") not in (1, 2):
             raise ValueError("capture must be {kind: sigmarail.universe_capture, version: 1 or 2}")
         fields = tuple(data["fields"])
-        members = {d: tuple(rows) for d, rows in data["members"].items()}
-        others = {d: dict(rows) for d, rows in data.get("others", {}).items()}
-        for d, rows in list(members.items()) + [(d, tuple(r.values())) for d, r in others.items()]:
-            for row in rows:
-                missing = set(fields) - set(row)
-                if missing:
-                    raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
+        members, others = _by_date(data["members"], tuple), _by_date(data.get("others", {}), dict)
+        for section in (members, others):
+            on_disk = isinstance(section, SessionRows)
+            for d in section:
+                if on_disk and not section.lacks(d, frozenset(fields)):
+                    continue  # checked as the file was read: don't read every date again
+                rows = section[d]
+                for row in rows.values() if isinstance(rows, dict) else rows:
+                    missing = set(fields) - set(row)
+                    if missing:
+                        raise ValueError(f"capture {d}: row lacks fields {sorted(missing)}")
         market = data.get("market")
         return {
             "fields": fields, "members": members, "others": others,
             "market": None if market is None else dict(market),
             "cost_fields": tuple(data.get("cost_fields") or ()),
-            "cost_rows": {d: dict(rows) for d, rows in (data.get("cost_rows") or {}).items()},
+            "cost_rows": _by_date(data.get("cost_rows") or {}, dict),
             "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
             "query_sql_hash": data.get("query_sql_hash"),
         }
@@ -177,10 +188,21 @@ class Capture:
         return computed
 
     def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
-        return self.members.get(as_of.isoformat())
+        rows = self.members.get(as_of.isoformat())
+        return None if rows is None else tuple(rows)
 
     def other(self, as_of: date, symbol: str) -> Mapping[str, Any] | None:
         return self.others.get(as_of.isoformat(), {}).get(symbol)
+
+    def tickers(self) -> set[str]:
+        """Every ticker captured on any date, in the Universe or dropped from it."""
+        if isinstance(self.members, SessionRows):
+            members = self.members.tickers
+        else:
+            members = {str(row["ticker"]) for rows in self.members.values() for row in rows}
+        if isinstance(self.others, SessionRows):
+            return members | self.others.tickers
+        return members | {ticker for rows in self.others.values() for ticker in rows}
 
     def market_row(self, as_of: date) -> Mapping[str, Any] | None:
         return None if self.market is None else self.market.get(as_of.isoformat())
@@ -496,9 +518,11 @@ class StrategyRuntime:
         result = allocate(self.allocation, desired=desired, holdings=holdings,
                           rows={s: v for s, v in row_values.items()}, params=param_ns)
         targets = dict(result.targets)
+        self._reduce_share_targets(result, desired, quantity_targets)
         record["allocation"] = {"limits": result.limits,
                                 # held and requested are set for increases only (ADR 0044), limit
-                                # and group when a group limit decided (ADR 0045).
+                                # and group when a group limit decided (ADR 0045), requested_quantity
+                                # and quantity when a share target was reduced.
                                 "decisions": [{k: v for k, v in d.__dict__.items()
                                                if v is not None or k not in _OPTIONAL_DECISION_KEYS}
                                               for d in result.decisions], "targets": targets}
@@ -640,6 +664,30 @@ class StrategyRuntime:
         return intents
 
     # ----- helpers ----------------------------------------------------------------------
+
+    def _reduce_share_targets(self, result: AllocationResult, desired: Mapping[str, Desired],
+                              quantity_targets: dict[str, int]) -> None:
+        """Lower each share target the allocation reduced, and record both counts on its decision.
+
+        Runs before Risk, so an ``exit_fraction`` takes its fraction of the reduced count. Without
+        a price for the data date a share target stays as written (ADR 0042), except on a holding
+        already at ``max_weight``, which the allocation holds at its current shares.
+        """
+        for symbol, authored in quantity_targets.items():
+            position = self.book.positions.get(symbol)
+            held = position.quantity if position is not None else 0
+            if symbol not in result.targets:
+                if position is None:
+                    continue  # a candidate the allocation left out: nothing is placed
+                shares = held  # already at max_weight: the allocation keeps the holding as it is
+            elif self.book.price_known(symbol):
+                shares = reduced_shares(authored, wanted=desired[symbol].weight, allowed=result.targets[symbol],
+                                        equity=self.book.equity(), price=self.book.last_prices[symbol], held=held)
+            else:
+                continue
+            if shares < authored:
+                quantity_targets[symbol] = shares
+                result.record_quantity(symbol, requested=authored, placed=shares)
 
     def _drop_entries_desired(self, desired: dict[str, Desired], quantity_targets: dict[str, int],
                               holdings: Mapping[str, float]) -> None:
@@ -1028,8 +1076,8 @@ def _order_result(order) -> dict[str, Any]:
     return result
 
 
-#: Decision keys recorded only when set (ADR 0044, 0045).
-_OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group")
+#: Decision keys recorded only when set (ADR 0044, 0045, 0013).
+_OPTIONAL_DECISION_KEYS = ("held", "requested", "limit", "group", "requested_quantity", "quantity")
 
 
 #: Namespaces built in-run whose values a rule trace records (ADR 0061 rule 1).
