@@ -746,35 +746,35 @@ describe("V3StrategyPanel request states (issue #418)", () => {
     expect(await screen.findByTestId("strategy-opening")).toHaveTextContent(/^Loading this strategy…$/);
   });
 
-  it("shows a failed authoring request with Retry", async () => {
+  it("shows a failed authoring request with Try again", async () => {
     loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
     renderPanel();
     const alert = await screen.findByTestId("authoring-error");
-    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Retry$/);
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Try again$/);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByTestId("authoring-error")).toBeNull());
     expect(screen.getByRole("tab", { name: /Universe/ })).toBeTruthy();
   });
 
-  it("shows a failed strategy load with Retry instead of an empty page", async () => {
+  it("shows a failed strategy load with Try again instead of an empty page", async () => {
     detail.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(SAVED);
     renderPanel("strat-1");
     const alert = await screen.findByTestId("strategy-load-error");
-    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Retry$/);
+    expect(alert).toHaveTextContent(/^Couldn't load this strategy\. The server took too long to answer\.Try again$/);
     expect(screen.queryByRole("textbox", { name: "Name of this strategy" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect((await nameInput()).value).toBe(example.name);
     expect(screen.queryByTestId("strategy-load-error")).toBeNull();
   });
 
-  it("shows a failed check with Retry", async () => {
+  it("shows a failed check with Try again", async () => {
     validate.mockRejectedValueOnce(new Error("Request failed 502: bad gateway")).mockResolvedValue({ valid: true, diagnostics: [] });
     renderPanel();
     const alert = await screen.findByTestId("strategy-check-error");
     expect(alert).toHaveTextContent(/^Couldn't check the strategy\. /);
     expect(alert).toHaveAttribute("data-state", "failed");
     expect(screen.getByTestId("strategy-status").textContent).toBe("Check failed");
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByTestId("strategy-status").textContent).toBe("Runnable once saved"));
     expect(screen.queryByTestId("strategy-check-error")).toBeNull();
   });
@@ -946,17 +946,17 @@ describe("V3StrategyPanel: Screens → Use in strategy (issue #429)", () => {
       expect(onScreenHandoffDone).toHaveBeenCalledTimes(1);
     });
 
-    it("a failed load shows the editor's error and makes no draft; Retry then makes it", async () => {
+    it("a failed load shows the editor's error and makes no draft; Try again then makes it", async () => {
       loadAuthoring.mockRejectedValueOnce(new HttpApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce(authoring);
       storeMyDraft();
       const { onScreenHandoffDone } = renderWithScreen(LIQUID);
       const alert = await screen.findByTestId("authoring-error");
-      expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Retry$/);
+      expect(alert).toHaveTextContent(/^Couldn't load the strategy editor\. The server took too long to answer\.Try again$/);
       await settle();
       expect(readDraft(null)?.doc.name).toBe("My draft");
       expect(screen.queryByTestId("remote-notice")).toBeNull();
       expect(onScreenHandoffDone).not.toHaveBeenCalled();
-      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       await waitFor(async () => expect((await nameInput()).value).toBe("High Relative Strength"));
       expect(screen.getByTestId("remote-notice").textContent).toBe(NOTICE);
       expect(screen.queryByTestId("authoring-error")).toBeNull();

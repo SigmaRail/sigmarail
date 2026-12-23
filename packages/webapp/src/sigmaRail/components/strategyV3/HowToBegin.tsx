@@ -1,6 +1,7 @@
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import type { StrategyExample } from "../../api/strategyExamples";
+import { TryAgainButton } from "../TryAgainButton";
 import { EXAMPLE_FACTS, inStudioOrder } from "./exampleCards";
 
 /** What is known of the served examples: still loading, failed, or the list. */
@@ -74,9 +75,7 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
               <span className="min-w-0 flex-1 basis-64 text-[14px] text-ink">
                 The examples couldn't be loaded. You can still start from a screen or blank.
               </span>
-              <Button type="button" variant="outline" className={ACTION} onClick={examples.onRetry}>
-                Try again
-              </Button>
+              <TryAgainButton size="default" className={ACTION} onClick={examples.onRetry} />
             </Card>
           ) : (
             <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

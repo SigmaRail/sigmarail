@@ -169,7 +169,7 @@ describe("funnel counts on each query condition (#833)", () => {
   test("a failed count says so with retry and hides the numbers", async () => {
     jest.mocked(fetchUniverseFunnel).mockRejectedValueOnce(new Error("The funnel scan ran past its 30-second limit."));
     renderPage();
-    const retry = await screen.findByRole("button", { name: "Couldn’t count; retry" });
+    const retry = await screen.findByRole("button", { name: "Try again" });
     expect(screen.queryByTestId("query-condition-counts")).toBeNull();
     fireEvent.click(retry);
     await waitFor(() => expect(within(lines()[0]!).getByTestId("query-condition-counts")).toHaveTextContent("980 left"));

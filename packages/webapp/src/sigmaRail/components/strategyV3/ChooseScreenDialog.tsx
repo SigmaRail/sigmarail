@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
+import { TryAgainButton } from "../TryAgainButton";
 import { useFocusReturn } from "./focusReturn";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import type { V3Query } from "./v3Document";
@@ -88,9 +89,7 @@ export function ChooseScreenDialog({
             Cancel
           </Button>
           {choices.state === "failed" ? (
-            <Button type="button" className="min-h-11" onClick={choices.onRetry}>
-              Try again
-            </Button>
+            <TryAgainButton variant="default" size="default" className="min-h-11" onClick={choices.onRetry} />
           ) : choices.state === "ready" && screens.length === 0 ? (
             <Button type="button" className="min-h-11" onClick={onOpenScreener}>
               Open the Screener

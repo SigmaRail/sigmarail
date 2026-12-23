@@ -1,7 +1,7 @@
 /**
  * #1385 item 1: while Check reports a screen that looks back over past sessions, each part of
  * Universe whose own request was refused for that says so, with no control. Every other failure
- * keeps its Retry. The page is real; only the network is mocked.
+ * keeps Try again. The page is real; only the network is mocked.
  */
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -145,15 +145,20 @@ const says = (place: Place) =>
   waitFor(() => {
     // Its sentence and nothing else; the count's line goes on to the charts' period.
     const text = placeOf(place).textContent!.replace(/^ · /, "").trim();
-    if (place === "count") expect(text.startsWith(SENTENCES.count)).toBe(true);
-    else expect(text).toBe(SENTENCES[place]);
-    if (place === "count") expect(screen.queryByRole("button", { name: "Couldn’t count; retry" })).toBeNull();
-    else expect(within(placeOf(place)).queryByRole("button")).toBeNull();
+    // The charts share that line and may offer their own Try again there.
+    if (place === "count") expect(text.startsWith(SENTENCES.count) && !text.includes("Couldn’t count.")).toBe(true);
+    else {
+      expect(text).toBe(SENTENCES[place]);
+      expect(within(placeOf(place)).queryByRole("button")).toBeNull();
+    }
   }, WAIT);
 
-const RETRY: Record<Place, string> = { count: "Couldn’t count; retry", membership: "Retry", rows: "Retry", charts: "Retry" };
 const offersRetry = (place: Place) =>
-  waitFor(() => expect(within(placeOf(place)).getByRole("button", { name: RETRY[place] })).toBeTruthy(), WAIT);
+  waitFor(() => {
+    const [first] = within(placeOf(place)).getAllByRole("button", { name: "Try again" });
+    expect(first).toBeTruthy();
+    if (place === "count") expect(placeOf("count").textContent!.startsWith("Couldn’t count. Try again")).toBe(true);
+  }, WAIT);
 const tableLine = () => screen.getByTestId("v3-universe-funnel-line").textContent;
 const noSentence = (place: Place) => expect(document.body.textContent).not.toContain(SENTENCES[place]);
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 1_200)));
@@ -188,7 +193,7 @@ describe("the problem without the refusal", () => {
     expect(tableLine()).toBe("Couldn't count the funnel.");
   });
 
-  test.each(PLACES)("%s: its own request timed out, so it keeps its Retry", async (place) => {
+  test.each(PLACES)("%s: its own request timed out, so it keeps Try again", async (place) => {
     open({ [place]: "timeout" });
     await offersRetry(place);
     for (const other of PLACES) {
@@ -197,7 +202,7 @@ describe("the problem without the refusal", () => {
     noSentence(place);
   });
 
-  test("a query refused for another reason keeps its Retry", async () => {
+  test("a query refused for another reason keeps Try again", async () => {
     open({ count: "invalid", membership: "invalid", rows: "invalid", charts: "invalid" });
     for (const place of ["count", "membership", "rows"] as const) await offersRetry(place);
     await settle();
@@ -247,7 +252,7 @@ describe("the refusal without the problem", () => {
     for (const place of PLACES) await says(place);
   });
 
-  test("when Check failed, each keeps its Retry", async () => {
+  test("when Check failed, each keeps Try again", async () => {
     open({}, "failed");
     for (const place of ["count", "membership", "rows"] as const) await offersRetry(place);
     await settle();
@@ -264,7 +269,7 @@ describe("the refusal without the problem", () => {
   });
 });
 
-test("a look-back in a returned column: the rows wait for it, and a count that timed out keeps its Retry", async () => {
+test("a look-back in a returned column: the rows wait for it, and a count that timed out keeps Try again", async () => {
   const [column] = Object.keys(leaders.universe.query!.fields);
   open({ count: "timeout", membership: "loaded", charts: "loaded" }, "look-back", `universe.query.fields.${column}`);
   await says("rows");

@@ -117,7 +117,7 @@ test("one failed panel says so and retries itself; the others keep their figures
   const { onRetry } = open(pages.onePanelFailed, 1120);
   const valuation = within(screen.getByRole("region", { name: "Valuation" }));
   expect(valuation.queryByRole("table")).toBeNull();
-  fireEvent.click(valuation.getByRole("button", { name: "Retry" }));
+  fireEvent.click(valuation.getByRole("button", { name: "Try again" }));
   expect(onRetry.mock.calls).toEqual([["valuation"]]);
   expect(table("Ratings (0 to 100)")[0]).toEqual(["Relative strength", "84"]);
 });
@@ -241,15 +241,15 @@ test("a stock with 108 sessions has dashes for figures over a longer time, never
   expect(table("Valuation").map((row) => row[1])).toEqual(["—", "—", "Not yet available", "Not yet available", "Not yet available"]);
 });
 
-test("a loading panel counts no seconds, and from 30 s says it is slow and offers Retry", () => {
+test("a loading panel counts no seconds, and from 30 s says it is slow and offers Try again", () => {
   jest.useFakeTimers();
   const { onRetry } = open(pages.loading, 1120);
   const valuation = () => region("Valuation").textContent;
   act(() => jest.advanceTimersByTime(29_000));
   expect(valuation()).toBe("ValuationLoading NGDX…");
   act(() => jest.advanceTimersByTime(1_000));
-  expect(valuation()).toBe("ValuationLoading NGDX…This is taking longer than usual.Retry");
-  fireEvent.click(within(region("Valuation")).getByRole("button", { name: "Retry" }));
+  expect(valuation()).toBe("ValuationLoading NGDX…This is taking longer than usual.Try again");
+  fireEvent.click(within(region("Valuation")).getByRole("button", { name: "Try again" }));
   expect(onRetry.mock.calls).toEqual([["valuation"]]);
 });
 
@@ -262,11 +262,11 @@ test("a panel holds a height only while it loads", () => {
   expect(held()).toBe(false);
 });
 
-test("when the whole page fails there is one message and one Retry", () => {
+test("when the whole page fails there is one message and one Try again", () => {
   const { onRetry } = open(pages.pageFailed, 1120);
   expect(screen.queryAllByRole("region")).toEqual([]);
-  expect(screen.getByRole("alert").textContent).toBe("Couldn't load NGDX.Retry");
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.getByRole("alert").textContent).toBe("Couldn't load NGDX.Try again");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(onRetry.mock.calls).toEqual([["page"]]);
 });
 
@@ -362,25 +362,25 @@ test("a price to sales ratio returned as zero reads <0.1, and an unknown one sta
   expect(table("Valuation")[1]).toEqual(["P/S", "—", "—"]);
 });
 
-test("while the whole history loads the chart says so, and from 30 s offers Retry", () => {
+test("while the whole history loads the chart says so, and from 30 s offers Try again", () => {
   jest.useFakeTimers();
   const { onRetry } = open(pages.allLoading, 1120);
   const chart = within(region("NGDX"));
   expect(chart.getByRole("status").textContent).toBe("Loading earlier prices for NGDX…");
-  expect(chart.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(chart.queryByRole("button", { name: "Try again" })).toBeNull();
   act(() => jest.advanceTimersByTime(30_000));
-  expect(chart.getByRole("status").textContent).toBe("Loading earlier prices for NGDX…This is taking longer than usual.Retry");
-  fireEvent.click(chart.getByRole("button", { name: "Retry" }));
+  expect(chart.getByRole("status").textContent).toBe("Loading earlier prices for NGDX…This is taking longer than usual.Try again");
+  fireEvent.click(chart.getByRole("button", { name: "Try again" }));
   expect(onRetry.mock.calls).toEqual([["earlierPrices"]]);
   expect(chart.getByTestId("stock-chart-engine")).toBeInTheDocument();
 });
 
-test("when the whole history fails the chart keeps its bars and offers Retry", () => {
+test("when the whole history fails the chart keeps its bars and offers Try again", () => {
   const { onRetry } = open(pages.allFailed, 1120);
   const chart = within(region("NGDX"));
-  expect(chart.getByRole("alert").textContent).toBe("Couldn't load the earlier prices for NGDX.Retry");
+  expect(chart.getByRole("alert").textContent).toBe("Couldn't load the earlier prices for NGDX.Try again");
   expect(chart.getByTestId("stock-chart-engine")).toBeInTheDocument();
-  fireEvent.click(chart.getByRole("button", { name: "Retry" }));
+  fireEvent.click(chart.getByRole("button", { name: "Try again" }));
   expect(onRetry.mock.calls).toEqual([["earlierPrices"]]);
 });
 

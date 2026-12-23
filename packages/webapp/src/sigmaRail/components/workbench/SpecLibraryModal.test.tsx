@@ -105,13 +105,13 @@ describe("SpecLibraryModal (issue #419)", () => {
     expect(onSelectSpec).toHaveBeenCalledWith(V3);
   });
 
-  it("shows a failed list as an error with Retry, never as an empty library", async () => {
+  it("shows a failed list as an error with Try again, never as an empty library", async () => {
     specs.mockRejectedValueOnce(new ApiError(SERVER_TIMEOUT, 504, null)).mockResolvedValueOnce([V3]);
     renderLibrary();
     const alert = await screen.findByTestId("library-error");
-    expect(alert).toHaveTextContent(/^Couldn't load your saved strategies\. The server took too long to answer\.Retry$/);
+    expect(alert).toHaveTextContent(/^Couldn't load your saved strategies\. The server took too long to answer\.Try again$/);
     expect(screen.queryByText(/No strategies/)).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Breakout leaders")).toBeTruthy();
     expect(screen.queryByTestId("library-error")).toBeNull();
   });

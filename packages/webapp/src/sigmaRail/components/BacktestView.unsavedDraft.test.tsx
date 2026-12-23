@@ -422,21 +422,21 @@ describe("Discard answers one question, about the draft it named (#1359)", () =>
     return settle;
   }
 
-  it("the example failed and the draft was edited since: Retry asks again", async () => {
+  it("the example failed and the draft was edited since: Try again asks again", async () => {
     (await discardedAndLoading()).fail();
     const failed = await screen.findByTestId("strategy-load-error");
     store("Edited since");
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     expect((await question()).textContent).toContain('"Edited since" isn\'t saved.');
     expect(detail).toHaveBeenCalledTimes(1);
     expect(readDraft(null)?.doc.name).toBe("Edited since");
   });
 
-  it("the example failed and the draft is as it was: Retry goes on with the answer given", async () => {
+  it("the example failed and the draft is as it was: Try again goes on with the answer given", async () => {
     (await discardedAndLoading()).fail();
     const failed = await screen.findByTestId("strategy-load-error");
     expect(readDraft(null)?.doc.name).toBe("Left behind");
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     expect((await nameField()).value).toBe(`Copy of ${EXAMPLE.name}`);
     noQuestion();
     expect(stored()).toBeNull();

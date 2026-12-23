@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { ApiError, plainText, SERVER_UNREADABLE, statusSentence } from "../api/httpErrors";
+import { TryAgainButton } from "./TryAgainButton";
 
 /** After this long a pending request says what it is waiting for (issue #418). */
 export const SLOW_REQUEST_MS = 3_000;
@@ -33,7 +34,7 @@ export function errorText(error: unknown, fallback: string): string {
 }
 
 /**
- * A page-wide problem, said plainly, with a Retry and a way to close it (issue #470). Closing
+ * A page-wide problem, said plainly, with Try again and a way to close it (issue #470). Closing
  * hides this message only: a different one shows again.
  */
 export function ErrorBanner({
@@ -56,11 +57,7 @@ export function ErrorBanner({
       className="flex flex-wrap items-center gap-2 border-b border-danger/30 bg-danger-soft px-4 py-1.5 text-[12px] text-danger"
     >
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{message}</span>
-      {onRetry ? (
-        <Button type="button" size="sm" variant="outline" onClick={onRetry} disabled={retrying}>
-          {retrying ? "Retrying…" : "Retry"}
-        </Button>
-      ) : null}
+      {onRetry ? <TryAgainButton onClick={onRetry} retrying={retrying} /> : null}
       <Button type="button" size="sm" variant="ghost" aria-label="Close this message" onClick={() => setClosed(message)}>
         ×
       </Button>

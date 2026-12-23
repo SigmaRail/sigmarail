@@ -10,18 +10,18 @@
  *   state             event                         next              the person sees
  *   opening           print answers, writable       editing           the text, then its check
  *   opening           print answers, not writable   read-only         the sentence and the reason; Close
- *   opening           print fails                   open-failed       why, and Retry
+ *   opening           print fails                   open-failed       why, and Try again
  *   editing           typing pauses                 checking          "Checking…"
  *   checking          parse answers, clean          editing           result type and "Reads: <sentence>"
  *   checking          parse answers, diagnostics    editing           each message and its marked word
- *   checking          no answer in time, HTTP fails check-failed      "…the server didn't answer." Retry; Save off
- *   checking          GraphQL error                 check-failed      "…the server returned an error." Retry; Save off
- *   checking          empty or malformed answer     check-failed      "…the check came back empty." Retry; Save off
- *   any               the opened text's check fails check-failed      why, and Retry, whatever the text; Save off
+ *   checking          no answer in time, HTTP fails check-failed      "…the server didn't answer." Try again; Save off
+ *   checking          GraphQL error                 check-failed      "…the server returned an error." Try again; Save off
+ *   checking          empty or malformed answer     check-failed      "…the check came back empty." Try again; Save off
+ *   any               the opened text's check fails check-failed      why, and Try again, whatever the text; Save off
  *   editing           complete answers with names   suggesting        the list; diagnostics on that word hidden
  *   suggesting        check faults only that word   suggesting        "Pick a name from the list, or keep typing."
  *   suggesting        a name chosen                 editing           its spelling in place of the word
- *   suggesting        a name with no spelling       editing           "Couldn't add that field…" Retry; text unchanged
+ *   suggesting        a name with no spelling       editing           "Couldn't add that field…" Try again; text unchanged
  *   editing           Save (tree differs, clean)    closed            the node at this path replaced
  *   any               Cancel, Escape, backdrop      closed or asking  nothing written; asks first if the text changed
  *   asking            Keep editing                  editing           the text box focused again
@@ -57,6 +57,7 @@ import {
   type TextSpan,
 } from "../../api/expressionText";
 import { cn } from "../../lib/utils";
+import { TryAgainButton } from "../TryAgainButton";
 import { DescribedText } from "./V3ExprView";
 import type { V3Document, V3Expr } from "./v3Document";
 
@@ -143,7 +144,7 @@ function ConditionBody({
   const [typedCheck, setCheck] = useState<Check>({ state: "idle" });
   const [checkTry, setCheckTry] = useState(0);
   const [baselineTry, setBaselineTry] = useState(0);
-  // A suggestion the server didn't spell, kept so Retry can ask again and insert it.
+  // A suggestion the server didn't spell, kept so Try again can ask again and insert it.
   const [unspelled, setUnspelled] = useState<ServedSuggestion | null>(null);
   const [asking, setAsking] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -158,7 +159,7 @@ function ConditionBody({
   latestText.current = text;
   const latestCaret = useRef(caret);
   latestCaret.current = caret;
-  // A Retry for an unspelled name, stopped when it is retried again, the text changes or the dialog closes.
+  // Try again for an unspelled name, stopped when it is retried again, the text changes or the dialog closes.
   const retryAbort = useRef<AbortController | null>(null);
   useEffect(() => () => retryAbort.current?.abort(), []);
   // The stored condition by content: a new object for the same condition does not reopen it.
@@ -186,7 +187,7 @@ function ConditionBody({
   }, [valueKey, printTry]);
 
   // The opened text is checked at once and not cancelled by typing, so Save always has the opened
-  // tree to compare. Retry asks again without touching what has been typed since.
+  // tree to compare. Try again asks again without touching what has been typed since.
   useEffect(() => {
     if (!value || !writable) return;
     const abort = new AbortController();
@@ -324,7 +325,7 @@ function ConditionBody({
     [text, word],
   );
 
-  // Retry asks for the names again and adds the same one once the server spells it.
+  // Try again asks for the names again and adds the same one once the server spells it.
   const retryInsert = (s: ServedSuggestion) => {
     if (!offered) return;
     const asked = offered;
@@ -409,9 +410,7 @@ function ConditionBody({
       ) : printed === "failed" ? (
         <p role="alert" className="text-[12px] text-ink">
           Couldn't open this condition as text because the server didn't answer.{" "}
-          <button type="button" className="text-accent hover:underline" onClick={() => setPrintTry((n) => n + 1)}>
-            Retry
-          </button>
+          <TryAgainButton inText className="text-accent hover:underline" onClick={() => setPrintTry((n) => n + 1)} />
         </p>
       ) : !printed.writable ? (
         <div data-testid="condition-read-only" className="space-y-2 text-[12px]">
@@ -491,18 +490,14 @@ function ConditionBody({
             {unspelled ? (
               <p role="alert" data-testid="condition-insert-failed" className="text-ink">
                 Couldn't add that field because the server didn't say how to write it.{" "}
-                <button type="button" className="text-accent hover:underline" onClick={() => retryInsert(unspelled)}>
-                  Retry
-                </button>
+                <TryAgainButton inText className="text-accent hover:underline" onClick={() => retryInsert(unspelled)} />
               </p>
             ) : check.state === "checking" ? (
               <p data-testid="condition-checking" className="text-ink-muted">Checking…</p>
             ) : checkFailed ? (
               <p role="alert" data-testid="condition-check-failed" className="text-ink">
                 Couldn't check this condition because {FAILURE_REASONS[failure]}.{" "}
-                <button type="button" className="text-accent hover:underline" onClick={retryCheck}>
-                  Retry
-                </button>
+                <TryAgainButton inText className="text-accent hover:underline" onClick={retryCheck} />
               </p>
             ) : current && shown.length ? (
               // Ink on the dialog's own surface; the amber edge and underline are 5.0:1 on the light

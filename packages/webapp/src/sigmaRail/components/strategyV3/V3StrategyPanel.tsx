@@ -38,6 +38,7 @@ import { BacktestRunSetupDialog } from "../BacktestRunSetupDialog";
 import { V3ConflictPanel } from "./V3ConflictPanel";
 import { Learnable } from "../../learn/Learnable";
 import { StageBar } from "../StageBar";
+import { TryAgainButton } from "../TryAgainButton";
 import { VersionRecords } from "../VersionRecords";
 import { V3NameInput } from "./V3NameInput";
 import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
@@ -981,7 +982,7 @@ export function V3StrategyPanel({
       return;
     }
     // The notice names dollar volume by its served title, so a draft that starts with it waits for the titles.
-    // Until they load nothing is made or discarded; a failed load shows the editor's own error and Retry.
+    // Until they load nothing is made or discarded; a failed load shows the editor's own error and Try again.
     if (startsWithDollarVolume(query) && !authoringQuery.data) {
       waitingForTitles.current = true;
       return;
@@ -1293,15 +1294,12 @@ export function V3StrategyPanel({
               </span>
             ) : null}
             {validateError && doc && showBody ? (
-              <Button
-                type="button"
+              <TryAgainButton
                 variant="ghost"
-                size="sm"
                 className="h-6 px-2 text-[11px]"
                 onClick={() => setValidateAttempt((n) => n + 1)}
-              >
-                Retry check
-              </Button>
+                retrying={validating}
+              />
             ) : null}
             {lastSaved && doc ? (
               // Shrinks before it wraps, so the status stays one line; the full text is on hover.

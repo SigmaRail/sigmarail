@@ -2,6 +2,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import type { StrategyExample } from "../../api/strategyExamples";
 import type { V3ValidationResult } from "../../api/strategyV3";
+import { TryAgainButton } from "../TryAgainButton";
 import { DescribedText, definitionsRead, type V3ExprDescriptions } from "./V3ExprView";
 import { querySummary } from "./V3StrategyEditor";
 import type { V3Document, V3SlotKey } from "./v3Document";
@@ -71,9 +72,7 @@ export function ExampleReadView({
         ) : sentences.state === "failed" ? (
           <Card role="alert" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 shadow-none">
             <span className="min-w-0 flex-1 basis-64 text-[14px] text-ink">The example's rules couldn't be loaded.</span>
-            <Button type="button" variant="outline" className={ACTION} onClick={sentences.onRetry}>
-              Try again
-            </Button>
+            <TryAgainButton size="default" className={ACTION} onClick={sentences.onRetry} />
           </Card>
         ) : (
           <div className="space-y-3">
