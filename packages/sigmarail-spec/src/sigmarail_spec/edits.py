@@ -176,11 +176,19 @@ def _error_path(prefix: str, loc: Sequence[Any], raw: Any) -> str:
     return path or "$"
 
 
+#: A Universe sort key whose expression is null: what Studio's "+ add sort key" writes until a
+#: field or a formula is chosen. Portfolio's own order is not covered (#434).
+_UNIVERSE_SORT_KEY_EXPR = re.compile(r"^universe\.query\.order_by\[\d+\]\.expr$")
+EMPTY_SORT_KEY_MESSAGE = "This sort key is empty. Choose a field or a formula, or remove it."
+
+
 def _schema_errors(exc: ValidationError, prefix: str, raw: Any, rule_id: str | None = None) -> list[Diagnostic]:
     out, seen = [], set()
     for err in exc.errors(include_url=False):
         path = _error_path(prefix, err["loc"], raw)
         message = err["msg"].removeprefix("Value error, ")
+        if err["input"] is None and _UNIVERSE_SORT_KEY_EXPR.match(path):
+            message = EMPTY_SORT_KEY_MESSAGE
         if (path, message) in seen:
             continue
         seen.add((path, message))

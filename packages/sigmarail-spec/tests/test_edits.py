@@ -191,6 +191,33 @@ def test_blank_document_problems_say_what_to_do_in_plain_words():
         assert "_" not in message and "defaults exist" not in message and "% of equity)" not in message
 
 
+EMPTY_SORT_KEY = "This sort key is empty. Choose a field or a formula, or remove it."
+
+
+def test_an_empty_universe_sort_key_is_named_in_plain_words():
+    """#1402 decision 5: the code stays `schema`; only the message changes, at the key's own path."""
+    doc = example("etf-momentum-rotation")
+    doc["universe"]["query"]["order_by"] = [
+        {"expr": None, "direction": "desc"},
+        {"expr": {"type": "ref", "ns": "row", "field": "ticker"}, "direction": "asc"},
+        {"expr": None, "direction": "asc"},
+    ]
+    assert [(d.code, d.path, d.message) for d in diagnose(doc)] == [
+        ("schema", "universe.query.order_by[0].expr", EMPTY_SORT_KEY),
+        ("schema", "universe.query.order_by[2].expr", EMPTY_SORT_KEY),
+    ]
+
+
+def test_only_a_null_universe_sort_key_gets_the_empty_key_message():
+    """A key with no `expr` at all, or one that isn't an expression, keeps the schema's own message."""
+    doc = example("etf-momentum-rotation")
+    doc["universe"]["query"]["order_by"] = [{"direction": "desc"}, {"expr": {}, "direction": "desc"}]
+    assert [(d.code, d.path, d.message) for d in diagnose(doc)] == [
+        ("schema", "universe.query.order_by[0].expr", "Field required"),
+        ("schema", "universe.query.order_by[1].expr", "Unable to extract tag using discriminator 'type'"),
+    ]
+
+
 def test_schema_errors_carry_rule_id_paths():
     doc = leaders()
     doc["portfolio"]["rules"][1]["when"] = {"type": "gt", "left": {"type": "ref", "ns": "row", "field": "rs_rating"}}
