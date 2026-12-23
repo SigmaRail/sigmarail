@@ -20,8 +20,10 @@ it is reported, and the next populate rebuilds it.
 
 Two more preconditions keep the order of rule 12. The schema of rule 12 is loaded: the gate is a
 stored table with its definition beside it, which the ``--rebuild`` of the two restated tables
-does. And a copy of ``build_state``, named on the command line, holds every row the re-key would
-move, as it is: restoring those rows undoes the re-key, at the cost of a rebuild.
+does. And a copy of ``build_state``, named on the command line, is a stored table of its shape
+that holds every row the re-key would move, as it is. Replacing ``build_state``'s contents with
+the copy's (:func:`restore_sql`) undoes the re-key, at the cost of a rebuild; inserting the copy's
+rows back would not, as the moved rows are newer.
 
 ``screener_price_tech_daily`` is the one table moved though its SQL changed since: rule 6 gives
 ``unknown`` to a row with no dated category. It is moved only when no stored row would change.
@@ -255,62 +257,123 @@ def _same_definition_and_seed() -> Optional[str]:
 
 def _schema_not_loaded(client) -> Optional[str]:
     """None when the gate is a stored table with its definition beside it (rule 12)."""
-    engines = dict(client.query(
-        "SELECT name, engine FROM system.tables WHERE database = currentDatabase() "
-        f"AND name IN ('{ticker_gate.GATE_VIEW}', '{ticker_gate.GATE_DEFINITION}')").result_rows)
-    if engines.get(ticker_gate.GATE_DEFINITION) == "View" and engines.get(ticker_gate.GATE_VIEW, "View") != "View":
+    if ticker_gate.gate_is_stored(client):
         return None
     return (f"{ticker_gate.GATE_VIEW} is not a stored table with its definition beside it, so the "
             "schema of the stored gate is not loaded. Run --rebuild of ary_derived_restated and "
             "art_derived_restated first, which loads it")
 
 
+#: How the copy is made, as the refusals say it.
+COPY_HOW = "Make one with CREATE TABLE <name> AS build_state, then INSERT INTO <name> SELECT * FROM build_state"
+
+def _shape(client, name: str) -> Optional[tuple]:
+    """A table's engine, keys and columns, or None when this database has no such table."""
+    table = client.query(
+        "SELECT engine, sorting_key, partition_key FROM system.tables "
+        f"WHERE database = currentDatabase() AND name = '{name}'").result_rows
+    if not table:
+        return None
+    columns = client.query(
+        "SELECT name, type FROM system.columns "
+        f"WHERE database = currentDatabase() AND `table` = '{name}' ORDER BY position").result_rows
+    return (*table[0], tuple(tuple(column) for column in columns))
+
+
+def restore_sql(copy: str) -> str:
+    """The statement that undoes a re-key: ``build_state``'s contents replaced by the copy's.
+
+    Inserting the copy's rows back would do nothing: a moved row has a later ``built_at`` than the
+    row it replaced, so it wins (ReplacingMergeTree). The copy keeps its rows.
+    """
+    return f"ALTER TABLE build_state REPLACE PARTITION tuple() FROM {copy}"
+
+
 def _check_copy(client, copy: str) -> None:
-    """Refuse unless ``copy`` is a table of this database other than ``build_state``."""
+    """Refuse unless ``copy`` is a stored table of build_state's shape, and not build_state.
+
+    The shape (engine, keys and columns) is what lets :func:`restore_sql` put it back; a view over
+    ``build_state`` would hold every row and keep none.
+    """
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", copy or "") or copy == "build_state":
-        raise RekeyRefused(f"{copy!r} does not name a copy of build_state. Copy build_state to a dated table first")
-    if not _count(client, "SELECT count() FROM system.tables WHERE database = currentDatabase() "
-                          f"AND name = '{copy}'"):
-        raise RekeyRefused(f"there is no table {copy}. Copy build_state to a dated table first, and name it")
+        raise RekeyRefused(f"{copy!r} does not name a copy of build_state. {COPY_HOW}")
+    shape = _shape(client, copy)
+    if shape is None:
+        raise RekeyRefused(f"there is no table {copy}. {COPY_HOW}")
+    if shape != _shape(client, "build_state"):
+        raise RekeyRefused(
+            f"{copy} ({shape[0]}) is not a stored table with build_state's engine, keys and columns, "
+            f"so build_state could not be put back from it. {COPY_HOW}")
 
 
-def _not_in_copy(client, copy: str, table: str, code_fp: int) -> int:
+#: What makes a row of the copy the row as it is: its key, and everything the re-key copies unchanged.
+COPY_COLUMNS = ("`table`", "kind", "ticker", "period_start", "period_end", "fp", "code_fp", "build_id",
+                "toString(mapSort(fp_cols)) AS fp_cols_text", "toString(mapSort(input_fp)) AS input_fp_text")
+
+
+def _not_in_copy(client, copy: str, table: str, code_fp: int, settings=None) -> int:
     """The table's rows at ``code_fp`` that ``copy`` does not hold as they are."""
-    columns = "`table`, kind, ticker, period_start, period_end, fp, code_fp, build_id"
+    columns = ", ".join(COPY_COLUMNS)
+    using = ", ".join(column.split(" AS ")[-1] for column in COPY_COLUMNS)
     return _count(client, f"""
         SELECT count()
         FROM (SELECT {columns} FROM build_state FINAL WHERE `table` = '{table}' AND code_fp = {code_fp}) AS r
-        LEFT ANTI JOIN (SELECT {columns} FROM {copy} WHERE `table` = '{table}' AND code_fp = {code_fp}) AS c
-        USING ({columns})""")
+        LEFT ANTI JOIN (SELECT {columns} FROM {copy} WHERE `table` = '{table}') AS c
+        USING ({using})""", settings)
 
 
-def _count(client, sql: str) -> int:
-    return int(client.query(sql).result_rows[0][0])
+def _count(client, sql: str, settings=None) -> int:
+    return int(client.query(sql, settings=dict(settings or {})).result_rows[0][0])
 
 
-def _load_limit(client) -> int:
-    """The first millisecond a run may have started in, to have read all the gate reads.
+def _load_limit(client) -> tuple:
+    """The first millisecond a run may have started in, to have read all the gate reads, and why.
 
     From the active parts of GATE_SOURCES: every insert or mutation makes a new part, so the
     newest part's time is never before the newest load. A merge moves it later, which can only
     refuse a row that was fine. It is not read from ``build_state``, whose source rows are written
     when a run fingerprints the table: a load since then does not show. A part's time is in whole
     seconds, so the load's own second is excluded.
+
+    The second value says, for each table whose newest part sets the limit, when that part was
+    written and whether a merge wrote it (its level is above 0). A merged part hides the times of
+    the loads it holds, so a merge cannot be told from a load followed by a merge: the refusal
+    stands, and its message says which it saw.
     """
-    newest = dict(client.query(
-        "SELECT `table`, toUnixTimestamp(max(modification_time)) FROM system.parts "
-        f"WHERE database = currentDatabase() AND `table` IN {GATE_SOURCES} AND active GROUP BY `table`").result_rows)
+    newest = {table: (int(seconds), int(level), str(when)) for table, seconds, level, when in client.query(
+        "SELECT `table`, toUnixTimestamp(max(modification_time)), argMax(level, modification_time), "
+        "toString(max(modification_time)) FROM system.parts "
+        f"WHERE database = currentDatabase() AND `table` IN {GATE_SOURCES} AND active GROUP BY `table`").result_rows}
     for table in GATE_SOURCES:
         if table not in newest:
             raise RekeyRefused(f"{table} has no rows, so the time of its newest load is not known")
-    return (max(newest.values()) + 1) * 1000
+    last = max(seconds for seconds, _, _ in newest.values())
+    merged = [f"{table} at {when}" for table, (seconds, level, when) in newest.items() if seconds == last and level]
+    loaded = [f"{table} at {when}" for table, (seconds, level, when) in newest.items() if seconds == last and not level]
+    return (last + 1) * 1000, merged, loaded
 
 
-def _built_before(client, table: str, code_fp: int, limit: int) -> int:
+def _load_refusal(early: dict, merged: list, loaded: list) -> str:
+    tables = ", ".join(f"{table} ({n:,} pieces)" for table, n in early.items() if n)
+    said = f"These pieces were built by a run that started before the newest part of a table the ticker gate reads: {tables}. "
+    if loaded:
+        return (said + f"That part is a load ({', '.join(loaded)}), so the ticker gate may have changed since. "
+                "Rebuild these tables with --rebuild first")
+    return (said + f"That part was written by a background merge ({', '.join(merged)}), which hides the time of the "
+            "loads it holds, so a load since the build cannot be ruled out. A rebuild is not the first step: see "
+            "whether a load of actions, tickers or security_type_map ran since the build (the loader's log, or "
+            "system.part_log). If one ran, rebuild these tables with --rebuild. If none ran, the tables are right as "
+            "they are, and this check cannot pass until it is changed: report it instead of rebuilding")
+
+
+def _built_before(client, table: str, code_fp: int, limit: int, settings=None) -> int:
     """The table's rows at ``code_fp`` whose run started before ``limit`` (milliseconds).
 
     ``build_id`` holds the run's start (``build_id.new_build_id``). ``built_at`` is later than
-    the rows it records, so it would miss a load during the run. An empty piece has no
+    the rows it records, so it would miss a load during the run. A later run that gives an
+    earlier run's rows its own ``build_id`` (the year merge, and the rest of a piece a chunk wrote
+    into) records them as its own, and nothing in ``build_state`` tells them apart: rule 12's
+    order keeps a year rollover and any populate out of the time between a load and the re-key. An empty piece has no
     ``build_id``: its run is the last recorded one that started by its ``built_at``.
     """
     started = "toInt64(bitShiftRight(toUInt64OrZero(build_id), 20))"
@@ -322,7 +385,7 @@ def _built_before(client, table: str, code_fp: int, limit: int) -> int:
         ) AS p
         ASOF LEFT JOIN (
             SELECT DISTINCT 1 AS k, {started} AS started FROM build_state WHERE build_id != ''
-        ) AS r ON r.k = p.k AND p.built >= r.started""")
+        ) AS r ON r.k = p.k AND p.built >= r.started""", settings)
 
 
 def _move_sql(client, node, was: int, kinds) -> str:
@@ -376,20 +439,17 @@ def rekey(populator, *, copy: str, log: Optional[Callable[[str], None]] = None) 
             changed = _count(client, SCREENER_CHANGED_ROWS_SQL)
         old = {table: old_code_fingerprint(body) for table, body in sql.items()}
         moved = [node for node in nodes if not (node.target == SCREENER and changed)]
-        missing = {node.target: _not_in_copy(client, copy, node.target, old[node.target]) for node in moved}
+        reads = dict(lineage.QUERY_SETTINGS)
+        missing = {node.target: _not_in_copy(client, copy, node.target, old[node.target], reads) for node in moved}
         if any(missing.values()):
             raise RekeyRefused(
                 f"{copy} does not hold every row the re-key would move, as it is now: "
                 + ", ".join(f"{table} ({n:,} pieces)" for table, n in missing.items() if n)
-                + ". Copy build_state again first")
-        limit = _load_limit(client)
-        early = {node.target: _built_before(client, node.target, old[node.target], limit) for node in moved}
+                + f". Copy build_state again first. {COPY_HOW}")
+        limit, merged, loaded = _load_limit(client)
+        early = {node.target: _built_before(client, node.target, old[node.target], limit, reads) for node in moved}
         if any(early.values()):
-            raise RekeyRefused(
-                "built before the newest load of actions, tickers or security_type_map, "
-                "so the ticker gate may have changed since: "
-                + ", ".join(f"{table} ({n:,} pieces)" for table, n in early.items() if n)
-                + ". Rebuild these tables with --rebuild first")
+            raise RekeyRefused(_load_refusal(early, merged, loaded))
         ticker_gate.write_gate(client)
         differing = _count(client, ticker_gate.STORED_GATE_DIFFERENCE_SQL)
         if differing:
@@ -418,10 +478,18 @@ def rekey(populator, *, copy: str, log: Optional[Callable[[str], None]] = None) 
             result = TableCount(node.target, rewritten, already, left)
             log("  " + result.line())
             results.append(result)
-        for node in nodes:
-            stale = lineage.stale_counts(client, node, lineage.source_inputs(client, node, kinds), settings)
-            if sum(stale.values()):
-                log(f"  {node.target}: {lineage.summarise(stale)}, left for the next populate")
+        log(f"The move is finished. To undo it, replace build_state's contents with the copy's: {restore_sql(copy)}. "
+            "Inserting the copy's rows back does nothing, as the moved rows are newer. After it every gated piece "
+            "is stale by its hash, and the next populate rebuilds it.")
+        try:
+            for node in nodes:
+                stale = lineage.stale_counts(client, node, lineage.source_inputs(client, node, kinds), settings)
+                if sum(stale.values()):
+                    log(f"  {node.target}: {lineage.summarise(stale)}, left for the next populate")
+        except Exception as error:  # the rows are moved: a failed report is not a failed move
+            log(f"The move is finished and stands. Only the report of the pieces left for the next populate "
+                f"failed ({type(error).__name__}: {error}). A populate with --plan gives that report; do not run "
+                "the re-key again for it.")
         return results
 
 

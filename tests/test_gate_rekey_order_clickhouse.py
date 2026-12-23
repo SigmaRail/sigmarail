@@ -395,6 +395,144 @@ def test_before_the_two_tables_are_rebuilt_the_guard_refuses_the_rekey_and_names
     assert _hashes(staged) == before, "nothing written"
 
 
+def _copy_as(client, statement):
+    client.command(f"DROP TABLE IF EXISTS {COPY}")
+    client.command(statement)
+
+
+@pytest.mark.parametrize("copy, made, message", [
+    ("build_state", None, "'build_state' does not name a copy of build_state. Make one with CREATE TABLE"),
+    ("build_state; DROP TABLE sep", None, "does not name a copy of build_state"),
+    ("no_such_table", None, "there is no table no_such_table. Make one with CREATE TABLE"),
+    (COPY, f"CREATE VIEW {COPY} AS SELECT * FROM build_state",
+     r"build_state_before_rekey \(View\) is not a stored table with build_state's engine, keys and columns"),
+    (COPY, f"CREATE TABLE {COPY} ENGINE = MergeTree ORDER BY (`table`, kind, ticker, period_start, period_end) "
+           "AS SELECT * FROM build_state FINAL",
+     r"build_state_before_rekey \(MergeTree\) is not a stored table with build_state's engine"),
+], ids=["build_state itself", "a bad name", "no table", "a view", "another engine"])
+def test_the_rekey_refuses_a_copy_that_could_not_put_build_state_back(staged, schema, copy, made, message):
+    """A view over build_state holds every row and keeps none; another engine cannot be put back."""
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    if made:
+        _copy_as(staged, made)
+    before = _hashes(staged)
+    with pytest.raises(gate_rekey.RekeyRefused, match=message):
+        gate_rekey.rekey(_populator(staged), copy=copy, log=lambda line: None)
+    assert _hashes(staged) == before, "nothing written"
+
+
+#: One piece of the copy made to differ from build_state's row, in one column the re-key copies.
+_ONE_PIECE = "`table` = 'daily_prices' AND ticker = 'BBB'"
+
+
+@pytest.mark.parametrize("change", [
+    "fp = fp + 1",
+    "code_fp = code_fp + 1",
+    "build_id = concat(build_id, '0')",
+    "fp_cols = mapApply((k, v) -> (k, v + 1), fp_cols)",
+    "input_fp = mapApply((k, v) -> (k, v + 1), input_fp)",
+], ids=["fp", "code_fp", "build_id", "fp_cols", "input_fp"])
+def test_the_rekey_refuses_a_copy_whose_row_differs_in_any_column_it_keeps(staged, schema, change):
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    pieces = _rows(staged, f"SELECT count() FROM build_state FINAL WHERE {_ONE_PIECE}")[0][0]
+    assert pieces == 3, "BBB's prices are three pieces"
+    staged.command(f"ALTER TABLE {COPY} UPDATE {change} WHERE {_ONE_PIECE} SETTINGS mutations_sync = 2")
+    before = _hashes(staged)
+    with pytest.raises(gate_rekey.RekeyRefused, match=(
+            r"build_state_before_rekey does not hold every row the re-key would move, as it is now: "
+            r"daily_prices \(3 pieces\)\. Copy build_state again first")):
+        gate_rekey.rekey(_populator(staged), copy=COPY, log=lambda line: None)
+    assert _hashes(staged) == before, "nothing written"
+
+
+def test_a_merge_of_a_table_the_gate_reads_refuses_and_says_a_rebuild_is_not_the_first_step(staged, schema):
+    """A merge writes a new part and no row: the part's time moves, and no load can be ruled out."""
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    sleep(1.1)
+    staged.command("OPTIMIZE TABLE actions FINAL")
+    assert _rows(staged, "SELECT min(level) > 0 FROM system.parts WHERE database = currentDatabase() "
+                         "AND `table` = 'actions' AND active") == [(1,)]
+    before = _hashes(staged)
+    with pytest.raises(gate_rekey.RekeyRefused) as refused:
+        gate_rekey.rekey(_populator(staged), copy=COPY, log=lambda line: None)
+    message = str(refused.value)
+    assert "That part was written by a background merge (actions at " in message
+    assert "A rebuild is not the first step: see whether a load of actions, tickers or security_type_map ran" in message
+    assert "That part is a load" not in message
+    assert f"daily_prices ({sum(row[0] == 'daily_prices' for row in before):,} pieces)" in message
+    assert _hashes(staged) == before, "nothing written"
+
+
+def test_restoring_the_copy_brings_the_old_hashes_back_and_every_piece_reads_stale(staged, schema):
+    """The undo the command prints. Inserting the copy's rows back would leave the re-key in place."""
+    at_copy = _rows(staged, f"SELECT * FROM {COPY} FINAL ORDER BY ALL")
+    first = _builds(staged)
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    lines = []
+    gate_rekey.rekey(_populator(staged), copy=COPY, log=lines.append)
+    assert not any(cause == "code" for cause in _stale(staged).values())
+    (undo,) = [line for line in lines if line.startswith("The move is finished. To undo it")]
+    assert f"ALTER TABLE build_state REPLACE PARTITION tuple() FROM {COPY}. " in undo
+
+    staged.command(gate_rekey.restore_sql(COPY))
+    assert _rows(staged, "SELECT * FROM build_state FINAL ORDER BY ALL") == at_copy
+    assert _rows(staged, f"SELECT * FROM {COPY} FINAL ORDER BY ALL") == at_copy, "the copy keeps its rows"
+    assert _stale(staged) == {k: "code" for k in first}
+
+
+def test_a_rekey_stopped_partway_is_finished_by_a_second_run(staged, schema, monkeypatch):
+    """The first run stops after one table; the second moves the rest and rewrites none of the first."""
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    count = {t: sum(k[0] == t for k in _builds(staged)) for t in TARGETS}
+    move, moved = gate_rekey._move_sql, []
+
+    def stop_after_one(client, node, was, kinds):
+        if moved:
+            raise RuntimeError("stopped")
+        moved.append(node.target)
+        return move(client, node, was, kinds)
+
+    monkeypatch.setattr(gate_rekey, "_move_sql", stop_after_one)
+    with pytest.raises(RuntimeError, match="stopped"):
+        gate_rekey.rekey(_populator(staged), copy=COPY, log=lambda line: None)
+    monkeypatch.setattr(gate_rekey, "_move_sql", move)
+    (done,) = moved
+    partway = {key: row for key, *row in _rows(
+        staged, "SELECT `table`, code_fp, built_at FROM build_state FINAL "
+                f"WHERE `table` = '{done}' ORDER BY ALL")}
+    assert {t for t, cause in ((k[0], c) for k, c in _stale(staged).items()) if cause == "code"} == (
+        {"daily_prices", "daily_fundamentals_restated", SCREENER} - {done})
+
+    results = {r.table: (r.rewritten, r.already, r.left) for r in gate_rekey.rekey(
+        _populator(staged), copy=COPY, log=lambda line: None)}
+    assert results == {
+        t: (0, count[t], 0) if t in (*RESTATED, done) else (count[t], 0, 0) for t in TARGETS}
+    assert {key: row for key, *row in _rows(
+        staged, "SELECT `table`, code_fp, built_at FROM build_state FINAL "
+                f"WHERE `table` = '{done}' ORDER BY ALL")} == partway, "the first table is not written again"
+    assert not any(cause == "code" for cause in _stale(staged).values())
+
+
+def test_a_failed_closing_report_says_the_move_finished_and_does_not_fail_the_run(staged, schema, monkeypatch):
+    assert _populator(staged).rebuild_and_swap(list(RESTATED), schema=schema) == 0
+    count = {t: sum(k[0] == t for k in _builds(staged)) for t in TARGETS}
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("the report's query failed")
+
+    monkeypatch.setattr(lineage, "stale_counts", fail)
+    lines = []
+    results = gate_rekey.rekey(_populator(staged), copy=COPY, log=lines.append)
+    monkeypatch.undo()
+    assert {r.table: r.rewritten for r in results} == {
+        t: 0 if t in RESTATED else count[t] for t in TARGETS}
+    assert lines[-1] == (
+        "The move is finished and stands. Only the report of the pieces left for the next populate failed "
+        "(RuntimeError: the report's query failed). A populate with --plan gives that report; do not run the "
+        "re-key again for it.")
+    assert not any(cause == "code" for cause in _stale(staged).values())
+
+
 def test_rebuild_then_rekey_then_populate_ends_right_with_only_the_named_and_stale_rebuilt(staged, schema):
     # As built: SHEL's shell periods are ranked beside the others'.
     assert _ranks(staged, "ary_derived_restated", "netmargin_sector_rank", "2021-12-31") == WITH_SHELL

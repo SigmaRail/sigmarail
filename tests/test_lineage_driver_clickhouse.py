@@ -997,7 +997,7 @@ def test_the_rekey_refuses_when_a_later_load_of_actions_shrank_a_shell_window(db
     populator = _populator(client)
     monkeypatch.setattr("sigmarail.populate.DataPopulator", lambda: populator)
     assert gate_rekey.main(["--copy", COPY]) == 1
-    assert "Refused, nothing written: built before the newest load of actions" in capsys.readouterr().err
+    assert "Refused, nothing written: These pieces were built by a run that started before the newest part" in capsys.readouterr().err
 
 
 def test_the_rekey_leaves_pieces_stale_for_another_cause_and_the_next_populate_rebuilds_only_those(db):
@@ -1123,13 +1123,14 @@ def _guard_fails(client, monkeypatch, tmp_path, ticker):
     (_held, lineage.PopulateLockHeld, "another populate holds the lock"),
     (_seed_differs, gate_rekey.RekeyRefused, "definition or mapping seed differs from the file at 1c234724"),
     (_schema_not_loaded, gate_rekey.RekeyRefused, "the schema of the stored gate is not loaded. Run --rebuild of"),
-    (_no_copy, gate_rekey.RekeyRefused, "there is no table build_state_before_rekey. Copy build_state"),
+    (_no_copy, gate_rekey.RekeyRefused, "there is no table build_state_before_rekey. Make one with CREATE TABLE"),
     (_copy_lacks_rows, gate_rekey.RekeyRefused,
      r"as it is now: daily_prices \([\d,]+ pieces\)\. Copy build_state again first"),
-    (_loaded_since, gate_rekey.RekeyRefused, "built before the newest load of actions"),
-    (_tickers_loaded_since, gate_rekey.RekeyRefused, "built before the newest load of actions, tickers"),
-    (_mapping_written_since, gate_rekey.RekeyRefused, "newest load of actions, tickers or security_type_map"),
-    (_loaded_during_the_run, gate_rekey.RekeyRefused, r"changed since: daily_prices \([\d,]+ pieces\)\. Rebuild"),
+    (_loaded_since, gate_rekey.RekeyRefused,
+     r"That part is a load \(actions at .*Rebuild these tables with --rebuild first"),
+    (_tickers_loaded_since, gate_rekey.RekeyRefused, r"That part is a load \(tickers at "),
+    (_mapping_written_since, gate_rekey.RekeyRefused, r"That part is a load \(security_type_map at "),
+    (_loaded_during_the_run, gate_rekey.RekeyRefused, r"gate reads: daily_prices \([\d,]+ pieces\)\. That part is a load"),
     (_stored_gate_not_its_definition, gate_rekey.RekeyRefused, "stored gate differs from its definition in 1 rows"),
     (_guard_fails, gate_rekey.RekeyRefused, r"daily_prices \(1 held-out ticker, 0 rows in a shell window\)"),
 ], ids=["lock", "definition_or_seed", "schema_not_loaded", "no_copy", "copy_lacks_rows", "actions_load",

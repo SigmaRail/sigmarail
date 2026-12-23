@@ -141,6 +141,14 @@ WRITE_SQL = (
 )
 
 
+def gate_is_stored(client) -> bool:
+    """Whether the gate is a stored table with its definition beside it: the rule 12 schema is loaded."""
+    engines = dict(client.query(
+        "SELECT name, engine FROM system.tables WHERE database = currentDatabase() "
+        f"AND name IN ('{GATE_VIEW}', '{GATE_DEFINITION}')").result_rows)
+    return engines.get(GATE_DEFINITION) == "View" and engines.get(GATE_VIEW, "View") != "View"
+
+
 def write_gate(client) -> None:
     """Store the gate's rows: fill a new table from the definition and swap it in (rule 12).
 
