@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fetchBacktestRuns } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { parseExpression, printExpression } from "../../api/expressionText";
@@ -222,6 +222,22 @@ describe("funnel counts on each query condition (#833)", () => {
   test("there is no Combine control on the page (#1091)", () => {
     renderPage();
     expect(screen.queryByLabelText("How the conditions combine")).toBeNull();
+  });
+
+  test("a removed condition's Undo stays until another edit: there is no timer", () => {
+    jest.useFakeTimers();
+    try {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Remove condition 5" }));
+      act(() => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByTestId("condition-undo")).toHaveTextContent("Removed condition 5.");
+      fireEvent.click(within(screen.getByTestId("condition-undo")).getByRole("button", { name: "Undo" }));
+      expect(whereItems()).toEqual(docItems);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("another edit disarms a condition's undo (#834 review)", async () => {

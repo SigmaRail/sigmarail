@@ -6,6 +6,8 @@ import { type V3Authoring, type V3Diagnostic, type V3Document, type V3Expr, type
 /** Check's code for a screen that looks back and reads a field it can't read then (ADR 0080 rule 5). */
 const LOOK_BACK = "unsupported_look_back";
 
+export const isLookBack = (problem: V3Diagnostic) => problem.code === LOOK_BACK;
+
 export type PlacedProblems = {
   /** By condition: its place in a top-level `all`, or 0 for any other filter. */
   conditions: Map<number, V3Diagnostic[]>;
@@ -42,7 +44,7 @@ export function placeLookBackProblems(
 
   for (const problem of diagnostics) {
     const column = problem.path.startsWith(`${path}.fields.`) ? problem.path.slice(`${path}.fields.`.length) : null;
-    if (problem.code !== LOOK_BACK) placed.rest.push(problem);
+    if (!isLookBack(problem)) placed.rest.push(problem);
     else if (problem.path === `${path}.where`) {
       const field = named(problem.message);
       const readers = read.flatMap((fields, i) => (field && fields.has(field) ? [i] : []));

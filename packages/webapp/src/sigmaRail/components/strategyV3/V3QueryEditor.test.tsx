@@ -216,9 +216,24 @@ describe("a look-back problem shows at what reads the field (#1360)", () => {
     expect(screen.getAllByRole("alert").map((e) => e.textContent)).toEqual([problemOf(DEBT), `debt${problemOf(DEBT)}`]);
   });
 
-  test("a problem no condition explains, and any other kind, stay in the list below", () => {
+  test("a problem no condition explains shows below with the same look, apart from any other kind", () => {
     renderEditor({ diagnostics: [problem("where"), { code: "type_error", path: `${PATH}.limit`, message: "Not a number." }] });
     expect(rows().map(problemsIn)).toEqual([[], []]);
-    expect(screen.getByRole("alert").textContent).toBe(`${problemOf(DEBT)}Not a number.`);
+    const [lookBack, other, ...more] = screen.getAllByRole("alert");
+    expect(more).toEqual([]);
+    expect(problemsIn(lookBack!)).toEqual([problemOf(DEBT)]);
+    expect(lookBack!.querySelector("[data-diagnostic-path]")!.getAttribute("data-diagnostic-path")).toBe(`${PATH}.where`);
+    // Any other kind keeps the general list's look, and the look-back problem isn't repeated in it.
+    expect(other!.textContent).toBe("Not a number.");
+    expect(problemsIn(other!)).toEqual([]);
+  });
+
+  // jsdom lays nothing out: this holds the classes that keep the sentence off the chart box above it.
+  test("under a condition: with a gap above it", () => {
+    const query: V3Query = { ...QUERY, where: { type: "all", items: [A, LOW_DEBT] } };
+    renderEditor({ query, diagnostics: [problem("where")] });
+    expect(within(rows()[1]!).getByRole("alert").className.split(" ")).toEqual(expect.arrayContaining(["mt-2", "mb-1", "ml-5"]));
+    renderEditor({ query: { ...QUERY, where: { type: "any", items: [A, LOW_DEBT] } }, diagnostics: [problem("where")] });
+    expect(within(rows()[2]!).getByRole("alert").className.split(" ")).toEqual(expect.arrayContaining(["mt-2", "mb-1"]));
   });
 });
