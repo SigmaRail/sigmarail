@@ -547,7 +547,7 @@
     },
     {
       "definition": "The three ways to begin a strategy differ in how much is already written:\n- **A working example** has every rule and limit written. The choices are someone else's, so check that you can explain each one.\n- **One of your screens** becomes the Universe query. The draft usually also gets a rule that sells and an order to buy in. You still write which of the screen's stocks to keep, when to buy, how much, the limits, and how to place the orders.\n- **Blank** has a Universe query with no filter, and no rules. You write the rest, including a rule that sells.\n\nWhichever you choose, you can change all of it later.",
-      "example": "“Liquid relative-strength leaders” buys at an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own.",
+      "example": "“Liquid relative-strength leaders” buys only stocks with an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own.",
       "fields": [],
       "id": "beginning",
       "records": [

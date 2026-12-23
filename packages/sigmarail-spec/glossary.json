@@ -562,7 +562,7 @@
         "ready_to_run",
         "strategy"
       ],
-      "example": "“Liquid relative-strength leaders” buys at an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own."
+      "example": "“Liquid relative-strength leaders” buys only stocks with an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own."
     },
     {
       "id": "beginning_from_screen",

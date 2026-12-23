@@ -734,7 +734,7 @@ The three ways to begin a strategy differ in how much is already written:
 
 Whichever you choose, you can change all of it later.
 
-**Example:** “Liquid relative-strength leaders” buys at an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own.
+**Example:** “Liquid relative-strength leaders” buys only stocks with an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own.
 
 **See also:** [Working example](#working_example), [Beginning from a screen](#beginning_from_screen), [Ready to run](#ready_to_run), [Strategy](#strategy)
 
