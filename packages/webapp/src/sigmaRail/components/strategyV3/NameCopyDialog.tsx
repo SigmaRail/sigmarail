@@ -21,18 +21,18 @@ const whyItFailed = (error: unknown) =>
 
 /**
  * "Copy and edit" asks what the copy is called before anything is made (#671). The name starts as
- * "Copy of" the original's; an empty one is refused in words, beside the field. When the copy is
+ * "Copy of" the original's, or empty when that has none; an empty one is refused in words, beside the field. When the copy is
  * saved at once (from the library, #1402), the dialog waits for the save and says if it failed.
  */
 export function NameCopyDialog({
-  exampleName,
+  sourceName,
   note,
   openedBy,
   onCreate,
   onCancel,
 }: {
-  /** The strategy being copied; null keeps the dialog closed. */
-  exampleName: string | null;
+  /** The name of the strategy being copied, "" when it has none; null keeps the dialog closed. */
+  sourceName: string | null;
   /** What becomes of the copy, under the title. */
   note?: string;
   /** The button that asked, for when the question about the draft stood between it and this. */
@@ -48,12 +48,12 @@ export function NameCopyDialog({
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   useEffect(() => {
-    if (exampleName === null) return;
-    setValue(`Copy of ${exampleName}`);
+    if (sourceName === null) return;
+    setValue(sourceName ? `Copy of ${sourceName}` : "");
     setRefused(false);
     setCreating(false);
     setFailure(null);
-  }, [exampleName]);
+  }, [sourceName]);
   const createRef = useRef<HTMLButtonElement>(null);
   // Disabling the pressed button dropped focus; it comes back with the button.
   useEffect(() => {
@@ -77,7 +77,7 @@ export function NameCopyDialog({
   };
 
   return (
-    <Dialog open={exampleName !== null} onOpenChange={(open) => !open && !creating && onCancel()}>
+    <Dialog open={sourceName !== null} onOpenChange={(open) => !open && !creating && onCancel()}>
       <DialogContent size="sm" className="max-h-[85dvh] overflow-y-auto" {...focusReturn}>
         <DialogHeader>
           <DialogTitle>Name your copy</DialogTitle>

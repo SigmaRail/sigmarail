@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { fetchBacktestSpecDetail, fetchBacktestSpecs } from "../../api/backtests";
@@ -9,7 +9,7 @@ import { CopyIdBadge } from "../CopyIdBadge";
 import { IdBadge } from "../IdBadge";
 import { PanelState } from "../PanelState";
 import { NameCopyDialog } from "../strategyV3/NameCopyDialog";
-import { useFocusReturn } from "../strategyV3/focusReturn";
+import { focusPage, useFocusReturn } from "../strategyV3/focusReturn";
 import { startCopy } from "../strategyV3/strategyCopy";
 import { describeSaved, describeTrades, kindLabel } from "./libraryCard";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -81,6 +81,8 @@ export function SpecLibraryModal({
   const queryClient = useQueryClient();
   const focusReturn = useFocusReturn();
   const inspectorFocusReturn = useFocusReturn();
+  /** The library closed on a copy, so focus goes to the page that shows it, not to the opener. */
+  const openedCopy = useRef(false);
 
   const toggleCategoryFilter = (filter: "strategies" | "templates" | "catalog", checked: boolean) => {
     setCategoryFilters((current) =>
@@ -225,9 +227,14 @@ export function SpecLibraryModal({
         size="full"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
+          openedCopy.current = false;
           focusReturn.onOpenAutoFocus();
         }}
-        onCloseAutoFocus={focusReturn.onCloseAutoFocus}
+        onCloseAutoFocus={(event) => {
+          if (!openedCopy.current) return focusReturn.onCloseAutoFocus(event);
+          event.preventDefault();
+          focusPage();
+        }}
         className="flex h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)] w-[calc(100vw-1rem)] max-w-6xl min-h-0 flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[92dvh] sm:max-h-[92dvh]"
       >
         {/* Modal Header */}
@@ -462,7 +469,8 @@ export function SpecLibraryModal({
                           type="button"
                           onClick={() => {
                             if (blocked) return;
-                            setCopying({ name: spec.title, save: startCopy(spec.ir_id) });
+                            // The server gives a strategy with no name its ID as its title.
+                            setCopying({ name: spec.title === spec.ir_id ? "" : spec.title, save: startCopy(spec.ir_id) });
                           }}
                           disabled={Boolean(blocked)}
                           variant="outline"
@@ -513,13 +521,19 @@ export function SpecLibraryModal({
       </DialogContent>
 
       <NameCopyDialog
-        exampleName={isOpen && copying ? copying.name : null}
+        sourceName={isOpen && copying ? copying.name : null}
         note="The copy is saved as a new strategy and opens in the editor. The original doesn't change."
         onCancel={() => setCopying(null)}
         onCreate={async (name) => {
           if (!copying) return;
-          const newId = await copying.save(name);
-          void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+          let newId: string;
+          try {
+            newId = await copying.save(name);
+          } finally {
+            // A save that failed for want of an answer may have arrived: Cancel shows it in the list.
+            void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+          }
+          openedCopy.current = true;
           setCopying(null);
           onClose();
           onCopied?.(newId);

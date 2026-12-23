@@ -77,7 +77,7 @@ const reading = (example: StrategyExample, sentences: ExampleSentences, theme: T
 });
 
 const naming = (exampleName: string, theme: Theme = "light", viewport?: string) => ({
-  render: () => frame(<NameCopyDialog exampleName={exampleName} onCreate={nothing} onCancel={nothing} />),
+  render: () => frame(<NameCopyDialog sourceName={exampleName} onCreate={nothing} onCancel={nothing} />),
   globals: globals(theme, viewport),
 });
 

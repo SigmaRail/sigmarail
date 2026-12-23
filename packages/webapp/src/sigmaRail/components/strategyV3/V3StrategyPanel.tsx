@@ -362,6 +362,8 @@ export function V3StrategyPanel({
   useEffect(() => {
     if (nameFocus) nameInputRef.current?.focus();
   }, [nameFocus]);
+  /** The copy just made in the library, until it is open and its name has the focus (#1402). */
+  const openedCopy = useRef<string | null>(null);
 
   const applyDetail = useCallback((detail: Detail | null) => {
     setLoaded(detail);
@@ -1176,6 +1178,11 @@ export function V3StrategyPanel({
     startsWithDollarVolume(pendingScreen!.query) &&
     !authoringQuery.data;
   const editable = showBody && !draftOffer && !choosingScreen;
+  useEffect(() => {
+    if (!editable || !openedCopy.current || openedCopy.current !== loaded?.ir_id) return;
+    openedCopy.current = null;
+    nameInputRef.current?.focus();
+  }, [editable, loaded?.ir_id]);
   draftOnScreen.current = editable && isNew && dirty;
 
   return (
@@ -1583,7 +1590,10 @@ export function V3StrategyPanel({
           }
           if (spec.ir_id) onNavigateStrategy?.(spec.ir_id);
         }}
-        onCopied={(irId) => onNavigateStrategy?.(irId)}
+        onCopied={(irId) => {
+          openedCopy.current = irId;
+          onNavigateStrategy?.(irId);
+        }}
       />
     </div>
   );

@@ -140,7 +140,7 @@ export function StrategiesLanding({
         />
       )}
       <NameCopyDialog
-        exampleName={copying?.name ?? null}
+        sourceName={copying?.name ?? null}
         openedBy={copying ? `copy:${copying.id}` : undefined}
         onCancel={() => setCopying(null)}
         onCreate={(name) => {
