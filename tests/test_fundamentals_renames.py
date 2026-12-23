@@ -12,6 +12,7 @@ import uuid
 from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -729,7 +730,7 @@ def test_a_next_holders_row_equal_to_a_backup_is_kept(world):
     assert world.rows("SELECT count() FROM sf1 FINAL WHERE ticker = 'OLD'") == [("1",)]
 
 
-def _command_on(world, monkeypatch, folder):
+def _command_on(world, monkeypatch, folder, tables=COVERED_TABLES):
     """Point the command at this database, without downloads, and return an apply of the list written now."""
     monkeypatch.setattr(load, "DataLoader", MagicMock())
     monkeypatch.setattr(load, "fetch_for_fundamentals_renames", MagicMock())
@@ -737,7 +738,8 @@ def _command_on(world, monkeypatch, folder):
     monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
     monkeypatch.setattr(fr, "daily_update_lock_path", lambda: folder / "lock")
     monkeypatch.setattr(fr, "hold_daily_update_lock", lambda path: MagicMock())
-    return ["--apply", "--approved", str(_approved_file(folder, *world.results(tables=COVERED_TABLES)))]
+    monkeypatch.setattr(fr, "FundamentalsRenamer", partial(FundamentalsRenamer, tables=tables))
+    return ["--apply", "--approved", str(_approved_file(folder, *world.results(tables=tables)))]
 
 
 @needs_local
@@ -771,6 +773,66 @@ def test_a_first_hand_run_that_leaves_rows_under_both_symbols_is_not_recorded(wo
     assert world.daily("OLD", "NEW", "SAME", "SAME2") == [
         ("NEW", "2020-06-01", 1.0), ("OLD", "2020-06-01", 1.0), ("SAME2", "2020-06-01", 1.0)]
     assert not world.backfilled()
+
+
+def _stopped_before(world, monkeypatch, argv, table):
+    """Run the command, which stops with every table before this one moved, logged and removed."""
+    back_up = FundamentalsRenamer._back_up
+
+    def stop(self, covered, *more):
+        if covered.name == table:
+            raise RuntimeError("stopped")
+        back_up(self, covered, *more)
+
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, "_back_up", stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            fr.main(argv)
+
+
+@needs_local
+def test_a_rename_that_no_longer_passes_after_one_table_moved_is_not_recorded(world, monkeypatch, tmp_path, capsys):
+    _agreeing(world, *(("2023-05-01", name, f"{name}2") for name in ("OLD", "LATE", "SAME")))
+    for symbol in ("OLD", "LATE", "SAME"):
+        world.cap(symbol, "2020-06-01")
+    _stopped_before(world, monkeypatch, _command_on(world, monkeypatch, tmp_path, COVERED_TABLES[:3]), "daily")
+    world.client.command("TRUNCATE TABLE tickers")
+    for symbol in ("OLD2", "SAME2"):
+        world.listed(symbol, f"company of {symbol}")
+    world.listed("OLD", "Y", "2014-01-02")  # another company may own the old symbol's rows
+    # This company now starts after its row in daily, so nothing shows whose that row is.
+    world.listed("LATE2", "company of LATE2", "2022-12-01")
+    # A list written now leaves those two out, so nothing in the run waits for an approval.
+    assert fr.main([*_command_on(world, monkeypatch, tmp_path, COVERED_TABLES[:3]), "--limit", "0"]) == 0
+    assert world.rows("SELECT ticker FROM sf1 FINAL ORDER BY ticker") == [("LATE2",), ("OLD2",), ("SAME2",)]
+    assert world.daily("OLD", "OLD2", "LATE", "LATE2", "SAME", "SAME2") == [
+        ("LATE", "2020-06-01", 1.0), ("OLD", "2020-06-01", 1.0), ("SAME2", "2020-06-01", 1.0)]
+    assert not world.backfilled()
+    out = capsys.readouterr().out
+    assert "Renames not finished: 2. This run is not recorded as complete" in out
+    assert "A person decides whether to finish it or undo it from the backup: 2\n  2023-05-01 LATE -> LATE2: 1 rows" in out
+    assert "\n  2023-05-01 OLD -> OLD2: 1 rows" in out
+
+
+@needs_local
+def test_refused_renames_with_no_unfinished_table_do_not_keep_a_run_from_being_recorded(world, monkeypatch, tmp_path):
+    _agreeing(world, *(("2023-05-01", name, f"{name}2") for name in ("OLD", "LATE", "SAME")))
+    for symbol in ("OLD", "LATE", "SAME"):
+        world.cap(symbol, "2020-06-01")
+    world.put("metrics", {"ticker": "SAME", "date": "2020-06-01"})
+    _stopped_before(world, monkeypatch, _command_on(world, monkeypatch, tmp_path, COVERED_TABLES[:3]), "metrics")
+    # OLD and LATE are finished in every table that had rows. OLD's next holder then has a row in one of those,
+    # LATE one from long after the rename in a table that had none, and NEVER was refused from the start.
+    world.listed("OLD", "Y", "2014-01-02")
+    world.cap("OLD", "2015-06-01")
+    world.put("metrics", {"ticker": "LATE", "date": "2024-06-03"})
+    world.renames(("2023-05-01", "NEVER", "NEVER2"))
+    world.cap("NEVER", "2020-06-01")
+    assert {k: (r.status, r.check, r.unexplained) for k, r in world.run(tables=COVERED_TABLES[:3]).items()} == {
+        "OLD": (REFUSED, OLD_SYMBOL_SHARED, 0), "LATE": (NOTHING_TO_MOVE, "", 1), "NEVER": (REFUSED, NO_SHARED_PERIOD, 0),
+        "SAME": (APPLIED, "", 0)}
+    assert fr.main(_command_on(world, monkeypatch, tmp_path, COVERED_TABLES[:3])) == 0
+    assert world.backfilled()
 
 
 def _agreeing(world, *renames):
@@ -926,6 +988,33 @@ def test_the_newest_version_of_a_row_is_compared_when_its_quarter_changed(world)
     world.filing("NEW", "2022-03-31", "2022-05-02", calendardate="2022-06-30", lastupdated=datetime(2100, 1, 1))
     result = world.run()["OLD"]
     assert (result.check, result.differing_columns) == (ROWS_DIFFER, {"sf1": {"calendardate": 1}})
+
+
+@needs_local
+def test_the_newest_version_of_a_row_moves_when_its_quarter_changed(world):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    world.filing("OLD", "2022-03-31", "2022-05-02", sharesbas=1.0)
+    world.filing("OLD", "2022-03-31", "2022-05-02", sharesbas=2.0, calendardate="2022-06-30",
+                 lastupdated=datetime(2100, 1, 1))
+    assert world.run(apply=True)["OLD"].status == APPLIED
+    row = "SELECT ticker, calendardate, toInt32(sharesbas) FROM {} WHERE date = '2022-05-02'"
+    assert world.rows(row.format("sf1_rename_backup")) == [("OLD", "2022-06-30", "2")]
+    assert world.rows(row.format("sf1")) == [("NEW", "2022-06-30", "2")], "neither old version stays"
+
+
+@needs_local
+def test_rows_backed_up_a_few_years_at_a_time_all_move(world, monkeypatch):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    days = ["2015-02-02", "2016-12-31", "2017-01-01", "2019-05-02", "2022-05-02"]  # two groups, then one year
+    for day in days:
+        world.filing("OLD", day, day)
+        world.cap("OLD", day)
+    monkeypatch.setattr(fr, "YEARS_PER_READ", 2)
+    assert world.run(apply=True)["OLD"].moved == {"sf1": 5, "daily": 5}
+    for table in ("sf1", "daily"):
+        moved = "SELECT ticker, date FROM {} WHERE date != '2014-11-03' ORDER BY date"
+        assert world.rows(moved.format(f"{table}_rename_backup")) == [("OLD", day) for day in days]
+        assert world.rows(moved.format(f"{table} FINAL")) == [("NEW", day) for day in days]
 
 
 @needs_local

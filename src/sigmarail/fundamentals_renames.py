@@ -62,7 +62,7 @@ NEW_SYMBOL_SHARED = "new_symbol_shared"
 NOT_APPROVED = "not_approved"
 CHANGED_SINCE_APPROVAL = "changed_since_approval"
 WAITS_FOR_STEP = "waits_for_step"
-# A stopped run copied its rows, and it no longer passes, so no run finishes it.
+# A stopped run copied its rows, or finished some of its tables, and it no longer passes, so no run finishes it.
 STARTED_UNFINISHED = "started_unfinished"
 # Why an applied rename's old rows, stored again or still, were not removed.
 OLD_ROWS_CHANGED = "old_rows_changed"
@@ -158,6 +158,8 @@ class FundamentalsResult:
     # table -> each value column that differs, with its number of keys
     differing_columns: Dict[str, Dict[str, int]] = field(default_factory=dict)
     shared: Dict[str, int] = field(default_factory=dict)
+    # table a stopped run did not reach, after it logged another -> old-symbol keys dated by the rename
+    waiting: Dict[str, int] = field(default_factory=dict)
     # keys under the old symbol that no company the records name explains
     unexplained: int = 0
     # keys to move or remove dated before the company's first quarter or price in TICKERS
@@ -555,7 +557,8 @@ def counts_sql(table: CoveredTable, batch: bool = False) -> str:
     found = facts_sql() if batch else candidates_sql(stored_in=table.name)
     return f"""
 SELECT a.o, a.n, a.d, countIf(a.own AND b.held = 0) AS moved, countIf(a.own AND b.held = 1) AS superseded,
-       countIf(a.unexplained) AS unexplained, minIf(a.day, a.own) AS first_day, maxIf(a.day, a.own) AS last_day,
+       countIf(a.unexplained) AS unexplained, countIf(a.unexplained AND a.day <= a.d) AS unexplained_before,
+       minIf(a.day, a.own) AS first_day, maxIf(a.day, a.own) AS last_day,
        countIf(a.own AND a.day < a.recorded) AS in_start_margin
 FROM (
     SELECT DISTINCT r.o AS o, r.n AS n, r.d AS d, t.date AS day, ({key},) AS k, r.recorded AS recorded,
@@ -1000,11 +1003,20 @@ class FundamentalsRenamer:
     def _unfinished(
         self, results: Mapping[Key, FundamentalsResult], tickers: Optional[Set[str]], wanted: Optional[Set[Key]],
     ) -> List[FundamentalsResult]:
-        """The renames a stopped run copied rows for that no longer pass: those rows are under both symbols."""
-        logged = self.logged()
+        """The renames a stopped run started that no longer pass.
+
+        Their copied rows are under both symbols, or some tables have moved and others still hold old rows.
+        """
+        logged, filled = self.logged(), self._backed_up(filled_sql)
+        # One that only the approved list left still passes: a later list finishes it.
+        waiting = {
+            key: {table: count for table, count in r.waiting.items() if count}
+            for key, r in results.items() if r.check not in (NOT_APPROVED, CHANGED_SINCE_APPROVAL, WAITS_FOR_STEP)
+        }
         found = []
-        for key, copied in sorted(self._backed_up(filled_sql).items()):
+        for key in sorted(filled.keys() | waiting.keys()):
             day, old, new = key
+            copied = {**waiting.get(key, {}), **filled.get(key, {})}
             copied = {table: count for table, count in copied.items() if table not in logged.get(key, {})}
             passes = key in results and results[key].status == APPLIED
             if not copied or passes or (tickers and key not in (wanted or ()) and not tickers & {old, new}):
@@ -1048,7 +1060,7 @@ class FundamentalsRenamer:
             )
         for table in self.tables:
             counted = self._query(counts_sql(table, batch), params)
-            for o, n, d, moved, superseded, unexplained, first, last, in_margin in counted:
+            for o, n, d, moved, superseded, unexplained, early, first, last, in_margin in counted:
                 result = results.get((_as_date(d), str(o), str(n)))
                 if result is None:
                     continue
@@ -1056,6 +1068,8 @@ class FundamentalsRenamer:
                 result.superseded[table.name] = int(superseded)
                 result.unexplained += int(unexplained)
                 result.in_start_margin += int(in_margin)
+                if table.name not in accepted.get(_key(result.rename), {table.name: 0}):
+                    result.waiting[table.name] = int(moved) + int(superseded) + int(early)
                 if moved or superseded:
                     first, last = _as_date(first), _as_date(last)
                     result.first_date = min(result.first_date or first, first)
@@ -1340,7 +1354,7 @@ def _named(result: FundamentalsResult) -> str:
 
 
 def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int = 25) -> str:
-    """The load report: totals by table, then every refused rename up to ``limit``."""
+    """The load report: totals by table, then the refused renames, up to ``limit`` for each reason unless unfinished."""
     moving = [r for r in results if r.status == APPLIED]
     refused = sorted((r for r in results if r.status == REFUSED), key=lambda r: -r.rows)
     lines = [
@@ -1364,8 +1378,8 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
         (ROWS_DIFFER, "the new symbol holds some of these rows with other values"),
         (NEW_SYMBOL_SHARED, "another company under a later symbol may own some of the rows there"),
         (STARTED_UNFINISHED, (
-            "started before and not finished: rows are copied to the new symbol and still under the old one, and the "
-            "rename no longer passes. A person decides whether to finish it or undo it from the backup"
+            "started before and not finished: the new symbol has some of its rows and the old symbol still has rows, "
+            "and the rename no longer passes. A person decides whether to finish it or undo it from the backup"
         )),
         (OLD_ROWS_CHANGED, "applied before, and the old symbol's rows now differ from their backup"),
         (NEW_ROWS_MISSING, "applied before, and the new symbol no longer holds the rows"),
@@ -1377,7 +1391,9 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
     ):
         rows = [r for r in refused if r.check == check]
         lines.append(f"Refused, {words}: {len(rows)}")
-        for r in rows[:limit]:
+        # A person decides on each unfinished one, so those are never cut short.
+        shown = rows if check in UNFINISHED else rows[:limit]
+        for r in shown:
             periods = f"{r.periods_agreed} of {r.periods_shared} periods agree, " if r.periods_shared else ""
             rows_differ = "".join(
                 f", {count} in {table} {words}" for counts, words in (
@@ -1385,8 +1401,8 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
                 ) for table, count in counts.items()
             )
             lines.append(f"  {_named(r)}: {periods}{r.rows} rows stay{rows_differ}")
-        if len(rows) > limit:
-            lines.append(f"  and {len(rows) - limit} more")
+        if len(rows) > len(shown):
+            lines.append(f"  and {len(rows) - len(shown)} more")
     # These three are never cut short: a person decides on each one.
     for title, rows, words in (
         ("Rows dated before the company's first quarter or price in TICKERS, within the two years allowed before it",
