@@ -1,6 +1,6 @@
 # 0134. The populate finds stale pieces by write time first, and confirms them by fingerprint
 
-- **Status:** Proposed. It adds the `build_log` table; nothing in `build_state` is removed, renamed or redefined ([0066](0066-contract-changes-and-principles.md)).
+- **Status:** Proposed; replaced by [0141](0141-input-fingerprints-by-running-sums.md) if that record is accepted. It adds the `build_log` table; nothing in `build_state` is removed, renamed or redefined ([0066](0066-contract-changes-and-principles.md)).
 - **Date:** 2026-12-20
 - **Context doc:** [populate-lineage.md](../architecture/populate-lineage.md) sections 2, 4–6. Amends [0068](0068-lineage-fingerprints.md) rules 5 and 7, and [0127](0127-lineage-work-table.md) rules 1, 2 and 6. Keeps 0068 rules 1–4, 6 and 8–11, `build_state`, `built_at` (the insert time) and `code_fp` as they are. Issue [#1326](https://github.com/SigmaRail/sigmarail/issues/1326): every number here comes from it, measured on staging on 2026-12-20 with `max_memory_usage` at 2 GB and 4 threads.
 - **Need:** the owner asked for a stale-piece check "that is correct and compute optimized in the first place", checked with real queries. Today's check fails on memory for `screener_price_tech_daily` (134.6M rows read, 4.2 GB, code 241 three times). That blocks the nightly populate ([#1318](https://github.com/SigmaRail/sigmarail/issues/1318)).
