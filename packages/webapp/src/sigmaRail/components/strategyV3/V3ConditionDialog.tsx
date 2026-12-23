@@ -71,7 +71,7 @@ const FAILURE_REASONS: Record<ExpressionFailure, string> = {
   empty: "the check came back empty",
 };
 
-// The shared corner close is 16px; here it is a 44px target (designer review, #1095).
+// This dialog's 44px close sits 8px from the corner (designer review, #1095); the shared one sits 2px from it.
 const CORNER_CLOSE =
   "[&>button:last-child]:right-2 [&>button:last-child]:top-2 [&>button:last-child]:flex [&>button:last-child]:h-11 [&>button:last-child]:w-11 [&>button:last-child]:items-center [&>button:last-child]:justify-center";
 
@@ -399,7 +399,7 @@ function ConditionBody({
       }}
       onInteractOutside={(event) => event.preventDefault()}
     >
-      <DialogHeader>
+      <DialogHeader className="pr-9">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="sr-only">{title}</DialogDescription>
       </DialogHeader>
