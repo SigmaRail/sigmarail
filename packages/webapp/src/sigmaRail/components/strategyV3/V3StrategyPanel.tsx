@@ -41,11 +41,13 @@ import { StageBar } from "../StageBar";
 import { VersionRecords } from "../VersionRecords";
 import { V3NameInput } from "./V3NameInput";
 import { RESULTS_VIEW_PARAM, resultsViewOf, type ResultsView } from "../workbench/ScreenCards";
+import { isLookBack } from "./LookBackProblems";
 import { V3UniverseResults } from "./V3UniverseResults";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { useUnsavedDraftQuestion } from "./useUnsavedDraftQuestion";
 import { problemCount,
   blankV3Document,
+  diagnosticsUnder,
   documentForEditing,
   documentForSave,
   isV3Document,
@@ -1079,6 +1081,9 @@ export function V3StrategyPanel({
 
   // Whether the problems shown were found in the document now open (#852).
   const checkedIsCurrent = Boolean(savedDoc && describedDoc && canonical(describedDoc) === canonical(savedDoc));
+  // Only Check's answer for this very document explains a refused request (#1385).
+  const lookBackProblem =
+    checkedIsCurrent && !validating && !validateError && diagnosticsUnder(shownDiagnostics, "universe.query").some(isLookBack);
   // Served groups count once: a blank strategy's five missing limits are one thing to do (#863).
   const problems = diagnostics ? problemCount(diagnostics, authoringQuery.data?.problem_groups) : 0;
   const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && checkedIsCurrent && !validating && !validateError && problems === 0);
@@ -1498,6 +1503,7 @@ export function V3StrategyPanel({
             onChange={setDoc}
             authoring={authoringQuery.data}
             diagnostics={shownDiagnostics}
+            lookBackProblem={lookBackProblem}
             activeTab={activeTab}
             onTabChange={setActiveTab}
             ruleDescriptions={shownRuleDescriptions}
@@ -1506,6 +1512,7 @@ export function V3StrategyPanel({
             universeResults={
               <V3UniverseResults
                 doc={doc}
+                lookBackProblem={lookBackProblem}
                 authoring={authoringQuery.data}
                 // The table's columns edit the query's returned fields (#833).
                 onFieldsChange={(fields) =>

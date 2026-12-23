@@ -2,7 +2,9 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
+import { isNotCompilable } from "../../api/httpErrors";
 import { formatNumber } from "../../lib/format";
+import { LOOK_BACK_WAITS } from "./LookBackProblems";
 import type { V3Document } from "./v3Document";
 import type { FunnelDatePicker, QueryCounts } from "./V3QueryEditor";
 
@@ -50,7 +52,15 @@ const counted = (doc: Pick<V3Document, "universe"> | null | undefined): CountedQ
 });
 
 /** Where the funnel's request stands, as the reader last saw it. */
-type FunnelRead = { key: string; data: CountedFunnel | null; failed: boolean; fetching: boolean; retry: () => void };
+type FunnelRead = {
+  key: string;
+  data: CountedFunnel | null;
+  failed: boolean;
+  /** It failed because the query doesn't compile. */
+  notCompilable: boolean;
+  fetching: boolean;
+  retry: () => void;
+};
 
 /** One funnel request: the document as of its key, on its session. */
 const targetKey = (target: FunnelTarget) => `${target.docKey}|${target.asOf}`;
@@ -90,11 +100,12 @@ export function UniverseFunnelProvider({ doc, children }: { doc: V3Document; chi
 
 /** Reads the funnel of `target` for the provider; renders nothing. */
 function FunnelReader({ target, onRead }: { target: FunnelTarget; onRead: (read: FunnelRead | null) => void }) {
-  const { data, isError, isFetching, refetch } = useFunnelQuery(target);
+  const { data, error, isError, isFetching, refetch } = useFunnelQuery(target);
+  const notCompilable = isError && isNotCompilable(error);
   useEffect(() => {
-    onRead({ key: targetKey(target), data: data ?? null, failed: isError, fetching: isFetching, retry: () => void refetch() });
+    onRead({ key: targetKey(target), data: data ?? null, failed: isError, notCompilable, fetching: isFetching, retry: () => void refetch() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onRead, data, isError, isFetching, refetch, target.docKey, target.asOf]);
+  }, [onRead, data, isError, notCompilable, isFetching, refetch, target.docKey, target.asOf]);
   useEffect(() => () => onRead(null), [onRead]);
   return null;
 }
@@ -120,9 +131,10 @@ export function usePublishFunnelTarget(doc: V3Document, docKey: string, asOf: st
 /**
  * The Universe query's counts for the query editor's rows (#833, #1141), from the funnel the
  * results asked for; null outside a provider or before the results know their session, so the
- * editor alone makes no request (#833).
+ * editor alone makes no request (#833). `lookBackProblem`: Check reports one on this query, so a
+ * count refused as not compilable waits for it (#1385); a page with no Check leaves it out.
  */
-export function useUniverseQueryCounts(): QueryCounts | null {
+export function useUniverseQueryCounts(lookBackProblem = false): QueryCounts | null {
   const context = useContext(Context);
   const target = context?.target;
   if (!context || !target) return null;
@@ -141,6 +153,7 @@ export function useUniverseQueryCounts(): QueryCounts | null {
     picker: context.picker,
     funnel: data,
     failed: read?.failed ?? false,
+    waitsForLookBack: lookBackProblem && Boolean(read?.notCompilable),
     // Until the reader reports, the request is starting.
     fetching: read?.fetching ?? true,
     whereChanged,
@@ -151,16 +164,18 @@ export function useUniverseQueryCounts(): QueryCounts | null {
 
 /**
  * The funnel's one line at the top of the result table (#750): "412 matched, limit keeps 50".
- * It counts the query only; membership after the rules is not claimed here.
+ * It counts the query only; membership after the rules is not claimed here. `lookBackProblem` as
+ * for `useUniverseQueryCounts` (#1385).
  */
-export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
+export function V3UniverseFunnelLine({ target, lookBackProblem = false }: { target: FunnelTarget; lookBackProblem?: boolean }) {
   // The same request as the query editor's counts: one cache entry serves both.
   const query = useFunnelQuery(target);
   const funnel = query.data;
   if (!funnel) {
+    const failure = lookBackProblem && isNotCompilable(query.error) ? LOOK_BACK_WAITS.count : "Couldn't count the funnel.";
     return (
       <span data-testid="v3-universe-funnel-line" className="text-ink-muted">
-        {query.isError ? "Couldn't count the funnel." : "Counting…"}
+        {query.isError ? failure : "Counting…"}
       </span>
     );
   }
