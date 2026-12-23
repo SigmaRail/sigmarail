@@ -19,19 +19,22 @@ import sigmarail.fundamentals_renames as fr
 import sigmarail.load as load
 from sigmarail.fundamentals_renames import (
     APPLIED,
+    COMPANY_NOT_LISTED,
     COVERED_TABLES,
     LATER_RENAME_APPLIED,
+    LATER_STEP_REFUSED,
     NEW_ROWS_MISSING,
     NO_SHARED_PERIOD,
     NOTHING_TO_MOVE,
     OLD_ROWS_CHANGED,
+    OLD_ROWS_HELD,
+    OLD_ROWS_UNEXPLAINED,
+    OLD_SYMBOL_SHARED,
     REFUSED,
     VALUES_DISAGREE,
     Candidate,
     FundamentalsRenamer,
     FundamentalsResult,
-    candidates,
-    later_renames,
     report,
     waves,
 )
@@ -50,32 +53,7 @@ def _key(r):
     return r.date, r.old, r.new
 
 
-# --- which rows are a rename's own ------------------------------------------------------------
-
-
-def test_later_renames_follow_the_company_not_the_symbol():
-    ab, bc, cd = _rename("2015-01-02", "A", "B"), _rename("2018-01-02", "B", "C"), _rename("2020-01-02", "C", "D")
-    earlier_b = _rename("2012-01-02", "B", "Z")  # another company gave B up before A took it
-    from_symbol = {"A": [ab], "B": [earlier_b, bc], "C": [cd]}
-    assert later_renames(ab, from_symbol) == (bc, cd)
-    assert Candidate(ab, later=(bc, cd)).symbols == ("B", "C", "D")
-    assert later_renames(cd, from_symbol) == ()
-
-
-def test_a_symbol_given_up_twice_splits_its_rows_at_the_earlier_rename():
-    first, second = _rename("2012-03-01", "S", "S1"), _rename("2019-06-03", "S", "T")
-    assert [(c.rename, c.since) for c in candidates([second, first], set())] == [
-        (first, fr.EPOCH), (second, date(2012, 3, 2))]
-    # Once the earlier rename is applied its own rows are gone: what is left older than it
-    # came with the company that took the symbol since.
-    assert [c.since for c in candidates([second, first], {_key(first)})] == [fr.EPOCH, fr.EPOCH]
-
-
-def test_a_company_that_took_its_old_symbol_back_is_left_out_until_it_gives_it_up_again():
-    away, back, again = _rename("2010-01-04", "A", "B"), _rename("2012-01-04", "B", "A"), _rename("2020-01-02", "A", "C")
-    found = {c.rename: c for c in candidates([away, back, again], set())}
-    assert away not in found
-    assert found[again].since == fr.EPOCH, "its rows from before the round trip are its own"
+# --- the order of the moves ------------------------------------------------------------------------
 
 
 def test_waves_move_a_chain_one_step_at_a_time_in_date_order():
@@ -92,17 +70,12 @@ def test_waves_hold_at_most_a_batch(monkeypatch):
 def test_apply_takes_the_renames_that_pass_and_the_later_steps_they_reach():
     ab, bc = _rename("2015-01-02", "A", "B"), _rename("2018-01-02", "B", "C")
     xy, yz = _rename("2015-01-02", "X", "Y"), _rename("2018-01-02", "Y", "Z")
+    found = [Candidate(ab, later=(bc,)), Candidate(bc), Candidate(xy, later=(yz,)), Candidate(yz)]
     client = MagicMock()
     client.query.return_value = SimpleNamespace(result_rows=[(0,)])  # no log
-    plan = {ab: FundamentalsResult(ab, APPLIED), xy: FundamentalsResult(xy, REFUSED, VALUES_DISAGREE)}
-    found = FundamentalsRenamer(client)._to_apply([ab, bc, xy, yz], plan)
-    assert [c.rename for c in found] == [ab, bc], "B held nothing, so B -> C was not in the plan"
-
-
-def test_a_rename_announced_for_a_later_day_is_not_a_rename_yet(monkeypatch):
-    past, today, coming = _rename("2026-12-01", "A", "B"), _rename("2026-12-23", "C", "D"), _rename("2026-12-24", "E", "F")
-    monkeypatch.setattr(fr.PriceRenamer, "distinct_renames", lambda self: [past, today, coming])
-    assert FundamentalsRenamer(MagicMock(), today=TODAY).distinct_renames() == [past, today]
+    plan = {_key(ab): FundamentalsResult(ab, APPLIED), _key(xy): FundamentalsResult(xy, REFUSED, VALUES_DISAGREE)}
+    steps = FundamentalsRenamer(client)._to_apply(found, plan)
+    assert [c.rename for c in steps] == [ab, bc], "B held nothing, so B -> C was not in the plan"
 
 
 # --- the report and the command ------------------------------------------------------------------
@@ -125,8 +98,9 @@ def test_the_report_counts_every_result_and_lists_refused_ones_by_reason():
     assert "now differ from their backup: 1" in text and "K -> L: 9 rows stay" in text
 
 
-def _main(monkeypatch, tmp_path, argv, *, backfilled, lock):
-    runs = []
+def _main(monkeypatch, tmp_path, argv, *, backfilled, lock, fetch_error=None):
+    """The command on a stand-in renamer: its exit code or error, and what it did in order."""
+    did = []
 
     class Renamer:
         def __init__(self, client, *, apply=False):
@@ -136,15 +110,28 @@ def _main(monkeypatch, tmp_path, argv, *, backfilled, lock):
             return backfilled
 
         def run(self, *, tickers=None):
-            runs.append((self.apply, tickers))
+            did.append((self.apply, tickers))
             return []
 
+        def record_run(self, results):
+            did.append("recorded")
+
+    def fetch(loader):
+        did.append("fetched")
+        if fetch_error:
+            raise fetch_error
+
     monkeypatch.setattr(fr, "FundamentalsRenamer", Renamer)
+    monkeypatch.setattr(load, "DataLoader", MagicMock())
+    monkeypatch.setattr(load, "fetch_for_fundamentals_renames", fetch)
     monkeypatch.setattr("sigmarail.database.get_client", MagicMock())
     monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
     monkeypatch.setattr(fr, "daily_update_lock_path", lambda: tmp_path / "lock")
     monkeypatch.setattr(fr, "hold_daily_update_lock", lambda path: lock)
-    return fr.main(argv), runs
+    try:
+        return fr.main(argv), did
+    except RuntimeError as e:
+        return e, did
 
 
 def test_the_command_reads_unless_told_to_apply(monkeypatch, tmp_path):
@@ -154,8 +141,19 @@ def test_the_command_reads_unless_told_to_apply(monkeypatch, tmp_path):
 def test_apply_needs_the_daily_updates_lock(monkeypatch, tmp_path, capsys):
     assert _main(monkeypatch, tmp_path, ["--apply"], backfilled=True, lock=None) == (2, [])
     assert "needs the daily update's lock" in capsys.readouterr().out
+
+
+def test_apply_downloads_first_and_records_the_completed_run(monkeypatch, tmp_path):
     lock = MagicMock()
-    assert _main(monkeypatch, tmp_path, ["--apply"], backfilled=True, lock=lock) == (0, [(True, None)])
+    done = _main(monkeypatch, tmp_path, ["--apply"], backfilled=False, lock=lock)
+    assert done == (0, ["fetched", (True, None), "recorded"])
+    lock.close.assert_called_once()
+
+
+def test_apply_moves_nothing_when_the_download_fails(monkeypatch, tmp_path):
+    error, lock = RuntimeError("The vendor served no ACTIONS rows"), MagicMock()
+    done = _main(monkeypatch, tmp_path, ["--apply"], backfilled=True, lock=lock, fetch_error=error)
+    assert done == (error, ["fetched"])
     lock.close.assert_called_once()
 
 
@@ -163,7 +161,8 @@ def test_the_first_apply_covers_every_rename(monkeypatch, tmp_path, capsys):
     argv = ["--apply", "--tickers", "A"]
     assert _main(monkeypatch, tmp_path, argv, backfilled=False, lock=MagicMock()) == (2, [])
     assert "run it without --tickers" in capsys.readouterr().out
-    assert _main(monkeypatch, tmp_path, argv, backfilled=True, lock=MagicMock()) == (0, [(True, {"A"})])
+    done = _main(monkeypatch, tmp_path, argv, backfilled=True, lock=MagicMock())
+    assert done == (0, ["fetched", (True, {"A"})]), "a run over some renames is not the first move"
 
 
 # --- the renamer on a real database ---------------------------------------------------------------
@@ -212,11 +211,11 @@ STORED = "2024-01-05 06:07:08"
 
 
 class _World:
-    """A database with the seven covered tables and ACTIONS, and short ways to fill and read them."""
+    """A database with the seven covered tables, ACTIONS and TICKERS, and short ways to fill and read them."""
 
     def __init__(self, client):
         self.client = client
-        for table in ("actions", *(t.name for t in COVERED_TABLES)):
+        for table in ("actions", "tickers", *(t.name for t in COVERED_TABLES)):
             client.command(raw_table_ddl(table).strip().rstrip(";"))
 
     def put(self, table, *rows):
@@ -227,6 +226,10 @@ class _World:
     def renames(self, *renames):
         for day, old, new in renames:
             self.put("actions", {"date": day, "action": "tickerchangefrom", "ticker": new, "contraticker": old})
+
+    def listed(self, ticker, company, first="2000-01-03", *, table="stocks"):
+        """TICKERS lists the company under this symbol, with its first price."""
+        self.put("tickers", {"table": table, "permaticker": company, "ticker": ticker, "firstpricedate": first})
 
     def filing(self, ticker, period, filed, revenue=100.0, **more):
         self.put("sf1", {"ticker": ticker, "dimension": "ARQ", "calendardate": period, "date": filed,
@@ -252,6 +255,13 @@ class _World:
     def run(self, **more):
         return {r.rename.old: r for r in self.results(**more)}
 
+    def candidates(self):
+        found = FundamentalsRenamer(self.client, today=TODAY).candidates()
+        return {(c.rename.old, c.rename.new): c for c in found}
+
+    def backfilled(self):
+        return FundamentalsRenamer(self.client, today=TODAY).backfilled()
+
 
 DATES = {"date", "calendardate", "reportperiod"}
 
@@ -261,9 +271,49 @@ def world(tmp_path):
     return _World(_LocalClient(tmp_path / "db"))
 
 
+@needs_local
+def test_later_steps_follow_the_company_not_the_symbol(world):
+    # Another company gave B up before A took it.
+    world.renames(("2012-01-02", "B", "Z"), ("2015-01-02", "A", "B"), ("2018-01-02", "B", "C"), ("2020-01-02", "C", "D"))
+    world.listed("D", "X")
+    found = world.candidates()
+    assert found["A", "B"].symbols == ("B", "C", "D")
+    assert found["A", "B"].later == (_rename("2018-01-02", "B", "C"), _rename("2020-01-02", "C", "D"))
+    assert found["C", "D"].later == found["B", "Z"].later == ()
+
+
+@needs_local
+def test_a_later_company_at_the_new_symbol_does_not_join_the_chain(world):
+    # A company from Q took B in 2018 and moved on to D: that step is not A's.
+    world.renames(("2012-01-04", "A", "B"), ("2018-01-02", "Q", "B"), ("2020-01-02", "B", "D"))
+    world.listed("D", "Y")
+    found = world.candidates()
+    assert found["A", "B"].later == ()
+    assert found["Q", "B"].symbols == ("B", "D")
+    # Where the first company went from B is not in ACTIONS, so its current symbol is unknown.
+    assert found["A", "B"].problem == COMPANY_NOT_LISTED
+
+
+@needs_local
+def test_a_company_that_took_its_old_symbol_back_is_left_out_until_it_gives_it_up_again(world):
+    world.renames(("2010-01-04", "A", "B"), ("2012-01-04", "B", "A"), ("2020-01-02", "A", "C"))
+    world.listed("C", "X", "2006-01-03")
+    found = world.candidates()
+    assert ("A", "B") not in found
+    assert (found["A", "C"].since, found["A", "C"].problem) == (date(2004, 1, 3), ""), "its rows from before the trip too"
+
+
+@needs_local
+def test_a_rename_announced_for_a_later_day_is_not_a_rename_yet(world):
+    world.renames(("2026-12-01", "A", "B"), ("2026-12-23", "C", "D"), ("2026-12-24", "E", "F"))
+    assert set(world.candidates()) == {("A", "B"), ("C", "D")}
+
+
 def _renamed_company(world):
     """OLD became NEW on 2023-05-01; NEW holds the served window; another company took OLD in 2024."""
     world.renames(("2023-05-01", "OLD", "NEW"), ("2023-05-01", "OLD", "NEW"))  # ACTIONS repeats rows
+    world.listed("NEW", "X")
+    world.listed("OLD", "Y", "2024-01-02", table="funds")  # a fund starts at its first price
     world.filing("OLD", "2010-12-31", "2011-02-15", revenue=10.0)
     for ticker in ("OLD", "NEW"):
         world.filing(ticker, "2022-03-31", "2022-05-02", revenue=20.0)
@@ -345,6 +395,7 @@ def test_renames_without_agreeing_filings_are_refused_in_every_table(world):
 @needs_local
 def test_a_restated_period_agrees_when_one_filing_of_it_does(world):
     world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")
     world.filing("OLD", "2022-03-31", "2022-05-02", revenue=20.0)
     world.filing("NEW", "2022-03-31", "2022-05-02", revenue=20.0)
     world.filing("NEW", "2022-03-31", "2022-11-02", revenue=22.0)
@@ -356,6 +407,7 @@ def test_a_restated_period_agrees_when_one_filing_of_it_does(world):
 def test_a_chain_ends_under_the_companys_current_symbol(world):
     # The vendor files the served window under C only, so A and B are both checked against C.
     world.renames(("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"))
+    world.listed("C", "X")
     for ticker in ("A", "B", "C"):
         world.filing(ticker, "2014-09-30", "2014-11-03")
     world.cap("A", "2010-01-04", 1.0)
@@ -368,6 +420,7 @@ def test_a_chain_ends_under_the_companys_current_symbol(world):
 @needs_local
 def test_a_rename_whose_next_step_is_applied_is_refused(world):
     world.renames(("2023-05-01", "B", "C"))
+    world.listed("C", "X")
     for ticker in ("B", "C"):
         world.filing(ticker, "2014-09-30", "2014-11-03")
     assert world.run(apply=True)["B"].status == APPLIED
@@ -383,6 +436,7 @@ def test_a_rename_whose_next_step_is_applied_is_refused(world):
 def _stopped_before_the_delete(world, monkeypatch):
     """A run that moved and logged the ``sf1`` rows and stopped before removing the old ones."""
     world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")
     for ticker in ("OLD", "NEW"):
         world.filing(ticker, "2022-03-31", "2022-05-02")
     world.filing("OLD", "2010-12-31", "2011-02-15", revenue=10.0)
@@ -422,6 +476,7 @@ def test_old_rows_that_are_not_safe_copies_are_kept_and_reported(world, monkeypa
 @needs_local
 def test_a_row_that_no_longer_equals_its_backup_stops_the_run_before_any_delete(world, monkeypatch):
     world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")
     for ticker in ("OLD", "NEW"):
         world.filing(ticker, "2022-03-31", "2022-05-02")
     # Stopped after the backup, before the log; then the old row is stored again with another value.
@@ -434,6 +489,147 @@ def test_a_row_that_no_longer_equals_its_backup_stops_the_run_before_any_delete(
         world.run(apply=True)
     assert world.rows("SELECT ticker FROM sf1 FINAL ORDER BY ticker") == [("NEW",), ("OLD",)]
     assert world.rows("SELECT count() FROM fundamentals_rename_log") == [("0",)]
+
+
+def _next_holder(world, first):
+    """OLD became NEW in 2023. ZED took OLD in 2024, and its own history from 2015 is stored there."""
+    world.renames(("2023-05-01", "OLD", "NEW"), ("2024-01-02", "ZED", "OLD"))
+    world.listed("NEW", "X")
+    world.listed("OLD", "Y", first)
+    for ticker in ("OLD", "NEW"):
+        world.filing(ticker, "2022-03-31", "2022-05-02")
+    world.filing("OLD", "2015-03-31", "2015-04-30", revenue=999.0)
+    world.cap("OLD", "2015-06-01", 999.0)
+
+
+@needs_local
+@pytest.mark.parametrize("first", ["2014-01-02", ""])
+def test_a_next_holders_history_from_before_the_rename_does_not_move(world, first):
+    _next_holder(world, first)  # a next holder whose start is unknown may have started at any time
+    result = world.run(apply=True)["OLD"]
+    assert (result.status, result.check, result.periods_agreed) == (REFUSED, OLD_SYMBOL_SHARED, 1)
+    assert world.daily("OLD", "NEW") == [("OLD", "2015-06-01", 999.0)]
+    assert world.rows("SELECT ticker, count() FROM sf1 FINAL GROUP BY ticker ORDER BY ticker") == [("NEW", "1"), ("OLD", "2")]
+
+
+@needs_local
+def test_a_symbol_given_up_twice_splits_its_rows_between_the_two_companies(world):
+    world.renames(("2012-03-01", "S", "S1"), ("2019-06-03", "S", "T"))
+    world.listed("S1", "W")
+    world.listed("T", "X", "2015-01-02")
+    for ticker, period, filed in (("S1", "2009-12-31", "2010-02-15"), ("T", "2015-12-31", "2016-02-15")):
+        world.filing(ticker, period, filed)
+        world.filing("S", period, filed)
+    world.cap("S", "2010-01-04", 1.0)
+    world.cap("S", "2016-01-04", 2.0)
+    assert [(r.rename.new, r.status) for r in world.results(apply=True)] == [("S1", APPLIED), ("T", APPLIED)]
+    assert world.daily("S", "S1", "T") == [("S1", "2010-01-04", 1.0), ("T", "2016-01-04", 2.0)]
+
+
+@needs_local
+def test_an_applied_earlier_rename_does_not_open_its_dates_to_the_next_one(world):
+    world.renames(("2012-03-01", "S", "S1"))
+    world.listed("S1", "W")
+    for ticker in ("S", "S1"):
+        world.filing(ticker, "2009-12-31", "2010-02-15")
+    assert world.run(apply=True)["S"].status == APPLIED
+    # The next company at S takes a new symbol, and a row from the first one's time is stored again.
+    world.renames(("2019-06-03", "S", "T"))
+    world.listed("T", "X", "2015-01-02")
+    for ticker in ("S", "T"):
+        world.filing(ticker, "2015-12-31", "2016-02-15")
+    world.cap("S", "2010-01-04", 1.0)
+    world.cap("S", "2016-01-04", 2.0)
+    assert world.run(apply=True)["S"].status == APPLIED
+    assert world.daily("S", "S1", "T") == [("S", "2010-01-04", 1.0), ("T", "2016-01-04", 2.0)]
+
+
+@needs_local
+def test_a_symbol_given_up_twice_is_refused_when_either_company_could_own_a_row(world):
+    world.renames(("2012-03-01", "S", "S1"), ("2019-06-03", "S", "T"))
+    world.listed("S1", "W")
+    world.listed("T", "X", "2008-01-02")  # already a company while the first one held S
+    found = world.candidates()
+    assert found["S", "S1"].problem == OLD_SYMBOL_SHARED
+    assert (found["S", "T"].problem, found["S", "T"].since) == ("", date(2012, 6, 2)), "after the first one's late rows"
+
+
+@needs_local
+@pytest.mark.parametrize("day", ["1997-06-02", "2024-06-03"])
+def test_old_rows_no_known_company_explains_refuse_the_rename(world, day):
+    world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")  # from 1998, with the margin
+    for ticker in ("OLD", "NEW"):
+        world.filing(ticker, "2022-03-31", "2022-05-02")
+    world.cap("OLD", "2023-05-02")  # a day late: it stays, and refuses nothing
+    assert world.run()["OLD"].status == APPLIED
+    world.cap("OLD", day)
+    result = world.run(apply=True)["OLD"]
+    assert (result.status, result.check, result.unexplained) == (REFUSED, OLD_ROWS_UNEXPLAINED, 1)
+    assert [d for _, d, _ in world.daily("OLD", "NEW")] == sorted([day, "2023-05-02"])
+
+
+@needs_local
+def test_a_step_waits_when_the_companys_next_step_is_refused(world):
+    world.renames(("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"))
+    world.listed("C", "X")
+    for ticker in ("A", "B", "C"):
+        world.filing(ticker, "2014-09-30", "2014-11-03")
+    world.cap("B", "2024-06-03")  # nobody is known to have taken B
+    assert {k: r.check for k, r in world.run(apply=True).items()} == {"A": LATER_STEP_REFUSED, "B": OLD_ROWS_UNEXPLAINED}
+    assert world.rows("SELECT count() FROM sf1 FINAL") == [("3",)], "no row stops half way, under B"
+
+
+@needs_local
+def test_a_company_tickers_does_not_list_is_refused(world):
+    world.renames(("2023-05-01", "OLD", "NEW"))
+    for ticker in ("OLD", "NEW"):
+        world.filing(ticker, "2022-03-31", "2022-05-02")
+    assert world.run()["OLD"].check == COMPANY_NOT_LISTED
+
+
+@needs_local
+def test_a_period_of_zeros_is_not_agreement(world):
+    world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")
+    for ticker in ("OLD", "NEW"):
+        world.filing(ticker, "2022-03-31", "2022-05-02", 0.0, assets=0.0, netinc=0.0)
+    result = world.run()["OLD"]
+    assert (result.check, result.periods_shared) == (NO_SHARED_PERIOD, 0), "0 is how an unknown is stored"
+
+
+@needs_local
+def test_a_next_holders_row_equal_to_a_backup_is_kept(world):
+    world.renames(("2023-05-01", "OLD", "NEW"))
+    world.listed("NEW", "X")
+    for ticker in ("OLD", "NEW"):
+        world.filing(ticker, "2022-03-31", "2022-05-02")
+    assert world.run(apply=True)["OLD"].status == APPLIED
+    world.listed("OLD", "Y", "2014-01-02")
+    world.filing("OLD", "2022-03-31", "2022-05-02")
+    kept = world.results(apply=True)[0]
+    assert (kept.status, kept.check, kept.superseded) == (REFUSED, OLD_ROWS_HELD, {"sf1": 1})
+    assert world.rows("SELECT count() FROM sf1 FINAL WHERE ticker = 'OLD'") == [("1",)]
+
+
+@needs_local
+def test_a_stopped_first_hand_run_does_not_let_the_daily_load_apply(world, monkeypatch, tmp_path):
+    _renamed_company(world)
+    monkeypatch.setattr(load, "DataLoader", MagicMock())
+    monkeypatch.setattr(load, "fetch_for_fundamentals_renames", MagicMock())
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: world.client)
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    monkeypatch.setattr(fr, "daily_update_lock_path", lambda: tmp_path / "lock")
+    monkeypatch.setattr(fr, "hold_daily_update_lock", lambda path: MagicMock())
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, "_delete", MagicMock(side_effect=RuntimeError("stopped")))
+        with pytest.raises(RuntimeError, match="stopped"):
+            fr.main(["--apply"])
+    assert world.rows("SELECT DISTINCT source_table FROM fundamentals_rename_log") == [("sf1",)]
+    assert not world.backfilled()
+    assert fr.main(["--apply"]) == 0
+    assert world.backfilled()
+    assert world.rows("SELECT renames_checked, renames_applied FROM fundamentals_rename_runs") == [("1", "1")]
 
 
 @needs_local
@@ -512,15 +708,18 @@ def step(monkeypatch, tmp_path):
         def unlogged(self):
             return [Candidate(LATE)]
 
+        def first_daily(self):
+            return {"LAT2": LATE.date}
+
         def run(self):
             calls.append(("run", self.apply))
             if state.run_error:
                 raise state.run_error
             return [FundamentalsResult(LATE, APPLIED)]
 
-    def download(table, incremental, tickers):
+    def download(table, *, incremental, tickers):
         assert incremental is False, "the whole served window"
-        calls.append(("download", table, tuple(tickers)))
+        calls.append(("download", table, tuple(tickers or ())))
         return tmp_path / f"{table}.csv", int(table in state.served), None
 
     def load_csv(path, table):
@@ -529,10 +728,9 @@ def step(monkeypatch, tmp_path):
 
     monkeypatch.setattr(fr, "FundamentalsRenamer", Renamer)
     monkeypatch.setattr(load, "load_single_csv", load_csv)
-    client = MagicMock()
-    client.query.return_value = SimpleNamespace(result_rows=[("LAT2", LATE.date)])
-    loader = SimpleNamespace(client=client, data_dir=tmp_path, download_data=download)
+    loader = SimpleNamespace(client=MagicMock(), data_dir=tmp_path, download_data=download)
     state.run = lambda **kwargs: load.apply_fundamentals_renames(loader, today=TODAY, **kwargs)
+    state.fetch = lambda: load.fetch_for_fundamentals_renames(loader, today=TODAY)
     return state
 
 
@@ -574,3 +772,18 @@ def test_symbols_the_vendor_does_not_serve_are_named(step, caplog):
     with caplog.at_level("WARNING", logger="sigmarail.load"):
         step.run()
     assert "served no fundamentals for renamed symbol(s) LAT2" in caplog.text
+
+
+def test_a_hand_run_downloads_the_records_then_the_renamed_companies(step):
+    step.served = {"ACTIONS", "TICKERS", "SF1"}
+    step.fetch()
+    assert [c[1:] for c in step.calls if c[0] == "download"] == [
+        ("ACTIONS", ()), ("TICKERS", ()), *((t.name.upper(), ("LAT2",)) for t in COVERED_TABLES)]
+    assert [c[2] for c in step.calls if c[0] == "load"] == ["actions", "tickers", "sf1"]
+
+
+@pytest.mark.parametrize("missing", ["ACTIONS", "TICKERS"])
+def test_a_hand_run_stops_without_the_records(step, missing):
+    step.served = {"ACTIONS", "TICKERS"} - {missing}
+    with pytest.raises(RuntimeError, match=f"no {missing} rows"):
+        step.fetch()

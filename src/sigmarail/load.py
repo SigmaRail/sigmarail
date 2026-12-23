@@ -857,6 +857,53 @@ def fundamentals_symbols_to_fetch(
     return sorted(found)
 
 
+def _load_download(
+    loader: "DataLoader", table: str, *, tickers: Optional[Sequence[str]] = None, loading: Optional[List[str]] = None,
+) -> int:
+    """Download one source table and load the file. Returns its row count.
+
+    ``loading`` collects the tables whose load began, so a caller that fails knows rows may be written.
+    """
+    path, count, _ = loader.download_data(table.upper(), incremental=False, tickers=tickers)
+    if not count or path is None:
+        return 0
+    if loading is not None:
+        loading.append(table)
+    if not load_single_csv(str(path.relative_to(loader.data_dir)), table):
+        raise RuntimeError(f"loading {path.name} into {table} failed")
+    return count
+
+
+def fetch_renamed_fundamentals(
+    loader: "DataLoader", renamer: Any, today: date, loading: Optional[List[str]] = None,
+) -> None:
+    """Download and load the served fundamentals of renamed companies that are not stored yet."""
+    from sigmarail.fundamentals_renames import COVERED_TABLES
+
+    to_fetch = fundamentals_symbols_to_fetch(renamer.unlogged(), renamer.first_daily(), today)
+    if not to_fetch:
+        return
+    logger.info("Fetching the served fundamentals of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
+    if not sum(_load_download(loader, table.name, tickers=to_fetch, loading=loading) for table in COVERED_TABLES):
+        logger.warning("The vendor served no fundamentals for renamed symbol(s) %s; their renames are "
+                       "checked against stored rows only", ", ".join(to_fetch))
+
+
+def fetch_for_fundamentals_renames(loader: "DataLoader", today: Optional[date] = None) -> None:
+    """The downloads a hand run of ``sigmarail-fundamentals-renames --apply`` starts with (ADR 0132, rule 2).
+
+    ACTIONS and TICKERS say whose the stored rows are, so both must arrive. The
+    daily load has downloaded them by the time it reaches its rename step.
+    """
+    from sigmarail.fundamentals_renames import FundamentalsRenamer
+
+    for table in ("actions", "tickers"):
+        if not _load_download(loader, table):
+            raise RuntimeError(f"The vendor served no {table.upper()} rows, so no rename was applied")
+    today = today or date.today()
+    fetch_renamed_fundamentals(loader, FundamentalsRenamer(loader.client, today=today), today)
+
+
 def apply_fundamentals_renames(
     loader: "DataLoader",
     *,
@@ -866,47 +913,25 @@ def apply_fundamentals_renames(
     """Fetch renamed companies' served fundamentals, then check or apply the unlogged renames (ADR 0132).
 
     With ``apply`` rows move only once ``sigmarail-fundamentals-renames --apply``
-    has been run by hand: until then the step only reads and reports, so the
-    first move of the stored history is never made by a nightly load. A failure
-    raises RenameStepError, saying whether rows had started loading or moving.
+    has completed by hand: until then the step fetches and reports but moves
+    nothing, so the first move of the stored history is never made by a nightly
+    load. A failure raises RenameStepError, saying whether the step may have
+    written rows.
     """
-    from sigmarail.fundamentals_renames import COVERED_TABLES, FundamentalsRenamer, report
+    from sigmarail.fundamentals_renames import FundamentalsRenamer, report
 
-    inserted = False
+    writing: List[str] = []
     try:
         today = today or date.today()
         waiting = apply and not FundamentalsRenamer(loader.client).backfilled()
         apply = apply and not waiting
         renamer = FundamentalsRenamer(loader.client, apply=apply, today=today)
-        candidates = renamer.unlogged()
-        symbols = sorted({c.symbols[-1] for c in candidates})
-        first_daily = {
-            str(ticker): _as_date(day) for ticker, day in loader.client.query(
-                "SELECT ticker, min(date) FROM daily WHERE ticker IN {t:Array(String)} GROUP BY ticker",
-                parameters={"t": symbols},
-            ).result_rows
-        } if symbols else {}
-        to_fetch = fundamentals_symbols_to_fetch(candidates, first_daily, today)
-        if to_fetch:
-            logger.info("Fetching the served fundamentals of %d renamed symbol(s): %s",
-                        len(to_fetch), ", ".join(to_fetch))
-            fetched = 0
-            for table in COVERED_TABLES:
-                path, count, _ = loader.download_data(table.name.upper(), incremental=False, tickers=to_fetch)
-                if not count or path is None:
-                    continue
-                fetched += count
-                inserted = True
-                if not load_single_csv(str(path.relative_to(loader.data_dir)), table.name):
-                    raise RuntimeError(f"loading {path.name} into {table.name} failed")
-            if not fetched:
-                logger.warning("The vendor served no fundamentals for renamed symbol(s) %s; their renames are "
-                               "checked against stored rows only", ", ".join(to_fetch))
+        fetch_renamed_fundamentals(loader, renamer, today, writing)
         if apply:
-            inserted = True  # the renamer writes from here on
+            writing.append("renames")  # the renamer writes from here on
         results = renamer.run()
     except Exception as e:
-        raise RenameStepError(_redact_sensitive_text(e), inserted=inserted) from e
+        raise RenameStepError(_redact_sensitive_text(e), inserted=bool(writing)) from e
     if waiting:
         print("Stored fundamentals were not moved: the first move is made by hand with "
               "sigmarail-fundamentals-renames --apply.", flush=True)

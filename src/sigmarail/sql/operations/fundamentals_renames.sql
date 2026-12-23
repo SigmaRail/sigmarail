@@ -1,6 +1,6 @@
 -- One row per rename and table applied to stored fundamentals (ADR 0132, rule 4).
--- Created by `sigmarail-fundamentals-renames --apply`; the daily load applies renames only
--- once it exists. An audit table, not part of the data contract: no transform reads it.
+-- Created by `sigmarail-fundamentals-renames --apply`. An audit table, not part of the data
+-- contract: no transform reads it.
 -- Each covered table also has an append-only backup, <table>_rename_backup, made from the
 -- table's own columns.
 CREATE TABLE IF NOT EXISTS fundamentals_rename_log
@@ -17,3 +17,14 @@ CREATE TABLE IF NOT EXISTS fundamentals_rename_log
 )
 ENGINE = MergeTree
 ORDER BY (source_table, rename_date, old_ticker, new_ticker);
+
+-- One row per completed `sigmarail-fundamentals-renames --apply` over every rename. The daily
+-- load applies renames only once this has a row, so a hand run that stopped leaves it reporting.
+CREATE TABLE IF NOT EXISTS fundamentals_rename_runs
+(
+    `renames_checked` UInt32 COMMENT 'Renames the run checked',
+    `renames_applied` UInt32 COMMENT 'Renames the run applied',
+    `finished_at` DateTime('America/New_York') DEFAULT now()
+)
+ENGINE = MergeTree
+ORDER BY finished_at;
