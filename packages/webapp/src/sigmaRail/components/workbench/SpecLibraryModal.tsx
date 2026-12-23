@@ -221,7 +221,7 @@ export function SpecLibraryModal({
         className="flex h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)] w-[calc(100vw-1rem)] max-w-6xl min-h-0 flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[92dvh] sm:max-h-[92dvh]"
       >
         {/* Modal Header */}
-        <DialogHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-line bg-surface-raised px-4 py-3 pr-12 sm:px-6 sm:py-4">
+        <DialogHeader className="flex shrink-0 flex-row items-start justify-between gap-3 border-b border-line bg-surface-raised px-4 py-3 pr-12 sm:pl-6 sm:py-4">
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 border border-accent/30 text-accent font-bold">
               📚
@@ -243,17 +243,6 @@ export function SpecLibraryModal({
                 {subtitle}
               </DialogDescription>
             </div>
-          </div>
-
-          <div className="hidden items-center gap-2 sm:flex">
-            <Button
-              type="button"
-              onClick={onClose}
-              variant="outline"
-              className="rounded-lg border border-line bg-surface-sunk px-3 py-1.5 text-xs font-semibold text-ink hover:bg-surface-raised hover:border-accent/40 transition-colors"
-            >
-              Close (Esc)
-            </Button>
           </div>
         </DialogHeader>
 
@@ -518,7 +507,7 @@ export function SpecLibraryModal({
       {inspectingJsonSpec ? (
         <Dialog open onOpenChange={(open) => !open && setInspectingJsonSpec(null)}>
           <DialogContent size="lg" className="flex max-h-[88dvh] flex-col overflow-hidden p-0">
-            <DialogHeader className="border-b px-4 py-3 sm:px-5">
+            <DialogHeader className="border-b px-4 py-3 pr-12 sm:pl-5">
               <DialogTitle className="text-sm [overflow-wrap:anywhere]">
                 {inspectingJsonSpec.title}
               </DialogTitle>
