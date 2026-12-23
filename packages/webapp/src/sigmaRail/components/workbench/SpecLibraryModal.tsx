@@ -552,7 +552,7 @@ export function SpecLibraryModal({
                   onClose();
                 }}
                 variant="default"
-                className="rounded-lg bg-accent text-accent-foreground px-4 py-1.5 text-xs font-semibold hover:opacity-90"
+                className="shrink-0 rounded-lg bg-accent text-accent-foreground px-4 py-1.5 text-xs font-semibold hover:opacity-90"
               >
                 Open this strategy
               </Button>

@@ -207,6 +207,13 @@ describe("SpecLibraryModal cards (issue #471)", () => {
     // The one id badge (#1004): the full id in its hover and on copy.
     expect(within(dialog).getByTestId("id-badge-strategy")).toHaveAttribute("title", `Strategy id: ${LONG_V3.ir_id}`);
     expect(within(dialog).queryByRole("button", { name: /SQL/ })).toBeNull();
+    // The saved document beside its copy button is one cut-off line, and the badge shrinks to the
+    // dialog's width instead of running past its side (#1402).
+    const shown = within(dialog).getByText(JSON.stringify(EXAMPLE));
+    expect(shown).toHaveClass("min-w-0", "truncate");
+    expect(shown.parentElement).toHaveClass("min-w-0", "max-w-full");
+    expect(within(dialog).getByRole("button", { name: "Copy ID to clipboard" })).toHaveClass("shrink-0");
+    expect(within(dialog).getByRole("button", { name: "Open this strategy" })).toHaveClass("shrink-0");
   });
 
   it("describes a legacy card in plain words and offers no runtime-class filter", async () => {
