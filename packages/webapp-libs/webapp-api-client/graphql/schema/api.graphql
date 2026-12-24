@@ -230,6 +230,8 @@ type Query {
   currentUserPermissions(tenantId: ID!): [String]
   "Get all organization roles for the current user in a tenant"
   currentUserOrganizationRoles(tenantId: ID!): [OrganizationRoleType]
+  "Every app that has used SigmaRail as the current person, last used first."
+  myConnectedApps: [ConnectedAppType!]!
   allSubscriptionPlans(before: String, after: String, first: Int, last: Int): StripePriceConnection
   activeSubscription(tenantId: ID): SubscriptionScheduleType
   allPaymentMethods(tenantId: ID, before: String, after: String, first: Int, last: Int): PaymentMethodConnection
@@ -1018,6 +1020,24 @@ type OrganizationRoleEdge {
   node: OrganizationRoleType
   "A cursor for use in pagination"
   cursor: String!
+}
+"An app that uses SigmaRail as the current person, and what it may do."
+type ConnectedAppType {
+  id: ID!
+  "What the app calls itself."
+  name: String!
+  connected: Boolean!
+  firstConnectedAt: DateTime!
+  lastUsedAt: DateTime!
+  permissions: [AppPermissionType!]!
+}
+type AppPermissionType {
+  code: String!
+  "read or write."
+  kind: String!
+  title: String!
+  description: String!
+  allowed: Boolean!
 }
 type StripePriceConnection {
   "Pagination data for this connection."
@@ -1823,6 +1843,11 @@ type ApiMutation {
   """
   sendAiMessage(conversationId: String!, history: [JSONString], message: String!, tenantId: String!): SendAiMessageMutation
   generateSaasIdeas(input: GenerateSaasIdeasMutationInput!): GenerateSaasIdeasMutationPayload
+  "Change what one app may do, disconnect it, or allow it again."
+  updateConnectedApp(connected: Boolean, id: ID!, 
+    "Every permission the app keeps, by code."
+    permissions: [String!]
+  ): UpdateConnectedAppMutation
   changeActiveSubscription(input: ChangeActiveSubscriptionMutationInput!): ChangeActiveSubscriptionMutationPayload
   cancelActiveSubscription(input: CancelActiveSubscriptionMutationInput!): CancelActiveSubscriptionMutationPayload
   updateDefaultPaymentMethod(input: UpdateDefaultPaymentMethodMutationInput!): UpdateDefaultPaymentMethodMutationPayload
@@ -2235,6 +2260,10 @@ type SendAiMessageMutation {
 type GenerateSaasIdeasMutationPayload {
   response: String
   clientMutationId: String
+}
+"Change what one app may do, disconnect it, or allow it again."
+type UpdateConnectedAppMutation {
+  connectedApp: ConnectedAppType
 }
 type ChangeActiveSubscriptionMutationPayload {
   subscriptionSchedule: SubscriptionScheduleType

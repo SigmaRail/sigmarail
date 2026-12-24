@@ -592,6 +592,8 @@ GRAPHENE = {
         "common.graphql.security.SanitizeErrorsMiddleware",
         "common.middleware.SentryMiddleware",
         "apps.multitenancy.middleware.TenantUserRoleMiddleware",
+        # SECURITY: a connected app gets only the fields its person allowed (ADR 0146)
+        "apps.integrations.ai_assistant.app_access.ConnectedAppMiddleware",
     ],
 }
 

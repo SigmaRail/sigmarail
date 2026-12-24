@@ -1,0 +1,373 @@
+"""What a connected app may do with a person's account (ADR 0146)."""
+
+import json
+from datetime import timedelta
+from unittest.mock import MagicMock, patch
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+from graphql import get_named_type, is_abstract_type, is_object_type
+from graphql_relay import to_global_id
+from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
+
+from apps.integrations.ai_assistant import app_access
+from apps.integrations.ai_assistant.models import ConnectedApp
+from apps.multitenancy.models import ActionLog
+from config.schema import schema
+
+GRAPHQL = "/api/graphql/"
+EVERY_CODE = [permission.code for permission in app_access.PERMISSIONS]
+
+
+@pytest.mark.django_db
+class TestEveryFieldIsPlaced:
+    """A field added to the schema must be put in a permission or closed before it ships."""
+
+    @pytest.mark.parametrize(
+        ("root", "open_fields", "closed_fields"),
+        [
+            ("query_type", app_access.QUERY_FIELDS, app_access.CLOSED_QUERY_FIELDS),
+            ("mutation_type", app_access.MUTATION_FIELDS, app_access.CLOSED_MUTATION_FIELDS),
+        ],
+    )
+    def test_root_fields(self, root, open_fields, closed_fields):
+        in_schema = set(getattr(schema.graphql_schema, root).fields)
+        assert in_schema - set(open_fields) - closed_fields == set(), "Place these in app_access.py"
+        assert (set(open_fields) | closed_fields) - in_schema == set(), "These are no longer in the schema"
+        assert set(open_fields) & closed_fields == set()
+
+    def test_every_account_field_an_app_can_reach_exists(self):
+        types = schema.graphql_schema.type_map
+        for name, fields in app_access.TYPE_FIELDS.items():
+            assert set(fields) - set(types[name].fields) == set(), name
+
+    def test_every_type_an_open_field_leads_to_is_placed(self):
+        graph = schema.graphql_schema
+        todo = [(graph.query_type, field) for field in app_access.QUERY_FIELDS]
+        todo += [(graph.mutation_type, field) for field in app_access.MUTATION_FIELDS]
+        seen = set()
+        while todo:
+            parent, field = todo.pop()
+            found = get_named_type(parent.fields[field].type)
+            for found in graph.get_possible_types(found) if is_abstract_type(found) else [found]:
+                if not is_object_type(found) or found.name in seen:
+                    continue
+                seen.add(found.name)
+                if found.name.startswith(app_access.OPEN_TYPE_PREFIXES):
+                    todo += [(found, name) for name in found.fields]
+                    continue
+                assert found.name in app_access.TYPE_FIELDS, f"{parent.name}.{field} leads to {found.name}"
+                todo += [(found, name) for name in app_access.TYPE_FIELDS[found.name]]
+
+    def test_every_open_write_is_logged(self):
+        assert set(app_access.WRITE_LOG) == set(app_access.MUTATION_FIELDS)
+
+    def test_every_field_uses_a_known_permission(self):
+        placed = [app_access.QUERY_FIELDS, app_access.MUTATION_FIELDS, *app_access.TYPE_FIELDS.values()]
+        assert {code for fields in placed for code in fields.values()} <= {*EVERY_CODE, app_access.BASIC}
+
+
+@pytest.fixture
+def person(user_factory, tenant_factory, tenant_membership_factory):
+    user = user_factory()
+    user.tenant_memberships.all().delete()  # a new user starts with a tenant of their own
+    tenant = tenant_factory()
+    tenant_membership_factory(user=user, tenant=tenant, is_accepted=True)
+    user.tenant_gid = to_global_id("TenantType", tenant.pk)
+    user.first_tenant = tenant
+    return user
+
+
+@pytest.fixture
+def app(person):
+    return ConnectedApp.objects.create(user=person, client_id="app-1", name="Claude")
+
+
+def send(user, app, query, variables=None):
+    """One GraphQL request as this app, or as the person's own session when app is None."""
+    token = AccessToken.for_user(user)
+    if app is not None:
+        token[app_access.APP_CLAIM] = getattr(app, "pk", app)
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+    return client.post(GRAPHQL, {"query": query, "variables": variables or {}}, format="json").json()
+
+
+def messages(body):
+    return [error["message"] for error in body.get("errors", [])]
+
+
+SAVE = """mutation($t: ID!) {
+  sigmarailSaveStrategy(tenantId: $t, irId: "s1", title: "Leaders", pipelineDocument: {}, expectedHash: "")
+}"""
+
+
+@pytest.fixture
+def writes(monkeypatch):
+    """Stand in for the write resolvers; what is tested is whether a request reaches them."""
+    reached = []
+
+    def stand_in(name, result):
+        def resolve(root, info, **args):
+            reached.append(name)
+            return result
+
+        field = schema.graphql_schema.mutation_type.fields[name]
+        monkeypatch.setattr(field, "resolve", resolve)
+
+    stand_in("sigmarailSaveStrategy", {"ok": True, "irId": "s1", "created": True, "written": True})
+    stand_in("sigmarailRequestDeployment", {"ok": True, "deployment": {"deployment_id": "d1"}})
+    stand_in("sigmarailSubmitBacktest", {"ok": False, "code": "X", "message": "Refused."})
+    stand_in("sigmarailOverrideValidatorRejection", {"ok": True})
+    return reached
+
+
+@pytest.mark.django_db
+class TestWhatAnAppMayDo:
+    def test_a_new_app_starts_with_everything_but_organization_settings(self, app):
+        assert set(EVERY_CODE) - set(app.permissions) == {"organization.read"}
+
+    def test_basic_details_need_no_permission(self, person, app):
+        ConnectedApp.objects.update(permissions=[])
+        body = send(person, app, "{ __typename currentUser { __typename email tenants { name } } }")
+        assert body.get("errors") is None
+        assert body["data"]["currentUser"]["email"] == person.email
+
+    def test_a_switched_off_permission_is_refused_on_the_next_request(self, person, app, writes):
+        assert messages(send(person, app, SAVE, {"t": person.tenant_gid})) == []
+        ConnectedApp.objects.update(permissions=["market.read"])
+        assert messages(send(person, app, SAVE, {"t": person.tenant_gid})) == [
+            "Claude isn't allowed to do this: Save strategies and screens is off. "
+            "You can turn it on in SigmaRail, in your profile under Connected apps."
+        ]
+        assert writes == ["sigmarailSaveStrategy"]
+
+    def test_an_alias_or_a_fragment_does_not_hide_a_field(self, person, app, writes):
+        ConnectedApp.objects.update(permissions=["market.read"])
+        hidden = """mutation($t: ID!) { currentUser: sigmarailSaveStrategy(
+            tenantId: $t, irId: "s1", title: "L", pipelineDocument: {}, expectedHash: "") ...More }
+            fragment More on ApiMutation { __typename }"""
+        hidden = hidden.replace("ApiMutation", schema.graphql_schema.mutation_type.name)
+        assert "Save strategies and screens is off" in messages(send(person, app, hidden, {"t": person.tenant_gid}))[0]
+        assert writes == []
+
+    def test_each_field_of_one_request_is_checked(self, person, app):
+        body = send(person, app, "{ currentUser { email } mySessions { edges { node { id } } } }")
+        assert body["data"]["currentUser"]["email"] == person.email
+        assert messages(body) == [app_access.CLOSED_MESSAGE]
+
+    def test_a_basic_field_does_not_lead_to_the_members(self, person, app):
+        query = "{ allTenants { edges { node { name userMemberships { userEmail } } } } }"
+        assert "See organization settings is off" in messages(send(person, app, query))[0]
+
+    def test_an_invitation_token_is_never_given_to_an_app(self, person, app):
+        ConnectedApp.objects.update(permissions=EVERY_CODE)
+        query = "{ allTenants { edges { node { membership { invitationToken } } } } }"
+        assert messages(send(person, app, query)) == [app_access.CLOSED_MESSAGE]
+
+    @pytest.mark.parametrize(("action", "allowed"), [("stop", True), ("start", False), ("stop_and_liquidate", False)])
+    def test_an_app_can_only_stop_paper_trading(self, person, app, writes, action, allowed):
+        ConnectedApp.objects.update(permissions=EVERY_CODE)
+        query = """mutation($t: ID!, $a: String!) {
+            sigmarailRequestDeployment(tenantId: $t, action: $a, deploymentId: "d1") }"""
+        body = send(person, app, query, {"t": person.tenant_gid, "a": action})
+        assert messages(body) == ([] if allowed else [app_access.CLOSED_MESSAGE])
+        assert bool(writes) is allowed
+
+    def test_no_permission_lets_an_app_override_the_validator(self, person, app, writes):
+        ConnectedApp.objects.update(permissions=EVERY_CODE)
+        query = 'mutation($t: ID!) { sigmarailOverrideValidatorRejection(tenantId: $t, rejectionId: "r", reason: "x") }'
+        assert messages(send(person, app, query, {"t": person.tenant_gid})) == [app_access.CLOSED_MESSAGE]
+        assert writes == []
+
+    def test_an_app_cannot_read_or_change_what_apps_may_do(self, person, app):
+        ConnectedApp.objects.update(permissions=EVERY_CODE)
+        change = "mutation($i: ID!) { updateConnectedApp(id: $i, permissions: []) { connectedApp { id } } }"
+        assert messages(send(person, app, "{ myConnectedApps { id } }")) == [app_access.CLOSED_MESSAGE]
+        assert messages(send(person, app, change, {"i": app.pk})) == [app_access.CLOSED_MESSAGE]
+        app.refresh_from_db()
+        assert app.permissions == EVERY_CODE
+
+    def test_a_disconnected_app_gets_nothing(self, person, app):
+        ConnectedApp.objects.update(disconnected_at=timezone.now())
+        assert messages(send(person, app, "{ currentUser { email } }")) == [
+            "Claude is disconnected. You can allow it again in SigmaRail, in your profile under Connected apps."
+        ]
+
+    def test_an_app_no_row_matches_gets_nothing(self, person, app, user_factory):
+        other = user_factory()
+        for user, claim in ((person, 10**9), (other, app.pk)):
+            body = send(user, claim, "{ currentUser { email } }")
+            assert not (body.get("data") or {}).get("currentUser")
+            assert "is disconnected" in messages(body)[0]
+
+    def test_the_person_is_not_limited_in_their_own_session(self, person, app, writes):
+        ConnectedApp.objects.update(permissions=[], disconnected_at=timezone.now())
+        assert messages(send(person, None, SAVE, {"t": person.tenant_gid})) == []
+        assert not ActionLog.objects.filter(actor_type="AI_AGENT").exists()
+
+    def test_an_app_never_gets_more_than_the_person(self, person, app, tenant_factory):
+        ConnectedApp.objects.update(permissions=EVERY_CODE)
+        other = to_global_id("TenantType", tenant_factory().pk)
+        query = "query($t: ID!) { sigmarailStrategySavedSpecs(tenantId: $t) }"
+        assert messages(send(person, app, query, {"t": other}))
+
+
+@pytest.mark.django_db
+class TestActivityLog:
+    def test_a_change_names_the_app_that_made_it(self, person, app, writes):
+        send(person, app, SAVE, {"t": person.tenant_gid})
+        entry = ActionLog.objects.get(actor_type="AI_AGENT")
+        assert (entry.tenant_id, entry.actor_user_id) == (person.first_tenant.pk, person.pk)
+        assert (entry.action_type, entry.entity_type, entry.entity_id) == ("CREATE", "strategy", "s1")
+        assert (entry.entity_name, entry.metadata["app"]) == ("Leaders", "Claude")
+
+    def test_a_refused_write_is_not_logged_as_a_change(self, person, app, writes):
+        query = """mutation($t: ID!) { sigmarailSubmitBacktest(
+            tenantId: $t, irId: "s1", startDate: "2024-01-02", endDate: "2024-02-01", idempotencyKey: "k",
+            costAssumptions: {}) }"""
+        send(person, app, query, {"t": person.tenant_gid})
+        assert writes == ["sigmarailSubmitBacktest"]
+        assert not ActionLog.objects.filter(actor_type="AI_AGENT").exists()
+
+
+@pytest.mark.django_db
+class TestAccountSettings:
+    LIST = """{ myConnectedApps { id name connected firstConnectedAt lastUsedAt
+        permissions { code kind title description allowed } } }"""
+    CHANGE = """mutation($i: ID!, $p: [String!], $c: Boolean) {
+        updateConnectedApp(id: $i, permissions: $p, connected: $c) {
+            connectedApp { connected permissions { code allowed } } } }"""
+
+    def test_lists_only_the_persons_own_apps(self, person, app, user_factory):
+        ConnectedApp.objects.create(user=user_factory(), client_id="app-1", name="Other")
+        apps = send(person, None, self.LIST)["data"]["myConnectedApps"]
+        assert [found["name"] for found in apps] == ["Claude"]
+        assert [permission["code"] for permission in apps[0]["permissions"]] == EVERY_CODE
+
+    def test_changes_one_app_and_leaves_the_others(self, person, app):
+        other = ConnectedApp.objects.create(user=person, client_id="app-2", name="ChatGPT")
+        body = send(person, None, self.CHANGE, {"i": app.pk, "p": ["market.read"]})
+        changed = body["data"]["updateConnectedApp"]["connectedApp"]
+        assert [permission["code"] for permission in changed["permissions"] if permission["allowed"]] == ["market.read"]
+        before = other.permissions
+        other.refresh_from_db()
+        assert other.permissions == before
+
+    def test_disconnects_and_allows_again_with_the_same_permissions(self, person, app):
+        ConnectedApp.objects.update(permissions=["market.read"])
+        for connected in (False, True):
+            body = send(person, None, self.CHANGE, {"i": app.pk, "c": connected})
+            assert body["data"]["updateConnectedApp"]["connectedApp"]["connected"] is connected
+        app.refresh_from_db()
+        assert app.permissions == ["market.read"]
+
+    def test_refuses_an_unknown_permission_and_another_persons_app(self, person, app, user_factory):
+        assert send(person, None, self.CHANGE, {"i": app.pk, "p": ["everything"]})["errors"]
+        assert send(user_factory(), None, self.CHANGE, {"i": app.pk, "p": []})["errors"]
+        app.refresh_from_db()
+        assert "market.read" in app.permissions
+
+
+@pytest.mark.django_db
+class TestTheAppIsRecognised:
+    @pytest.fixture
+    def call(self, person):
+        """Send one MCP request as an app; returns what reached Apollo."""
+
+        def post(method, params=None, client_id="app-1"):
+            client = APIClient()
+            client.force_authenticate(user=person, token={"gateway": True, "client_id": client_id})
+            answer = MagicMock(status_code=200, headers={"content-type": "application/json"})
+            answer.json.return_value = {"jsonrpc": "2.0", "id": 1, "result": {}}
+            answer.text = json.dumps(answer.json.return_value)
+            with patch("apps.integrations.ai_assistant.views.httpx.Client") as http:
+                http.return_value.__enter__.return_value.post.return_value = answer
+                response = client.post(
+                    reverse("ai_assistant_chatgpt_mcp_proxy"),
+                    {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+                    format="json",
+                )
+                sent = http.return_value.__enter__.return_value.post.call_args_list
+            return response, (sent[0].kwargs if sent else None)
+
+        return post
+
+    def test_the_forwarded_token_names_the_app(self, person, call):
+        call("initialize", {"clientInfo": {"name": "claude-ai", "title": "Claude"}})
+        _, sent = call("tools/list")
+        app = ConnectedApp.objects.get(user=person)
+        assert (app.client_id, app.name) == ("app-1", "Claude")
+        token = AccessToken(sent["headers"]["Authorization"].removeprefix("Bearer "))
+        assert token[app_access.APP_CLAIM] == app.pk
+
+    def test_each_client_is_its_own_app(self, person, call):
+        call("tools/list", client_id="app-1")
+        call("tools/list", client_id="app-2")
+        assert ConnectedApp.objects.filter(user=person).count() == 2
+
+    def test_an_unnamed_client_is_shown_as_unidentified(self, person, call):
+        call("initialize", {"clientInfo": {"name": "Something"}}, client_id="")
+        assert ConnectedApp.objects.get(user=person).label == "Unidentified app"
+
+    def test_a_disconnected_app_is_refused_before_apollo(self, person, call):
+        call("tools/list")
+        ConnectedApp.objects.update(disconnected_at=timezone.now(), name="Claude")
+        response, sent = call("tools/call", {"name": "introspect", "arguments": {}})
+        assert sent is None
+        assert "Claude is disconnected" in json.dumps(response.json())
+
+    def test_last_used_is_written_at_most_once_a_minute(self, person):
+        app = ConnectedApp.seen(person, "app-1")
+        first = app.last_used_at
+        assert ConnectedApp.seen(person, "app-1").last_used_at == first
+        ConnectedApp.objects.update(last_used_at=first - timedelta(minutes=2))
+        assert ConnectedApp.seen(person, "app-1").last_used_at >= first
+
+    @pytest.mark.parametrize("variables", [None, "", "{}", {"limit": 5}, '{"limit": 5}'])
+    def test_an_apps_own_request_gets_the_only_tenant(self, person, call, variables):
+        arguments = {"query": "query($tenantId: ID!) { x }"}
+        if variables is not None:
+            arguments["variables"] = variables
+        _, sent = call("tools/call", {"name": "execute", "arguments": arguments})
+        got = sent["json"]["params"]["arguments"]["variables"]
+        assert got["tenantId"] == person.tenant_gid
+        assert got.get("limit") == (5 if variables and "limit" in variables else None)
+
+    def test_an_apps_own_request_may_name_its_tenant_or_none(
+        self, person, call, tenant_factory, tenant_membership_factory
+    ):
+        second = tenant_factory()
+        tenant_membership_factory(user=person, tenant=second, is_accepted=True)
+        second_gid = to_global_id("TenantType", second.pk)
+        for arguments in (
+            {"query": "x", "variables": {"tenantId": second_gid}},
+            {"query": "x", "tenantContext": second_gid},
+        ):
+            _, sent = call("tools/call", {"name": "execute", "arguments": arguments})
+            assert sent["json"]["params"]["arguments"]["variables"]["tenantId"] == second_gid
+        _, sent = call("tools/call", {"name": "execute", "arguments": {"query": "{ currentUser { id } }"}})
+        assert sent["json"]["params"]["arguments"] == {"query": "{ currentUser { id } }"}
+
+
+@pytest.mark.django_db
+def test_studios_assistant_does_not_get_the_general_tool():
+    """It acts with the person's own session, which no app permission limits."""
+    from apps.integrations.ai_assistant.views import MCPClient
+
+    client = MCPClient.__new__(MCPClient)
+    client.user, client.tenant = None, None
+    assert client.check_tool_access("ListSigmaRailStrategies") == (True, None)
+    allowed, reason = client.check_tool_access("execute")
+    assert not allowed and "named tools" in reason
+    assert client.call_tool("execute", {"query": "{ currentUser { id } }"})["permission_denied"] is True
+
+
+@pytest.mark.django_db
+def test_a_signed_out_request_sees_no_apps():
+    from rest_framework.test import APIClient
+
+    body = APIClient().post("/api/graphql/", {"query": "{ myConnectedApps { id } }"}, format="json").json()
+    assert body.get("errors") and not (body.get("data") or {}).get("myConnectedApps")

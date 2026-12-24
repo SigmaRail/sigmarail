@@ -29,7 +29,9 @@ from rest_framework.throttling import UserRateThrottle
 from openai import OpenAI
 
 from apps.multitenancy.models import Tenant, TenantMembership, user_has_permission, get_user_permissions_for_tenant
+from .app_access import APP_CLAIM, disconnected_message
 from .authentication import TailscaleMCPGatewayAuthentication
+from .models import ConnectedApp
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +101,10 @@ def get_required_permission(tool_name: str) -> str | None:
     """
     normalized = normalize_tool_name(tool_name)
     return TOOL_PERMISSIONS.get(normalized)
+
+
+# Apollo's tool for a request the app writes itself, as {query, variables}.
+OWN_REQUEST_TOOL = "execute"
 
 
 def check_tool_permission(user, tenant, tool_name: str) -> tuple[bool, str | None]:
@@ -425,6 +431,11 @@ class MCPClient:
         Returns:
             (can_access, error_message)
         """
+        # Studio's assistant acts with the person's whole session, which no app permission limits,
+        # so it keeps to the named tools (ADR 0146).
+        if tool_name == OWN_REQUEST_TOOL:
+            return False, "The assistant in SigmaRail Studio can only use its named tools. Use one of them instead."
+
         if not self.user or not self.tenant:
             # No user/tenant context - allow (will be validated by GraphQL layer)
             return True, None
@@ -867,17 +878,9 @@ class MCPProxyView(APIView):
                 "X-AI-Agent-Request": "true",
             }
 
-            # The gateway assertion is not forwarded to other services. Mint
-            # a short-lived AppTension JWT for the already-authenticated user.
-            # Apollo and GraphQL continue to validate normal AppTension tokens.
-            if isinstance(request.auth, dict) and request.auth.get("gateway") is True:
-                from rest_framework_simplejwt.tokens import AccessToken
-
-                headers["Authorization"] = f"Bearer {AccessToken.for_user(request.user)}"
-
             # Forward Authorization header if present
             auth_header = request.headers.get("Authorization")
-            if auth_header and "Authorization" not in headers:
+            if auth_header:
                 headers["Authorization"] = auth_header
 
             for protocol_header in ("Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-ID"):
@@ -973,6 +976,34 @@ class ChatGPTMCPProxyView(MCPProxyView):
             },
         }, status=status.HTTP_200_OK)
 
+    @staticmethod
+    def _client_name(mcp_request) -> str:
+        """What the app calls itself, at ``initialize`` or in a sessionless request's metadata."""
+        params = mcp_request.get("params")
+        if not isinstance(params, dict):
+            return ""
+        meta = params.get("_meta")
+        info = params.get("clientInfo") or (
+            meta.get("io.modelcontextprotocol/clientInfo") if isinstance(meta, dict) else None
+        )
+        if not isinstance(info, dict):
+            return ""
+        name = info.get("title") or info.get("name")
+        return " ".join(name.split())[:100] if isinstance(name, str) else ""
+
+    @staticmethod
+    def _app_token(user, app):
+        """A short-lived token for this person that names the app using it (ADR 0146 rule 2).
+
+        The gateway assertion is not forwarded to other services. Apollo passes this token on, and
+        GraphQL checks each field against the app it names.
+        """
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        token = AccessToken.for_user(user)
+        token[APP_CLAIM] = app.pk
+        return token
+
     def _memberships(self, user):
         return list(
             TenantMembership.objects.filter(user=user, is_accepted=True)
@@ -1009,6 +1040,8 @@ class ChatGPTMCPProxyView(MCPProxyView):
         for key in self.TENANT_ARGUMENT_KEYS:
             if key in arguments:
                 return arguments[key]
+        if self._tool_name(mcp_request) == OWN_REQUEST_TOOL:
+            return self._own_variables(arguments).get("tenantId")
         nested_input = arguments.get("input")
         if isinstance(nested_input, dict):
             for key in self.TENANT_ARGUMENT_KEYS:
@@ -1033,6 +1066,10 @@ class ChatGPTMCPProxyView(MCPProxyView):
             return membership, None
         if len(memberships) == 1:
             return memberships[0], None
+        if tool_name == OWN_REQUEST_TOOL:
+            # An app's own request may need no tenant, or name it inside the request.
+            # GraphQL checks membership either way.
+            return None, None
         if not memberships:
             message = "This user has no accepted tenant memberships, so tenant-scoped tools are unavailable."
         else:
@@ -1041,6 +1078,30 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 "the chosen tenant ID as tenantContext."
             )
         return None, self._tenant_error(request.data.get("id"), message)
+
+    @staticmethod
+    def _own_variables(arguments) -> dict:
+        """The variables of an app's own request, which arrive as an object or as JSON text."""
+        variables = arguments.get("variables")
+        if isinstance(variables, str):
+            try:
+                variables = json.loads(variables)
+            except ValueError:
+                return {}
+        return variables if isinstance(variables, dict) else {}
+
+    def inject_tenant_id(self, data: dict, tenant_id: str) -> dict:
+        """As for a named tool, except that an app's own request takes it as a variable."""
+        if self._tool_name(data) != OWN_REQUEST_TOOL:
+            return super().inject_tenant_id(data, tenant_id)
+        arguments = data["params"].get("arguments")
+        if isinstance(arguments, dict):
+            variables = arguments.get("variables")
+            own = self._own_variables(arguments)
+            # Text that is not a JSON object is left as sent, so the app is told about its own mistake.
+            if own or not variables or isinstance(variables, dict) or str(variables).strip() in ("{}", "null"):
+                arguments["variables"] = {**own, "tenantId": tenant_id}
+        return data
 
     def _strip_tenant_context(self, mcp_request):
         if not isinstance(mcp_request, dict):
@@ -1140,6 +1201,13 @@ class ChatGPTMCPProxyView(MCPProxyView):
         if method == "notifications/initialized":
             return HttpResponse(status=202)
 
+        app = ConnectedApp.seen(
+            request.user, (request.auth or {}).get("client_id", ""), self._client_name(mcp_request)
+        )
+        # GraphQL refuses a disconnected app too; this also covers the tools that never reach it.
+        if method == "tools/call" and app.disconnected_at is not None:
+            return self._tenant_error(mcp_request.get("id"), disconnected_message(app.label))
+
         memberships = self._memberships(request.user)
         tenant_membership, error_response = self._prepare_tenant_call(mcp_request, memberships, request)
         if error_response is not None:
@@ -1164,13 +1232,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
         }
         if authorized_tenant_id:
             headers["X-Tenant-ID"] = authorized_tenant_id
-        if isinstance(request.auth, dict) and request.auth.get("gateway") is True:
-            from rest_framework_simplejwt.tokens import AccessToken
-            headers["Authorization"] = f"Bearer {AccessToken.for_user(request.user)}"
-        else:
-            auth_header = request.headers.get("Authorization")
-            if auth_header:
-                headers["Authorization"] = auth_header
+        headers["Authorization"] = f"Bearer {self._app_token(request.user, app)}"
         protocol_headers = ("Mcp-Protocol-Version", "Last-Event-ID") if method == "initialize" else (
             "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-ID"
         )
