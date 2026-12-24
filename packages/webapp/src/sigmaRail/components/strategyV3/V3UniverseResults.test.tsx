@@ -20,6 +20,7 @@ jest.mock("../../api/screens", () => ({
   fetchStockIntrospection: jest.fn(() => new Promise(() => {})),
   fetchScreenSparklines: jest.fn(async () => ({ as_of: "2026-11-27", weeks: 26, series: {} })),
 }));
+jest.mock("../../api/stockSummary", () => ({ fetchStockLinks: jest.fn(() => new Promise(() => {})) }));
 jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseMembers: jest.fn(),
   fetchV3UniverseHistory: jest.fn(),
