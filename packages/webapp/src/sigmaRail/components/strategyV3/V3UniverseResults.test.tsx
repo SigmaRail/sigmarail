@@ -542,6 +542,27 @@ describe("members after the rules for the document as edited (ADR 0097, #812)", 
     expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("This condition is empty.");
   });
 
+  test("a refusal leaves out look-back problems, which stand at their fields, and says any other once (#1385)", async () => {
+    const lookBack = { code: "unsupported_look_back", message: "Universe can't use Revenue while it also looks back." };
+    const empty = { code: "x", message: "This condition is empty." };
+    jest.mocked(fetchUniverseAfterRules).mockResolvedValue({
+      refused: {
+        code: "check_problems",
+        reason: "Fix the Universe's problems to see its members after the rules.",
+        problems: [
+          { ...lookBack, path: "universe.query.order_by[0]" },
+          { ...lookBack, path: "universe.query.fields.score" },
+          { ...empty, path: "universe.rules[id=u1].when" },
+          { ...empty, path: "universe.rules[id=u2].when" },
+        ],
+      },
+    });
+    renderResults();
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("Fix the Universe's problems");
+    expect(within(note).getAllByRole("listitem").map((item) => item.textContent)).toEqual([empty.message]);
+  });
+
   test("an empty sort key leaves no note under the chart, only the chart's own sentence (#1436)", async () => {
     const TOO_LONG = "Pick a shorter range to see the members after the rules.";
     const answers = async (_doc: unknown, window: { start_date: string }, asOf?: string | null) =>

@@ -53,7 +53,7 @@ import {
 } from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
-import { hasEmptySortKey, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
+import { hasEmptySortKey, isLookBack, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
@@ -684,7 +684,9 @@ function AfterRulesNote({
     );
   }
   if (refusal) {
-    const problems = (refusal.problems ?? []).map((p) => p.message).filter(Boolean) as string[];
+    // A look-back problem already stands at each field it is about, so it isn't said again here (#1385).
+    const others = (refusal.problems ?? []).filter((p) => !isLookBack(p)).map((p) => p.message);
+    const problems = [...new Set(others.filter(Boolean))];
     return (
       <div data-testid="v3-universe-after-rules-note" role="note" className="space-y-0.5 text-[11px] text-ink-muted">
         <p data-testid="v3-universe-after-rules-refused">
