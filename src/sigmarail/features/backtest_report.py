@@ -204,10 +204,38 @@ def v3_benchmark_metrics(
     return _v3_benchmark(client, v3_sessions, portfolio_return, read_on=read_on)[0]
 
 
+def account_exposure(equity: Any, cash: Any) -> float | None:
+    """The share of equity in positions after a session's close; None without cash or an equity above 0.
+
+    The one calculation behind the run facts view and the portfolio exposure panel. Not capped:
+    borrowed cash puts it above 1.
+    """
+    if isinstance(equity, (int, float)) and isinstance(cash, (int, float)) and equity > 0:
+        return (equity - cash) / equity
+    return None
+
+
+def _session_accounts(v3_sessions: Any) -> list[dict[str, Any]]:
+    """Each recorded session's account at the close: its equity, cash and number of positions, as
+    recorded. A value the session doesn't carry is None."""
+    sessions = v3_sessions.get("sessions") if isinstance(v3_sessions, dict) else None
+    accounts = []
+    for session in sessions if isinstance(sessions, list) else []:
+        if not isinstance(session, dict) or not isinstance(session.get("session"), str):
+            continue
+        positions = session.get("positions")
+        accounts.append({
+            "session": session["session"][:10], "equity": session.get("equity"), "cash": session.get("cash"),
+            "positions": len(positions) if isinstance(positions, dict) else None,
+        })
+    return accounts
+
+
 def _v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
     """What one read of a run's ``v3_sessions`` gives the readers that chart it by session."""
     v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
-    return {"benchmark": _v3_captured_benchmark(client, v3_sessions), "equity": session_equity(v3_sessions)}
+    return {"benchmark": _v3_captured_benchmark(client, v3_sessions), "equity": session_equity(v3_sessions),
+            "accounts": _session_accounts(v3_sessions)}
 
 
 def v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
@@ -223,6 +251,11 @@ def v3_captured_benchmark(client: Any, run_id: str) -> dict[str, Any] | None:
 def v3_session_equity(client: Any, run_id: str) -> dict[str, float]:
     """The equity a run recorded at each session, by ISO date; empty when it recorded none."""
     return v3_run_daily(client, run_id)["equity"]
+
+
+def v3_session_accounts(client: Any, run_id: str) -> list[dict[str, Any]]:
+    """Each recorded session's account at the close; see ``_session_accounts``."""
+    return v3_run_daily(client, run_id)["accounts"]
 
 
 def _v3_captured_benchmark(client: Any, v3_sessions: Any) -> dict[str, Any] | None:

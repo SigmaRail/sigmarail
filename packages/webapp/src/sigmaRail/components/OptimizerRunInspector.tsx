@@ -52,6 +52,7 @@ export function OptimizerRunInspector({
     );
   }
 
+  const equityStatus = panelStatus(equityQuery, { what: "the equity curve" });
   const m = reportQuery.data?.metrics;
   const metrics = {
     sharpe: m?.sharpe_ratio ?? runPoint.sharpe_ratio,
@@ -202,18 +203,11 @@ export function OptimizerRunInspector({
           <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
             Cumulative Equity Curve {oosDays > 0 ? "(IS vs OOS Forward Test)" : ""}
           </span>
-          {equityQuery.isLoading ? (
-            <PanelState size="row" testId="optimizer-equity-state" status={{ kind: "loading", what: "the equity curve" }} />
-          ) : null}
         </div>
         <div className="h-44 w-full rounded border border-line bg-surface-sunk p-1">
-          {equityQuery.data?.points && equityQuery.data.points.length > 0 ? (
-            <EquityCurveChart points={equityQuery.data.points} />
-          ) : (
-            <div className="flex h-full items-center justify-center text-[11px] text-ink-faint">
-              {equityQuery.isLoading ? "Loading equity curve…" : "No equity data available"}
-            </div>
-          )}
+          <PanelState size="inline" className="h-full justify-center" testId="optimizer-equity-state" status={equityStatus}>
+            <EquityCurveChart points={equityQuery.data?.points ?? []} />
+          </PanelState>
         </div>
         <PointsNote note={equityQuery.data?.points_note} />
       </div>
@@ -223,13 +217,11 @@ export function OptimizerRunInspector({
         <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
           Monthly Returns Matrix
         </span>
-        {monthlyQuery.data ? (
-          <MonthlyReturnsHeatmap data={monthlyQuery.data} status={panelStatus(monthlyQuery, { what: "the monthly returns" })} />
-        ) : (
-          <div className="rounded border border-line bg-surface-sunk p-3 text-center text-[11px] text-ink-faint">
-            {monthlyQuery.isLoading ? "Loading monthly returns…" : "Monthly matrix pending"}
-          </div>
-        )}
+        <MonthlyReturnsHeatmap
+          data={monthlyQuery.data}
+          status={panelStatus(monthlyQuery, { what: "the monthly returns" })}
+          showHeading={false}
+        />
       </div>
     </div>
   );

@@ -43,6 +43,7 @@ from sigmarail.price_renames import (
     ReadOnlyClient,
     Rename,
     _as_date,
+    approved_lines,
     daily_update_lock_path,
     hold_daily_update_lock,
 )
@@ -287,26 +288,21 @@ def _span(line: Mapping[str, Any]) -> Tuple[Any, ...]:
 
 def read_approved(path: Path) -> Dict[Key, Approved]:
     """The renames a ``--report`` file says would move. Raises ValueError unless all of it can be read."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        raise ValueError(f"{path} cannot be read: {error}") from error
+
+    def parse(line: Any) -> Tuple[Key, Approved, str]:
+        key = (date.fromisoformat(line["rename_date"]), str(line["old_ticker"]), str(line["new_ticker"]))
+        counts = [
+            {str(table): int(count) for table, count in line[name].items()}
+            for name in ("moved", "superseded", "not_resent", "arrived", "outdated")
+        ]
+        contents = {
+            str(table): {str(part): int(value, 16) for part, value in parts.items()}
+            for table, parts in line["contents"].items()
+        }
+        return key, Approved(*counts, contents, _span(line)), line["status"]
+
     approved: Dict[Key, Approved] = {}
-    for number, raw in enumerate(text.splitlines(), 1):
-        try:
-            line = json.loads(raw)
-            key = (date.fromisoformat(line["rename_date"]), str(line["old_ticker"]), str(line["new_ticker"]))
-            counts = [
-                {str(table): int(count) for table, count in line[name].items()}
-                for name in ("moved", "superseded", "not_resent", "arrived", "outdated")
-            ]
-            contents = {
-                str(table): {str(part): int(value, 16) for part, value in parts.items()}
-                for table, parts in line["contents"].items()
-            }
-            entry, status = Approved(*counts, contents, _span(line)), line["status"]
-        except (ValueError, KeyError, TypeError, AttributeError) as error:
-            raise ValueError(f"{path}, line {number}, is not a line this version's --report writes") from error
+    for key, entry, status in approved_lines(path, parse):
         if status != APPLIED:
             continue
         if key in approved:

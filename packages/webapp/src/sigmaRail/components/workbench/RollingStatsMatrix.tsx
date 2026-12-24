@@ -11,6 +11,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
 import { runRollingStatsQuery } from "../../lib/runDetailQueries";
+import type { RollingStatsResponse } from "../../types";
+import { PanelState, panelStatus, type PanelStatus } from "../PanelState";
 
 type MetricKey = "sharpe" | "win_rate" | "volatility" | "beta";
 
@@ -73,13 +75,22 @@ export function sparklineSegments(
   return { segments, min, max, count: present.length };
 }
 
+/** Why there are no rolling statistics, by the served reason. */
+const MISSING: Partial<Record<NonNullable<RollingStatsResponse["reason"]>, string>> = {
+  no_run_equity: "Rolling statistics can't be calculated because this run's equity history isn't available.",
+  no_benchmark_prices:
+    "Rolling statistics can't be calculated because there aren't enough usable SPY prices for the run's period.",
+  too_few_sessions: "Rolling statistics need at least 5 sessions that the run and SPY have in common. This run has fewer.",
+};
+
 export function RollingStatsMatrix({ runId }: { runId: string }) {
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>("sharpe");
 
-  const { data, isLoading, isError, error } = useQuery({
+  const query = useQuery({
     ...runRollingStatsQuery(runId),
     enabled: Boolean(runId),
   });
+  const data = query.data;
 
   const matrix = data?.summary_matrix;
   const series = data?.rolling_series ?? [];
@@ -98,18 +109,21 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
     [series, selectedMetric],
   );
 
-  if (isLoading) {
-    return (
-      <div className="rounded border border-line bg-surface p-4 text-[12px] text-ink-muted">
-        Loading rolling performance statistics…
-      </div>
-    );
-  }
+  const what = "the rolling statistics";
+  const requested = panelStatus(query, { what });
+  const missing = data?.reason ? MISSING[data.reason] : undefined;
+  const status: PanelStatus =
+    requested.kind !== "ready" || (matrix && !data?.reason)
+      ? requested
+      : missing
+        ? { kind: "empty", text: missing }
+        : { kind: "failed", what, error: null, onRetry: () => void query.refetch(), retrying: query.isFetching };
 
-  if (isError || !data) {
+  if (status.kind !== "ready") {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-[12px] text-danger">
-        {error ? (error as Error).message : "Failed to load rolling statistics"}
+      <div className="rounded border border-line bg-surface p-3.5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Rolling Statistics Matrix</h3>
+        <PanelState size="inline" className="mt-2" testId="rolling-stats-state" status={status} />
       </div>
     );
   }
@@ -125,11 +139,6 @@ export function RollingStatsMatrix({ runId }: { runId: string }) {
           <p className="mt-0.5 text-[11px] text-ink-muted">
             The latest 1, 3 and 6 month windows of daily returns. A window longer than the run is not recorded.
           </p>
-          {data.error ? (
-            <p data-testid="rolling-stats-error" className="mt-0.5 text-[11px] text-ink-muted">
-              Not recorded: {data.error}
-            </p>
-          ) : null}
         </div>
 
         {/* Metric Switcher */}

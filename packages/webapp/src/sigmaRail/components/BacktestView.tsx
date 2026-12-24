@@ -667,7 +667,7 @@ function ReportPanel({
             <AssetAllocationTreemap runId={report.run_id} />
           </section>
 
-          {/* Portfolio Exposure Ribbon & Strategy Capacity */}
+          {/* Portfolio exposure */}
           <section className="mb-4">
             <PortfolioExposurePanel runId={report.run_id} />
           </section>
