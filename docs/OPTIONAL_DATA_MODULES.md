@@ -14,12 +14,12 @@ columns to core tables.
 
 The module SQL describes storage contracts and views. It contains no provider
 observations, credentials, downloaded files, or curated holdings rows. Core
-tables remain unchanged. These schemas correspond to existing SigmaRail source
-integrations: AAII's weekly sentiment survey, a public Dolt dataset of
-Street earnings consensus and actuals, Yahoo Finance ETF holdings and sector
-weights, and FRED CPI-U and real GDP series. Their ingestion paths are being
-consolidated into this repository. The analyst dataset is documented as CC BY-SA
-4.0 and is not a licensed Zacks or Nasdaq feed.
+tables remain unchanged. Only the FRED series (CPI-U, real GDP and daily rates)
+have an importer in this repository. The other schemas were designed for AAII's
+weekly sentiment survey, a public Dolt dataset of Street earnings consensus and
+actuals, and Yahoo Finance ETF holdings and sector weights; nothing here loads
+them yet. The analyst dataset is documented as CC BY-SA 4.0 and is not a
+licensed Zacks or Nasdaq feed.
 See the [SigmaRail README](../README.md#data-providers-and-storage) for the
 source list and access notes. The module manifests and table contracts are in
 `src/sigmarail/sql/extensions/`; regenerate contracts after SQL changes with:
