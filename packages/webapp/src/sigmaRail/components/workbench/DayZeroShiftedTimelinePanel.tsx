@@ -53,7 +53,8 @@ export function sessionDates(dates: string[], sessions?: Set<string> | null): st
 }
 
 type FirstBuy = { kind: "bought"; at: number } | { kind: "none" } | { kind: "unknown" };
-type Fill = { buy: false } | { buy: true; at: number | null };
+/** `unsure`: the order filled something before it was canceled or refused, but not how much is stored. */
+type Fill = { buy: false } | { buy: true; at: number | null; unsure: boolean };
 
 /** Why there is no timeline, once the run is known to have equity points. */
 const NO_TIMELINE: Record<FirstBuy["kind"], string> = {
@@ -75,6 +76,8 @@ const ORDER_FORMS = {
     notBuy: ["sell", "hold"],
     /** Epoch seconds. */
     fillTime: (o: Record<string, unknown>) => (typeof o.time === "number" && o.time > 0 ? o.time * 1000 : null),
+    /** Each fill is its own event. */
+    partlyFilled: () => false,
   },
   "backtest_results.orders": {
     filled: [3, 2],
@@ -88,6 +91,8 @@ const ORDER_FORMS = {
       const at = Date.parse(zoned ? o.lastFillTime : `${o.lastFillTime}Z`);
       return Number.isNaN(at) ? null : at;
     },
+    /** One row per order, with its last status. The engine sets this time only on a fill, and stores no filled quantity. */
+    partlyFilled: (o: Record<string, unknown>) => o.lastFillTime != null,
   },
 };
 
@@ -101,7 +106,8 @@ function readFill(raw: unknown, source: string | null | undefined): Fill | null 
   const filled = is(form.filled, order.status);
   const buy = order.direction === form.buy;
   if ((!filled && !is(form.unfilled, order.status)) || (!buy && !is(form.notBuy, order.direction))) return null;
-  return filled && buy ? { buy: true, at: form.fillTime(order) } : { buy: false };
+  if (!buy || (!filled && !form.partlyFilled(order))) return { buy: false };
+  return { buy: true, at: form.fillTime(order), unsure: !filled };
 }
 
 /**
@@ -115,13 +121,16 @@ function firstBuyOf(
 ): FirstBuy {
   const orders = data?.orders ?? [];
   const fills = orders.map((order) => readFill(order, data?.source));
-  const times = fills.flatMap((fill) => (fill?.buy && fill.at !== null ? [fill.at] : []));
+  const times = fills.flatMap((fill) => (fill?.buy && !fill.unsure && fill.at !== null ? [fill.at] : []));
   if (times.length > 0) {
     // The stored result's list isn't in fill order, so a cut one may have dropped the first buy.
     if (data?.truncated && data.source === "backtest_results.orders") return { kind: "unknown" };
-    return { kind: "bought", at: times.reduce((a, b) => Math.min(a, b)) };
+    const at = times.reduce((a, b) => Math.min(a, b));
+    // An earlier buy we can't be sure of may be the first one.
+    if (fills.some((fill) => fill?.buy && fill.unsure && (fill.at === null || fill.at < at))) return { kind: "unknown" };
+    return { kind: "bought", at };
   }
-  // A filled buy with no readable time.
+  // A filled buy with no readable time, or one that filled an unknown amount.
   if (fills.some((fill) => fill?.buy)) return { kind: "unknown" };
   if (totalOrders === 0) return { kind: "none" };
   const allRead = orders.length > 0 && !data?.truncated && fills.every((fill) => fill !== null);

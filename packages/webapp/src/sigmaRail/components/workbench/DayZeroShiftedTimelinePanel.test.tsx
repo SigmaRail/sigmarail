@@ -217,6 +217,11 @@ describe("returns since the first buy (#1460)", () => {
     await startsOn("12 Feb 2025");
   });
 
+  it("keeps a sure buy when a canceled buy's fill came later", async () => {
+    show(result([stored(5, 0, "2025-02-13T15:00:00Z"), stored(3, 0, "2025-02-12T15:00:00Z")]), 2);
+    await startsOn("12 Feb 2025");
+  });
+
   it("uses a readable buy whatever the report's count says", async () => {
     show(events([event("filled", "buy")]), 0);
     await startsOn("11 Feb 2025");
@@ -248,6 +253,10 @@ describe("returns since the first buy (#1460)", () => {
     ["a status it can't read", events([event("almostFilled", "buy")]), 1],
     ["a direction it can't read", result([{ status: 3, lastFillTime: "2025-02-11T15:00:00Z" }]), 1],
     ["a filled buy with no time, whatever the count", result([stored(3, 0, null)]), 0],
+    ["a stored buy canceled after a fill", result([stored(5, 0)]), 1],
+    ["a stored buy marked invalid after a fill", result([stored(7, 0)]), 1],
+    ["a canceled buy with a fill time it can't read", result([stored(5, 0, "soon"), stored(3, 0)]), 2],
+    ["a canceled buy that filled before the first sure one", result([stored(5, 0), stored(3, 0, "2025-02-12T15:00:00Z")]), 2],
     ["orders from an unnamed source", { orders: [event("filled", "sell")] }, 1],
   ])("claims nothing about buying from %s", async (_, orders, total) => {
     const { container } = show(orders, total);
