@@ -47,6 +47,11 @@ module.exports = {
           soft: 'hsl(var(--ring) / 0.12)',
         },
       },
+      // Text only: `bg-` and `border-` keep the fill, and a filled button its `-foreground` text.
+      textColor: {
+        danger: { DEFAULT: 'hsl(var(--danger-text) / <alpha-value>)' },
+        destructive: { DEFAULT: 'hsl(var(--danger-text) / <alpha-value>)' },
+      },
       boxShadow: {
         panel: '0 1px 0 rgb(15 23 42 / 0.06)',
       },

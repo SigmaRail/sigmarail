@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { join } from "path";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   completeExpression,
@@ -540,4 +541,80 @@ describe("diagnostic messages", () => {
     expect(container.textContent).toBe("rs_r is not a field. Did you mean px.rs_rating?");
     expect([...container.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["rs_r", "px.rs_rating"]);
   });
+});
+
+describe("the highlighted name's meaning and the dialog's foot (#1436)", () => {
+  const CLOSE: ServedSuggestion = { text: "px.close", ns: "row", name: "close", title: "Close (price)", meaning: "The session's last price, adjusted for splits." };
+  const NAMES: ServedSuggestion[] = [ADV20, CLOSE, ...RS_SUGGESTIONS];
+  const meaning = () => screen.queryByTestId("suggestion-meaning");
+
+  beforeEach(() => {
+    complete.mockResolvedValue({ word: [0, 5], suggestions: NAMES });
+  });
+  const list = () => screen.findByRole("listbox", { name: "Suggestions" });
+
+  test("the meaning is whole in its own box right under the list, never inside what scrolls", async () => {
+    open(null);
+    type("adv20");
+    const names = await list();
+    expect(names).not.toContainElement(meaning());
+    expect(names.nextElementSibling).toBe(meaning());
+    expect(meaning()!.textContent).toBe(ADV20.meaning);
+    expect(meaning()!.className).not.toMatch(/overflow|max-h|truncate|line-clamp/);
+    // About four names tall while a meaning shows.
+    expect(names.className.split(" ")).toEqual(expect.arrayContaining(["max-h-28", "overflow-y-auto"]));
+  });
+
+  test("the arrow keys change it with the highlight, and keep the highlighted name in view", async () => {
+    const seen: Array<string | null> = [];
+    const before = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      seen.push(this.textContent);
+    };
+    try {
+      open(null);
+      type("adv20");
+      await list();
+      seen.length = 0;
+      fireEvent.keyDown(textBox(), { key: "ArrowDown" });
+      expect(meaning()!.textContent).toBe(CLOSE.meaning);
+      expect(seen).toEqual(["Close (price)px.close"]);
+      fireEvent.keyDown(textBox(), { key: "ArrowDown" });
+      // This name has no meaning: no box, and the list has its full height.
+      expect(meaning()).toBeNull();
+      expect((await list()).className.split(" ")).toContain("max-h-48");
+      fireEvent.keyDown(textBox(), { key: "ArrowUp" });
+      expect(meaning()!.textContent).toBe(CLOSE.meaning);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = before;
+    }
+  });
+
+  test("the body scrolls; Cancel and Save condition are outside it", async () => {
+    open(null);
+    type("adv20");
+    const body = screen.getByTestId("condition-body");
+    expect(body.className.split(" ")).toEqual(expect.arrayContaining(["min-h-0", "overflow-y-auto"]));
+    expect(body).toContainElement(await list());
+    expect(body).not.toContainElement(screen.getByRole("button", { name: "Cancel" }));
+    expect(body).not.toContainElement(saveButton());
+    expect(screen.getByTestId("v3-condition-dialog").className.split(" ")).toEqual(expect.arrayContaining(["flex", "flex-col", "overflow-hidden"]));
+  });
+});
+
+test("with the button that opened the dialog gone, the strategy's name has focus (#1412)", async () => {
+  function Host() {
+    const [isOpen, setOpen] = useState(false);
+    return (
+      <>
+        <input data-focus-home="page" aria-label="Name of this strategy" />
+        {isOpen ? null : <button key={String(isOpen)} type="button" onClick={() => setOpen(true)}>Edit</button>}
+        <V3ConditionDialog open={isOpen} title="New condition" value={null} site="universe.query.where" doc={doc} sentence={null} onSave={() => undefined} onClose={() => setOpen(false)} />
+      </>
+    );
+  }
+  render(<Host />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Name of this strategy" })).toHaveFocus());
 });

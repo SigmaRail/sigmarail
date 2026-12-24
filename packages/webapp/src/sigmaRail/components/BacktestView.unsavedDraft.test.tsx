@@ -293,6 +293,8 @@ describe.each([
     await userEvent.click(await screen.findByRole("button", { name: NEW }));
     await waitFor(() => expect(address()).toBe(CHOOSE));
     await beginPage();
+    // The button that asked is gone: the page's heading has focus (#1412).
+    expect(screen.getByRole("heading", { name: "How do you want to begin?" })).toHaveFocus();
     noQuestion();
     expect(stored()).toBe(before);
     expect(draftCard().textContent).toBe(

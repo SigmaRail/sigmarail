@@ -58,6 +58,7 @@ import {
 } from "../../api/expressionText";
 import { cn } from "../../lib/utils";
 import { TryAgainButton } from "../TryAgainButton";
+import { useFocusReturn } from "./focusReturn";
 import { DescribedText } from "./V3ExprView";
 import type { V3Document, V3Expr } from "./v3Document";
 
@@ -150,6 +151,8 @@ function ConditionBody({
   const [acIndex, setAcIndex] = useState(0);
   const [acClosed, setAcClosed] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const highlightedRef = useRef<HTMLLIElement>(null);
+  const focusReturn = useFocusReturn();
   // The latest text, for work that finishes after a round trip.
   const latestText = useRef(text);
   latestText.current = text;
@@ -295,6 +298,10 @@ function ConditionBody({
   const suggestions = here?.suggestions ?? [];
   const acOpen = !acClosed && word !== null && suggestions.length > 0;
   const highlighted = acOpen ? suggestions[Math.min(acIndex, suggestions.length - 1)] : undefined;
+  // The arrow keys can move past what the list shows.
+  useEffect(() => {
+    highlightedRef.current?.scrollIntoView({ block: "nearest" });
+  }, [highlighted]);
   // While the list is open for a word, a diagnostic about only that word waits: it is being typed.
   const shown = acOpen
     ? diagnostics.filter((d) => !(d.span && d.span[1] > d.span[0] && d.span[0] >= word[0] && d.span[1] <= word[1]))
@@ -383,6 +390,10 @@ function ConditionBody({
     <DialogContent
       size="lg"
       data-testid="v3-condition-dialog"
+      // Its body scrolls, so Cancel and Save condition stay in view on a short screen (#1436).
+      className="flex flex-col overflow-hidden"
+      onOpenAutoFocus={focusReturn.onOpenAutoFocus}
+      onCloseAutoFocus={focusReturn.onCloseAutoFocus}
       onEscapeKeyDown={(event) => {
         event.preventDefault();
         if (acOpen) setAcClosed(true);
@@ -400,149 +411,156 @@ function ConditionBody({
         <DialogDescription className="sr-only">{title}</DialogDescription>
       </DialogHeader>
 
-      {printed === "loading" ? (
-        <p data-testid="condition-opening" className="text-[12px] text-ink-muted">Checking…</p>
-      ) : printed === "failed" ? (
-        <p role="alert" className="text-[12px] text-ink">
-          Couldn't open this condition as text because the server didn't answer.{" "}
-          <TryAgainButton inText className="text-accent hover:underline" onClick={() => setPrintTry((n) => n + 1)} />
-        </p>
-      ) : !printed.writable ? (
-        <div data-testid="condition-read-only" className="space-y-2 text-[12px]">
-          <p className="text-ink-muted">This condition can't be edited as text.</p>
-          {sentence ? <p className="text-ink">{sentence}</p> : null}
-          <p data-testid="condition-read-only-reason" className="text-ink">{printed.reason}</p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <label htmlFor="v3-condition-text" className="text-[11px] font-semibold text-ink-muted">
-            Condition
-          </label>
-          <div>
-            <textarea
-              id="v3-condition-text"
-              ref={textRef}
-              data-testid="v3-condition-text"
-              rows={3}
-              spellCheck={false}
-              autoComplete="off"
-              aria-invalid={diagnostics.length > 0}
-              aria-describedby="v3-condition-check"
-              aria-autocomplete="list"
-              aria-controls={acOpen ? "v3-condition-suggestions" : undefined}
-              aria-expanded={acOpen}
-              value={text}
-              placeholder={example ? `For example: ${example}` : undefined}
-              className="w-full resize-y rounded border border-line bg-surface px-2 py-1.5 font-mono text-[12px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-              onChange={(event) => {
-                const at = event.target.selectionStart ?? event.target.value.length;
-                setText(event.target.value);
-                retryAbort.current?.abort();
-                setUnspelled(null);
-                setCaret(at);
-                setTyped({ text: event.target.value, caret: at });
-                setAcClosed(false);
-                setAcIndex(0);
-              }}
-              onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
-              onKeyDown={onKeyDown}
-            />
-            {acOpen ? (
-              // In the dialog's own flow, so it is never clipped by the dialog's edge (#1130); a
-              // long list scrolls inside its own height.
-              <ul
-                id="v3-condition-suggestions"
-                role="listbox"
-                aria-label="Suggestions"
-                data-testid="condition-suggestions"
-                className="mt-0.5 max-h-48 overflow-y-auto overscroll-contain rounded border border-line bg-surface text-[12px] shadow"
-              >
-                {suggestions.map((s, i) => (
-                  <li
-                    key={`${s.ns}.${s.name}`}
-                    role="option"
-                    aria-selected={s === highlighted}
-                    className={cn("flex cursor-pointer items-baseline gap-2 px-2 py-1", s === highlighted && "bg-accent-soft")}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      setAcIndex(i);
-                      insert(s);
-                    }}
-                  >
-                    <span className="min-w-0 flex-1 truncate text-ink">{s.title ?? s.text ?? s.name}</span>
-                    {s.title && s.text ? <span className="shrink-0 font-mono text-[11px] text-ink-muted">{s.text}</span> : null}
-                  </li>
-                ))}
-                {highlighted?.meaning ? (
-                  <li role="presentation" data-testid="suggestion-meaning" className="border-t border-line px-2 py-1 text-[11px] text-ink-muted">
-                    {highlighted.meaning}
-                  </li>
-                ) : null}
-              </ul>
-            ) : null}
+      <div data-testid="condition-body" className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
+        {printed === "loading" ? (
+          <p data-testid="condition-opening" className="text-[12px] text-ink-muted">Checking…</p>
+        ) : printed === "failed" ? (
+          <p role="alert" className="text-[12px] text-ink">
+            Couldn't open this condition as text because the server didn't answer.{" "}
+            <TryAgainButton inText className="text-accent hover:underline" onClick={() => setPrintTry((n) => n + 1)} />
+          </p>
+        ) : !printed.writable ? (
+          <div data-testid="condition-read-only" className="space-y-2 text-[12px]">
+            <p className="text-ink-muted">This condition can't be edited as text.</p>
+            {sentence ? <p className="text-ink">{sentence}</p> : null}
+            <p data-testid="condition-read-only-reason" className="text-ink">{printed.reason}</p>
           </div>
-          <div id="v3-condition-check" aria-live="polite" className="text-[12px]">
-            {unspelled ? (
-              <p role="alert" data-testid="condition-insert-failed" className="text-ink">
-                Couldn't add that field because the server didn't say how to write it.{" "}
-                <TryAgainButton inText className="text-accent hover:underline" onClick={() => retryInsert(unspelled)} />
-              </p>
-            ) : check.state === "checking" ? (
-              <p data-testid="condition-checking" className="text-ink-muted">Checking…</p>
-            ) : checkFailed ? (
-              <p role="alert" data-testid="condition-check-failed" className="text-ink">
-                Couldn't check this condition because {FAILURE_REASONS[failure]}.{" "}
-                <TryAgainButton inText className="text-accent hover:underline" onClick={retryCheck} />
-              </p>
-            ) : current && shown.length ? (
-              // Ink on the dialog's own surface; the amber edge and underline are 5.0:1 on the light
-              // surface (amber-700) and 11.9:1 on the dark one (amber-400).
-              <ul
-                role="alert"
-                data-testid="condition-diagnostics"
-                className="space-y-1 rounded border border-line border-l-4 border-l-amber-700 bg-surface dark:border-l-amber-400 px-2 py-1.5 text-[12px] text-ink"
-              >
-                {shown.map((d, i) => (
-                  <li key={`${d.code}-${i}`} data-diagnostic-path={d.path}>
-                    <DiagnosticMessage message={d.message} />
-                    {d.span && d.span[1] > d.span[0] ? (
-                      <button
-                        type="button"
-                        data-testid="diagnostic-span"
-                        className="ml-1 font-mono text-ink hover:underline"
-                        onClick={() => selectSpan(d)}
-                      >
-                        <mark className="bg-transparent text-ink underline decoration-amber-700 decoration-wavy dark:decoration-amber-400 underline-offset-2">
-                          {text.slice(d.span[0], d.span[1])}
-                        </mark>
-                      </button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            ) : current && acOpen && diagnostics.length ? (
-              // Every diagnostic is about the word in the list: the list is the next step.
-              <p data-testid="condition-picking" className="text-ink-muted">
-                Pick a name from the list, or keep typing.
-              </p>
-            ) : current && !diagnostics.length && current.result_type ? (
-              <>
-                <p data-testid="condition-result-type" className="text-ink-muted">
-                  {RESULT_WORDS[current.result_type] ?? null}
+        ) : (
+          <div className="space-y-2">
+            <label htmlFor="v3-condition-text" className="text-[11px] font-semibold text-ink-muted">
+              Condition
+            </label>
+            <div>
+              <textarea
+                id="v3-condition-text"
+                ref={textRef}
+                data-testid="v3-condition-text"
+                rows={3}
+                spellCheck={false}
+                autoComplete="off"
+                aria-invalid={diagnostics.length > 0}
+                aria-describedby="v3-condition-check"
+                aria-autocomplete="list"
+                aria-controls={acOpen ? "v3-condition-suggestions" : undefined}
+                aria-expanded={acOpen}
+                value={text}
+                placeholder={example ? `For example: ${example}` : undefined}
+                className="w-full resize-y rounded border border-line bg-surface px-2 py-1.5 font-mono text-[12px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
+                onChange={(event) => {
+                  const at = event.target.selectionStart ?? event.target.value.length;
+                  setText(event.target.value);
+                  retryAbort.current?.abort();
+                  setUnspelled(null);
+                  setCaret(at);
+                  setTyped({ text: event.target.value, caret: at });
+                  setAcClosed(false);
+                  setAcIndex(0);
+                }}
+                onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+                onKeyDown={onKeyDown}
+              />
+              {acOpen ? (
+                // In the dialog's own flow, so it is never clipped by the dialog's edge (#1130); a
+                // long list scrolls inside its own height.
+                <ul
+                  id="v3-condition-suggestions"
+                  role="listbox"
+                  aria-label="Suggestions"
+                  data-testid="condition-suggestions"
+                  className={cn(
+                    "mt-0.5 overflow-y-auto overscroll-contain rounded border border-line bg-surface text-[12px] shadow",
+                    // About four names, leaving room for the meaning under them.
+                    highlighted?.meaning ? "max-h-28" : "max-h-48",
+                  )}
+                >
+                  {suggestions.map((s, i) => (
+                    <li
+                      key={`${s.ns}.${s.name}`}
+                      role="option"
+                      ref={s === highlighted ? highlightedRef : undefined}
+                      aria-selected={s === highlighted}
+                      className={cn("flex cursor-pointer items-baseline gap-2 px-2 py-1", s === highlighted && "bg-accent-soft")}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        setAcIndex(i);
+                        insert(s);
+                      }}
+                    >
+                      <span className="min-w-0 flex-1 truncate text-ink">{s.title ?? s.text ?? s.name}</span>
+                      {s.title && s.text ? <span className="shrink-0 font-mono text-[11px] text-ink-muted">{s.text}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {highlighted?.meaning ? (
+                <p data-testid="suggestion-meaning" className="mt-0.5 rounded border border-line px-2 py-1 text-[11px] text-ink-muted">
+                  {highlighted.meaning}
                 </p>
-                {current.sentence ? (
-                  <p data-testid="condition-sentence" className="text-ink">
-                    Reads: <DescribedText text={current.sentence} params={doc.params} />
+              ) : null}
+            </div>
+            <div id="v3-condition-check" aria-live="polite" className="text-[12px]">
+              {unspelled ? (
+                <p role="alert" data-testid="condition-insert-failed" className="text-ink">
+                  Couldn't add that field because the server didn't say how to write it.{" "}
+                  <TryAgainButton inText className="text-accent hover:underline" onClick={() => retryInsert(unspelled)} />
+                </p>
+              ) : check.state === "checking" ? (
+                <p data-testid="condition-checking" className="text-ink-muted">Checking…</p>
+              ) : checkFailed ? (
+                <p role="alert" data-testid="condition-check-failed" className="text-ink">
+                  Couldn't check this condition because {FAILURE_REASONS[failure]}.{" "}
+                  <TryAgainButton inText className="text-accent hover:underline" onClick={retryCheck} />
+                </p>
+              ) : current && shown.length ? (
+                // Ink on the dialog's own surface; the amber edge and underline are 5.0:1 on the light
+                // surface (amber-700) and 11.9:1 on the dark one (amber-400).
+                <ul
+                  role="alert"
+                  data-testid="condition-diagnostics"
+                  className="space-y-1 rounded border border-line border-l-4 border-l-amber-700 bg-surface dark:border-l-amber-400 px-2 py-1.5 text-[12px] text-ink"
+                >
+                  {shown.map((d, i) => (
+                    <li key={`${d.code}-${i}`} data-diagnostic-path={d.path}>
+                      <DiagnosticMessage message={d.message} />
+                      {d.span && d.span[1] > d.span[0] ? (
+                        <button
+                          type="button"
+                          data-testid="diagnostic-span"
+                          className="ml-1 font-mono text-ink hover:underline"
+                          onClick={() => selectSpan(d)}
+                        >
+                          <mark className="bg-transparent text-ink underline decoration-amber-700 decoration-wavy dark:decoration-amber-400 underline-offset-2">
+                            {text.slice(d.span[0], d.span[1])}
+                          </mark>
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : current && acOpen && diagnostics.length ? (
+                // Every diagnostic is about the word in the list: the list is the next step.
+                <p data-testid="condition-picking" className="text-ink-muted">
+                  Pick a name from the list, or keep typing.
+                </p>
+              ) : current && !diagnostics.length && current.result_type ? (
+                <>
+                  <p data-testid="condition-result-type" className="text-ink-muted">
+                    {RESULT_WORDS[current.result_type] ?? null}
                   </p>
-                ) : null}
-              </>
-            ) : null}
+                  {current.sentence ? (
+                    <p data-testid="condition-sentence" className="text-ink">
+                      Reads: <DescribedText text={current.sentence} params={doc.params} />
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {asking ? (
-        <div role="alertdialog" aria-label="Discard your changes?" className="flex flex-wrap items-center gap-2 rounded border border-line px-2 py-1.5 text-[12px]">
+        <div role="alertdialog" aria-label="Discard your changes?" className="flex shrink-0 flex-wrap items-center gap-2 rounded border border-line px-2 py-1.5 text-[12px]">
           <span className="flex-1 text-ink">Discard your changes?</span>
           <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={keepEditing}>
             Keep editing
@@ -553,7 +571,7 @@ function ConditionBody({
         </div>
       ) : null}
 
-      <DialogFooter>
+      <DialogFooter className="shrink-0">
         {typeof printed === "object" && !printed.writable ? (
           <Button type="button" className="min-h-11" onClick={onClose}>Close</Button>
         ) : (
