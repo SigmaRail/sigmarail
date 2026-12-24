@@ -48,6 +48,7 @@ sigmarail-load-intraday = "sigmarail.intraday_bars:main"
 sigmarail-intraday-schema = "sigmarail.intraday_schema:main"
 sigmarail-credentials = "sigmarail.credentials:main"
 sigmarail-price-renames = "sigmarail.price_renames:main"
+sigmarail-price-reassign = "sigmarail.price_reassign:main"
 sigmarail-fundamentals-renames = "sigmarail.fundamentals_renames:main"
 
 [tool.setuptools]
