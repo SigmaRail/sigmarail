@@ -12,6 +12,7 @@ export const CONNECTED_APPS_QUERY = gql(`
     myConnectedApps {
       id
       name
+      shared
       connected
       firstConnectedAt
       lastUsedAt
@@ -32,6 +33,7 @@ export const UPDATE_CONNECTED_APP_MUTATION = gql(`
       connectedApp {
         id
         name
+        shared
         connected
         permissions {
           code
@@ -48,6 +50,7 @@ export const UPDATE_CONNECTED_APP_MUTATION = gql(`
 interface App {
   id: string;
   name: string;
+  shared: boolean;
   connected: boolean;
   firstConnectedAt: string;
   lastUsedAt: string;
@@ -113,9 +116,9 @@ const ConnectedApp = ({ app }: { app: App }) => {
   return (
     <section aria-label={app.name} className="space-y-4 rounded-lg border p-4">
       <div className="flex items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h4 className="text-sm font-medium">{app.name}</h4>
+            <h4 className="min-w-0 break-words text-sm font-medium">{app.name}</h4>
             {!app.connected && (
               <Badge variant="secondary" className="text-xs">
                 <FormattedMessage defaultMessage="Disconnected" id="Connected apps / Disconnected badge" />
@@ -124,14 +127,22 @@ const ConnectedApp = ({ app }: { app: App }) => {
           </div>
           <p className="text-xs text-muted-foreground">
             <FormattedMessage
-              defaultMessage="First connected {first}. Last used {last}."
+              defaultMessage="Listed here since {first}. Last used {last}."
               id="Connected apps / Dates"
               values={{
                 first: <FormattedDate value={app.firstConnectedAt} dateStyle="medium" />,
-                last: <FormattedDate value={app.lastUsedAt} dateStyle="medium" />,
+                last: <FormattedDate value={app.lastUsedAt} dateStyle="medium" timeStyle="short" />,
               }}
             />
           </p>
+          {app.shared && (
+            <p className="text-xs text-muted-foreground">
+              <FormattedMessage
+                defaultMessage="SigmaRail couldn't identify this app. Apps it can't identify share this entry, so a change here applies to all of them."
+                id="Connected apps / Shared entry"
+              />
+            </p>
+          )}
         </div>
         <Button variant="outline" size="sm" disabled={saving} onClick={() => setConnected(!app.connected)}>
           {app.connected ? (
@@ -175,7 +186,7 @@ const ConnectedApp = ({ app }: { app: App }) => {
       ) : (
         <p className="text-sm text-muted-foreground">
           <FormattedMessage
-            defaultMessage="This app gets nothing from SigmaRail. If you allow it again, it gets the same permissions as before."
+            defaultMessage="This app can't read or change anything in SigmaRail. If you allow it again, it gets the same permissions as before. If you sign in to SigmaRail from the app again, it may appear here as a new app, with the permissions a new app starts with."
             id="Connected apps / Disconnected explanation"
           />
         </p>
@@ -214,7 +225,7 @@ export const ConnectedApps = () => {
       {apps.length === 0 && (
         <p className="py-2 text-sm text-muted-foreground">
           <FormattedMessage
-            defaultMessage="No app has connected yet. An app appears here the first time it uses SigmaRail."
+            defaultMessage="No app is listed yet. An app appears here the next time it uses SigmaRail."
             id="Connected apps / None"
           />
         </p>
@@ -224,8 +235,11 @@ export const ConnectedApps = () => {
       ))}
       <div className="space-y-1 text-xs text-muted-foreground">
         <p>
+          <FormattedMessage defaultMessage="Each app gives its own name. SigmaRail doesn't check it." id="Connected apps / Names" />
+        </p>
+        <p>
           <FormattedMessage
-            defaultMessage="Every connected app can see your name, email address and organizations."
+            defaultMessage="Every connected app can see your name, email address, picture and language, and whether two-factor authentication is on. It can also see your organizations, their billing email addresses, and your role and permissions in each."
             id="Connected apps / Always"
           />
         </p>

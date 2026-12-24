@@ -23,6 +23,9 @@ class ConnectedAppType(graphene.ObjectType):
 
     id = graphene.ID(required=True)
     name = graphene.String(required=True, description="What the app calls itself.")
+    shared = graphene.Boolean(
+        required=True, description="True when apps SigmaRail can't tell apart use this one entry."
+    )
     connected = graphene.Boolean(required=True)
     first_connected_at = graphene.DateTime(required=True)
     last_used_at = graphene.DateTime(required=True)
@@ -31,6 +34,10 @@ class ConnectedAppType(graphene.ObjectType):
     @staticmethod
     def resolve_name(app, info):
         return app.label
+
+    @staticmethod
+    def resolve_shared(app, info):
+        return not app.client_id
 
     @staticmethod
     def resolve_connected(app, info):

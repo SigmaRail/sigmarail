@@ -19,6 +19,7 @@ const app = (id: string, name: string, connected = true, runs = true) => ({
   __typename: 'ConnectedAppType' as const,
   id,
   name,
+  shared: name === 'Unidentified app',
   connected,
   firstConnectedAt: '2026-01-05T12:00:00Z',
   lastUsedAt: '2026-01-09T12:00:00Z',
@@ -47,9 +48,9 @@ const show = (mocks: unknown[]) =>
 const card = async (name: string) => within(await screen.findByRole('region', { name }));
 
 describe('ConnectedApps', () => {
-  it('says when no app has connected', async () => {
+  it('says when no app is listed', async () => {
     show([listed([])]);
-    expect(await screen.findByText(/No app has connected yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No app is listed yet/)).toBeInTheDocument();
   });
 
   it('shows each app with its dates and what it may do', async () => {
@@ -57,7 +58,14 @@ describe('ConnectedApps', () => {
     expect((await card('Claude')).getByRole('switch', { name: 'Run backtests' })).toBeChecked();
     const other = await card('ChatGPT');
     expect(other.getByRole('switch', { name: 'Run backtests' })).not.toBeChecked();
-    expect(other.getByText(/First connected Jan 5, 2026. Last used Jan 9, 2026./)).toBeInTheDocument();
+    expect(other.getByText(/Listed here since Jan 5, 2026. Last used Jan 9, 2026, .+\./)).toBeInTheDocument();
+  });
+
+  it('explains an entry that several apps share', async () => {
+    show([listed([app('1', 'Claude'), app('2', 'Unidentified app')])]);
+    const explanation = /a change here applies to all of them/;
+    expect((await card('Unidentified app')).getByText(explanation)).toBeInTheDocument();
+    expect((await card('Claude')).queryByText(explanation)).not.toBeInTheDocument();
   });
 
   it('switches one permission off for one app and leaves the other app alone', async () => {
@@ -95,6 +103,6 @@ describe('ConnectedApps', () => {
   it('never shows a failed load as an empty list', async () => {
     show([{ request: { query: CONNECTED_APPS_QUERY }, error: new Error('down') }]);
     expect(await screen.findByRole('alert')).toHaveTextContent("Your connected apps couldn't be loaded");
-    expect(screen.queryByText(/No app has connected yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No app is listed yet/)).not.toBeInTheDocument();
   });
 });

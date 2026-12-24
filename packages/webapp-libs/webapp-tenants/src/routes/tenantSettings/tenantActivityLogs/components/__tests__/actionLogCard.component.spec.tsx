@@ -192,7 +192,7 @@ describe('ActionLogCard: Component', () => {
       fillCommonQueryWithUser(currentUserFactory({ tenants: [tenant] })),
       createPermissionsMock(TENANT_ID, ['security.logs.view', 'security.logs.export']),
       createActionLogsMock(
-        [{ entityType: 'strategy', entityName: 'Leaders', actorType: 'AI_AGENT', metadata: { app: 'ChatGPT' } }],
+        [{ actionType: 'DEACTIVATE', entityType: 'backtest', actorType: 'AI_AGENT', metadata: { app: 'ChatGPT' } }],
         1
       ),
     ];
@@ -200,10 +200,10 @@ describe('ActionLogCard: Component', () => {
 
     render(<ActionLogCard />, { apolloMocks, routerProps });
 
-    await userEvent.click(await screen.findByText(/created strategy/i));
+    await userEvent.click(await screen.findByText('Cancelled Backtest'));
 
-    // The row and its details both name the app; neither shows the stored actor type.
-    expect(await screen.findAllByText('ChatGPT')).toHaveLength(2);
+    // The row and its details both name the app and the person; neither shows the stored actor type.
+    expect(await screen.findAllByText('ChatGPT, for user@example.com')).toHaveLength(2);
     expect(screen.queryByText('AI_AGENT')).not.toBeInTheDocument();
   });
 

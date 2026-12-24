@@ -1026,6 +1026,8 @@ type ConnectedAppType {
   id: ID!
   "What the app calls itself."
   name: String!
+  "True when apps SigmaRail can't tell apart use this one entry."
+  shared: Boolean!
   connected: Boolean!
   firstConnectedAt: DateTime!
   lastUsedAt: DateTime!
