@@ -10,6 +10,7 @@ from graphql.execution import ExecutionResult
 from rest_framework.decorators import authentication_classes, permission_classes, api_view, throttle_classes
 from rest_framework.exceptions import APIException
 from rest_framework.settings import api_settings
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from sentry_sdk import start_transaction, capture_exception
 
 from common.acl import policies
@@ -68,8 +69,17 @@ class DRFAuthenticatedGraphQLView(FileUploadGraphQLView):
             logger.warning("Rate limiting module not available, GraphQL endpoint is unthrottled")
             throttle_cls = []
 
+        from apps.users.authentication import PersonJWTAuthentication
+
+        # A connected app's token is accepted here and nowhere else: ConnectedAppMiddleware checks
+        # each field it asks for (ADR 0146).
+        authenticators = [
+            JWTAuthentication if authenticator is PersonJWTAuthentication else authenticator
+            for authenticator in api_settings.DEFAULT_AUTHENTICATION_CLASSES
+        ]
+
         @api_view(["GET", "POST"])
-        @authentication_classes(api_settings.DEFAULT_AUTHENTICATION_CLASSES)
+        @authentication_classes(authenticators)
         @permission_classes((policies.AnyoneFullAccess,))
         @throttle_classes(throttle_cls)
         def view(request, *args, **kwargs):

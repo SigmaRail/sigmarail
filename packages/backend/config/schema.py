@@ -23,6 +23,7 @@ schema = graphene.Schema(
             notifications_schema.Query,
             users_schema.Query,
             finances_schema.Query,
+            integrations_schema.Query,
             multitenancy_schema.Query,
             sso_schema.Query,
             sso_schema.TenantSSOQuery,

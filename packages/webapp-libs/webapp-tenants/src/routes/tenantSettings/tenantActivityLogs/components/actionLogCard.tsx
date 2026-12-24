@@ -69,6 +69,15 @@ const ACTION_TYPE_LABELS: Record<string, string> = {
   IMPORT: 'Imported',
   SYNC: 'Synced',
   BULK_DELETE: 'Bulk Deleted',
+  DEACTIVATE: 'Deactivated',
+  REVOKE: 'Revoked',
+};
+
+// Where the action and the thing changed don't read as one phrase, the whole title is given.
+const ENTRY_TITLES: Record<string, string> = {
+  'DEACTIVATE backtest': 'Cancelled Backtest',
+  'REVOKE risk_sign_off': 'Withdrew Risk sign-off',
+  'DEACTIVATE paper_deployment': 'Asked Paper trading to stop',
 };
 
 const ACTION_TYPE_COLORS: Record<string, string> = {
@@ -95,10 +104,26 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   deal: 'Deal',
   settings: 'Settings',
   tenant_settings: 'Tenant Settings',
+  strategy: 'Strategy',
+  screen: 'Screen',
+  backtest: 'Backtest',
+  risk_sign_off: 'Risk sign-off',
+  validator_decision: 'Validator decision',
+  research_decision: 'Research decision',
+  paper_deployment: 'Paper trading',
 };
 
 const getEntityLabel = (entityType: string): string => {
   return ENTITY_TYPE_LABELS[entityType] || entityType;
+};
+
+/** Who made the change: a connected app is named with the person it acted for, never shown as the raw actor type. */
+const getActorLabel = (log: { actorType: string; actorEmail?: string | null; metadata?: unknown }): string => {
+  const app = (log.metadata as { app?: unknown } | null | undefined)?.app;
+  if (log.actorType === 'AI_AGENT' && typeof app === 'string' && app) {
+    return log.actorEmail ? `${app}, for ${log.actorEmail}` : app;
+  }
+  return log.actorType.replace('SYSTEM:', '');
 };
 
 const getActionIcon = (actionType: string) => {
@@ -108,6 +133,9 @@ const getActionIcon = (actionType: string) => {
 const getActionLabel = (actionType: string): string => {
   return ACTION_TYPE_LABELS[actionType] || actionType;
 };
+
+const getEntryTitle = (actionType: string, entityType: string): string =>
+  ENTRY_TITLES[`${actionType} ${entityType}`] ?? `${getActionLabel(actionType)} ${getEntityLabel(entityType)}`;
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -680,7 +708,7 @@ export const ActionLogCard = () => {
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
                               <span className="font-medium text-sm">
-                                {getActionLabel(log.actionType)} {getEntityLabel(log.entityType)}
+                                {getEntryTitle(log.actionType, log.entityType)}
                               </span>
                               {log.entityName && (
                                 <span className="text-muted-foreground">"{log.entityName}"</span>
@@ -693,7 +721,7 @@ export const ActionLogCard = () => {
                                 {isSystemAction ? (
                                   <>
                                     <Zap className="h-3 w-3" />
-                                    {log.actorType.replace('SYSTEM:', '')}
+                                    {getActorLabel(log)}
                                   </>
                                 ) : (
                                   <>
@@ -733,7 +761,7 @@ export const ActionLogCard = () => {
                               <dd>
                                 {isSystemAction ? (
                                   <Badge variant="secondary" className="text-xs">
-                                    {log.actorType}
+                                    {getActorLabel(log)}
                                   </Badge>
                                 ) : (
                                   log.actorEmail
