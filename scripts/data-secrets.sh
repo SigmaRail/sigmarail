@@ -1,6 +1,7 @@
 # Sourced by scripts/data-updater.sh and scripts/data-dev.sh; expects REPO_ROOT.
-# The settings Docker Compose needs for the data containers, and the Keychain reads that hand
-# them their secrets. Compose grants the secrets only as files under /run/secrets.
+# The settings Docker Compose needs for the data containers, the check that their route to
+# ClickHouse runs, and the Keychain reads that hand them their secrets. Compose grants the
+# secrets only as files under /run/secrets.
 case "$REPO_ROOT" in
   */.worktrees/*) WORKSPACE_ROOT="${REPO_ROOT%%/.worktrees/*}" ;;
   *) WORKSPACE_ROOT="$(cd "$REPO_ROOT/.." && pwd)" ;;
@@ -12,6 +13,27 @@ EMPTY_JSON='{}'
 export SIGMARAIL_MARKETPARQUET_DIR="${SIGMARAIL_MARKETPARQUET_DIR:-$WORKSPACE_ROOT/data/marketparquet}"
 export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-$EMPTY_JSON}"
 export SIGMARAIL_WORKSPACE_ROOT="$WORKSPACE_ROOT"
+
+# A data container reaches ClickHouse through the clickhouse-route service (#1269) unless
+# SIGMARAIL_CLICKHOUSE_ADDR names another address. Each script starts one service only, so the
+# route has to be running already. Compose is asked for the address, because the override may
+# come from this shell or from Compose's own .env file.
+#   refuse_without_route <the script's compose function> <service>
+refuse_without_route() {
+  local config route
+  config="$("$1" config "$2")"
+  grep -Eq '^ *SIGMARAIL_DATABASE_HOST: "?clickhouse-route"?$' <<<"$config" || return 0
+  route="$(docker ps -q \
+      --filter label=com.docker.compose.project=sigmarail \
+      --filter label=com.docker.compose.service=clickhouse-route \
+      --filter label=com.docker.compose.oneoff=False)"
+  [[ -n "$route" ]] || {
+    echo "clickhouse-route is not running, so $2 could not reach ClickHouse (#1269)." >&2
+    echo "Start it first: docker compose -f deploy/compose.primary.yml up -d --no-deps clickhouse-route" >&2
+    echo "Or set SIGMARAIL_CLICKHOUSE_ADDR to an address the container can reach." >&2
+    exit 1
+  }
+}
 
 load_keychain_secrets() {
   local PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"

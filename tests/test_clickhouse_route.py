@@ -49,6 +49,31 @@ def test_each_port_prefers_the_cable_and_backs_up_to_the_tailnet() -> None:
         assert cable and tailnet, port
 
 
-def test_a_dead_cable_closes_open_connections() -> None:
-    config = ROUTE_CONFIG.read_text()
-    assert "default-server inter 2s fall 2 rise 3 on-marked-down shutdown-sessions" in config
+def _settings() -> list[str]:
+    lines = (line.split("#")[0].split() for line in ROUTE_CONFIG.read_text().splitlines())
+    return [" ".join(words) for words in lines if words]
+
+
+def test_the_check_only_opens_a_connection() -> None:
+    """A server too busy to answer a request must not look like a dead cable."""
+    assert [line for line in _settings() if "httpchk" in line or "tcp-check" in line] == []
+
+
+def test_a_cable_fails_six_checks_before_its_connections_are_closed() -> None:
+    settings = _settings()
+    assert "timeout connect 5s" in settings
+    assert "default-server inter 10s fall 6 rise 3 on-marked-down shutdown-sessions" in settings
+
+
+def test_starting_an_app_service_starts_the_route() -> None:
+    services = _services()
+    for name in ("backend", "backtest-worker", "paper-runner"):
+        assert services[name]["depends_on"]["clickhouse-route"] == {"condition": "service_started"}, name
+
+
+def test_a_deploy_starts_a_missing_route_before_it_recreates_a_service() -> None:
+    script = (ROOT / "scripts" / "deploy-on-merge.sh").read_text()
+    loop = script[script.index("for svc in $SERVICES; do"):]
+    route = loop.index('compose_up "$NEW" --no-deps --no-recreate clickhouse-route')
+    assert loop.index('[ "$DRY_RUN" = 1 ]') < route < loop.index("scripts/data-updater.sh up")
+    assert route < loop.index('compose_up "$NEW" --no-build --no-deps "$svc"')

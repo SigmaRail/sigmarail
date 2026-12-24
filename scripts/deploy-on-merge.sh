@@ -316,6 +316,14 @@ for svc in $SERVICES; do
   say "$svc: $old -> $NEW; changed: $(echo $changed)"
   [ "$DRY_RUN" = 1 ] && { done_list="$done_list $svc"; continue; }
 
+  # The services below are recreated with --no-deps, so their route to ClickHouse is started
+  # here if it is down (#1269). A running one is left alone: recreating it cuts every query.
+  if ! compose_up "$NEW" --no-deps --no-recreate clickhouse-route; then
+    failed=1; failed_list="$failed_list $svc"
+    log_issue "Deploy $NEW: \`clickhouse-route\` did not start; \`$svc\` still runs $old."
+    continue
+  fi
+
   image="$(image_of "$svc")"
   before="$(docker inspect "$(container_of "$svc")" --format '{{.Image}}' 2>/dev/null)"
 

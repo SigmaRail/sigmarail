@@ -20,11 +20,17 @@ DOCKER_STUB = r"""#!/usr/bin/env bash
 # Records each compose call and the build context it was given. STUB_BUSY reports a running
 # populate; STUB_BUSY_AFTER_BUILD does so only once a compose build has run; STUB_FAIL_BUILD
 # makes compose build fail; STUB_RUNNING_REV is the scheduled container's revision label.
+# `compose config` names the ClickHouse address in STUB_ADDRESS and is not recorded, because it
+# only reads; STUB_ROUTE_DOWN stops clickhouse-route.
 log="$STUB_LOG"
 built="$STUB_LOG.built"
 busy() { [[ -n "${STUB_BUSY:-}" ]] || { [[ -n "${STUB_BUSY_AFTER_BUILD:-}" ]] && [[ -e "$built" ]]; }; }
 case "$1" in
   ps)
+    if [[ "$*" == *service=clickhouse-route* ]]; then
+      [[ -n "${STUB_ROUTE_DOWN:-}" ]] || echo routecontainer
+      exit 0
+    fi
     if busy || [[ -n "${STUB_RUNNING_REV:-}" ]]; then echo stubcontainer; fi
     exit 0 ;;
   exec)
@@ -35,6 +41,10 @@ case "$1" in
     exit 0 ;;
   compose)
     shift
+    if [[ "$*" == *" config data-updater" ]]; then
+      echo "      SIGMARAIL_DATABASE_HOST: ${STUB_ADDRESS:-clickhouse-route}"
+      exit 0
+    fi
     file=""; prev=""
     for a in "$@"; do [[ "$prev" == "-f" && -z "$file" ]] && file="$a"; prev="$a"; done  # the first -f: the Compose file
     ctx="$(cd "$(dirname "$file")/.." && pwd)"
@@ -149,7 +159,7 @@ def _compose_calls(repo) -> list[dict[str, str]]:
     return calls
 
 
-@pytest.mark.parametrize("command, steps", [("build", ["build"]), ("up", ["build", "up -d --no-build"])])
+@pytest.mark.parametrize("command, steps", [("build", ["build"]), ("up", ["build", "up -d --no-build --no-deps"])])
 def test_up_and_build_use_a_clean_export_of_origin_main(repo, command, steps):
     result = _run(repo, command)
     assert result.returncode == 0, result.stderr
@@ -221,6 +231,23 @@ def test_up_checks_again_after_the_build_and_keeps_the_old_container(repo):
     calls = _compose_calls(repo)
     assert len(calls) == 1 and " build data-updater" in calls[0]["args"]
     assert list(repo["tmp"].iterdir()) == []
+
+
+@pytest.mark.parametrize("command, changes", [("up", ["build data-updater"]), ("run", [])])
+def test_up_and_run_refuse_while_the_clickhouse_route_is_down(repo, command, changes):
+    result = _run(repo, command, STUB_ROUTE_DOWN="1")
+    assert result.returncode == 1
+    assert "clickhouse-route is not running, so data-updater could not reach ClickHouse" in result.stderr
+    assert "up -d --no-deps clickhouse-route" in result.stderr
+    assert [c["args"].split(" --profile data-update ")[1] for c in _compose_calls(repo)] == changes
+    assert list(repo["tmp"].iterdir()) == []
+
+
+@pytest.mark.parametrize("command", ["up", "run"])
+def test_no_route_is_needed_when_another_address_is_set(repo, command):
+    result = _run(repo, command, STUB_ROUTE_DOWN="1", STUB_ADDRESS="host.docker.internal")
+    assert result.returncode == 0, result.stderr
+    assert f" {command} " in _compose_calls(repo)[-1]["args"]
 
 
 def test_run_uses_the_work_folder_compose_and_the_running_revision(repo):

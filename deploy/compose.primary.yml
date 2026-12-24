@@ -35,8 +35,10 @@ services:
       - sigmarail_redis_data:/data
 
   # #1269: one address for ClickHouse. HAProxy prefers the cable and falls back to the laptop's
-  # tailnet node when the cable fails its health check, then returns to the cable. Only new
-  # connections move; a query running when a path drops fails and its caller retries.
+  # tailnet node when the cable has been dead for 50 to 90 s, then returns to the cable. Only
+  # new connections move; a query running when the cable dies fails, and not every caller retries.
+  # The app services depend on it, so starting one starts it, but not with --no-deps:
+  # scripts/data-updater.sh and scripts/data-dev.sh refuse to start while it is down.
   # 127.0.0.1:8768 serves the public /clickhouse/mcp funnel path (the MCP runs on the laptop).
   clickhouse-route:
     image: haproxy:3.0-alpine
@@ -109,6 +111,8 @@ services:
       db:
         condition: service_healthy
       redis:
+        condition: service_started
+      clickhouse-route:
         condition: service_started
     restart: unless-stopped
     develop:
@@ -204,6 +208,8 @@ services:
         condition: service_healthy
       backend:
         condition: service_started
+      clickhouse-route:
+        condition: service_started
     restart: unless-stopped
     # Leave time for the worker to cancel LEAN through the Docker socket and
     # persist the terminal job state before Compose sends SIGKILL.
@@ -283,6 +289,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      clickhouse-route:
+        condition: service_started
     # Restarting the runner never stops a deployment: containers outlive it (ADR 0100 rule 2).
     restart: unless-stopped
     labels:

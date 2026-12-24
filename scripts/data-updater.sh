@@ -166,8 +166,11 @@ case "${1:-}" in
     # the build, and recreating the container would kill it.
     SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=build-only SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=build-only compose_main build data-updater
     load_keychain_secrets
+    refuse_without_route compose_main data-updater
     refuse_if_busy "recreate the updater container"
-    compose_main up -d --no-build data-updater
+    # --no-deps: the route mounts its configuration from the folder it is started from, and this
+    # export is deleted when the script ends.
+    compose_main up -d --no-build --no-deps data-updater
     ;;
   stop)
     refuse_if_busy "stop the updater"
@@ -183,6 +186,7 @@ case "${1:-}" in
   run)
     refuse_if_busy "start another update"
     load_keychain_secrets
+    refuse_without_route compose data-updater
     # run builds nothing: it uses the image `up` built from origin/main, so it takes that revision.
     SIGMARAIL_BUILD_REVISION="$(running_revision)"
     export SIGMARAIL_BUILD_REVISION

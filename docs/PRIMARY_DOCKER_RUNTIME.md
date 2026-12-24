@@ -3,12 +3,13 @@
 `deploy/compose.primary.yml` is the laptop runtime definition for the primary
 SigmaRail checkout on `main`. It keeps the Django API, Apollo MCP, Postgres and
 Redis as separate containers. Studio is the `frontend-dev` container: a Vite dev
-server that serves the mounted work folder on port 4300 (see Ports below). ClickHouse remains native
-on macOS and is reached from Docker through `host.docker.internal`.
+server that serves the mounted work folder on port 4300 (see Ports below). ClickHouse runs on a
+separate laptop, which services reach through the `clickhouse-route` container: over the cable, or
+over the tailnet when the cable is out. `SIGMARAIL_CLICKHOUSE_ADDR` names another address instead.
 
 This is the current development-machine setup, not a portable public installer.
 It assumes machine-local environment files, existing Postgres and Redis Docker
-volumes, native ClickHouse, and a host checkout path. LEAN projects, temporary
+volumes, the ClickHouse laptop, and a host checkout path. LEAN projects, temporary
 files, and results live under the SigmaRail checkout at `.sigmarail/lean/`.
 
 ## Data ownership
@@ -18,7 +19,7 @@ files, and results live under the SigmaRail checkout at `.sigmarail/lean/`.
 - Redis uses the existing external Docker volume
   `sigmarail-studio-apptension_redis_cache`.
 - Do not remove either external volume when updating or rebuilding services.
-- ClickHouse data remains in the native ClickHouse instance; Docker services
+- ClickHouse data remains on the ClickHouse laptop; Docker services here
   connect to it but do not own its storage.
 
 The private backend environment is stored outside the repository at
@@ -31,7 +32,7 @@ Stripe mock, and Mailcatcher containers are not part of the active stack.
 Before starting the full application, confirm that the backend and gateway env
 files exist, the
 external Postgres and Redis volumes already exist, and ClickHouse is running on
-the host. Set `SIGMARAIL_HOST_REPO_ROOT` when the SigmaRail checkout is not at
+its laptop. Set `SIGMARAIL_HOST_REPO_ROOT` when the SigmaRail checkout is not at
 `/Users/mdiggory/FinanceProjects/sigmarail`. Do not commit the env files or credentials.
 
 ## Build and update
@@ -48,8 +49,11 @@ Then update only the app services:
 
 ```sh
 SIGMARAIL_BUILD_REVISION="$(git rev-parse HEAD)" \
-  docker compose -f deploy/compose.primary.yml up -d backend backtest-worker mcp-server mcp-gateway
+  docker compose -f deploy/compose.primary.yml up -d clickhouse-route backend backtest-worker mcp-server mcp-gateway
 ```
+
+`clickhouse-route` has to be running before anything that uses ClickHouse. A start
+with `--no-deps` does not start it.
 
 The Compose project is named `sigmarail`. Its Postgres and Redis services mount
 the existing data volumes. Do not run a second Postgres container against the
@@ -66,7 +70,7 @@ without them. Start the primary services normally for image-based mode:
 
 ```sh
 SIGMARAIL_BUILD_REVISION="$(git rev-parse HEAD)" \
-  docker compose -f deploy/compose.primary.yml up -d backend backtest-worker mcp-server mcp-gateway
+  docker compose -f deploy/compose.primary.yml up -d clickhouse-route backend backtest-worker mcp-server mcp-gateway
 ```
 
 To enable development mode for the running primary stack, start Compose Watch
