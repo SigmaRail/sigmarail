@@ -794,7 +794,7 @@
             "id": "set_stop",
             "title": "Set the stop",
             "summary": "`set_stop` records a price on a position; it sells nothing.",
-            "text": "When a position has no stop yet, the example's first rule sets it to the entry price less a distance of two ATRs (entry price × `atr_14_pct` × `stop_atr` ÷ 100). Example: RBRK was bought at $99.85, and the rule set its stop at $92.82, a distance of $7.03.\n\n- **The first stop is set at the first decision after the buy**, so the position has no stop through the session it was bought in. An attached stop on the entry order closes that gap (Execution, \"The attached stop\").\n- **A stop set only by a Risk rule is a note.** It places no order. Nothing sells unless another Risk rule compares the close with it and exits.\n- **A stop doesn't only move up.** `set_stop` takes any price, even a lower one. To make a stop only rise, write `max(pos.stop, …)` in a rule that runs once a stop is known.\n- **Rules in one pass read the stop as it stood when the pass started; when several rules set a stop, the last one applied wins.** The order is priority, then written order.\n- **A new stop runs the rules again.** When a rule sets a stop, the rules that haven't matched yet run again on it. Example: on the first decision after the buy, the first rule sets the stop, then the stop-out rule checks it straight away.\n- **A split rescales the stop** with the price; it is not a lowered stop.",
+            "text": "When a position has no stop yet, the example's first rule sets it to the entry price less a distance of two ATRs (entry price × `atr_14_pct` × `stop_atr` ÷ 100). Example: RBRK was bought at $99.85, and the rule set its stop at $92.82, a distance of $7.03.\n\n- **The first stop is set at the first decision after the buy**, so the position has no stop until then. An attached stop on the entry order closes that gap (Execution, \"The attached stop\").\n- **A stop set only by a Risk rule is a note.** It places no order. Nothing sells unless another Risk rule compares the close with it and exits.\n- **A stop doesn't only move up.** `set_stop` takes any price, even a lower one. To make a stop only rise, write `max(pos.stop, …)` in a rule that runs once a stop is known.\n- **Rules in one pass read the stop as it stood when the pass started; when several rules set a stop, the last one applied wins.** The order is priority, then written order.\n- **A new stop runs the rules again.** When a rule sets a stop, the rules that haven't matched yet run again on it. Example: on the first decision after the buy, the first rule sets the stop, then the stop-out rule checks it straight away.\n- **A split rescales the stop** with the price; it is not a lowered stop.",
             "rules": [
               "r1"
             ],
@@ -809,7 +809,7 @@
             "id": "sell_on_stop",
             "title": "Sell on the stop",
             "summary": "A rule compares the close with the stop, then sells with `exit_fraction` 1.",
-            "text": "A stop by itself sells nothing. The example's rule asks whether the last close is below the stop; if so it sells everything at the next open. Example: RBRK closed at $87.55 on 10 June, below its $92.82 stop. The rule sold all 134 shares at the 11 June open, at $87.51: a loss of $1,654.05.\n\nThe stop is compared with the **previous close**, and the sale fills at the **next open**, so the reaction comes a full session after the close that broke the stop. Only an attached stop acts during the day.",
+            "text": "A stop by itself sells nothing. The example's rule asks whether the last close is below the stop; if so it sells everything. Example: RBRK closed at $87.55 on 10 June, below its $92.82 stop. The rule sold all 134 shares at the 11 June open, at $87.51: a loss of $1,654.05.\n\nThe stop is compared with a **close**, and the sale fills when its Execution order does, so a break during the session isn't acted on before that session's close. Only an attached stop acts during the day.",
             "rules": [
               "r0"
             ],
@@ -822,7 +822,7 @@
           {
             "id": "stop_is_checked",
             "title": "A stop is a price you check, not a price you get",
-            "summary": "The sale happens at the next open, not at the stop.",
+            "summary": "The sale fills when its Execution order does, not at the stop.",
             "text": "Example: after the stop moved to breakeven, RGC closed at $17.40 on 27 June, below its $19.69 stop. The rule sold the 76 shares left at the 30 June open, at $16.66. A breakeven stop still lost $230.44. An attached stop at $19.69 would have sold in the first session whose low reached it, on or before 27 June: at $19.69, or at that day's open if the stock opened below it. Only a gap below the stop fills worse than the stop. A stop never caps a loss.",
             "rules": [
               "r0"
@@ -987,7 +987,7 @@
           "inputs": "What your rules can use",
           "rules_run": "How rules run"
         },
-        "does": "For every stock whose target differs from what you hold, Execution picks the order: at the open, a limit for the day, or a buy stop. It can also attach a protective stop to a buy.\n\n**Every change needs a rule, or the run stops.** Keep one rule that always matches, like the example's \"Market on open\".",
+        "does": "For every stock whose target differs from what you hold, Execution picks the order: a market order at the open, or at the close under Trade at the close; a limit order for the day; or a buy stop for the day, with or without a limit. It can also attach a protective stop to a buy.\n\n**Every change needs a rule, or the run stops.** Keep one rule that always matches, like the example's \"Market on open\".",
         "inputs": [
           {
             "id": "side",
@@ -1055,7 +1055,7 @@
             "id": "every_change_needs_a_rule",
             "title": "Every change needs a rule",
             "summary": "If no Execution rule matches a target, the run stops at that target (\"no Execution rule matched\").",
-            "text": "Check looks for this before a run. If your rules could miss a buy or a sell, it names the side, and the strategy can't run until you fix it.\n\n**A side is covered only when one rule is sure to match every order on it.** These rules aren't sure to:\n- a rule that also needs something else, such as a volume above a minimum, because that can be false or unknown;\n- a rule limited by Once;\n- a rule that depends on a definition, which Check doesn't look inside here.\n\nKeep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. If you add narrower rules, give them a higher priority, and this one places the orders they don't match.\n\nA gate such as \"don't buy in a weak market\" doesn't go here: Execution must place an order for every change, so put the gate in the Portfolio rule that makes the change.",
+            "text": "Check looks for this before a run. If your rules could miss a buy or a sell, it names the side, and the strategy can't run until you fix it.\n\n**A side is covered only when one rule is sure to match every order on it.** These rules aren't sure to:\n- a rule that also needs something else, such as a volume above a minimum, because that can be false or unknown;\n- a rule limited by Once;\n- a rule that depends on a definition, which Check doesn't look inside here.\n\nKeep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. If you add narrower rules, give them a higher priority, and this one places the orders they don't match.\n\nA gate such as \"don't buy in a weak market\" doesn't go here. A buy that no rule matches stops the run, so put the gate in the Portfolio rule that asks for the buy.",
             "rules": [
               "e1"
             ],
@@ -1069,7 +1069,7 @@
             "id": "whole_shares",
             "title": "Weights become whole shares",
             "summary": "A share target is placed as written unless the allocation or Risk cuts it; a weight target is turned into shares, rounded down: weight × equity ÷ the data date's close.",
-            "text": "Either way the order fills at a later price, so a gap at the open changes the cost, and buying power is checked only at that close, so cash can dip below zero.\n\nExample: Portfolio's sizing rule asked for equity × risk ÷ (close × ATR% × stop multiple) = 203.41 RBLX shares. The target is truncated to 203, and Execution placed 203. The weight rounding has no case in this run.",
+            "text": "The share count is set at the decision. An order that fills at another price, such as after a gap at the open, costs more or less than planned, and buying power is checked only at that close, so cash can dip below zero.\n\nExample: Portfolio's sizing rule asked for equity × risk ÷ (close × ATR% × stop multiple) = 203.41 RBLX shares. The target is truncated to 203, and Execution placed 203. The weight rounding has no case in this run.",
             "rules": [
               "p1"
             ],
@@ -1119,7 +1119,7 @@
             "id": "attached_stop",
             "title": "The attached stop",
             "summary": "`attach_stop` on a buy places a protective sell stop at the broker once the entry fills.",
-            "text": "It is the only stop that acts during the day.\n- It sells when the day's low reaches it, at the stop, or at the open if the stock gaps below. A gap fills below any stop. Slippage is added.\n- It rests until it fills or the position is sold. A sale that would sell everything cancels it, and if that sale doesn't fill, the stop is placed again at the next decision. A partial sale shrinks it. An exit and the attached stop never sell more than is held. It can fill in the entry's own session.\n- An add resizes it: at once if the add carries its own attached stop (which also becomes the stop's price), otherwise at the next decision.\n- Risk's `set_stop` moves it **before the next open**.\n- **After a market entry at the open,** the order of events is known, so the stop simply fills if the day's low reaches it. **After a limit entry that fills during the session,** the entry certainly came first, so the stop also fills as a known fill. **Only after a buy `stop` or `stop_limit` filled during the session** can the daily bar not say which came first: if the bar didn't close below the stop, the run assumes the stop filled after the entry, and the report marks it.\n- **A stop inside the day's normal range is decided by the entry's own bar.** A limit at support with a stop 5% under it is often stopped out the same day. That says the stop sits inside the stock's normal daily range: size the stop to ATR, not a flat 5%.\n\nThe slot's key contrast, as a \"what if\" on the run's own bars: had the example's Execution attached a stop at the first stop of $92.82, RBRK would have sold on **9 June**, when the daily low was $92.37 (a daily-bar price, not in the run record), at **$92.77**. In the run, with no attached stop, Risk's rule sold it on **11 June** at **$87.51** ($87.506 with costs). That is $5.27 a share unrounded (92.820 less 5 bps = 92.7736, against 87.5062), about $706 on 134 shares: the price of a stop you check against the close versus one that rests at the broker. A gap still fills below any stop.",
+            "text": "It is the only stop that acts during the day.\n- It sells when the day's low reaches it, at the stop, or at the open if the stock gaps below. A gap fills below any stop. Slippage is added.\n- It rests until it fills or the position is sold. A sale that would sell everything cancels it, and if that sale doesn't fill, the stop is placed again at the next decision. A partial sale shrinks it. An exit and the attached stop never sell more than is held. It can fill in the entry's own session, unless the entry filled at the close.\n- An add resizes it: at once if the add carries its own attached stop (which also becomes the stop's price), otherwise at the next decision.\n- Risk's `set_stop` moves it **before the next open**.\n- **After a market entry at the open,** the order of events is known, so the stop simply fills if the day's low reaches it. **After a limit entry that fills during the session,** the entry certainly came first, so the stop also fills as a known fill. **Only after a buy `stop` or `stop_limit` filled during the session** can the daily bar not say which came first: if the bar didn't close below the stop, the run assumes the stop filled after the entry, and the report marks it.\n- **A stop inside the day's normal range is decided by the entry's own bar.** A limit at support with a stop 5% under it is often stopped out the same day. That says the stop sits inside the stock's normal daily range: size the stop to ATR, not a flat 5%.\n\nThe slot's key contrast, as a \"what if\" on the run's own bars: had the example's Execution attached a stop at the first stop of $92.82, RBRK would have sold on **9 June**, when the daily low was $92.37 (a daily-bar price, not in the run record), at **$92.77**. In the run, with no attached stop, Risk's rule sold it on **11 June** at **$87.51** ($87.506 with costs). That is $5.27 a share unrounded (92.820 less 5 bps = 92.7736, against 87.5062), about $706 on 134 shares: the price of a stop you check against the close versus one that rests at the broker. A gap still fills below any stop.",
             "rules": [],
             "records": [
               "0028",
@@ -1131,11 +1131,12 @@
             "id": "which_combinations_run",
             "title": "Which combinations run",
             "summary": null,
-            "text": "**Run:** `market` at the open; `limit`, `stop` or `stop_limit` for the day. **Refused by Check:** `market` at the close and `limit` at the open or close, which the schema accepts but the runtime doesn't place today. **Time in force:** only the day. The editor offers only the runnable pairs.",
+            "text": "**Trade at the open:** a market order at that session's open, or a limit, buy stop or buy stop-limit order for that day. **Trade at the close:** a market order at that close or at the next session's open, or a limit, buy stop or buy stop-limit order for the next session. Check refuses any other pair, such as a limit order at the open or the close. **Time in force:** only the day. The editor offers only the pairs that run under the strategy's trading time; a saved pair that doesn't run stays listed until you change it.",
             "rules": [],
             "records": [
               "0028",
-              "0080"
+              "0080",
+              "0096"
             ],
             "run": null
           },
@@ -1214,7 +1215,7 @@
       "fields": [],
       "terminal": true,
       "title": "Exit the position",
-      "meaning": "Sells the whole position. The sale fills as its Execution order does: a market order fills at the next open. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells for protection with exit_fraction 1.",
+      "meaning": "Sells the whole position. The sale fills when its Execution order does. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells for protection with exit_fraction 1.",
       "doc": "Exit the whole position. Terminal."
     },
     {
@@ -1415,7 +1416,7 @@
       ],
       "terminal": false,
       "title": "Place an order",
-      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, and a limit, stop or stop_limit order for the day; Check refuses any other combination. A day order not filled by the close is canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol with an order still open at the broker gets no new order, which only happens live. Every fill pays the run's stated slippage and commission.",
+      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, or at the close under Trade at the close, and a limit, stop or stop_limit order for the day; Check refuses any other combination. A day order not filled by the close is canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol with an order still open at the broker gets no new order, which only happens live. Every fill pays the run's stated slippage and commission.",
       "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders. ``attach_stop`` is the only sell stop that rests at the\n    broker, once the entry fills; Risk's ``set_stop`` moves it, and without it a stop is a value\n    Risk rules compare with the price."
     },
     {

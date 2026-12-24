@@ -17,9 +17,9 @@ Selling all is terminal: the Risk rules below it are skipped for that stock. Aft
 they still run.
 
 A stop is a raw price (the price as traded, before later adjustments), not an order at the broker. A
-Risk rule compares the last close with it and sells. Under Trade at the open, that sale fills at the
-next open, often below the stop. To rest a sell stop at the broker instead, attach one to the entry
-order in [Execution](execution.md). A resting stop can sell during the day, so it reacts sooner, but
+Risk rule compares the last close with it and sells. That sale fills when its Execution order does,
+often below the stop. To rest a sell stop at the broker instead, attach one to the entry order in
+[Execution](execution.md). A resting stop can sell during the day, so it reacts sooner, but
 it also sells on a dip that recovers by the close. Neither kind protects you from a gap: if the
 stock opens below the stop, you get the lower price.
 
