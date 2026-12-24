@@ -42,8 +42,8 @@ CREATE TABLE IF NOT EXISTS regime_signals_canonical
     `s_ma50_self` Float32 COMMENT 'Normalized [0,1]: self trend vs SMA50 (rolling z-score -> sigmoid)',
     `s_ma_stack_self_raw` Nullable(Float64) COMMENT 'Raw: stack score proxy (0..5 or distance combo) for ticker',
     `s_ma_stack_self` Float32 COMMENT 'Normalized [0,1]: self MA stack strength (rolling z-score -> sigmoid)',
-    `s_stage_self_raw` Nullable(Float64) COMMENT 'Raw: stage_analysis.smoothed_allocation (0..1) for ticker',
-    `s_stage_self` Float32 COMMENT 'Normalized [0,1]: Weinstein stage-implied allocation (pass-through)',
+    `s_stage_self_raw` Nullable(Float64) COMMENT 'Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.',
+    `s_stage_self` Nullable(Float32) COMMENT 'Allocation the weekly market stage of the stock implies, averaged over 5 sessions, 0 to 1. The scale is ours, not one from Weinstein. Unknown when any of the five sessions is unknown.',
     `s_mom_6m_self_raw` Nullable(Float64) COMMENT 'Raw: 6m trailing return (daily_metrics_derived.perf_6m) for ticker',
     `s_mom_6m_self` Float32 COMMENT 'Normalized [0,1]: momentum (rolling z-score -> sigmoid)',
     `s_rvol_self_raw` Nullable(Float64) COMMENT 'Raw: realized vol (e.g. 10d stddev of returns) for ticker',
@@ -354,7 +354,8 @@ self_norm AS (
     ) AS s_ma_stack_self,
 
     s_stage_self_raw,
-    CAST(greatest(0.0, least(1.0, s_stage_self_raw)), 'Float32') AS s_stage_self,
+    -- greatest and least skip a NULL, so an unknown allocation needs its own branch.
+    if(s_stage_self_raw IS NULL, NULL, toFloat32(greatest(0.0, least(1.0, s_stage_self_raw)))) AS s_stage_self,
 
     s_mom_6m_self_raw,
     CAST(

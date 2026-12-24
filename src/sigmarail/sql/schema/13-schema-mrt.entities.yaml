@@ -20,7 +20,7 @@ entities:
 - id: sigmarail.mart.mrt.roa
   kind: concept
   title: roa
-  definition: 'Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets.'
+  definition: 'Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.'
   binds:
     column: roa
     table: mrt
@@ -28,7 +28,7 @@ entities:
 - id: sigmarail.mart.mrt.roe
   kind: concept
   title: roe
-  definition: 'Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity.'
+  definition: 'Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.'
   binds:
     column: roe
     table: mrt
@@ -36,7 +36,7 @@ entities:
 - id: sigmarail.mart.mrt.roic
   kind: concept
   title: roic
-  definition: 'Return on Invested Capital (TTM): EBIT / AverageInvestedCapital.'
+  definition: 'Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.'
   binds:
     column: roic
     table: mrt
@@ -44,7 +44,7 @@ entities:
 - id: sigmarail.mart.mrt.revenue
   kind: concept
   title: revenue
-  definition: Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered.
+  definition: Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no revenue figure for the trailing year.
   binds:
     column: revenue
     table: mrt
@@ -52,7 +52,7 @@ entities:
 - id: sigmarail.mart.mrt.gp
   kind: concept
   title: gp
-  definition: 'Gross Profit (TTM): Revenue - CostOfRevenue.'
+  definition: 'Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.'
   binds:
     column: gp
     table: mrt
@@ -60,7 +60,7 @@ entities:
 - id: sigmarail.mart.mrt.ebit
   kind: concept
   title: ebit
-  definition: 'Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses.'
+  definition: 'Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses. A value of 0 reads unknown when the source has no EBIT figure for the trailing year.'
   binds:
     column: ebit
     table: mrt
@@ -68,7 +68,7 @@ entities:
 - id: sigmarail.mart.mrt.ebitda
   kind: concept
   title: ebitda
-  definition: 'Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization.'
+  definition: 'Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization. A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.'
   binds:
     column: ebitda
     table: mrt
@@ -76,7 +76,7 @@ entities:
 - id: sigmarail.mart.mrt.netinccmn
   kind: concept
   title: netinccmn
-  definition: 'Net Income Common Stock (TTM): Net income available to common shareholders.'
+  definition: 'Net Income Common Stock (TTM): Net income available to common shareholders. A value of 0 reads unknown when the source has no net income figure for the trailing year.'
   binds:
     column: netinccmn
     table: mrt
@@ -84,7 +84,7 @@ entities:
 - id: sigmarail.mart.mrt.epsdil
   kind: concept
   title: epsdil
-  definition: 'Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted.'
+  definition: 'Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.'
   binds:
     column: epsdil
     table: mrt
@@ -92,7 +92,7 @@ entities:
 - id: sigmarail.mart.mrt.fcf
   kind: concept
   title: fcf
-  definition: 'Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures.'
+  definition: 'Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn''t 0.'
   binds:
     column: fcf
     table: mrt
@@ -100,7 +100,7 @@ entities:
 - id: sigmarail.mart.mrt.ncfo
   kind: concept
   title: ncfo
-  definition: kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT.
+  definition: kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.
   binds:
     column: ncfo
     table: mrt
@@ -108,7 +108,7 @@ entities:
 - id: sigmarail.mart.mrt.capex
   kind: concept
   title: capex
-  definition: kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow).
+  definition: kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.
   binds:
     column: capex
     table: mrt
@@ -116,7 +116,7 @@ entities:
 - id: sigmarail.mart.mrt.depamor
   kind: concept
   title: depamor
-  definition: kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT.
+  definition: kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.
   binds:
     column: depamor
     table: mrt
@@ -132,7 +132,7 @@ entities:
 - id: sigmarail.mart.mrt.capex_abs
   kind: concept
   title: capex abs
-  definition: 'kind=vendor_copy. Absolute CapEx spend: abs(capex).'
+  definition: 'kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.'
   binds:
     column: capex_abs
     table: mrt
@@ -140,7 +140,7 @@ entities:
 - id: sigmarail.mart.mrt.assetsavg
   kind: concept
   title: assetsavg
-  definition: Average Total Assets (TTM). Used in ROA calculation.
+  definition: Average Total Assets (TTM). Used in ROA calculation. A value of 0 reads unknown.
   binds:
     column: assetsavg
     table: mrt
@@ -148,7 +148,7 @@ entities:
 - id: sigmarail.mart.mrt.equityavg
   kind: concept
   title: equityavg
-  definition: Average Shareholders Equity (TTM). Used in ROE calculation.
+  definition: Average Shareholders Equity (TTM). Used in ROE calculation. A value of 0 reads unknown.
   binds:
     column: equityavg
     table: mrt
@@ -156,7 +156,7 @@ entities:
 - id: sigmarail.mart.mrt.invcapavg
   kind: concept
   title: invcapavg
-  definition: Average Invested Capital (TTM). Used in ROIC calculation.
+  definition: Average Invested Capital (TTM). Used in ROIC calculation. A value of 0 reads unknown.
   binds:
     column: invcapavg
     table: mrt
@@ -172,7 +172,7 @@ entities:
 - id: sigmarail.mart.mrt.de
   kind: concept
   title: de
-  definition: 'Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity.'
+  definition: 'Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is 0.'
   binds:
     column: de
     table: mrt
@@ -180,7 +180,7 @@ entities:
 - id: sigmarail.mart.mrt.grossmargin
   kind: concept
   title: grossmargin
-  definition: 'Gross Margin (TTM): GrossProfit / Revenue.'
+  definition: 'Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.'
   binds:
     column: grossmargin
     table: mrt
@@ -188,7 +188,7 @@ entities:
 - id: sigmarail.mart.mrt.netmargin
   kind: concept
   title: netmargin
-  definition: 'Net Profit Margin (TTM): NetIncomeCommon / Revenue.'
+  definition: 'Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.'
   binds:
     column: netmargin
     table: mrt

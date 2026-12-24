@@ -46,10 +46,11 @@ def _after(sessions: int, column: str, count: str = "{count:UInt32}") -> str:
 def _trailing(column: str, denominator: str) -> str:
     """A trailing-year ratio, or NULL when there is no trailing year or its denominator is 0.
 
-    Zero trailing sales beside a quarter with sales show that there is no trailing year.
+    Trailing sales of zero, or unknown, beside a quarter with sales show that there is no trailing
+    year (ADR 0139 rule 4): a blank trailing row's sales read unknown, no longer 0.
     """
-    return (f"if(ifNull(mrt_revenue = 0 AND arq_revenue > 0, false) OR ifNull({denominator} = 0, false), "
-            f"NULL, {column})")
+    return (f"if(ifNull((mrt_revenue IS NULL OR mrt_revenue = 0) AND arq_revenue > 0, false) "
+            f"OR ifNull({denominator} = 0, false), NULL, {column})")
 
 
 _HOLDINGS = "ifNull(inst_calendardate > toDate(0), false) AND inst_shrholders > 0"

@@ -309,18 +309,8 @@ def test_only_the_gate_file_names_the_definition_and_only_ticker_gate_writes_the
     assert [p.name for p in python
             if re.search(r"admitted_tickers_definition|GATE_DEFINITION", p.read_text())] == ["ticker_gate.py"]
     # The stored gate's writers: the schema file's view-to-table step, and the write in ticker_gate.py.
-    # The re-key's frozen copy of the gate file as it was is text it hashes and never runs.
-    from sigmarail import gate_rekey
-
-    def code(path):
-        text = path.read_text()
-        if path.name == "gate_rekey.py":
-            assert text.count(gate_rekey.OLD_GATE_FILE) == 1
-            text = text.replace(gate_rekey.OLD_GATE_FILE, "")
-        return text
-
     writers = {
-        p.name: [" ".join(m.group(0).split()) for m in _GATE_WRITE.finditer(code(p))]
+        p.name: [" ".join(m.group(0).split()) for m in _GATE_WRITE.finditer(p.read_text())]
         for p in [*sql_files, *python]
     }
     assert {name: found for name, found in writers.items() if found} == {
@@ -532,6 +522,28 @@ def test_the_populate_fails_when_a_transform_target_holds_a_held_out_ticker():
         "daily_metrics (1 held-out ticker, 0 rows in a shell window). Rebuild each table named, or "
         "delete its held-out rows, then run the populate again."
     )
+
+
+@needs_local
+def test_the_populate_leaves_a_table_on_hold_out_of_the_check_and_says_so(capsys):
+    # No populate writes screener_vcp_pivot_daily, so its old rows must not fail every run.
+    # A table that is not on hold still fails beside it.
+    held = (
+        "CREATE TABLE screener_vcp_pivot_daily (ticker String, date Date) ENGINE = MergeTree ORDER BY ticker;\n"
+        "INSERT INTO screener_vcp_pivot_daily VALUES ('AAA','2021-01-04'),('WRT','2021-01-04');\n"
+    )
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = LocalClient(_world() + held)
+    pop.modules = []
+    pop._check_ticker_gate()
+    assert "screener_vcp_pivot_daily is on hold, so the ticker gate check leaves it out." in capsys.readouterr().out
+
+    pop.client = LocalClient(_world() + held + (
+        "CREATE TABLE daily_metrics (ticker String, date Date) ENGINE = MergeTree ORDER BY ticker;\n"
+        "INSERT INTO daily_metrics VALUES ('WRT','2021-01-04');\n"
+    ))
+    with pytest.raises(RuntimeError, match="1 derived table holds rows the gate excludes: daily_metrics "):
+        pop._check_ticker_gate()
 
 
 # --- every populate runs the report and guard (rules 4, 5 and 8) ----------------------------------
@@ -769,44 +781,3 @@ def test_a_named_gate_reader_reads_the_gates_columns_only_through_the_gate():
         joins[reader] = len(re.findall(r"\b(?:FROM|JOIN)\s+admitted_tickers\b", sql))
     # The scan sees each reader's gate read: two in daily_metrics (stocks and funds), one in the others.
     assert joins == {**dict.fromkeys(GATE_READERS, 1), "daily_metrics": 2}
-
-
-# --- the re-key's frozen gate file (ADR 0135 rule 12) ----------------------------------------
-
-
-def test_the_rekeys_frozen_gate_file_is_the_file_at_its_commit():
-    """The old hash is made from this text: it must be the 011 file at 1c234724, byte for byte."""
-    import hashlib
-    import subprocess
-
-    from sigmarail import gate_rekey
-
-    text = gate_rekey.OLD_GATE_FILE
-    assert gate_rekey.OLD_GATE_COMMIT == "1c234724"
-    assert (len(text.encode("utf-8")), text.count("\n")) == (7063, 139)
-    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == "a0b5398dea4163ae4a1edc4dd4421976eaa4435fbf94141886e92f48260e5561"
-    shown = subprocess.run(
-        ["git", "show", "1c234724:src/sigmarail/sql/schema/011-schema-admitted_tickers.sql"],
-        cwd=ROOT, capture_output=True, text=True)
-    if shown.returncode == 0:  # a shallow checkout does not hold the commit; the digest above does
-        assert shown.stdout == text
-
-
-def test_the_old_gate_files_view_and_seed_are_the_definitions_and_seed_now():
-    """The re-key's text precondition on the files as committed: only the view's name moved."""
-    from sigmarail import gate_rekey
-
-    now = ticker_gate.gate_statements(ticker_gate.GATE_SCHEMA_FILE.read_text(encoding="utf-8"))
-    assert gate_rekey.old_gate_statements() == now
-    assert [statement.split(" (")[0].split(" AS ")[0] for statement in now] == [
-        "INSERT INTO security_type_map", "CREATE VIEW IF NOT EXISTS admitted_tickers_definition"]
-    assert gate_rekey._same_definition_and_seed() is None
-
-
-def test_the_old_hash_is_the_readers_sql_with_the_whole_old_file():
-    from sigmarail import gate_rekey, lineage
-
-    body = "SELECT ticker FROM sep WHERE ticker IN (SELECT ticker FROM admitted_tickers)"
-    assert ticker_gate.reads_gate(body)
-    assert gate_rekey.old_code_fingerprint(body) == 11020301314201939378
-    assert gate_rekey.old_code_fingerprint(body) != lineage.code_fingerprint(body)

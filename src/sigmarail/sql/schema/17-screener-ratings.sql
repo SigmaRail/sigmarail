@@ -16,7 +16,7 @@
 --
 -- Attribution:
 -- - Growth Rating: O'Neil CAN SLIM "E" (Earnings) and "S" (Sales)
--- - Weinstein Score: Stan Weinstein's Stage Analysis (1988)
+-- - Weinstein Score: our own score of the weekly market stage (ADR 0138); the stage is Stan Weinstein's (1988)
 -- - O'Neil Score: William O'Neil's CAN SLIM system (1988)
 -- - Minervini Score: Mark Minervini's SEPA framework (2013)
 -- - High Growth Momentum: SigmaRail near-term / multi-year / margin blend (CAN SLIM / Minervini oriented)
@@ -26,7 +26,7 @@
 -- - daily: pe, pb, ps of the previous session (ADR 0106 rule 2)
 -- - ticker_classification_daily: the industry label as of the session (ADR 0106 rule 3)
 -- - technical_ratings: setup_quality_rating, technical_composite
--- - stage_analysis: stage_primary, stage_quality (Weinstein)
+-- - stage_analysis: stage_code, stage_quality (the weekly market stage as of the session, ADR 0138)
 -- - industry_group_strength: Industry rankings
 -- The market flag is_bull_market is on screener_ratings_daily (ADR 0106 rule 4).
 -- - daily_metrics_derived: VCP breakout signals (Minervini)
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS screener_ratings
     `dividend_rating` Nullable(Float32) COMMENT 'Dividend quality rating (0-100) - Yield, payout ratio, growth consistency; not computed yet, so NULL',
     `high_growth_momentum_rating` Nullable(Float32) COMMENT 'High-growth momentum (0-100) - SigmaRail blend of ARQ YoY/QoQ growth, 3y CAGR, and TTM margins [CAN SLIM / Minervini oriented]',
     `fundamental_composite` Nullable(Float32) COMMENT 'Average of 5 core ratings (0-100) - growth, valuation, health, profitability, dividend; excludes high_growth_momentum (specialty rating); the uncomputed dividend pillar counts 0; NULL when any other pillar is NULL',
-    `weinstein_score` Nullable(Float32) COMMENT 'Weinstein Stage Analysis quality (0-100) - Stage 2 advancing strength [Stan Weinstein 1988]',
+    `weinstein_score` Nullable(Float32) COMMENT 'Stage quality rescaled so that 90 reads 100, on our own scale. Unknown when the weekly market stage is unknown.',
     `oneil_score` Nullable(Float32) COMMENT 'O\'Neil CAN SLIM score (0-100) - Growth + RS rating quality [William O\'Neil 1988]',
     `minervini_score` Nullable(Float32) COMMENT 'Minervini SEPA score (0-100) - (Weinstein + O\'Neil + VCP setup) / 3 [Mark Minervini 2013]',
     `overall_score` Nullable(Float32) COMMENT 'Overall quality score (0-100); NULL if non-finite (NaN/Inf)',
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS screener_ratings
     `has_vcp_setup` Nullable(Bool) COMMENT 'Has Volatility Contraction Pattern forming [Minervini]',
     `has_vcp_breakout` Nullable(Bool) COMMENT 'Has VCP breakout signal [Minervini]',
     `is_leading_industry` Nullable(Bool) COMMENT 'Industry in top quartile (industry_group_rank >= 75; percent_rank of industry avg RS, higher = stronger). The industry is the ticker\'s label in the latest classification snapshot on or before the session. No genuine snapshot exists before late 2026, so past sessions use, in effect, today\'s industry labels; classification_pit is the guard (ADR 0047 rule 4, 0106 rule 3)',
-    `is_stage_2_advancing` Nullable(Bool) COMMENT 'In Weinstein Stage 2 [Stan Weinstein]',
+    `is_stage_2_advancing` Nullable(Bool) COMMENT 'True when the weekly market stage is 2, with either letter. Reads completed weeks only. Unknown when the stage is unknown.',
     `lastupdated` DateTime DEFAULT now() COMMENT 'Timestamp when this record was calculated and inserted',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )

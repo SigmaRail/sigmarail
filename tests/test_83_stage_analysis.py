@@ -1,5 +1,5 @@
 """
-Tests for validating the daily stage-analysis projection and its context metrics.
+Tests for stage_analysis: the weekly market stage as of each session (ADR 0138) and its context metrics.
 
 Source of truth: SQL transform. price_vs_sma50w = (closeadj - sma50w) / sma50w. See docs/CALCULATION_ACCURACY.md.
 """
@@ -114,31 +114,44 @@ class TestStageAnalysisData:
                 
                 logger.info(f"✓ Stage 2 allocation: Bull={bull_avg_allocation:.2f}, Bear={bear_avg_allocation:.2f}")
     
-    def test_stage_code_is_daily_canonical_value(
+    def test_stage_code_is_the_weekly_stage_as_of_the_session(
         self,
         stage_analysis_for_validation: pd.DataFrame,
         global_client: clickhouse_connect.driver.Client,
     ):
-        """Stage Analysis must project the owning daily series without reclassification."""
+        """ADR 0138 rule 3: every row holds the stage of the latest week whose Friday (the
+        Monday key plus 4 days) is on or before the session, without reclassification."""
         df = stage_analysis_for_validation
         required = {"stage_code", "stage_duration"}
-        assert required <= set(df.columns), f"Missing canonical stage columns: {required - set(df.columns)}"
+        assert required <= set(df.columns), f"Missing weekly stage columns: {required - set(df.columns)}"
         tickers = [t.replace("'", "''") for t in df["ticker"].unique()]
         in_list = ",".join(f"'{t}'" for t in tickers)
         dmin, dmax = df["date"].min(), df["date"].max()
-        mismatch = global_client.query(
+        checked, mismatch = global_client.query(
             f"""
-            SELECT count()
-            FROM stage_analysis AS sa FINAL
-            INNER JOIN daily_metrics_derived AS dmd FINAL
-              ON sa.ticker = dmd.ticker AND sa.date = dmd.date
-            WHERE sa.ticker IN ({in_list})
-              AND sa.date BETWEEN toDate('{dmin}') AND toDate('{dmax}')
-              AND (ifNull(sa.stage_code, '') != ifNull(dmd.stage_code, '')
-                   OR ifNull(sa.stage_duration, 0) != ifNull(dmd.stage_duration, 0))
+            SELECT
+                count(),
+                countIf(NOT (sa.stage_code <=> wk.stage_code)
+                        OR NOT (sa.stage_duration <=> toUInt32(wk.stage_duration))
+                        OR NOT (sa.days_in_stage <=> wk.stage_duration)
+                        OR NOT (sa.days_in_substage <=> nullIf(tupleElement(wk.stage_transition_state, 4), 0)))
+            FROM (
+                SELECT ticker, date, stage_code, stage_duration, days_in_stage, days_in_substage
+                FROM stage_analysis FINAL
+                WHERE ticker IN ({in_list})
+                  AND date BETWEEN toDate('{dmin}') AND toDate('{dmax}')
+            ) AS sa
+            ASOF LEFT JOIN (
+                SELECT ticker, date + toIntervalDay(4) AS available_date, stage_code, stage_duration,
+                       stage_transition_state
+                FROM weekly_metrics_derived FINAL
+                WHERE ticker IN ({in_list})
+                ORDER BY ticker, available_date
+            ) AS wk ON sa.ticker = wk.ticker AND sa.date >= wk.available_date
             """
-        ).result_rows[0][0]
-        assert mismatch == 0, f"{mismatch:,} rows differ from daily_metrics_derived canonical stage values"
+        ).result_rows[0]
+        assert checked >= len(df)
+        assert mismatch == 0, f"{mismatch:,} rows differ from the weekly stage as of the session"
 
         valid = df[df["stage_code"].notna()]
         assert valid["stage_code"].str.fullmatch(r"[1-4][AB]").all()
@@ -147,6 +160,9 @@ class TestStageAnalysisData:
         # depending on the client dataframe adapter; compare the enum's semantic value.
         actual_broad = valid["stage_primary"].map(lambda value: str(int(value))).astype("string")
         assert expected_broad.reset_index(drop=True).equals(actual_broad.reset_index(drop=True))
+        unknown = df[df["stage_code"].isna()]
+        assert unknown["stage_primary"].isna().all()
+        assert unknown["stage_quality"].isna().all() and unknown["allocation_fraction"].isna().all()
 
 class TestStageAnalysisIntegration:
     """Test integration with other metrics and data consistency."""
@@ -198,7 +214,9 @@ class TestStageAnalysisIntegration:
             assert field in df.columns, f"Required field {field} missing"
         
         # Check for reasonable data ranges
-        assert df['allocation_fraction'].between(0, 1).all(), "allocation_fraction should be between 0 and 1"
+        known = df['allocation_fraction'].dropna()
+        assert known.between(0, 1).all(), "a known allocation_fraction is between 0 and 1"
+        assert set(known.round(4)) <= {0.0, 0.1, 0.2, 0.3, 0.7, 1.0}
         
         # Check that we have data for multiple tickers
         unique_tickers = df['ticker'].nunique()

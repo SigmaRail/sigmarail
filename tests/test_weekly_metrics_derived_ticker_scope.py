@@ -140,22 +140,34 @@ def check_the_split_build_equals_the_unsplit_build(run):
         signal = split[("LIN", week)]["macd_signal"]
         assert (signal == "NULL") if k < 34 else (float(signal) == pytest.approx(7.0, abs=1e-9)), (k, signal)
 
-    # The stage state carries across pieces. LIN's straight line is in stage 2B from its 11th
-    # week to its last (week 1 has no stage, weeks 2-10 are 2A), so on week k its stage has
-    # lasted k - 10 weeks. Each half after the first starts on week 27, 53, 79, 105 or 131 and
-    # stores 17, 43, 69, 95 or 121 there: more weeks than that half has, so the half seeded the
-    # count from the state the half before stored for LIN, read within LIN's part.
+    # The stage state carries across pieces (ADR 0138 rule 5). LIN's straight line has no 30-week
+    # average with a slope before its 38th week, where it is 2A; the slope falls under half its
+    # steepest on week 64, where it turns 2B (test_weekly_stage_fold works these weeks by hand, and
+    # its plain reference is run here on LIN's own closes). Nobody saw the advance begin, so the
+    # weeks in the stage stay unknown to the last week. The change of letter was seen, so the state
+    # counts the weeks in 2B from 1 on week 64. Halves start on weeks 27, 53, 79, 105 and 131: week
+    # 53 is 2A although its half holds no 30 earlier weeks, and weeks 79, 105 and 131 store 16, 42
+    # and 68 weeks in 2B on a half's first week, so each half seeded the count from the state the
+    # half before stored for LIN, read within LIN's part.
+    from tests.test_weekly_stage_fold import reference as stage_reference
+
+    _, closes = _weekly("LIN")
+    want = stage_reference(closes)
+    assert want[36] == (None, None, None) and want[37] == ("2A", None, None)
+    assert want[62] == ("2A", None, None) and want[63] == ("2B", None, 1)
+
+    def in_code(row) -> int:
+        return int(row["stage_transition_state"].strip("()").split(",")[3])
+
     for k, week in enumerate(weeks, start=1):
         row = split[("LIN", week)]
-        if k == 1:
-            assert (row["stage_code"], row["stage_duration"]) == ("NULL", "NULL")
-        elif k <= 10:
-            assert row["stage_code"] == "2A", (k, row["stage_code"])
-        else:
-            assert (row["stage_code"], row["stage_duration"]) == ("2B", str(k - 10)), (k, row["stage_code"])
+        code = "NULL" if k < 38 else "2A" if k < 64 else "2B"
+        assert (row["stage_code"], row["stage_duration"]) == (code, "NULL"), (k, row["stage_code"])
+        assert in_code(row) == (k - 63 if k >= 64 else 0), (k, row["stage_transition_state"])
+        assert (row["stage_code"], in_code(row) or None) == (want[k - 1][0] or "NULL", want[k - 1][2]), k
     firsts = [weeks.index(min(w for w in weeks if w >= str(start))) + 1 for start, _ in HALVES[1:]]
     assert firsts == [27, 53, 79, 105, 131]
-    assert [split[("LIN", weeks[k - 1])]["stage_duration"] for k in firsts] == ["17", "43", "69", "95", "121"]
+    assert [in_code(split[("LIN", weeks[k - 1])]) for k in firsts] == [0, 0, 16, 42, 68]
 
 
 CHECKS = [check_each_part_writes_only_its_tickers, check_the_split_build_equals_the_unsplit_build]
