@@ -8,6 +8,7 @@ import type { OptimizerRunPoint } from "../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runMonthlyReturnsQuery } from "../lib/runDetailQueries";
 import { PanelState, panelStatus } from "./PanelState";
+import { PointsNote } from "./PointsNote";
 
 export function OptimizerRunInspector({
   runPoint,
@@ -214,6 +215,7 @@ export function OptimizerRunInspector({
             </div>
           )}
         </div>
+        <PointsNote note={equityQuery.data?.points_note} />
       </div>
 
       {/* Monthly Returns Heatmap */}

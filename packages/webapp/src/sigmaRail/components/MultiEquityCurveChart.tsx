@@ -1,6 +1,7 @@
 import { formatNumber, formatPercent } from "../lib/format";
 import { shortId } from "./IdBadge";
 import { useMemo } from "react";
+import { PointsNote } from "./PointsNote";
 import type { MultiRunCompareRunItem } from "../types";
 
 const RUN_COLORS = [
@@ -212,6 +213,7 @@ export function MultiEquityCurveChart({
           ))}
         </svg>
       </div>
+      <PointsNote note={runs.find((run) => run.points_note)?.points_note} />
     </div>
   );
 }
