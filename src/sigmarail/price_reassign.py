@@ -1001,7 +1001,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--list-date", type=_list_date,
         help="The list's date (YYYY-MM-DD). It marks this list's backup rows, so give each list its own",
     )
-    parser.add_argument("--report", type=Path, help="With --runs: write the approval file here, one JSON line per run")
+    parser.add_argument("--report", type=Path, help="With --runs: write the approval file here, one JSON line per run. It must be a new file")
     parser.add_argument(
         "--approved", type=Path,
         help="The approved file: one --report wrote, without the lines that were declined. Alone, it only checks",
@@ -1026,6 +1026,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         return refuse("--report and --list-date go with --runs. The approved file already has its date.")
     if args.report and args.report.resolve() == args.runs.resolve():
         return refuse("--report would overwrite the list of runs: give it another file.")
+    if args.report and args.report.exists():
+        return refuse(
+            f"Nothing was written, because {args.report} already exists. It may be an approved file, which an undo "
+            "needs. Give --report a new file name."
+        )
     try:
         runs = read_runs(args.runs) if args.runs else []
         approved = read_approved(args.approved) if args.approved else []
@@ -1048,7 +1053,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             lines = command.report(runs, args.list_date)
             print(report_text(lines), flush=True)
             if args.report:
-                args.report.write_text("".join(json.dumps(asdict(x)) + "\n" for x in lines), encoding="utf-8")
+                with args.report.open("x", encoding="utf-8") as file:
+                    file.writelines(json.dumps(asdict(x)) + "\n" for x in lines)
         elif args.undo:
             print(outcome_text(command.undo(approved), mode="undo"), flush=True)
         else:

@@ -738,5 +738,20 @@ def test_the_command_reports_applies_and_undoes(basic, monkeypatch, capsys, tmp_
     assert basic.state() == before
 
 
+def test_a_report_never_replaces_a_file(basic, monkeypatch, capsys, tmp_path):
+    """An approved file is the only way to undo its list. The refusal comes before anything is read."""
+    def unread(*args, **kwargs):
+        raise AssertionError("read")
+
+    monkeypatch.setattr("sigmarail.database.get_client", unread)
+    monkeypatch.setattr(pr, "read_runs", unread)
+    approved = tmp_path / "a.jsonl"
+    approved.write_text("approved\n", encoding="utf-8")
+    args = ["--runs", str(tmp_path / "runs.csv"), "--list-date", "2026-12-01", "--report", str(approved)]
+    assert pr.main(args) == 2
+    assert f"Nothing was written, because {approved} already exists." in capsys.readouterr().out
+    assert approved.read_text(encoding="utf-8") == "approved\n"
+
+
 def test_a_report_cannot_write(basic):
     assert isinstance(pr.PriceReassigner(basic.client).store.client, ReadOnlyClient)
