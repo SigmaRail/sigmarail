@@ -196,6 +196,59 @@ def test_the_sizing_methods_need_a_declared_regime_and_take_the_authors_own():
     assert [rule["id"] for rule in result["portfolio"]["rules"]] == ["pivot_sizing_enter"]
 
 
+def test_a_required_method_missing_from_the_catalog_is_a_fault_in_the_list():
+    # A custom catalog whose one method requires an id the catalog doesn't hold.
+    faulty = Method.model_validate({**CATALOG["dd_pause"].model_dump(), "requires": ["no_such"]})
+    document = blank_document()
+    with pytest.raises(EditError) as refusal:
+        insert(document, faulty, {"dd_pause": faulty})
+    assert document == blank_document()
+    assert (refusal.value.index, refusal.value.code, refusal.value.message) == (
+        0, "catalog_fault",
+        NOT_INSERTED["dd_pause"] + " it needs a method that is not in the list of methods. That is a fault in the "
+        "list, not in your strategy: this method cannot be inserted until the list is corrected, and changing the "
+        "strategy will not help.")
+
+
+def _authors_rule(method_id, rule_id):
+    """A rule of the author's own: the method's rule under another id, so it is a valid rule of the slot."""
+    add = next(op for op in CATALOG[method_id].operations if op["op"] == "add_rule")
+    return add["slot"], {**copy.deepcopy(add["rule"]), "id": rule_id, "label": "Mine"}
+
+
+def test_a_methods_rule_goes_first_and_the_authors_rule_is_kept_unchanged():
+    slot, mine = _authors_rule("market_on_open", "my_order")
+    document = apply(blank_document(), [{"op": "add_rule", "slot": slot, "rule": mine, "after": None}]).document
+    result = apply(document, [_op("market_on_open")])
+    assert slot == "execution"
+    assert [rule["id"] for rule in result.document["execution"]["rules"]] == ["market_on_open_order", "my_order"]
+    assert result.document["execution"]["rules"][1] == mine
+    assert result.touched == {"execution.order", "execution.rule.market_on_open_order"}
+
+
+def test_a_risk_method_switches_risk_from_none_to_rules():
+    assert blank_document()["risk"] == {"mode": "none"}
+    result = apply(blank_document(), [_op("time_stop")])
+    assert list(result.document["risk"]) == ["rules"]
+    assert [rule["id"] for rule in result.document["risk"]["rules"]] == ["time_stop_exit"]
+    assert result.touched == {"params.time_stop_r", "params.time_stop_sessions", "risk.mode", "risk.order",
+                              "risk.rule.time_stop_exit"}
+
+
+def test_a_risk_method_keeps_the_authors_rule_when_risk_already_has_rules():
+    _, mine = _authors_rule("dd_pause", "my_pause")
+    document = apply(blank_document(), [
+        {"op": "set_risk_mode", "mode": "rules"},
+        *[op for op in CATALOG["dd_pause"].operations if op["op"] == "set_param"],
+        {"op": "add_rule", "slot": "risk", "rule": mine, "after": None}]).document
+    result = apply(document, [_op("time_stop")])
+    assert list(result.document["risk"]) == ["rules"]
+    assert [rule["id"] for rule in result.document["risk"]["rules"]] == ["time_stop_exit", "my_pause"]
+    assert result.document["risk"]["rules"][1] == mine
+    assert result.touched == {"params.time_stop_r", "params.time_stop_sessions", "risk.order",
+                              "risk.rule.time_stop_exit"}
+
+
 def test_an_unknown_method_id_is_refused():
     assert _refused(blank_document(), [RENAME, _op("pivot")]) == (
         1, "unknown_method", "No method has the id pivot. List the methods to see the ids you can use.")
@@ -230,6 +283,38 @@ def test_a_method_reads_only_the_fields_params_and_defs_it_declares():
     assert problems(requiring, CATALOG) == []
     missing = Method.model_validate({**CATALOG["dd_pause"].model_dump(), "requires": ["no_such"]})
     assert problems(missing, CATALOG) == ["dd_pause: requires 'no_such', which isn't in the catalog"]
+
+
+def test_a_regime_value_reads_only_what_the_method_declares():
+    value = {**CATALOG["regime_gate"].operations[0]["value"],
+             "threshold": {"type": "ref", "ns": "param", "field": "time_stop_r"},
+             "missing": {"type": "ref", "ns": "row", "field": "rs_pct"}}
+    reading = Method.model_validate({**CATALOG["regime_gate"].model_dump(),
+                                     "operations": [{"op": "set_regime", "value": value}]})
+    assert problems(reading, CATALOG) == [
+        "regime_gate: reads the param 'time_stop_r', which neither it nor a method it requires declares",
+        "regime_gate: reads row.rs_pct, which isn't in its reads_fields"]
+
+
+def test_a_rule_reading_a_group_declares_the_field_the_group_is_by():
+    for suffix in ("positions", "weight"):
+        reading = _with_rule_reading("grp", f"sector_{suffix}")
+        assert problems(reading, CATALOG) == [
+            f"dd_pause: reads grp.sector_{suffix}, the group of row.sector, which isn't in its reads_fields"]
+        declared = Method.model_validate({**reading.model_dump(), "reads_fields": ["sector"]})
+        assert problems(declared, CATALOG) == []
+
+
+def test_a_rule_reading_the_regime_requires_a_method_that_declares_it():
+    reading = _with_rule_reading("regime", "on")
+    assert problems(reading, CATALOG) == [
+        "dd_pause: reads regime.on, but neither it nor a method it requires declares the regime"]
+    requiring = Method.model_validate({**reading.model_dump(), "requires": ["regime_gate"]})
+    assert problems(requiring, CATALOG) == []
+    # stop_distance declares no regime, so requiring it is not enough.
+    other = Method.model_validate({**reading.model_dump(), "requires": ["stop_distance"]})
+    assert problems(other, CATALOG) == [
+        "dd_pause: reads regime.on, but neither it nor a method it requires declares the regime"]
 
 
 def test_the_fields_the_sizing_and_sector_methods_read_are_declared():

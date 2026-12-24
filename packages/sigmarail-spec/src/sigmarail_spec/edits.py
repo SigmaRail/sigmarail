@@ -685,8 +685,11 @@ class SetRiskMode(_Op):
 
 
 class InsertMethod(_Op):
-    """Insert a method from the catalog, by id (ADR 0054 rule 5). It only adds: it is refused when
-    it would replace anything in the document, or when a method it requires is missing."""
+    """Insert a method from the catalog, by id (ADR 0054 rule 5). It is refused when it would
+    replace a rule, param or def of the same name, the Universe query, the regime or an allocation
+    field the document already has, or when a method it requires is not inserted yet. A method that
+    adds Risk rules switches a document whose Risk mode is "none" to "rules"; nothing is lost,
+    because "none" holds no rule or setting."""
 
     op: Literal["insert_method"]
     method: str

@@ -10,6 +10,7 @@ the method id and ``_``, so inserting it renames nothing.
 Inserting is the ``insert_method`` edit operation (:func:`insert_by_id`; :func:`insert` for a
 method object). It applies the method's operations all or nothing and refuses to replace
 anything the document has: a rule, a param, a def, the query, the regime or an allocation field.
+The one exception: a method that adds Risk rules switches Risk from none to rules, which loses nothing.
 Nothing is applied implicitly. ADR 0054: before a method enters the catalog its
 builder verifies each cited source; a method without a verified source ships without a citation
 and is marked ``unverified``.
@@ -27,7 +28,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from sigmarail_spec.document import Allocation
+from sigmarail_spec.document import GROUP_FIELD_SUFFIXES, Allocation
 from sigmarail_spec.edits import (
     AddRule,
     EditError,
@@ -116,7 +117,8 @@ def _refs(value: Any) -> Iterator[tuple[str, str]]:
 
 
 def _reads(ops: Sequence[Any]) -> set[tuple[str, str]]:
-    """What the operations read: params and defs anywhere, and row fields outside the query.
+    """What the operations read: params, defs, groups and the regime anywhere, and row fields
+    outside the query.
 
     Inside the query ``row`` is the screener's own fields, not the names the query returns, so
     those are left out. An allocation group reads the query field it groups by.
@@ -127,11 +129,20 @@ def _reads(ops: Sequence[Any]) -> set[tuple[str, str]]:
             out |= {(ns, name) for ns, name in _refs(op.value) if ns != "row"}
         elif isinstance(op, AddRule):
             out |= set(_refs(op.rule))
-        elif isinstance(op, (SetAllocation, SetDef)):
+        elif isinstance(op, (SetAllocation, SetDef, SetRegime)):
             out |= set(_refs(op.value))
             if isinstance(op, SetAllocation) and op.field == "groups" and isinstance(op.value, list):
                 out |= {("row", g["by"]) for g in op.value if isinstance(g, dict) and isinstance(g.get("by"), str)}
     return out
+
+
+def _grouped_by(name: str) -> str:
+    """The query field behind a ``grp`` field: ``sector`` for ``sector_positions`` (ADR 0082)."""
+    return next((name[: -len(suffix) - 1] for suffix in GROUP_FIELD_SUFFIXES if name.endswith(f"_{suffix}")), name)
+
+
+def _declares_regime(method: Method) -> bool:
+    return any(isinstance(op, SetRegime) for op in method.parsed_operations())
 
 
 def problems(method: Method, catalog: dict[str, Method] | None = None) -> list[str]:
@@ -178,6 +189,12 @@ def problems(method: Method, catalog: dict[str, Method] | None = None) -> list[s
             out.append(f"{method.id}: reads row.{name}, which isn't in its reads_fields")
         elif ns in ("param", "def") and (ns, name) not in usable:
             out.append(f"{method.id}: reads the {ns} {name!r}, which neither it nor a method it requires declares")
+        elif ns == "grp" and _grouped_by(name) not in method.reads_fields:
+            out.append(f"{method.id}: reads grp.{name}, the group of row.{_grouped_by(name)}, which isn't in its "
+                       "reads_fields")
+        elif ns == "regime" and not any(_declares_regime(m) for m in (method, *(known[r] for r in method.requires
+                                                                                 if r in known))):
+            out.append(f"{method.id}: reads regime.{name}, but neither it nor a method it requires declares the regime")
     return out
 
 
@@ -268,7 +285,7 @@ def _present(document: dict[str, Any], kind: str, name: str) -> bool:
 def is_inserted(document: dict[str, Any], method: Method) -> bool:
     """True when every rule, param and def the method writes is in the document, and, for a method
     that declares the regime, when the document declares one: the author's own counts."""
-    if any(isinstance(op, SetRegime) for op in method.parsed_operations()) and document.get("regime") is None:
+    if _declares_regime(method) and document.get("regime") is None:
         return False
     return all(_present(document, kind, name) for kind, name in _names(method))
 
@@ -302,7 +319,10 @@ def _refusal(document: dict[str, Any], method: Method, catalog: dict[str, Method
     for required in method.requires:
         needed = catalog.get(required)
         if needed is None:
-            return EditError(index, "unknown_method", _unknown_method_text(required))
+            return EditError(index, "catalog_fault",
+                             f"{intro} it needs a method that is not in the list of methods. That is a fault in "
+                             "the list, not in your strategy: this method cannot be inserted until the list is "
+                             "corrected, and changing the strategy will not help.")
         if not is_inserted(document, needed):
             return EditError(index, "missing_requirement", f'{intro} it needs "{needed.title}" first. Insert that '
                                                            "method, then this one.")
@@ -337,7 +357,8 @@ def insert(document: dict[str, Any], method: Method, catalog: dict[str, Method] 
 
     Refused, with :class:`~sigmarail_spec.edits.EditError`, when a name it writes is already in
     the document, when it sets a part the document has already set (the query, the regime, an
-    allocation field), or when a method it requires isn't inserted. The caller checks the base
+    allocation field), when a method it requires isn't inserted, or (``catalog_fault``) when one
+    it requires isn't in ``catalog`` at all. The caller checks the base
     hash, as for any edit (ADR 0026). ``catalog`` is where required methods are looked up.
     """
     doc = apply(document, []).document  # a copy, after the outline check every edit makes
