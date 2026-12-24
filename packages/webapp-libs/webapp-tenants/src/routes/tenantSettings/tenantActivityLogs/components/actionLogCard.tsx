@@ -747,7 +747,7 @@ export const ActionLogCard = () => {
                               <dd>
                                 {isSystemAction ? (
                                   <Badge variant="secondary" className="text-xs">
-                                    {log.actorType}
+                                    {getActorLabel(log)}
                                   </Badge>
                                 ) : (
                                   log.actorEmail
