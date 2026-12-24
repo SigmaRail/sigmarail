@@ -15,6 +15,7 @@ from django.utils import timezone
 from graphql import GraphQLError
 from graphql_relay import from_global_id, to_global_id
 from rest_framework.exceptions import ValidationError
+from sigmarail.features.backtest_runs import unknown_alpha_beta
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
@@ -1535,7 +1536,7 @@ class Query(graphene.ObjectType):
                 "error_message": row.error_message,
                 "failure": failure_reason(row.status, row.error_message),
                 "schedule": run_schedule(row.strategy_snapshot),
-                "result_summary": row.result_summary,
+                "result_summary": unknown_alpha_beta(row.result_summary),
                 "evidence": run_evidence(row),
             })
         return {"jobs": jobs, "count": len(jobs)}
@@ -1564,7 +1565,7 @@ class Query(graphene.ObjectType):
             "strategy_content_hash": row.strategy_content_hash,
             "strategy_content_saved_at": saved_at.get(row.pk),
             "schedule": run_schedule(row.strategy_snapshot),
-            "result_summary": row.result_summary,
+            "result_summary": unknown_alpha_beta(row.result_summary),
             "evidence": run_evidence(row),
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -1594,7 +1595,7 @@ class Query(graphene.ObjectType):
                 "status": row.status,
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "configuration": row.configuration if isinstance(row.configuration, dict) else {},
-                "result_summary": row.result_summary,
+                "result_summary": unknown_alpha_beta(row.result_summary),
                 "strategy_content_hash": row.strategy_content_hash,
                 "strategy_content_saved_at": saved_at.get(row.pk),
                 "schedule": run_schedule(row.strategy_snapshot),
