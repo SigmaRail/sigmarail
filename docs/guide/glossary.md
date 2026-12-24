@@ -126,7 +126,7 @@ A candidate not added: max_positions reached, a group full, or an earlier candid
 
 ## Also true (in a trace)
 
-In a rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups or exits would have applied.
+In an Alpha or Portfolio rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups, targets or exits would have applied.
 
 **See also:** [Stopped by](#stopped_by), [Priority](#priority)
 
@@ -402,7 +402,7 @@ Prices come in three bases. Raw (as traded): the price on the tape that day; ord
 
 A number on each rule. Within a slot, rules run from the highest number down (40 before 30); rules with equal priority run in the order they are written. A terminal action stops the rules below it for that stock at this decision.
 
-**Example:** Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped; the trace lists r4 under also_true.
+**Example:** Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped.
 
 **See also:** [Terminal action](#terminal), [Once](#once), [Also true (in a trace)](#also_true)
 
@@ -643,7 +643,7 @@ What Portfolio wants held of a symbol: a weight of equity (target_weight), a num
 
 ## Terminal action
 
-An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha), exit (Portfolio), selling a fraction of 1 (Risk). Not terminal: target_weight, target_quantity, set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.
+An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha); target_weight, target_quantity and exit (Portfolio); selling a fraction of 1 (Risk). Not terminal: set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.
 
 **Example:** An Alpha rule that gives a breakout insight is terminal, so a lower pullback rule that also matches gives no insight for that stock; the trace lists it under also_true.
 

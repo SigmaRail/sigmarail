@@ -40,6 +40,7 @@ from .lang.nodes import NODE_GROUPS, NODE_TYPES, Expr, Node
 from .lang.screener import screener_catalog
 from .requirements import requirements_json
 from .rules import ACTION_TYPES, NAMESPACE_TEXT, SLOT_RULES, SLOTS, Rule
+from .rules.effects import EFFECT_TYPES
 from .rules.slot_profiles import profile_json
 
 AUTHORING_VERSION = 1
@@ -182,6 +183,9 @@ def authoring_fields() -> tuple[FieldSpec, ...]:
     return (*screener_catalog(), IN_UNIVERSE, *STATE_FIELDS, *MARKET_FIELDS, *REGIME_FIELDS)
 
 
+#: Actions whose effect always ends the slot for the symbol; exit_fraction does only when it sells all.
+_TERMINAL_ACTIONS = frozenset(e.kind for e in EFFECT_TYPES if e.terminal)
+
 PARAM_SUMMARY = ("A named value your rules read as param.name, which an optimization may vary when it is a "
                  "number.")
 
@@ -223,7 +227,7 @@ def v3_authoring() -> dict[str, Any]:
             {
                 "type": action_type,
                 "fields": _model_fields(action_by_type[action_type], discriminated=True),
-                "terminal": action_type in {"exit", "insight"},
+                "terminal": action_type in _TERMINAL_ACTIONS,
                 "title": action_by_type[action_type].title,
                 "meaning": action_by_type[action_type].meaning,
                 "doc": (action_by_type[action_type].__doc__ or "").strip() or None,

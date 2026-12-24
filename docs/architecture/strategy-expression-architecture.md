@@ -304,7 +304,7 @@ class RuleSet:
 - **Python only.** Rules read metric values from the row plus state namespaces. They never recompute market data.
 - **Pure.** Actions return typed effects such as `TargetWeight(symbol, 0.95)`. The slot applies them. A rule is tested with a dictionary of inputs and an expected list of effects.
 - **Traced.** `RuleTrace` records each condition's result, including unknown parts, and each effect. It feeds decision evidence, the UI and MCP dry runs.
-- **Ordered.** Priority, then authored order. A terminal action, a full exit or an Alpha insight (0040), stops later rules for that symbol.
+- **Ordered.** Priority, then authored order. A terminal action, a full exit, an Alpha insight (0040) or a Portfolio target ([0094](../adr/0094-portfolio-first-target-wins.md)), stops later rules for that symbol.
 - **One rule model and one executor** replace `Rule`, `SlotRule`, `ExecutableRule` and `ExecutableSlotRule`.
 
 ### 4.6 Slots
@@ -317,7 +317,7 @@ Each slot is one fixed SigmaRail class per LEAN slot. It declares its decision u
 |---|---|---|---|---|
 | Universe | each query row | `row` | `include`, `exclude` | not included |
 | Alpha | each member and each holding | `row`, `pos` | `insight(direction, period, confidence, weight, setup)`, terminal: the first matching rule names the setup ([0040](../adr/0040-named-setups.md)) | no new insight |
-| Portfolio | each symbol with an insight or holding, plus the book | `cand`, `pos`, `sym`, `acct`, `order`, `row`, `grp` | `target_weight`, `target_quantity`, `exit` | **no change** to the position or working orders |
+| Portfolio | each symbol with an insight or holding, plus the book | `cand`, `pos`, `sym`, `acct`, `order`, `row`, `grp` | `target_weight`, `target_quantity`, `exit`, each terminal: the first matching rule sets the target ([0094](../adr/0094-portfolio-first-target-wins.md)) | **no change** to the position or working orders |
 | Risk | each open position | `pos`, `sym`, `acct`, `order`, `row`, `grp` | `exit_fraction`, `set_stop`, `cooldown`, `pause_entries` | no change |
 | Execution | each target that differs from holdings | `order`, `row`, `acct` | `order(type, session, limit, stop, attach_stop, tif)`: market at the open or close, limit at the open, close or for the day, buy stop and stop-limit for the day ([0028](../adr/0028-resting-session-orders.md)) | **not runnable**: every target must match a rule |
 

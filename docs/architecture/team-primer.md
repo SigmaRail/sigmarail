@@ -22,7 +22,7 @@ SigmaRail is the owner's own trading platform, for the owner's returns and a few
 |---|---|---|---|
 | Universe | which stocks to consider | a query over the screener; rules read `row` | members (`row.in_universe`) |
 | Alpha | which members show the setup today | `row`, `pos` | an insight with a setup name and a life in sessions ([0040](../adr/0040-named-setups.md), [0075](../adr/0075-insight-age.md)) |
-| Portfolio | how much to hold of each | `cand`, `pos`, `sym`, `acct`, `order`, `row`, `grp` | targets; allocation applies the limits ([0013](../adr/0013-portfolio-allocation.md), [0045](../adr/0045-group-limits.md); accepted, not built: [0094](../adr/0094-portfolio-first-target-wins.md), [0095](../adr/0095-allocation-limits-read-market.md)) |
+| Portfolio | how much to hold of each | `cand`, `pos`, `sym`, `acct`, `order`, `row`, `grp` | targets; allocation applies the limits ([0013](../adr/0013-portfolio-allocation.md), [0045](../adr/0045-group-limits.md); first target wins, [0094](../adr/0094-portfolio-first-target-wins.md); accepted, not built: [0095](../adr/0095-allocation-limits-read-market.md)) |
 | Risk | what to cut or protect | `pos`, `sym`, `acct`, `order`, `row`, `grp` | `set_stop`, `exit_fraction`, `cooldown`, `pause_entries`; `set_mark` is accepted, not built ([0093](../adr/0093-position-mark.md)) |
 | Execution | how each change reaches the market | `order`, `row`, `acct` | one order per change: type, session, prices, `attach_stop` ([0028](../adr/0028-resting-session-orders.md), [0050](../adr/0050-order-side.md), [0072](../adr/0072-execution-covers-every-side.md)) |
 

@@ -8,9 +8,19 @@ more than the choice of stocks, decides how much a bad day costs you.
 
 Portfolio rules have three actions:
 
-- **Exit the position**: hold nothing. It is terminal.
+- **Exit the position**: hold nothing.
 - **Target a share count**: hold this many shares.
 - **Target a weight**: hold this fraction of equity, such as 0.1 for 10%.
+
+Every one of them is terminal: the first matching rule, by priority, decides the stock, and lower
+rules are skipped. If that rule has two target actions, the first that gives a target is used. When a
+value the size needs is unknown, the rule sets no target and the rules below it still run.
+
+So put the exception above the general rule. Suppose one rule targets 5% of equity in any candidate,
+and another targets 10% when its relative strength rating is 95 or more. With the 10% rule higher, a
+stock rated 97 gets 10% and a stock rated 80 gets 5%. With the 5% rule higher, both get 5%, and the
+10% rule never decides anything. An exit rule has the same problem: below a target rule that matches
+the holding, it never sells.
 
 A stock no rule matches keeps what it has. Execution places an order only when a target differs
 from what is held.
@@ -56,8 +66,8 @@ Risk rules. The cooldown it reads is started by those Risk rules after a sale.
 ## Allocation
 
 The allocation turns the targets the rules want into final targets. It keeps holdings first, then
-adds new candidates in order while the limits allow. Every field is required; there are no
-defaults.
+adds new candidates in order while the limits allow. Every field in this table is required; there
+are no defaults.
 
 | Field | What it sets | Worked example |
 |---|---|---|
@@ -91,6 +101,25 @@ Three of these change the risk you thought you had chosen:
 
 The limits only restrain new buying. Nothing sells a holding back down to a limit: a position that
 grows past 25% stays as it is until a rule sells it.
+
+## Group limits
+
+Group limits are optional. They cap how much you hold in one sector, industry or other text field
+the screen returns. Each has three settings: the most positions in a group, the largest weight a
+group may reach, and whether a candidate that takes the group past that weight is skipped or clipped
+to the room left. Studio's Allocation panel has no control for them; an agent can set them through
+SigmaRail MCP.
+
+Suppose the limits are 2 positions and 30% of equity in each sector, and you hold one technology
+stock at 18%. Two technology candidates follow, one asking for 15%, then one asking for 10%. The
+sector has 12% left:
+
+- **Skip** leaves out the first, which needs more than 12%, and buys the second at 10%.
+- **Clip** buys the first at 12%. The sector then holds two positions, so the second is skipped.
+
+A full group doesn't hold up candidates from other groups. A stock whose group is unknown belongs to
+none, so the limit doesn't apply to it. And like the other limits, these only restrain buying: a
+sector that grows to 35% stays there until a rule sells.
 
 ## Mistakes that look like success
 
