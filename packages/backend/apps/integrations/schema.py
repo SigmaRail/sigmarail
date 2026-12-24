@@ -87,7 +87,7 @@ class UpdateConnectedAppMutation(graphene.Mutation):
 
     @classmethod
     @transaction.atomic
-    def mutate(cls, root, info, id, permission=None, allowed=None, connected=None):
+    def mutate(cls, root, info, id, *, permission=None, allowed=None, connected=None):
         if (permission is None) != (allowed is None):
             raise ValidationError({"permission": "Send permission and allowed together."})
         apps = ConnectedApp.objects.select_for_update()

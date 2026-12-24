@@ -229,7 +229,10 @@ export const ConnectedApps = () => {
       ))}
       <div className="space-y-1 text-xs text-muted-foreground">
         <p>
-          <FormattedMessage defaultMessage="Each app gives its own name. SigmaRail doesn't check it." id="Connected apps / Names" />
+          <FormattedMessage
+            defaultMessage="Each app gives its own name. SigmaRail doesn't check it."
+            id="Connected apps / Names"
+          />
         </p>
         <p>
           <FormattedMessage

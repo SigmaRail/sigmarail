@@ -91,7 +91,10 @@ describe('ConnectedApps', () => {
     show([
       listed([app('1', 'Claude')]),
       {
-        request: { query: UPDATE_CONNECTED_APP_MUTATION, variables: { id: '1', permission: 'backtests.run', allowed: false } },
+        request: {
+          query: UPDATE_CONNECTED_APP_MUTATION,
+          variables: { id: '1', permission: 'backtests.run', allowed: false },
+        },
         error: new Error('refused'),
       },
     ]);
