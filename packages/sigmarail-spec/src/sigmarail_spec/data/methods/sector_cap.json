@@ -3,7 +3,7 @@
   "version": 1,
   "id": "sector_cap",
   "title": "Sector cap",
-  "summary": "At most sector_cap_max positions per Sharadar sector; a candidate over the cap is skipped (ADR 0045). A symbol with no sector is outside every limit, so pair it with a universe that requires a sector.",
+  "summary": "Limits how many positions you hold in one sector and skips a candidate over the limit. A stock with no sector isn't limited.",
   "slots": [
     "portfolio"
   ],

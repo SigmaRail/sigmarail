@@ -240,6 +240,24 @@ def test_the_fields_the_sizing_and_sector_methods_read_are_declared():
     assert problems(undeclared, CATALOG) == ["sector_cap: reads row.sector, which isn't in its reads_fields"]
 
 
+def test_no_summary_names_a_record_an_issue_or_a_param():
+    # A person reads these: they say what the method does, in words (#683).
+    names = {name for method in CATALOG.values() for name in method.params}
+    names |= {op["name"] for method in CATALOG.values() for op in method.operations if op["op"] == "set_def"}
+    assert len(names) == 43
+    for method in CATALOG.values():
+        for text in (method.summary, method.differs_from_sources or ""):
+            assert "ADR" not in text and "#" not in text, method.id
+            assert [name for name in sorted(names) if name in text] == [], method.id
+    assert CATALOG["sell_open"].summary == (
+        "Places each sell as a market order at the next open. It covers sells only, so Execution also needs a rule "
+        "for buys.")
+    assert CATALOG["ema21_trail"].differs_from_sources == (
+        "The companion 50-day trail for bigger winners isn't in the catalog.")
+    assert [m.id for m in CATALOG.values() if m.differs_from_sources] == [
+        "confirmed_breakout", "ema21_trail", "leaders", "stop_distance"]
+
+
 # --- the catalog as it is served ----------------------------------------------------------------
 
 

@@ -3,7 +3,7 @@
   "version": 1,
   "id": "stop_exit",
   "title": "Exit below the stop (decision time)",
-  "summary": "Exits at the next open after a close below the position's stop (or its initial stop before one is set) and starts a stop_exit_cooldown-session cooldown. With a resting protective stop it is the backup.",
+  "summary": "Sells the whole position when the last close is below its stop, and starts a cooldown of a set number of sessions. The cooldown blocks nothing by itself: the sizing methods read it and don't buy the stock back while it runs.",
   "slots": [
     "risk"
   ],

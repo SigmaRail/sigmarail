@@ -3,13 +3,13 @@
   "version": 1,
   "id": "confirmed_breakout",
   "title": "Confirmed breakout at the close",
-  "summary": "An up insight with setup breakout and conviction = RS percentile when the close is through the prior pivot by at most confirmed_breakout_chase, on at least confirmed_breakout_vol_mult times the 50-day volume, from a base that was tight and dry the day before. For an order at the next open (market_on_open).",
+  "summary": "Signals a breakout when a stock you don't hold closes above the prior day's pivot by no more than a set percentage, on volume at least a set multiple of its 50-day average, after a tight range and drying volume the day before. Made for an order at the next open, such as \"Every order at the open\".",
   "slots": [
     "alpha"
   ],
   "verification": "unverified",
   "sources": [],
-  "differs_from_sources": "It buys at the next open after a close through the pivot, not intraday through the pivot (ADR 0028).",
+  "differs_from_sources": "It buys at the next open after a close above the pivot, not during the day as the price crosses it.",
   "requires": [],
   "reads_fields": [
     "avg_vol_50d",

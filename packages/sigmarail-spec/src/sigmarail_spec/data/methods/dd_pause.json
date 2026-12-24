@@ -3,7 +3,7 @@
   "version": 1,
   "id": "dd_pause",
   "title": "Drawdown pause",
-  "summary": "No new entries for dd_pause_days calendar days after the account falls dd_pause_limit below its peak; holdings keep their own stops (ADR 0033).",
+  "summary": "Pauses new entries for a set number of calendar days when the account falls a set percentage below its peak. Positions you hold keep their own stops.",
   "slots": [
     "risk"
   ],

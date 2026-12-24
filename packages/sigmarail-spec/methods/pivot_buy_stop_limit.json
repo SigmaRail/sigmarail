@@ -3,7 +3,7 @@
   "version": 1,
   "id": "pivot_buy_stop_limit",
   "title": "Buy stop-limit at the pivot",
-  "summary": "For a buy: a stop-limit order at the pivot for the day, at most pivot_buy_stop_limit_chase above it, with the initial stop attached (ADR 0028, 0050).",
+  "summary": "Places each buy as a stop-limit order at the pivot, good for one session, with a limit a set percentage above it and the initial stop attached. It covers buys only, so Execution also needs a rule for sells.",
   "slots": [
     "execution"
   ],

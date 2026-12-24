@@ -3,7 +3,7 @@
   "version": 1,
   "id": "close_sizing",
   "title": "Risk-based size at the last close",
-  "summary": "As pivot_sizing, sized at the last traded close instead of the pivot: shares = close_sizing_risk_pct of equity / (close - stop), capped at close_sizing_max_weight of equity.",
+  "summary": "Works like \"Risk-based size at the pivot\", but sizes from the last close. Insert one of the two, not both: they set the same allocation settings.",
   "slots": [
     "portfolio"
   ],
