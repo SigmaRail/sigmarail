@@ -170,9 +170,9 @@ It can't show what the market will do next, and its fills are a model:
   rules](glossary.md#daily_bar_fill). Under Trade at the open, a market order fills at
   that session's open. Under Trade at the close, it fills at the close the strategy decides on or at
   the next session's open, whichever its rule asks for. Your orders never move the price.
-- Under Trade at the close, a backtest decides on the session's official close and trades at it.
-  Live trading can't see that close in time; [the 15:45 stand-in](glossary.md#close_stand_in)
-  explains the difference.
+- Under Trade at the close, a backtest decides on the session's official close, and a market
+  order at the close fills at that same close. Live trading can't see that close in time; [the 15:45
+  stand-in](glossary.md#close_stand_in) explains the difference.
 - Slippage is the fixed amount you entered, on every fill.
 
 ### Before you believe a good result
