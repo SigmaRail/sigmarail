@@ -44,6 +44,10 @@ def _extract_orders_from_payload(payload: Any) -> list[Any]:
     return []
 
 
+#: Shown under a curve drawn from LEAN's equity chart (#1394).
+LEAN_POINTS_NOTE = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day."
+
+
 def _extract_chart_series(
     payload: dict[str, Any], chart_name: str, series_name: str
 ) -> list[dict[str, Any]]:
@@ -73,7 +77,9 @@ def _extract_chart_series(
             continue
         try:
             t = int(item[0])
-            y = float(item[1])
+            # A LEAN candle is [time, open, high, low, close] and reads its close; other points are
+            # [time, value] (#1394).
+            y = float(item[4] if len(item) == 5 else item[1])
         except (TypeError, ValueError):
             continue
         points.append({"t": t, "value": y})
@@ -176,6 +182,7 @@ def get_run_equity_curve(client: Any, run_id: str) -> dict[str, Any]:
     return {
         "run_id": run_id,
         "source": source,
+        "points_note": LEAN_POINTS_NOTE if source in ("backtest_results", "summary") else None,
         "points": points,
         "count": len(points),
         "error": None if points else "equity series not found in artifacts",
@@ -863,6 +870,7 @@ def compare_runs(client: Any, run_ids: list[str]) -> dict[str, Any]:
                 "max_consecutive_losses": tstats.get("max_consecutive_losses") if tstats else None,
             },
             "points": norm_points,
+            "points_note": eq_data.get("points_note"),
             "point_count": len(norm_points),
         })
 
@@ -1272,6 +1280,7 @@ def get_run_drawdown_analytics(client: Any, run_id: str) -> dict[str, Any]:
 
     return {
         "run_id": run_id,
+        "points_note": eq_curve.get("points_note"),
         "series": dd_series,
         "episodes": episodes[:10],
         "max_drawdown": max_dd,
@@ -1297,10 +1306,13 @@ def get_run_benchmark_comparison(
     # The equity the run recorded at each session: what the run report reads (#1379).
     strat_map = dict(v3_session_equity(client, run_id))
     recorded_daily = bool(strat_map)
+    points_note = None
     if not recorded_daily:
         # No such record: the chart is still drawn from LEAN's Strategy Equity points, which on a
         # long run span more than a day, so no daily measure is calculated from them.
-        for p in get_run_equity_curve(client, run_id).get("points", []):
+        curve = get_run_equity_curve(client, run_id)
+        points_note = curve.get("points_note")
+        for p in curve.get("points", []):
             ms = p["t"] if p["t"] > 1e12 else p["t"] * 1000
             strat_map[datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")] = float(p["equity"])
     if not strat_map:
@@ -1468,6 +1480,7 @@ def get_run_benchmark_comparison(
     return {
         "run_id": run_id,
         "benchmark": benchmark,
+        "points_note": points_note,
         "series": aligned,
         "metrics": metrics,
         "count": len(aligned),

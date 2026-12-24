@@ -68,6 +68,20 @@ describe("the drawdown panel writes values with the shared helper (#1003 step 4)
   });
 });
 
+describe("the drawdown panel says where its points come from (#1394)", () => {
+  it("shows the served note under the chart, and nothing without one", async () => {
+    const note = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day.";
+    mockFetchRunDrawdowns.mockResolvedValue({ ...DATA, points_note: note });
+    const { unmount } = renderPanel();
+    expect(await screen.findByTestId("points-note")).toHaveTextContent(note);
+    unmount();
+    mockFetchRunDrawdowns.mockResolvedValue({ ...DATA, points_note: null });
+    renderPanel();
+    await screen.findByTestId("drawdown-legend");
+    expect(screen.queryByTestId("points-note")).toBeNull();
+  });
+});
+
 describe("the drawdown axis reaches the deepest drawdown (#1003 step 7)", () => {
   it("ticks on a round step from 0 to the depth, at most six ticks", () => {
     expect(drawdownTicks(-0.185)).toEqual([0, -0.05, -0.1, -0.15]);

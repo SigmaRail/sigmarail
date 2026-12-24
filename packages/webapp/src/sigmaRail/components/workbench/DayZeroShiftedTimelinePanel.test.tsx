@@ -27,12 +27,15 @@ function renderPanel({
   isV3,
   buyAt = "2025-02-07T15:00:00Z",
   sessions = SESSIONS,
+  pointsNote = null,
 }: {
   isV3: boolean;
   buyAt?: string;
   sessions?: string[] | Promise<string[]>;
+  pointsNote?: string | null;
 }) {
   (fetchRunEquityCurve as jest.Mock).mockResolvedValue({
+    points_note: pointsNote,
     points: CURVE.map((d, i) => ({ t: Date.parse(`${d}T21:00:00Z`) / 1000, equity: 100_000 + i * 100 })),
   });
   (fetchRunOrders as jest.Mock).mockResolvedValue({
@@ -92,6 +95,12 @@ describe("DayZeroShiftedTimelinePanel (issue #444)", () => {
       ["Day 6", "18 Feb 2025"],
     ]);
     expect(screen.queryByText(/Time-Stop/)).toBeNull();
+  });
+
+  it("shows the served note on where the equity points come from (#1394)", async () => {
+    const note = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day.";
+    renderPanel({ isV3: true, pointsNote: note });
+    expect(await screen.findByTestId("points-note")).toHaveTextContent(note);
   });
 
   it("starts Day 0 at the next session when the first buy's date isn't one", async () => {

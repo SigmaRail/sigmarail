@@ -17,6 +17,7 @@ import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
 import type { ActiveRiskMetrics } from "../../types";
 import { axisSpanDays, formatAxisDate, formatDate, formatNumber, formatPercent } from "../../lib/format";
 import { TryAgainButton } from "../TryAgainButton";
+import { PointsNote } from "../PointsNote";
 
 /** Returns and alpha: signed, one decimal; ratios: two decimals; captures are served as percents (#1003). */
 const signedReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
@@ -395,6 +396,7 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            <PointsNote note={query.data?.points_note} />
           </ChartContainer>
         )}
       </div>

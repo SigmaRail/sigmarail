@@ -116,6 +116,20 @@ describe("the benchmark comparison writes figures with the shared helper (#1003 
     expect(await figure("Information ratio")).toHaveTextContent(/^Information ratio−0\.39$/);
   });
 
+  it("shows the served note on where the strategy's points come from (#1394)", async () => {
+    const note = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day.";
+    jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
+      points_note: note,
+      series: [
+        { date: "2026-09-01", strategy_equity: 100, benchmark_equity: 100 },
+        { date: "2026-09-02", strategy_equity: 99, benchmark_equity: 98 },
+      ],
+      metrics: {},
+    } as never);
+    renderPanel();
+    expect(await screen.findByTestId("points-note")).toHaveTextContent(note);
+  });
+
   it("draws the Alpha tile once alpha is a number (#1379)", async () => {
     jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
       series: [

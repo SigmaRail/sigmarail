@@ -429,6 +429,8 @@ export type EquityCurvePoint = {
 };
 
 export type EquityCurveResponse = {
+  /** Shown under the curve when its points come from LEAN's chart (#1394). */
+  points_note?: string | null;
   run_id: string;
   source?: string | null;
   points: EquityCurvePoint[];
@@ -1119,6 +1121,8 @@ export type MultiRunComparePoint = {
 };
 
 export type MultiRunCompareRunItem = {
+  /** Shown under the curve when its points come from LEAN's chart (#1394). */
+  points_note?: string | null;
   run_id: string;
   ir_id?: string | null;
   period_start?: string | null;
@@ -1573,6 +1577,8 @@ export interface DrawdownEpisode {
 }
 
 export interface DrawdownAnalyticsResponse {
+  /** Shown under the curve when its points come from LEAN's chart (#1394). */
+  points_note?: string | null;
   run_id: string;
   series: DrawdownPoint[];
   episodes: DrawdownEpisode[];
@@ -1616,6 +1622,8 @@ export interface ActiveRiskMetrics {
 }
 
 export interface BenchmarkComparisonResponse {
+  /** Shown under the curve when its points come from LEAN's chart (#1394). */
+  points_note?: string | null;
   run_id: string;
   benchmark: string;
   series: BenchmarkDataPoint[];

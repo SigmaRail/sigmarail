@@ -17,6 +17,7 @@ export function pct(value: number | null | undefined): string {
 }
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runOrdersQuery } from "../../lib/runDetailQueries";
+import { PointsNote } from "../PointsNote";
 
 export interface ShiftedTimelineDay {
   dayIndex: number; // 0, 1, 2, ...
@@ -495,6 +496,7 @@ export function DayZeroShiftedTimelinePanel({
                 );
               })}
             </svg>
+            <PointsNote note={equityQuery.data?.points_note} />
 
             {/* Shifted Timeline Matrix Data Table */}
             <div className="mt-3 max-h-64 overflow-auto rounded border border-line bg-surface-sunk/40">

@@ -25,4 +25,21 @@ describe("the compare chart writes its numbers by the shared rule (#1003 step 7)
     expect(screen.getByText("(−2.8%)")).toBeInTheDocument();
     expect(screen.getByText("(+10.8%)")).toBeInTheDocument();
   });
+
+  it("says once where the points come from when any run's come from LEAN's chart (#1394)", () => {
+    const note = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day.";
+    const run = (id: string, points_note: string | null) => ({
+      run_id: id,
+      metrics: { total_return: 0.1 },
+      points: [
+        { t: 1767312000, normalized: 100 },
+        { t: 1782777600, normalized: 110 },
+      ],
+      points_note,
+    });
+    const { rerender } = render(<MultiEquityCurveChart runs={[run("a", null), run("b", note), run("c", note)] as never} />);
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    rerender(<MultiEquityCurveChart runs={[run("a", null)] as never} />);
+    expect(screen.queryByTestId("points-note")).toBeNull();
+  });
 });
