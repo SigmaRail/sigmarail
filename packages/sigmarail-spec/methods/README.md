@@ -1,15 +1,15 @@
 # Method catalog
 
-Named, parameterised rule modules for version 3 strategies ([ADR 0054](../../../docs/adr/0054-slot-authoring-facts.md) rule 5). One JSON file per method, `<id>.json`, checked by `sigmarail_spec.methods` and `tests/test_methods.py`.
+Named, parameterised rule modules for version 3 strategies ([ADR 0054](../../../docs/adr/0054-slot-authoring-facts.md) rule 5). One JSON file per method, `<id>.json`, checked by `sigmarail_spec.methods` and `tests/test_methods.py`. `tools/build.py` copies the files into the package data (`src/sigmarail_spec/data/methods/`), which is what `sigmarail_spec.methods` reads and serves: run it after changing a method.
 
 A method declares:
 - the slots it fills;
-- its params and the query fields its rules read;
+- its params and the query fields its rules and allocation settings read (`reads_fields`); the check refuses a field, param or def that neither it nor a method it requires declares;
 - the methods it requires;
 - its sources, and how it differs from them;
 - the [ADR 0026](../../../docs/adr/0026-shared-strategy-editing.md) operations that insert it.
 
-Every rule id, param and def it writes starts with `<id>_`, so inserting renames nothing. `insert()` applies the operations all or nothing, and refuses a name that is already in the document, a part the document already sets (the query, the regime, an allocation field), or a missing required method.
+Every rule id, param and def it writes starts with `<id>_`, so inserting renames nothing. The edit operation `insert_method` applies the operations all or nothing, and refuses a name that is already in the document, a part the document already sets (the query, the regime, an allocation field), or a missing required method. `regime_gate` counts as inserted when the document declares a regime, the author's own included. A method's rules go first in their slot.
 
 **Sources.** Before a method enters the catalog, its builder checks each cited source against its text. A method with no checked source ships without a citation and is marked `unverified`. Every method below is `unverified`: the attributions in the [#267 gap list](https://github.com/SigmaRail/sigmarail/issues/267#issuecomment-7386428631) haven't been checked yet.
 
