@@ -345,43 +345,35 @@ def list_optimizer_sessions(client: Any = None, limit: int = 20) -> list[dict[st
     return results
 
 
-def _compute_stability_scores(points: list[dict[str, Any]], param_x: str, param_y: str | None) -> None:
-    """Compute local parameter stability (plateau vs needle) for each point."""
-    if len(points) <= 1:
-        for p in points:
-            p["stability_score"] = 1.0
-        return
+def _compute_stability_scores(
+    points: list[dict[str, Any]],
+    param_x: str,
+    param_y: str | None,
+    stored_sharpe: dict[str, float | None],
+) -> None:
+    """Score how alike the nearby runs' Sharpe ratios are, scaled by this run's own.
 
+    The score is null when it can't be worked out: this run has no stored Sharpe ratio or lacks a
+    swept value, or fewer than two nearby runs have both. One value alone has no spread.
+    ``stored_sharpe`` is each run's stored value; a point's own ``sharpe_ratio`` reads 0 for a missing one.
+    """
+    swept = [param_x, param_y] if param_y else [param_x]
+    scorable: list[tuple[dict[str, Any], tuple[float, ...], float]] = []
     for p in points:
-        px = p["parameters"].get(param_x)
-        py = p["parameters"].get(param_y) if param_y else 0.0
-        if px is None:
-            p["stability_score"] = 0.5
+        p["stability_score"] = None
+        values = [p["parameters"].get(name) for name in swept]
+        sharpe = stored_sharpe.get(p["run_id"])
+        if sharpe is not None and all(v is not None for v in values):
+            scorable.append((p, tuple(float(v) for v in values), sharpe))
+
+    for p, at, sharpe in scorable:
+        # Local neighborhood, in each parameter's own units.
+        nearby = [s for other, where, s in scorable if other is not p and math.dist(at, where) < 0.25]
+        if len(nearby) < 2:
             continue
-
-        neighbors_scores = []
-        for other in points:
-            if other["run_id"] == p["run_id"]:
-                continue
-            ox = other["parameters"].get(param_x)
-            oy = other["parameters"].get(param_y) if param_y else 0.0
-            if ox is None:
-                continue
-
-            # Normalized distance in parameter space
-            dist = math.hypot(float(px) - float(ox), float(py or 0) - float(oy or 0))
-            if dist < 0.25:  # Local neighborhood
-                neighbors_scores.append(other.get("sharpe_ratio", 0.0))
-
-        if neighbors_scores:
-            mean_n = sum(neighbors_scores) / len(neighbors_scores)
-            variance = sum((s - mean_n) ** 2 for s in neighbors_scores) / len(neighbors_scores)
-            std_dev = math.sqrt(variance)
-            pt_sharpe = max(0.1, abs(p.get("sharpe_ratio", 1.0)))
-            stability = max(0.0, min(1.0, 1.0 - (std_dev / pt_sharpe)))
-            p["stability_score"] = round(stability, 3)
-        else:
-            p["stability_score"] = 0.8
+        mean_n = sum(nearby) / len(nearby)
+        std_dev = math.sqrt(sum((s - mean_n) ** 2 for s in nearby) / len(nearby))
+        p["stability_score"] = round(max(0.0, min(1.0, 1.0 - std_dev / max(0.1, abs(sharpe)))), 3)
 
 
 def get_optimizer_session_heatmap(session_id: str, client: Any = None) -> dict[str, Any]:
@@ -451,7 +443,6 @@ def get_optimizer_session_heatmap(session_id: str, client: Any = None) -> dict[s
     param_y_name = session_meta["param_y_name"]
     param_y_values = session_meta["param_y_values"] or []
     objective = session_meta["objective"]
-    oos_days = session_meta["oos_days"]
 
     # Fetch all completed runs matching this base_ir_id
     runs_query = client.query(
@@ -554,10 +545,6 @@ def get_optimizer_session_heatmap(session_id: str, client: Any = None) -> dict[s
         else:  # default sharpe
             score = sharpe
 
-        # Out-of-sample simulation metrics if configured
-        oos_sharpe = round(sharpe * 0.88, 2) if oos_days > 0 else None
-        oos_efficiency = round(oos_sharpe / max(0.01, sharpe), 2) if (oos_days > 0 and oos_sharpe is not None) else None
-
         pt = {
             "run_id": run_id,
             "ir_id": ir_id,
@@ -573,8 +560,6 @@ def get_optimizer_session_heatmap(session_id: str, client: Any = None) -> dict[s
             "parameters": params_dict,
             "euler_generation": euler_gen,
             "passes_constraints": passes_constraints,
-            "oos_sharpe_ratio": oos_sharpe,
-            "oos_efficiency": oos_efficiency,
         }
         completed_points.append(pt)
 
@@ -583,7 +568,8 @@ def get_optimizer_session_heatmap(session_id: str, client: Any = None) -> dict[s
             best_point = pt
 
     # Compute parameter stability scores
-    _compute_stability_scores(completed_points, param_x_name, param_y_name)
+    stored_sharpe = {r[0]: float(r[4]) if r[4] is not None else None for r in runs_query.result_rows}
+    _compute_stability_scores(completed_points, param_x_name, param_y_name, stored_sharpe)
 
     # Compute Pareto Frontier (Return vs Drawdown) for compliant points
     pareto_frontier = []
