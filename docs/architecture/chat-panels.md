@@ -6,10 +6,9 @@ A chat app that supports MCP Apps can draw a small interactive panel from an MCP
 
 ## The recommendation
 
-1. Run the small test in 0144 rule 8. Everything else depends on it.
+1. Run the small test in 0144 rule 7. Everything else depends on it.
 2. If it passes, build the strategy change panel.
-3. Build it so it can grow. The same view can later open beside the chat as a slot editor that the person and Claude both work in (see "How far to go").
-4. Leave the other panels until one strategy paper trades ([#33](https://github.com/SigmaRail/sigmarail/issues/33) M3), then take them in the order below. None is needed for M3: Studio and the text tools already cover that path.
+3. Leave the other panels until one strategy paper trades ([#33](https://github.com/SigmaRail/sigmarail/issues/33) M3), then take them in the order below. None is needed for M3: Studio and the text tools already cover that path.
 
 ## How far to go: panels, or Studio itself
 
@@ -17,11 +16,11 @@ Claude [can now open an app beside the chat or full screen, and work inside it](
 
 | Route | What the person gets | What stands in the way |
 |---|---|---|
-| **A. Small panels** | one job at a time, inside the conversation | the test in 0144 rule 8 |
+| **A. Small panels** | one job at a time, inside the conversation | the test in 0144 rule 7 |
 | **B. Studio views beside the chat** | a slot editor or a full backtest report at half width or full screen. Claude changes the draft on screen and the person sees it | every figure must come through a named MCP tool, because the view can't call Studio's own server. Side panels are for web and desktop only |
 | **C. The Studio site inside Claude** | all of Studio, unchanged | Claude refuses private-network addresses, so Studio would need a public address and its own sign-in inside the frame. For a private connector this is open to some organizations only |
 
-**Choose A, built as the first piece of B.** B answers the original question best: the person and Claude working on the same loaded draft. It also makes "which strategy is open?" disappear, because Claude can see the view it is working in. But it is a much larger build, and A proves the parts it depends on. Its first view would be the slot editor, and it needs its own record. **Don't pursue C:** putting Studio on the public internet is a security cost that B avoids.
+**Start with A, and decide on B after using it.** B answers the original question best: the person and Claude working on the same loaded draft. It also makes "which strategy is open?" disappear, because the view can tell Claude what it holds. But it is a much larger build that leans on preview features, and A proves the parts it depends on. B would need its own record and the owner's decision, because it adds a second place to edit beside Studio (principle 8). **Don't pursue C:** putting Studio on the public internet is a security cost that B avoids.
 
 Studio already has an [in-page bridge for agents](../../packages/webapp/src/sigmaRail/lib/studioAgentBridge.ts). It may supply some of B's actions; whether it fits version 3 strategies has not been checked.
 
@@ -29,7 +28,7 @@ Studio already has an [in-page bridge for agents](../../packages/webapp/src/sigm
 
 A panel earns its place when the person has to **look, compare, choose or adjust**. If Claude only needs the answer to carry on, text is better: it is cheaper and Claude can reason over it.
 
-One panel serves a job, not a tool. Six panels cover the product, from about 60 tools.
+One panel serves a job, not a tool. Six panels would cover the product, from about 60 tools. Panel 1 has a design; 2 and 3 have working data tools; 4 to 6 are ideas until what blocks them is gone.
 
 | Panel | What the person does in it | Tools behind it today | What has to come first |
 |---|---|---|---|
@@ -53,17 +52,17 @@ The gain is in the chain, not in any one panel. Each panel tells Claude what the
 ## Rules for every panel
 
 - **Text first.** The tool's text answer is complete, so clients that can't draw panels lose nothing. Claude Code is not on the published list of apps that can.
-- **Same numbers as Studio.** A panel reads the same operations and shares Studio's components. It calculates nothing, and an unknown value reads unknown.
+- **Same numbers as Studio.** A panel's tools use the same backend functions as Studio, and it shares Studio's components. It calculates nothing, and an unknown value reads unknown.
 - **The person clicks to write.** A panel writes only through the existing named tools, and only on a click. The button says exactly what it will do, because Claude shows no prompt of its own for it. Claude may adjust what a panel shows, never press its write button. Generic GraphQL execution stays off.
-- **High-stakes actions stay in Studio:** starting a deployment, liquidating, and overriding a rejection. A panel links there.
+- **High-stakes actions are never in a panel:** starting a deployment, liquidating, and overriding a rejection. They belong to Studio, and a panel links there.
 - **Small in the conversation.** At most two buttons and about five facts before "more", readable at 320 points wide, in light and dark.
 - **Learnable.** Terms open the served glossary, as in Studio ([0083](../adr/0083-served-glossary.md)).
 
 ## What stays as it is
 
 - **Text only:** schemas, the data catalog, expression parsing, tenants, permissions and readiness.
-- **Studio only, unless route B is built:** editing a whole strategy, large charts and long tables. The high-stakes actions named above stay in Studio either way.
-- **Files:** a large result is a download ([0143](../adr/0143-bulk-downloads-by-signed-link.md)); a panel can show its link.
+- **Studio only, unless route B is built:** editing a whole strategy, large charts and long tables. The high-stakes actions named above stay out of the chat either way.
+- **Files:** a large result is a download ([0143](../adr/0143-bulk-downloads-by-signed-link.md)); once that is built, a panel can show its link.
 
 ## What it costs and what could go wrong
 
