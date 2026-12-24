@@ -52,13 +52,92 @@ export function sessionDates(dates: string[], sessions?: Set<string> | null): st
   return dates.filter((d) => (d >= first && d <= last ? sessions.has(d) : isWeekday(d)));
 }
 
+type FirstBuy = { kind: "bought"; at: number } | { kind: "none" } | { kind: "unknown" };
+type Fill = { buy: false } | { buy: true; at: number | null };
+
+/** Why there is no timeline, once the run is known to have equity points. */
+const NO_TIMELINE: Record<FirstBuy["kind"], string> = {
+  none: "This run didn't buy anything, so there is no first buy to count from.",
+  unknown:
+    "Returns since the first buy can't be calculated because this run's orders don't show when it first bought, or whether it did.",
+  bought:
+    "Returns since the first buy can't be calculated because this run's equity on the day of its first buy isn't available.",
+};
+const NO_EQUITY =
+  "Returns since the first buy can't be calculated because this run's equity history isn't available.";
+
+/** The engine's own statuses and directions, as each source writes them: words in events, numbers in the stored result. */
+const ORDER_FORMS = {
+  order_events: {
+    filled: ["filled", "partiallyFilled"],
+    unfilled: ["new", "submitted", "canceled", "none", "invalid", "cancelPending", "updateSubmitted"],
+    buy: "buy",
+    notBuy: ["sell", "hold"],
+    /** Epoch seconds. */
+    fillTime: (o: Record<string, unknown>) => (typeof o.time === "number" && o.time > 0 ? o.time * 1000 : null),
+  },
+  "backtest_results.orders": {
+    filled: [3, 2],
+    unfilled: [0, 1, 5, 6, 7, 8, 9],
+    buy: 0,
+    notBuy: [1, 2],
+    /** ISO text, in UTC when it names no zone. `time` here is when the order was submitted, not filled. */
+    fillTime: (o: Record<string, unknown>) => {
+      if (typeof o.lastFillTime !== "string") return null;
+      const zoned = /(Z|[+-]\d{2}:?\d{2})$/i.test(o.lastFillTime);
+      const at = Date.parse(zoned ? o.lastFillTime : `${o.lastFillTime}Z`);
+      return Number.isNaN(at) ? null : at;
+    },
+  },
+};
+
+/** Whether an order is a filled buy, and when; null when its status or direction can't be read. */
+function readFill(raw: unknown, source: string | null | undefined): Fill | null {
+  if (!raw || typeof raw !== "object") return null;
+  if (source !== "order_events" && source !== "backtest_results.orders") return null;
+  const order = raw as Record<string, unknown>;
+  const form = ORDER_FORMS[source];
+  const is = (known: readonly unknown[], value: unknown) => known.includes(value);
+  const filled = is(form.filled, order.status);
+  const buy = order.direction === form.buy;
+  if ((!filled && !is(form.unfilled, order.status)) || (!buy && !is(form.notBuy, order.direction))) return null;
+  return filled && buy ? { buy: true, at: form.fillTime(order) } : { buy: false };
+}
+
+/**
+ * When a run first bought. "none" needs proof: an order count of exactly 0, or a whole list of
+ * readable orders with no filled buy. The server also returns an empty list when it can't read
+ * the stored orders, so an empty list alone proves nothing (#1460).
+ */
+function firstBuyOf(
+  data: { source?: string | null; orders?: unknown[]; truncated?: boolean } | undefined,
+  totalOrders: number | null | undefined,
+): FirstBuy {
+  const orders = data?.orders ?? [];
+  const fills = orders.map((order) => readFill(order, data?.source));
+  const times = fills.flatMap((fill) => (fill?.buy && fill.at !== null ? [fill.at] : []));
+  if (times.length > 0) {
+    // The stored result's list isn't in fill order, so a cut one may have dropped the first buy.
+    if (data?.truncated && data.source === "backtest_results.orders") return { kind: "unknown" };
+    return { kind: "bought", at: times.reduce((a, b) => Math.min(a, b)) };
+  }
+  // A filled buy with no readable time.
+  if (fills.some((fill) => fill?.buy)) return { kind: "unknown" };
+  if (totalOrders === 0) return { kind: "none" };
+  const allRead = orders.length > 0 && !data?.truncated && fills.every((fill) => fill !== null);
+  return { kind: allRead ? "none" : "unknown" };
+}
+
 export function DayZeroShiftedTimelinePanel({
   runId,
   isV3 = false,
+  totalOrders,
 }: {
   runId: string;
   /** A version 3 run: count sessions and mark only the run's own events (issue #444). */
   isV3?: boolean;
+  /** The report's own order count: 0 proves the run bought nothing; null or missing is unknown. */
+  totalOrders: number | null | undefined;
 }) {
   const [horizonDays, setHorizonDays] = useState<number>(30);
   const [hoverDay, setHoverDay] = useState<ShiftedTimelineDay | null>(null);
@@ -82,31 +161,13 @@ export function DayZeroShiftedTimelinePanel({
     enabled: Boolean(runId),
   });
 
+  const firstBuy = useMemo(() => firstBuyOf(ordersQuery.data, totalOrders), [ordersQuery.data, totalOrders]);
+
   const timeline = useMemo(() => {
     const points = equityQuery.data?.points ?? [];
-    const orders = ordersQuery.data?.orders ?? [];
+    if (points.length === 0 || firstBuy.kind !== "bought") return null;
 
-    if (points.length === 0) return null;
-
-    // 1. Identify first buy timestamp
-    let firstBuyTs: number | null = null;
-    for (const raw of orders) {
-      const o = raw as Record<string, unknown>;
-      const status = String(o.status ?? "").toLowerCase();
-      const direction = String(o.direction ?? "").toLowerCase();
-      const isFilled = status.includes("fill") || status === "3" || status === "2";
-      if (isFilled && direction === "buy") {
-        const t = typeof o.time === "number" ? o.time : Number(o.time);
-        if (!Number.isNaN(t) && t > 0) {
-          const sec = t > 1e12 ? t / 1000 : t;
-          if (firstBuyTs === null || sec < firstBuyTs) {
-            firstBuyTs = sec;
-          }
-        }
-      }
-    }
-
-    // 2. Aggregate points by calendar trading day (YYYY-MM-DD -> latest equity)
+    // 1. Aggregate points by calendar trading day (YYYY-MM-DD -> latest equity)
     const byDate = new Map<string, number>();
     for (const pt of points) {
       const ms = pt.t > 1e12 ? pt.t : pt.t * 1000;
@@ -117,33 +178,26 @@ export function DayZeroShiftedTimelinePanel({
     const allDates = Array.from(byDate.keys()).sort();
     // Schema 2 runs keep their calendar-day count (issue #444 leaves their panels as they are).
     const sortedDates = isV3 ? sessionDates(allDates, sessions) : allDates;
-    if (sortedDates.length === 0) return null;
-
-    let day0DateStr = sortedDates[0];
-    if (firstBuyTs !== null) {
-      // Day 0 is the first counted date on or after the first buy, never a dropped date.
-      const buyDStr = new Date(firstBuyTs * 1000).toISOString().slice(0, 10);
-      const found = sortedDates.find((d) => d >= buyDStr);
-      if (found) day0DateStr = found;
-    }
-
-    const day0Idx = sortedDates.indexOf(day0DateStr);
-    const effectiveDay0Idx = day0Idx >= 0 ? day0Idx : 0;
-    const baseEquity = byDate.get(sortedDates[effectiveDay0Idx])!;
+    // Day 0 is the first counted date on or after the first buy, never a dropped date.
+    const buyDate = new Date(firstBuy.at).toISOString().slice(0, 10);
+    const day0Idx = sortedDates.findIndex((d) => d >= buyDate);
+    if (day0Idx < 0) return null;
+    const day0DateStr = sortedDates[day0Idx];
+    const baseEquity = byDate.get(day0DateStr)!;
     // A return needs a starting amount above zero.
     if (!(baseEquity > 0)) return null;
 
-    // 3. Build shifted days from Day 0 onwards
+    // 2. Build shifted days from Day 0 onwards
     const days: ShiftedTimelineDay[] = [];
-    const maxDays = Math.min(sortedDates.length - effectiveDay0Idx, horizonDays + 1);
+    const maxDays = Math.min(sortedDates.length - day0Idx, horizonDays + 1);
 
     let peakIdx = 0;
     let maxCum = -Infinity;
 
     for (let i = 0; i < maxDays; i++) {
-      const dStr = sortedDates[effectiveDay0Idx + i];
+      const dStr = sortedDates[day0Idx + i];
       const eq = byDate.get(dStr)!;
-      const prevEq = i > 0 ? byDate.get(sortedDates[effectiveDay0Idx + i - 1])! : baseEquity;
+      const prevEq = i > 0 ? byDate.get(sortedDates[day0Idx + i - 1])! : baseEquity;
 
       const dailyReturnPct = ((eq - prevEq) / prevEq) * 100;
       const cumulativeReturnPct = ((eq - baseEquity) / baseEquity) * 100;
@@ -167,7 +221,7 @@ export function DayZeroShiftedTimelinePanel({
       days[peakIdx].isPeak = true;
     }
 
-    // 4. Geometry calculations for Chart
+    // 3. Geometry calculations for Chart
     const svgW = 740;
     const svgH = 220;
     const pad = { top: 24, right: 36, bottom: 32, left: 54 };
@@ -207,7 +261,7 @@ export function DayZeroShiftedTimelinePanel({
       linePoints,
       areaPoints,
     };
-  }, [equityQuery.data, ordersQuery.data, horizonDays, isV3, sessions]);
+  }, [equityQuery.data, firstBuy, horizonDays, isV3, sessions]);
 
   // A version 3 run waits for the calendar, so day numbers don't shift once it arrives;
   // if the calendar fails, weekends are still dropped.
@@ -221,10 +275,7 @@ export function DayZeroShiftedTimelinePanel({
     unread ??
     (timeline
       ? { kind: "ready" }
-      : {
-          kind: "empty",
-          text: "Returns since the first buy can't be calculated because this run's equity history isn't available.",
-        });
+      : { kind: "empty", text: equityQuery.data?.points?.length ? NO_TIMELINE[firstBuy.kind] : NO_EQUITY });
   const timelineData = !isLoading && status.kind === "ready" ? timeline : null;
 
   return (
@@ -233,11 +284,14 @@ export function DayZeroShiftedTimelinePanel({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2.5">
         <div className="flex items-center gap-2">
           <span className="text-[13px] font-bold text-ink">
-            Trades lined up by days since the first buy
+            Returns since the first buy
           </span>
-          <span className="text-[10px] text-ink-muted">
-            Day 0 is each position's first buy, so trades opened on different dates can be compared.
-          </span>
+          {timelineData ? (
+            <span className="text-[10px] text-ink-muted">
+              Day 0 is the day of this run's first buy, or the next trading day with an equity value. Returns are for the
+              whole account, measured from its equity on day 0.
+            </span>
+          ) : null}
         </div>
 
         {/* Horizon Selector */}
@@ -299,7 +353,7 @@ export function DayZeroShiftedTimelinePanel({
       <div className="p-3">
         {isLoading && !unread ? (
           <div className="flex h-48 items-center justify-center text-[12px] text-ink-muted">
-            Loading shifted baseline timeline…
+            Loading the returns since the first buy…
           </div>
         ) : !timelineData ? (
           <PanelState size="inline" className="min-h-[6rem] justify-center" testId="first-buy-state" status={status} />

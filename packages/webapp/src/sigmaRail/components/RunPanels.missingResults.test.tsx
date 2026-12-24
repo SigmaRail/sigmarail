@@ -216,13 +216,13 @@ describe("rolling statistics (#1450)", () => {
 });
 
 describe("returns since the first buy (#1450)", () => {
-  const BUY = { orders: [{ status: "filled", direction: "buy", time: T0 }] };
+  const BUY = { source: "order_events", orders: [{ status: "filled", direction: "buy", time: T0 }] };
   const FLAT = { points: [{ t: T0, equity: 50000 }, { t: T0 + DAY, equity: 50000 }] };
 
   it("a run with no equity shows its sentence, no starting amount and no horizon", async () => {
     answers("fetchRunEquityCurve", { points: [] });
     answers("fetchRunOrders", BUY);
-    const { container } = show(<DayZeroShiftedTimelinePanel runId="r" />);
+    const { container } = show(<DayZeroShiftedTimelinePanel runId="r" totalOrders={1} />);
     expect(await stateOf("first-buy-state", "empty")).toHaveTextContent(
       /^Returns since the first buy can't be calculated because this run's equity history isn't available\.$/,
     );
@@ -234,7 +234,7 @@ describe("returns since the first buy (#1450)", () => {
     answers("fetchRunEquityCurve", FLAT);
     answers("fetchRunOrders", BUY);
     fails(name);
-    const { container } = show(<DayZeroShiftedTimelinePanel runId="r" />);
+    const { container } = show(<DayZeroShiftedTimelinePanel runId="r" totalOrders={1} />);
     expect(await stateOf("first-buy-state", "failed")).toHaveTextContent(
       `Couldn't load the returns since the first buy. ${DOWN_TEXT}Try again`,
     );
@@ -246,7 +246,7 @@ describe("returns since the first buy (#1450)", () => {
   it("a flat run reads 0.0% from its own starting equity", async () => {
     answers("fetchRunEquityCurve", FLAT);
     answers("fetchRunOrders", BUY);
-    const { container } = show(<DayZeroShiftedTimelinePanel runId="r" />);
+    const { container } = show(<DayZeroShiftedTimelinePanel runId="r" totalOrders={1} />);
     expect(await screen.findByText("Equity at first buy")).toBeInTheDocument();
     expect(container).toHaveTextContent("Equity at first buy$50,000");
     expect(container).toHaveTextContent("Return at day 10.0%");

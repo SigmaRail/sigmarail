@@ -659,7 +659,11 @@ function ReportPanel({
 
           {/* Shifted Timeline Matrix (Day 0 Baseline) */}
           <section className="mb-4">
-            <DayZeroShiftedTimelinePanel runId={report.run_id} isV3={isVersion3Run(report)} />
+            <DayZeroShiftedTimelinePanel
+              runId={report.run_id}
+              isV3={isVersion3Run(report)}
+              totalOrders={report.metrics?.total_orders}
+            />
           </section>
 
           {/* Asset Volume Treemap & Capital Concentration */}
